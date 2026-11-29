@@ -1569,6 +1569,22 @@ The host frames the original text with filenames and byte lengths. The mode admi
 `jlceda` or `easyeda` to open the corresponding fixed official HTTPS homepage.
 The handler accepts only these IDs and rejects direct URL arguments.
 
+`updateStatus()` invokes `openpe:update-status` and reads the current desktop
+update snapshot. It returns `{version, phase, progress?, error?}` or `null`
+when the host has no eligible update. Phases are `available`, `downloading`,
+`ready` and `restarting`. Download progress is an integer percentage. A failed
+download returns to `available`. A staged download returns to `ready` when
+restart is deferred or a native handoff can be retried. Errors use fixed copy.
+`onUpdateChanged(callback)` subscribes to `openpe:update-changed` with the same
+snapshot shape and returns an unsubscribe function. `startUpdate()` invokes
+`openpe:start-update` to download the selected update and request a reviewed
+restart, or to request restart again with a verified staged download. Both
+requests take no arguments and require the trusted main frame. Replacing the
+originating renderer during a download defers restart. The native close
+notification carries the optional reason `update` when restarting. Desktop
+update state is shared across workspace views. See the
+[startup check and release selection](ARCHITECTURE.md#startup-and-plugin-lifecycle).
+
 `setRawKiCadMode(value: boolean)` invokes `openpe:set-raw-kicad-mode` for the trusted main frame. `chooseRawKiCadFiles()` invokes `openpe:choose-raw-kicad-files` while the mode is active and returns `{ id, names }` or `null`. A caller cannot supply paths or file contents. [Raw KiCad transport](#raw-kicad-transport) owns selection and turn limits.
 
 `open()` invokes `openpe:open` with no arguments. Its native picker accepts one

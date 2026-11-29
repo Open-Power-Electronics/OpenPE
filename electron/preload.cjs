@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('openpe', {
   titleBarInset: chrome.titleBarInset,
   installPlugin: () => ipcRenderer.invoke('openpe:install-plugin'),
   connection: () => ipcRenderer.invoke('openpe:connection'),
+  updateStatus: () => ipcRenderer.invoke('openpe:update-status'),
+  startUpdate: () => ipcRenderer.invoke('openpe:start-update'),
+  onUpdateChanged: (callback) => {
+    const listener = (_event, update) => callback(update);
+    ipcRenderer.on('openpe:update-changed', listener);
+    return () => ipcRenderer.removeListener('openpe:update-changed', listener);
+  },
   setRawKiCadMode: (value) => ipcRenderer.invoke('openpe:set-raw-kicad-mode', value),
   chooseRawKiCadFiles: () => ipcRenderer.invoke('openpe:choose-raw-kicad-files'),
   openLibraryHomepage: (site) => ipcRenderer.invoke('openpe:open-library-homepage', site),
@@ -55,7 +62,10 @@ contextBridge.exposeInMainWorld('openpe', {
   projectFileWrite: (options) => ipcRenderer.invoke('openpe:project-file-write', options),
   setDirty: (value) => ipcRenderer.invoke('openpe:dirty', value),
   onCloseRequested: (callback) => {
-    const listener = () => callback();
+    const listener = (_event, reason) => {
+      if (reason === 'update') callback(reason);
+      else callback();
+    };
     ipcRenderer.on('openpe:close-requested', listener);
     return () => ipcRenderer.removeListener('openpe:close-requested', listener);
   },

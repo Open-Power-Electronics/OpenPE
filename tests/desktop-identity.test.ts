@@ -17,7 +17,7 @@ const spicePickerSource = readFileSync(
   'utf8',
 );
 
-test('desktop preload forwards every operation to a registered main channel and releases close listeners', async () => {
+test('desktop preload forwards every operation to a registered main channel and releases listeners', async () => {
   const mainChannels = new Set(
     [
       ...[
@@ -31,7 +31,7 @@ test('desktop preload forwards every operation to a registered main channel and 
         .matchAll(/(?:ipcMain|workbenchIpc)\.handle\(\s*'([^']+)'/g),
     ].map((match) => match[1]),
   );
-  const closeChannels = [...mainSource.matchAll(/win\.webContents\.send\(\s*'([^']+)'/g)].map(
+  const eventChannels = [...mainSource.matchAll(/win\.webContents\.send\(\s*'([^']+)'/g)].map(
     (match) => match[1],
   );
   const events = new EventEmitter();
@@ -69,6 +69,8 @@ test('desktop preload forwards every operation to a registered main channel and 
   const options = { fileId: 'opaque-project-id', source: 'validated native source' };
   const operations: Array<[string, string, unknown[]]> = [
     ['connection', 'connection', []],
+    ['updateStatus', 'update-status', []],
+    ['startUpdate', 'start-update', []],
     ['setRawKiCadMode', 'set-raw-kicad-mode', [true]],
     ['chooseRawKiCadFiles', 'choose-raw-kicad-files', []],
     ['openLibraryHomepage', 'open-library-homepage', ['jlceda']],
@@ -132,9 +134,19 @@ test('desktop preload forwards every operation to a registered main channel and 
   assert.deepEqual(new Set(calls.map((call) => call.channel)), mainChannels);
 
   assert.deepEqual(
-    [...new Set(closeChannels)],
-    ['openpe:recent-changed', 'openpe:close-requested'],
+    new Set(eventChannels),
+    new Set(['openpe:update-changed', 'openpe:recent-changed', 'openpe:close-requested']),
   );
+  const updateChannel = 'openpe:update-changed';
+  const updates: unknown[][] = [];
+  const unsubscribeUpdate = (
+    bridge.onUpdateChanged as (callback: (...args: unknown[]) => void) => () => void
+  )((...args) => updates.push(args));
+  const update = { version: '0.2.0' };
+  events.emit(updateChannel, { sender: 'privileged main process' }, update);
+  assert.deepEqual(updates, [[update]], 'Update events forward only the bounded release status.');
+  unsubscribeUpdate();
+  assert.equal(events.listenerCount(updateChannel), 0);
   let recentCalls = 0;
   const unsubscribeRecent = (bridge.onRecentChanged as (callback: () => void) => () => void)(
     (...args) => {
@@ -166,6 +178,12 @@ test('desktop preload forwards every operation to a registered main channel and 
   assert.equal(secondCalls, 2);
   unsubscribeSecond();
   assert.equal(events.listenerCount(closeChannel), 0);
+  const received: unknown[][] = [];
+  const unsubscribeUpdateClose = subscribe((...args) => received.push(args));
+  events.emit(closeChannel, { sender: 'privileged main process' }, 'update');
+  events.emit(closeChannel, { sender: 'privileged main process' }, 'unrecognized');
+  assert.deepEqual(received, [['update'], []]);
+  unsubscribeUpdateClose();
 });
 
 test('desktop bootstrap sets its OpenPE data directory before applying the application name and loading services', () => {

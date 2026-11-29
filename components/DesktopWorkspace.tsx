@@ -16,6 +16,7 @@ import { createWorkspacePresentation, WorkspacePresentationContext } from './Wor
 import type { ProjectAction, ProjectFileAction, ProjectNavigationItem } from './ProjectNavigation';
 import { useAppearance } from './AppearanceSettings';
 import DesktopTitlebar from './DesktopTitlebar';
+import { watchDesktopUpdates } from './DesktopUpdateButton';
 import WorkspaceLoading from './WorkspaceLoading';
 import RawKiCadChat from './RawKiCadChat';
 import { loadAgentModelCatalog, resetAgentModelCatalogs } from './ModelSelect';
@@ -50,7 +51,7 @@ export type DocumentController = {
   snapshot: () => CloseSnapshot;
   fileAction: (action: Exclude<ProjectFileAction, 'reveal'>) => Promise<boolean>;
   notify: (message: string) => void;
-  suspendForRawKiCad: () => () => void;
+  suspendForWorkspace: (reason: string) => () => void;
   requestClose: (
     done: (choice: CloseChoice, snapshot: CloseSnapshot) => Promise<void>,
     cancel: () => void,
@@ -70,6 +71,7 @@ type OpenDocument = {
 // A replacement workspace must wait for cancelled recovery to release its
 // grants before acquiring the same managed-example destination again.
 const workspaceRestoration = { pending: Promise.resolve() };
+const updateRestartReason = 'OpenPE is restarting to apply an update.';
 // Navigation/recovery presentation subscribes at its leaves. Runtime observations
 // retain the current project-list getter without rendering an unchanged editor.
 const ProjectWorkbench = memo(Workbench);
@@ -99,6 +101,7 @@ function ProjectSurface({ active, children }: { active: boolean; children: React
 
 export default function DesktopWorkspace() {
   const appearanceSettings = useAppearance();
+  useEffect(watchDesktopUpdates, []);
   const [documents, setDocuments] = useState<OpenDocument[]>([]);
   const projects = useMemo<ProjectNavigationItem[]>(
     () =>
@@ -184,6 +187,7 @@ export default function DesktopWorkspace() {
   // Retain the queue through development refreshes as well as effect replays.
   const restoration = useRef(workspaceRestoration);
   const quit = useRef(false);
+  const finalizingUpdate = useRef(false);
   const [quitting, setQuitting] = useState(false);
   const updateDocuments = useCallback(
     (next: OpenDocument[]) => {
@@ -429,6 +433,12 @@ export default function DesktopWorkspace() {
       notice?: string,
       openKey?: string,
     ) => {
+      const rejectRestarting = async (grant?: string) => {
+        if (grant && !documentsRef.current.some((item) => item.fileId === grant))
+          await window.openpe?.releaseFile(grant);
+        throw new Error(updateRestartReason);
+      };
+      if (finalizingUpdate.current) return rejectRestarting(fileId);
       const findExisting = () =>
         documentsRef.current.find(
           (item) => (fileId && item.fileId === fileId) || (openKey && item.openKey === openKey),
@@ -466,6 +476,7 @@ export default function DesktopWorkspace() {
       } finally {
         if (exampleKey) openingExamples.current.delete(exampleKey);
       }
+      if (finalizingUpdate.current) return rejectRestarting(grant);
       // Another open can finish while native grant allocation is pending.
       const opened =
         documentsRef.current.find(
@@ -516,7 +527,7 @@ export default function DesktopWorkspace() {
   );
   const closeDocument = useCallback(
     async (id: string) => {
-      if (closing.current) return false;
+      if (closing.current || finalizingUpdate.current) return false;
       closing.current = true;
       if (timer.current) clearTimeout(timer.current);
       try {
@@ -635,7 +646,7 @@ export default function DesktopWorkspace() {
         pauseWorkspace.current = resume;
         try {
           for (const controller of controllers.current.values())
-            resume.push(controller.suspendForRawKiCad());
+            resume.push(controller.suspendForWorkspace('The workbench is paused in Raw KiCad mode.'));
           await writes.current.catch(() => {});
           await bridge.setRawKiCadMode(true);
         } catch (error) {
@@ -657,7 +668,7 @@ export default function DesktopWorkspace() {
   const leaveRawMode = useCallback(() => changeRawMode(false), [changeRawMode]);
   useEffect(
     () =>
-      window.openpe?.onCloseRequested(async () => {
+      window.openpe?.onCloseRequested(async (reason) => {
         // A repeated close request must not revoke the review already in progress.
         if (quit.current) return;
         if (closing.current || switchingMode.current) {
@@ -690,35 +701,63 @@ export default function DesktopWorkspace() {
           setQuitting(false);
           void window.openpe?.resolveClose(false);
         };
+        const persistReviewed = (retainedIds: Set<string>) => {
+          const items = documentsRef.current
+            .filter((item) => retainedIds.has(item.state.id))
+            .map((item) => ({
+              ...item,
+              state: {
+                ...item.state,
+                ...controllers.current.get(item.state.id)?.snapshot().native,
+              },
+            }));
+          const selected = items.some((item) => item.state.id === activeRef.current)
+            ? activeRef.current
+            : (items[0]?.state.id ?? null);
+          return persist(items, selected);
+        };
+        const finish = async () => {
+          const update = reason === 'update';
+          const resume: (() => void)[] = [];
+          let approved = false;
+          try {
+            if (update) {
+              finalizingUpdate.current = true;
+              for (const controller of controllers.current.values())
+                resume.push(controller.suspendForWorkspace(updateRestartReason));
+            }
+            approved = await review.finish(
+              snapshots,
+              persistReviewed,
+              async () => window.openpe?.resolveClose(true),
+              update
+                ? (error) => {
+                    const message = error.message.replace(
+                      /^Error invoking remote method '[^']+': (?:Error: )?/,
+                      '',
+                    );
+                    const controller = controllers.current.get(activeRef.current ?? 'home');
+                    if (controller) controller.notify(message);
+                    else setError(message);
+                    cancel();
+                  }
+                : undefined,
+            );
+            return approved;
+          } finally {
+            if (update && !approved) {
+              for (const release of resume) release();
+              finalizingUpdate.current = false;
+            }
+          }
+        };
         const advance = async () => {
           if (!quit.current) return;
           const id = review.pending(snapshots())?.id;
           if (!id) {
             // Let failures reach the visible confirmation so the user can retry
             // or cancel, instead of silently cancelling the native close request.
-            const finished = await review.finish(
-              snapshots,
-              (retainedIds) => {
-                const items = documentsRef.current
-                  .filter((item) => retainedIds.has(item.state.id))
-                  .map((item) => ({
-                    ...item,
-                    state: {
-                      ...item.state,
-                      ...controllers.current.get(item.state.id)?.snapshot().native,
-                    },
-                  }));
-                const selected = items.some((item) => item.state.id === activeRef.current)
-                  ? activeRef.current
-                  : (items[0]?.state.id ?? null);
-                return persist(items, selected);
-              },
-              async () => {
-                await window.openpe?.resolveClose(true);
-              },
-            );
-            // Leave autosave paused until the native window is gone.
-            if (!finished) await advance();
+            if (!(await finish())) await advance();
             return;
           }
           const controller = controllers.current.get(id);

@@ -18,8 +18,10 @@ test(
     const resources = path.join(root, 'resources');
     await mkdir(resources, { mode: 0o700 });
     const manifest = path.join(resources, 'manifest.json');
+    const debianUpdater = path.join(resources, 'desktop-update-debian.sh');
     const executable = path.join(root, 'openpe');
     await writeFile(manifest, '{}', { mode: 0o600 });
+    await writeFile(debianUpdater, '#!/bin/sh\n', { mode: 0o600 });
     await writeFile(executable, 'native executable fixture', { mode: 0o700 });
     await afterPack({ electronPlatformName: 'darwin', appOutDir: root });
     assert.equal(process.umask(), 0o077);
@@ -31,6 +33,7 @@ test(
     assert.equal((await stat(desktopEntry)).mode & 0o777, 0o644);
     assert.equal((await stat(resources)).mode & 0o777, 0o755);
     assert.equal((await stat(manifest)).mode & 0o777, 0o644);
+    assert.equal((await stat(debianUpdater)).mode & 0o777, 0o755);
     assert.equal((await stat(executable)).mode & 0o777, 0o755);
     const outside = path.join(root, 'outside');
     await writeFile(outside, 'outside fixture');

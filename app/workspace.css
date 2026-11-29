@@ -469,6 +469,29 @@ button:disabled {
   right: 4px;
 }
 
+.navigation-button.rail-update {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.navigation-button.rail-update:is(:hover, :focus-visible):not(:disabled) {
+  background: color-mix(in srgb, var(--brand-ink) 12%, var(--brand-soft));
+  color: var(--brand-ink);
+}
+
+.desktop-update-progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  accent-color: var(--brand-ink);
+}
+
+.desktop-update-percent {
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .navigation-button.active {
   background: var(--tint);
   color: var(--text-strong);

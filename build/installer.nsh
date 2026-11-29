@@ -23,6 +23,44 @@
   !macroend
 !endif
 
+!macro customCheckAppRunning
+  Push $R0
+  Push $R1
+  StrCpy $R1 0
+  ${Do}
+    ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $R0
+    ${nsProcess::Unload}
+    ${If} $R0 == 603
+      ${ExitDo}
+    ${EndIf}
+    ${If} $R0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "Could not verify that OpenPE is closed." /SD IDOK
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+    ${If} ${Silent}
+      IntOp $R1 $R1 + 1
+      ${If} $R1 >= 20
+        SetErrorLevel 2
+        Quit
+      ${EndIf}
+      Sleep 250
+    ${Else}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close OpenPE to continue, then select Retry." IDRETRY +2
+      Quit
+    ${EndIf}
+  ${Loop}
+  Pop $R1
+  Pop $R0
+!macroend
+
+!macro customInit
+  ; The assisted installer skips its section guard in the elevated inner process.
+  ${If} ${Silent}
+    !insertmacro customCheckAppRunning
+  ${EndIf}
+!macroend
+
 !macro customWelcomePage
   !insertmacro skipPageIfUpdated
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW OpenPEWelcomeLayout

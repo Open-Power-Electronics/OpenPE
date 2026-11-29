@@ -7,6 +7,7 @@ import HomeProjectSection from './HomeProjectSection';
 import HomeBackdrop from './HomeBackdrop';
 import AgentComposer, { type AgentComposerProps } from './AgentComposer';
 import NavigationButton from './NavigationButton';
+import DesktopUpdateButton from './DesktopUpdateButton';
 import AgentPicker, { type AgentPickerProps } from './AgentPicker';
 import ProjectNavigation, {
   type ProjectNavigationItem,
@@ -110,6 +111,7 @@ export default function Home({
           onAction={onProjectAction}
         />
         <div className="rail-spacer" />
+        {active && <DesktopUpdateButton />}
         <AgentPicker {...agentPicker} compact />
         <NavigationButton compact icon={Settings} label="Settings" onClick={onSettings} />
       </nav>

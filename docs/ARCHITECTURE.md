@@ -341,6 +341,40 @@ contributions to the originating host and cancel them on disable/uninstall.
 
 Electron loads service modules while initializing. Readiness awaits them, starts the service and window, and loads the renderer. Home, new projects and ordinary recovery run independently of the [example opening barrier](VERSION-HISTORY.md#opening-barrier-and-concurrency). Bundled plugin state is persisted separately, and disable or uninstall cancels feature work across projects. [Plugin lifecycle](PLUGINS.md#bundled-workbench-lifecycle)
 
+After the packaged window loads, Electron schedules `electron/desktop-update.cjs`
+once on a separate event-loop turn. Source and test runs skip the check. The
+host requests the first 30 published entries from the fixed public OpenPE GitHub
+Releases API over the system network, omitting credentials and rejecting
+redirects. The request has an eight-second deadline and a 1 MiB response cap.
+The host selects the highest eligible `vN.N.N` version newer than the installed
+app with an uploaded, size- and SHA-256-described artifact for its installer.
+Public Beta releases with numeric tags qualify. Explicit Update starts the
+download over HTTPS from the fixed release route with one permitted redirect to
+GitHub's release-asset origin. The host streams to a private temporary file,
+bounds the download by the declared size and GitHub's 2 GiB asset limit, and
+verifies its digest before publishing restart intent. The Windows release
+descriptor binds the installer to the non-terminating NSIS update protocol.
+
+Restart runs the existing workspace close review, including for a clean
+workspace. Cancellation retains the verified download for this process.
+The host rechecks it before installation and preserves the workspace on a
+failed handoff. `electron/desktop-update-install.cjs` schedules the verified
+NSIS installer after Electron exits or replaces the owner-controlled AppImage
+at its existing path. `electron/desktop-update-macos.cjs` mounts the image
+read-only, verifies the replacement arm64 bundle and its sealed code signature,
+and stages the swap beside the existing app for rollback if relaunch scheduling
+fails. macOS publication uses an ad hoc signature, with release trust derived
+from the verified GitHub artifact digest.
+`electron/desktop-update-debian.cjs` uses desktop PolicyKit authorization for
+the fixed root-owned package helper. It streams the verified package over
+standard input. The helper verifies the root-private copy and package identity
+before a local-only APT upgrade. In-app updates use no project grant and
+expose only status and a zero-argument action through the
+[Electron bridge](API.md#electron-bridge).
+macOS and Debian relaunch through a fixed operating-system process that waits
+for the current Electron process to exit, allowing the app bundle or package
+to replace Electron itself.
+
 ### A live Agent command
 
 Submission validates bounded observed context, then dispatches to the chosen restricted adapter. Codex dynamic tools or Claude's application-owned stdio MCP helper call the scoped bridge. Chat routes requests to the originating project's host; review/Auto uses the same checked handler. Cancel/disconnect/completion revokes tokens and rejects late work. Context-only adapters return text/reviewed proposals without live capability transport.
@@ -534,6 +568,7 @@ complete test set. Focused runs pass test paths after `npm test --`.
 | Architecture/Core/API       | `npm run check:architecture`; Core, capabilities, lifecycle and Agent-capability tests                                                                                                                                                                                        |
 | Native Source/save/recovery | Native-save/materialization, workspace-state/storage/recovery-store/recovery-ipc/bridge/close tests; `check-native-source-ui.mjs`                                                                                                                                             |
 | Recent projects             | `tests/recent-projects.test.ts`, `tests/desktop-recent.test.ts`, `check-recent-ui.mjs`                                                                                                                                                                                        |
+| Desktop update checks       | `tests/desktop-update.test.ts`, `tests/desktop-update-install.test.ts`, `tests/desktop-update-macos.test.ts`, `tests/desktop-update-debian.test.ts`, `tests/desktop-update-relaunch.test.ts`, `tests/desktop-startup.test.ts`, `tests/desktop-identity.test.ts`, `tests/workspace-close.test.ts` |
 | Full editing workflows      | `check-home-editing-ui.mjs`; `check-emc-editing-workflow-ui.mjs`                                                                                                                                                                                                              |
 | Schematic sections          | `tests/schematic-section.test.ts`, `tests/schematic-section-views.test.ts`, `tests/schematic-section-controls.test.ts`; `check-thermal-workbench-ui.mjs --schematic-sections` (actual Workbench/Core with mocked host services)                                               |
 | Deferred loading/retention  | `check-startup-ui.mjs`; `check-render-isolation-ui.mjs`; `check-source-retention-ui.mjs`                                                                                                                                                                                      |

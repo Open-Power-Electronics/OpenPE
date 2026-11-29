@@ -1,13 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import vm from 'node:vm';
 import homeManifest from '../resources/example-catalog/home-manifest.json';
 
-test('desktop Home skips example preparation while explicit opens share its checked barrier', async () => {
-  const source = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8');
+const requireFromTest = createRequire(import.meta.url);
+
+type StartupOptions = {
+  packaged?: boolean;
+  env?: Record<string, string>;
+  loadGate?: Promise<void>;
+  fetchResponse?: (url: string) => Promise<Response>;
+  installUpdate?: (file: string) => Promise<void>;
+};
+
+function desktopStartup({
+  packaged = false,
+  env = {},
+  loadGate,
+  fetchResponse = async () => Response.json({}),
+  installUpdate = async () => {},
+}: StartupOptions = {}) {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const opened: unknown[] = [];
   const modelPreparations: unknown[][] = [];
@@ -16,7 +35,11 @@ test('desktop Home skips example preparation while explicit opens share its chec
   const recent: string[] = [];
   const changed: string[] = [];
   const external: string[] = [];
+  const lifecycle: string[] = [];
   const vendorRequests: { url: string; options: RequestInit }[] = [];
+  const immediates: (() => void | Promise<void>)[] = [];
+  let unrefCount = 0;
+  let updateModuleLoads = 0;
   let jlcpcbFetcher!: typeof fetch;
   let preparations = 0,
     grants = 0,
@@ -26,28 +49,46 @@ test('desktop Home skips example preparation while explicit opens share its chec
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  let onLoading!: () => void;
+  const loading = new Promise<void>((resolve) => {
+    onLoading = resolve;
+  });
+  const appEvents = new EventEmitter();
   class TestWindow extends EventEmitter {
     readonly webContents = Object.assign(new EventEmitter(), {
       mainFrame: {},
       setWindowOpenHandler: () => {},
-      send: (channel: string) => changed.push(channel),
+      send: (channel: string, ...args: unknown[]) => {
+        changed.push(channel);
+        this.webContents.emit(channel, ...args);
+      },
     });
     constructor() {
       super();
       window = this;
     }
     async loadURL() {
+      onLoading();
+      await loadGate;
       this.webContents.emit('did-finish-load');
     }
     isDestroyed() {
       return false;
+    }
+    close() {
+      let blocked = false;
+      this.emit('close', { preventDefault: () => (blocked = true) });
+      if (!blocked) {
+        lifecycle.push('close');
+        appEvents.emit('window-all-closed');
+      }
     }
   }
   const modules: Record<string, unknown> = {
     '../server/index.mjs': {
       startServer: async (options: { jlcpcbFetcher: typeof fetch }) => {
         jlcpcbFetcher = options.jlcpcbFetcher;
-        return { base: 'http://127.0.0.1:12345' };
+        return { base: 'http://127.0.0.1:12345', close() {} };
       },
     },
     '../server/atomic-write.mjs': {},
@@ -59,7 +100,11 @@ test('desktop Home skips example preparation while explicit opens share its chec
     '../server/example-models.mjs': { createSimulationModelStore: () => async () => {} },
     '../server/project-spice-files.mjs': {},
     '../server/project-thermal-files.mjs': {},
-    '../server/project-history.mjs': { ProjectHistory: class {} },
+    '../server/project-history.mjs': {
+      ProjectHistory: class {
+        close() {}
+      },
+    },
     '../server/example-projects.mjs': {
       ExampleProjects: class {
         constructor(...args: unknown[]) {
@@ -84,13 +129,16 @@ test('desktop Home skips example preparation while explicit opens share its chec
   const required: Record<string, unknown> = {
     electron: {
       app: {
+        isPackaged: packaged,
         getPath: () => path.resolve('isolated-test-data'),
+        getVersion: () => '0.1.1',
         setPath: () => {},
         setName: () => {},
         whenReady: () => ({
           then: (callback: () => Promise<void>) => (bootstrap = callback()),
         }),
-        on: () => {},
+        on: appEvents.on.bind(appEvents),
+        quit: () => appEvents.emit('will-quit'),
       },
       BrowserWindow: TestWindow,
       ipcMain: {
@@ -101,7 +149,7 @@ test('desktop Home skips example preparation while explicit opens share its chec
       net: {
         fetch: async (url: string, options: RequestInit) => {
           vendorRequests.push({ url, options: { ...options } });
-          return Response.json({});
+          return fetchResponse(url);
         },
       },
       shell: {
@@ -149,6 +197,20 @@ test('desktop Home skips example preparation while explicit opens share its chec
       registerSpiceModelPicker: () => {},
     },
     './plugin-installer.cjs': { registerPluginInstaller: () => {} },
+    './desktop-update-install.cjs': {
+      resolveUpdateInstaller: async () => ({
+        assetName: (version: string) => `OpenPE-${version}-x64.exe`,
+        retainsDownload: false,
+        install: async (file: string) => {
+          lifecycle.push('install');
+          await installUpdate(file);
+        },
+      }),
+    },
+    get './desktop-update.cjs'() {
+      updateModuleLoads++;
+      return requireFromTest('../electron/desktop-update.cjs');
+    },
     './cursor-credential.cjs': {
       createCursorCredentialStore: () => ({
         read: async () => {
@@ -159,13 +221,22 @@ test('desktop Home skips example preparation while explicit opens share its chec
     },
   };
   // Redirect the bootstrap's module loading to isolated host adapters. Execute
-  // its real window events and IPC handlers without Electron, disk or network I/O.
+  // its real window events and IPC handlers without Electron or network I/O.
   new vm.Script(source.replaceAll('import(', 'loadModule('), {
     filename: 'electron/main.cjs',
   }).runInNewContext({
-    process: { platform: 'win32', env: {} },
+    process: {
+      platform: 'win32',
+      arch: 'x64',
+      env,
+      resourcesPath: path.resolve('isolated-test-data/resources'),
+    },
     AbortController,
     __dirname: path.resolve('electron'),
+    setImmediate: (callback: () => void | Promise<void>) => {
+      immediates.push(callback);
+      return { unref: () => unrefCount++ };
+    },
     require: (specifier: string) => {
       assert.ok(Object.hasOwn(required, specifier), `Unexpected native module: ${specifier}`);
       return required[specifier];
@@ -175,7 +246,57 @@ test('desktop Home skips example preparation while explicit opens share its chec
       return modules[specifier];
     },
   });
-  await bootstrap;
+
+  return {
+    bootstrap,
+    loading,
+    handlers,
+    vendorRequests,
+    external,
+    lifecycle,
+    exampleRoots,
+    saveRoots,
+    recent,
+    changed,
+    modelPreparations,
+    opened,
+    immediates,
+    release,
+    get jlcpcbFetcher() {
+      return jlcpcbFetcher;
+    },
+    get preparations() {
+      return preparations;
+    },
+    get unrefCount() {
+      return unrefCount;
+    },
+    get updateModuleLoads() {
+      return updateModuleLoads;
+    },
+    get window() {
+      return window;
+    },
+  };
+}
+
+test('desktop Home skips example preparation while explicit opens share its checked barrier', async () => {
+  const startup = desktopStartup();
+  await startup.bootstrap;
+  const {
+    handlers,
+    jlcpcbFetcher,
+    vendorRequests,
+    window,
+    external,
+    modelPreparations,
+    exampleRoots,
+    saveRoots,
+    recent,
+    opened,
+    release,
+    changed,
+  } = startup;
   const cadUrl = 'https://easyeda.com/api/products/C1523/components';
   await jlcpcbFetcher(cadUrl, { redirect: 'error' });
   assert.deepEqual(vendorRequests, [
@@ -184,7 +305,7 @@ test('desktop Home skips example preparation while explicit opens share its chec
   assert.equal(modelPreparations.length, 0, 'Home does not read prepared model resources.');
   assert.deepEqual(exampleRoots, [path.resolve('examples'), path.resolve('examples/project')]);
   assert.deepEqual(saveRoots, exampleRoots);
-  assert.equal(preparations, 0, 'Loading Home does not prepare or check example assets.');
+  assert.equal(startup.preparations, 0, 'Loading Home does not prepare or check example assets.');
   assert.deepEqual(recent, [], 'Loading Home never records example preparation as recent use.');
   assert.equal(handlers.has('openpe:example-preparation'), false);
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
@@ -201,19 +322,176 @@ test('desktop Home skips example preparation while explicit opens share its chec
   await openHomepage(event, 'easyeda');
   assert.deepEqual(external, ['https://lceda.cn/', 'https://easyeda.com/']);
   assert.equal(await handlers.get('openpe:new')!(event), 'grant-1');
-  assert.equal(preparations, 0, 'Creating an ordinary project does not check example assets.');
+  assert.equal(
+    startup.preparations,
+    0,
+    'Creating an ordinary project does not check example assets.',
+  );
 
   const open = handlers.get('openpe:open-default-example')!;
   const first = open(event, 'first') as Promise<unknown>;
   const second = open(event, 'second') as Promise<unknown>;
-  assert.equal(preparations, 1);
+  assert.equal(startup.preparations, 1);
   assert.deepEqual(opened, [], 'No selected example opens before the preparation barrier.');
   release();
   assert.deepEqual(await Promise.all([first, second]), [{ key: 'first' }, { key: 'second' }]);
   assert.deepEqual(opened, ['first', 'second']);
   assert.deepEqual(await open(event, 'third'), { key: 'third' });
-  assert.equal(preparations, 1, 'Later opens reuse the completed shared preparation.');
+  assert.equal(startup.preparations, 1, 'Later opens reuse the completed shared preparation.');
   assert.equal(modelPreparations.length, 0, 'Opening original examples never rewrites sidecars.');
   assert.equal(recent.length, 3, 'Only selected example opens enter Recent.');
   assert.deepEqual(changed, Array(3).fill('openpe:recent-changed'));
+});
+
+test(
+  'packaged desktop checks after loading and installs the verified update only after close approval',
+  { timeout: 10_000 },
+  async () => {
+    const releaseApi =
+      'https://api.github.com/repos/Open-Power-Electronics/OpenPE/releases?per_page=30';
+    const artifactUrl =
+      'https://github.com/Open-Power-Electronics/OpenPE/releases/download/v0.2.0/OpenPE-0.2.0-x64.exe';
+    const content = 'Synthetic OpenPE installer';
+    const artifact = {
+      name: 'OpenPE-0.2.0-x64.exe',
+      state: 'uploaded',
+      size: Buffer.byteLength(content),
+      digest: `sha256:${createHash('sha256').update(content).digest('hex')}`,
+      browser_download_url: 'https://example.com/unsafe-release-download',
+    };
+    const loading = Promise.withResolvers<void>();
+    const checking = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<Response>();
+    const downloading = Promise.withResolvers<void>();
+    const installer = Promise.withResolvers<Response>();
+    const installing = Promise.withResolvers<string>();
+    const finishInstall = Promise.withResolvers<void>();
+    const startup = desktopStartup({
+      packaged: true,
+      loadGate: loading.promise,
+      fetchResponse: async (url) => {
+        if (url === releaseApi) {
+          checking.resolve();
+          return release.promise;
+        }
+        assert.equal(url, artifactUrl);
+        downloading.resolve();
+        return installer.promise;
+      },
+      installUpdate: async (file) => {
+        installing.resolve(file);
+        await finishInstall.promise;
+      },
+    });
+    await startup.loading;
+    assert.equal(startup.immediates.length, 0);
+    assert.equal(startup.vendorRequests.length, 0);
+
+    loading.resolve();
+    await startup.bootstrap;
+    assert.equal(startup.immediates.length, 1);
+    assert.equal(startup.unrefCount, 1);
+    assert.equal(startup.updateModuleLoads, 0);
+    assert.equal(startup.vendorRequests.length, 0);
+
+    const { handlers, window } = startup;
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+    const status = handlers.get('openpe:update-status')!;
+    const start = handlers.get('openpe:start-update')!;
+    const decide = handlers.get('openpe:resolve-close')!;
+    const reviews: unknown[] = [];
+    window.webContents.on('openpe:close-requested', (reason) => reviews.push(reason));
+    for (const handler of [status, start]) {
+      await assert.rejects(async () => handler({ ...event, sender: {} }), /Unauthorized/);
+      await assert.rejects(async () => handler({ ...event, senderFrame: {} }), /Unauthorized/);
+      await assert.rejects(
+        async () => handler(event, 'https://example.com/'),
+        /accepts no arguments/,
+      );
+    }
+    assert.equal(await status(event), null);
+    await assert.rejects(async () => start(event), /No OpenPE update/);
+
+    const check = startup.immediates[0]();
+    await checking.promise;
+    assert.equal(startup.updateModuleLoads, 1);
+    assert.deepEqual(
+      startup.vendorRequests.map(({ url }) => url),
+      [releaseApi],
+    );
+    assert.equal(await status(event), null);
+    assert.equal(await handlers.get('openpe:new')!(event), 'grant-1');
+    assert.deepEqual(startup.external, []);
+
+    release.resolve(
+      Response.json([
+        {
+          tag_name: 'v0.2.0',
+          draft: false,
+          prerelease: true,
+          html_url: 'https://example.com/unsafe-release-page',
+          assets: [artifact],
+        },
+      ]),
+    );
+    await check;
+    assert.deepEqual(await status(event), { version: '0.2.0', phase: 'available' });
+    assert.ok(startup.changed.includes('openpe:update-changed'));
+    assert.equal(startup.vendorRequests.length, 1, 'Startup must not download the installer.');
+
+    const download = start(event);
+    await downloading.promise;
+    assert.deepEqual(await status(event), { version: '0.2.0', phase: 'downloading', progress: 0 });
+    assert.equal(reviews.length, 0);
+    assert.equal(startup.lifecycle.length, 0);
+    installer.resolve(new Response(content));
+    await download;
+
+    assert.deepEqual(await status(event), { version: '0.2.0', phase: 'restarting' });
+    assert.deepEqual(reviews, ['update'], 'Even a clean workspace reviews the restart.');
+    window.close();
+    assert.equal(startup.lifecycle.length, 0, 'The close review still guards a native close.');
+    assert.deepEqual(startup.external, [], 'Starting the update never opens the browser.');
+
+    await decide(event, false);
+    await decide(event, true);
+    assert.deepEqual(await status(event), { version: '0.2.0', phase: 'ready' });
+    assert.equal(startup.lifecycle.length, 0, 'Cancellation revokes the approval request.');
+
+    await start(event);
+    assert.deepEqual(reviews, ['update', 'update']);
+    assert.deepEqual(
+      startup.vendorRequests.map(({ url }) => url),
+      [releaseApi, artifactUrl],
+    );
+    const approval = decide(event, true);
+    const file = await installing.promise;
+    assert.equal(path.basename(file), artifact.name);
+    assert.equal(await readFile(file, 'utf8'), content);
+    assert.deepEqual(startup.lifecycle, ['install'], 'Window stays open until handoff succeeds.');
+    finishInstall.resolve();
+    await approval;
+
+    assert.deepEqual(startup.lifecycle, ['install', 'close']);
+    await assert.rejects(stat(file), { code: 'ENOENT' });
+    await assert.rejects(stat(path.dirname(file)), { code: 'ENOENT' });
+  },
+);
+
+test('development and test desktops leave the release check idle', async () => {
+  const variants: StartupOptions[] = [
+    { packaged: false },
+    { packaged: true, env: { OPENPE_TEST: '1' } },
+    { packaged: true, env: { OPENPE_DEV_URL: 'http://127.0.0.1:3000' } },
+  ];
+  for (const options of variants) {
+    const startup = desktopStartup(options);
+    await startup.bootstrap;
+    const { handlers, window } = startup;
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+    assert.equal(await handlers.get('openpe:update-status')!(event), null);
+    assert.deepEqual(startup.immediates, []);
+    assert.equal(startup.updateModuleLoads, 0);
+    assert.deepEqual(startup.vendorRequests, []);
+  }
 });

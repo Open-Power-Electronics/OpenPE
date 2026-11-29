@@ -242,6 +242,10 @@
       "executableName": "openpe",
       "extraResources": [
         {
+          "from": "build/desktop-update-debian.sh",
+          "to": "desktop-update-debian.sh"
+        },
+        {
           "from": "resources/ngspice/47",
           "to": "ngspice/47",
           "filter": [
@@ -389,6 +393,9 @@
       "node_modules/@napi-rs/**/*"
     ],
     "deb": {
+      "recommends": [
+        "pkexec"
+      ],
       "depends": [
         "libc6 (>= 2.41)",
         "libgtk-3-0t64 | libgtk-3-0",

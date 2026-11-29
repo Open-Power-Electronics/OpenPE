@@ -50,19 +50,41 @@ export class WorkspaceCloseReview {
     documents: () => CloseDocument[],
     persist: (retainedIds: Set<string>) => Promise<unknown>,
     approve: () => Promise<unknown>,
+    onApprovalFailure?: (error: Error) => void,
   ) {
     const before = documents();
     if (this.pending(before)) return false;
     const retainedIds = new Set(this.retained(before).map((item) => item.id));
     await persist(retainedIds);
+    const restoreDiscardedRecovery = async () => {
+      if (onApprovalFailure && retainedIds.size < before.length)
+        await persist(new Set(documents().map(({ id }) => id)));
+    };
     // A background change can require another decision or return a discarded
     // project to its clean baseline, which must be written back to recovery.
     const after = documents();
-    if (this.pending(after)) return false;
     const retained = this.retained(after);
-    if (retained.length !== retainedIds.size || retained.some(({ id }) => !retainedIds.has(id)))
+    if (
+      this.pending(after) ||
+      retained.length !== retainedIds.size ||
+      retained.some(({ id }) => !retainedIds.has(id))
+    ) {
+      await restoreDiscardedRecovery();
       return false;
-    await approve();
+    }
+    try {
+      await approve();
+    } catch (error) {
+      if (!onApprovalFailure) throw error;
+      let message = (error as Error).message;
+      try {
+        await restoreDiscardedRecovery();
+      } catch (restoreError) {
+        message += ` Recovery draft restoration failed. ${(restoreError as Error).message}`;
+      }
+      onApprovalFailure(new Error(message));
+      return false;
+    }
     return true;
   }
 }

@@ -88,6 +88,13 @@ jobs:
             ulimit -S -n 65536
           fi
           npm run package
+      - name: Verify the macOS update image contains the signed app
+        if: matrix.platform == 'macos-arm64'
+        run: |
+          mount=$(mktemp -d)
+          trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount" || true' EXIT
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "release/OpenPE-$EXPECTED_VERSION-arm64.dmg"
+          codesign --verify --deep --strict -R='identifier "ai.openpe.desktop"' "$mount/OpenPE.app"
       - name: Stage installers and checksums
         env:
           ARTIFACT_PLATFORM: ${{ matrix.platform }}
@@ -105,11 +112,16 @@ jobs:
           await mkdir(directory, { recursive: true });
           const sums = [];
           for (const name of names) {
-            const source = path.join('release', name);
+            const artifact = path.join(directory, name);
+            await copyFile(path.join('release', name), artifact);
             const hash = createHash('sha256');
-            for await (const chunk of createReadStream(source)) hash.update(chunk);
-            await copyFile(source, path.join(directory, name));
-            sums.push(`${hash.digest('hex')}  ${name}`);
+            for await (const chunk of createReadStream(artifact)) hash.update(chunk);
+            const sha256 = hash.digest('hex');
+            sums.push(`${sha256}  ${name}`);
+            if (process.platform === 'win32') {
+              const marker = path.join(directory, `OpenPE-${version}-x64.update.json`);
+              await writeFile(marker, JSON.stringify({ version, sha256 }) + '\n');
+            }
           }
           await writeFile(path.join(directory, 'SHA256SUMS'), sums.join('\n') + '\n');
           NODE
@@ -181,6 +193,11 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run package
+      - name: Verify the Debian update helper is packaged as a root-owned executable
+        run: |
+          dpkg-deb --fsys-tarfile "release/openpe_${EXPECTED_VERSION}_amd64.deb" |
+            tar --list --verbose --numeric-owner --file=- ./opt/OpenPE/resources/desktop-update-debian.sh |
+            grep -E '^-rwxr-xr-x +0/0 +.* +\./opt/OpenPE/resources/desktop-update-debian\.sh$'
       - name: Verify solver pins are unchanged
         run: git -c safe.directory="$PWD" diff --exit-code HEAD -- resources/ngspice-lock.json resources/thermal-lock.json
       - name: Stage installers and checksums

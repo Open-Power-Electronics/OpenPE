@@ -9,6 +9,12 @@ export type DiscoveredExample = {
 };
 export type RecentProject = { id: string; title: string; description: string; pinned?: boolean };
 export type RawKiCadSelection = { id: string; names: string[] };
+export type DesktopUpdate = Readonly<{
+  version: string;
+  phase: 'available' | 'downloading' | 'ready' | 'restarting';
+  progress?: number;
+  error?: string;
+}>;
 export type SpiceModelDeclaration = {
   name: string;
   kind: 'model' | 'subcircuit';
@@ -29,6 +35,9 @@ declare global {
       readonly titleBarInset: boolean;
       installPlugin(): Promise<{ id: string } | null>;
       connection(): Promise<{ base: string; token: string }>;
+      updateStatus(): Promise<DesktopUpdate | null>;
+      startUpdate(): Promise<void>;
+      onUpdateChanged(callback: (update: DesktopUpdate | null) => void): () => void;
       setRawKiCadMode(value: boolean): Promise<void>;
       chooseRawKiCadFiles(): Promise<RawKiCadSelection | null>;
       openLibraryHomepage(site: 'jlceda' | 'easyeda'): Promise<void>;
@@ -77,7 +86,7 @@ declare global {
       projectFilePdf(options: { fileId: string; id: string }): Promise<ProjectFilePdf>;
       projectFileWrite(options: ProjectFileWrite): Promise<ProjectFilePreview>;
       setDirty(value: boolean): Promise<void>;
-      onCloseRequested(callback: () => void): () => void;
+      onCloseRequested(callback: (reason?: 'update') => void): () => void;
       resolveClose(allow: boolean): Promise<void>;
       historyList(options: { fileId: string; offset?: number }): Promise<HistoryPage>;
       historyRead(options: { fileId: string; id: string }): Promise<string>;

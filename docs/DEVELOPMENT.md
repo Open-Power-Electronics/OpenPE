@@ -35,6 +35,19 @@ chmod +x OpenPE-0.1.1.AppImage
 
 If FUSE is unavailable, launch with `./OpenPE-0.1.1.AppImage --appimage-extract-and-run`. Both Linux packages require glibc 2.41 or newer. See [Linux prerequisites](#linux-prerequisites) for desktop libraries and virtual-machine graphics.
 
+### Desktop updates
+
+Eligible desktop installations check GitHub Releases once after the main window
+loads. A newer release adds **Update available** immediately above the Agent icon.
+Select it to download and verify the update, review any unsaved work and restart
+into the new version. Cancelling the review lets you restart with the staged
+update later in the same session. An offline or failed check is silent.
+
+- Windows updates use an installed x64 NSIS build with the default OpenPE data directory.
+- macOS updates use a user-owned arm64 application whose containing folder allows replacement. Copy OpenPE to Applications or another writable folder before opening it.
+- Linux AppImage updates use an owner-controlled x64 image in a writable directory.
+- Debian updates use the installed OpenPE `amd64` package and a graphical PolicyKit authentication agent with `pkexec`. Approve the system prompt to apply the local package upgrade.
+
 ## Run from source
 
 Install Node.js 24 and Git. On macOS, install Xcode Command Line Tools with
@@ -122,10 +135,13 @@ that seal. This build uses no Apple signing credentials and is not notarized.
 The manual [Release build workflow](../.github/workflows/release-build.yml) builds
 Windows x64 and macOS arm64 on native runners and Linux x64 in a digest-pinned
 Debian 13 container. The requested version must match `package.json`. It runs
-documentation, type and full test checks before packaging, and uploads only the
-matching installers and SHA-256 checksums as workflow artifacts. It does not
-push code, create tags or publish GitHub Releases. Review all platform results
-before approving publication.
+documentation, type and full test checks before packaging, and uploads the
+matching installers, SHA-256 checksums and the Windows update descriptor as
+workflow artifacts. It does not push code, create tags or publish GitHub Releases.
+Review all platform results before approving publication.
+
+Publish the generated `OpenPE-<version>-x64.update.json` beside its exact NSIS
+installer to enable in-app discovery of that Windows release.
 
 The Linux job rebuilds the existing pinned solver archives with the documented
 toolchain, then prepares them locally. File or archive hash differences fail

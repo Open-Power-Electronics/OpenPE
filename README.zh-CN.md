@@ -93,7 +93,7 @@ OpenPE 连接你单独安装的 Agent 运行时。不同 Agent 的权限如下�
 | macOS arm64 | `OpenPE-0.1.1-arm64.dmg` | v0.1.1 Beta，本地临时签名，未经 Apple 公证 |
 | Linux x64 | `OpenPE-0.1.1.AppImage` 或 `openpe_0.1.1_amd64.deb` | v0.1.1 Beta，Debian 13 或配备 glibc 2.41 及以上版本的等效系统 |
 
-请从 [Releases](https://github.com/Open-Power-Electronics/OpenPE/releases) 下载对应平台的安装包。所有安装包均内置 ngspice、Gmsh 和 Elmer。首次启动和系统要求见[安装指南](docs/DEVELOPMENT.md#install-the-app)。
+请从 [Releases](https://github.com/Open-Power-Electronics/OpenPE/releases) 下载对应平台的安装包。所有安装包均内置 ngspice、Gmsh 和 Elmer。首次启动和系统要求见[安装指南](docs/DEVELOPMENT.md#install-the-app)，支持应用内更新的安装方式见[桌面更新](docs/DEVELOPMENT.md#desktop-updates)。
 
 ### 从源码运行
 

@@ -141,6 +141,7 @@ import { agentCapabilitiesForHost, type ReasoningEffort } from '@/lib/chat-strea
 import PartIdentity from './PartIdentity';
 import Logo from './Logo';
 import NavigationButton from './NavigationButton';
+import DesktopUpdateButton from './DesktopUpdateButton';
 import EditorViewSwitch, { type EditorView } from './EditorViewSwitch';
 import RevealButton from './RevealButton';
 import EditorStatusBar from './EditorStatusBar';
@@ -1677,10 +1678,9 @@ export default function Workbench({
         setScreen('workspace');
       },
       snapshot: readCloseSnapshot,
-      suspendForRawKiCad: () => {
+      suspendForWorkspace: (reason) => {
         if (nativeFileBusy.current || directoryEditorRef.current.saving || closingDocument.current)
-          throw new Error('Wait for the project file operation to finish before switching modes.');
-        const reason = 'The workbench is paused in Raw KiCad mode.';
+          throw new Error('Wait for the current project file operation to finish.');
         core.setEditingBlocked(reason);
         capabilityHost.suspend(reason);
         return () => {
@@ -4076,7 +4076,7 @@ export default function Workbench({
   );
   const onSourceChange = useCallback(
     (value: string) => {
-      if (!activeSourceFile || sourceReadOnly) return;
+      if (!activeSourceFile || sourceReadOnly || core.getSnapshot().editingBlocked) return;
       if (diskObservationSelected) directoryObservation.change(activeSourceFile.name, value);
       else core.updateNativeSource(activeSourceFile.name, value);
     },
@@ -4089,6 +4089,7 @@ export default function Workbench({
     ],
   );
   const onSourceApply = useEditorAction(async () => {
+    if (core.getSnapshot().editingBlocked) return;
     if (diskObservationSelected && activeSourceFile) {
       try {
         await directoryObservation.save(activeSourceFile.name);
@@ -4530,6 +4531,7 @@ export default function Workbench({
     () => (
       <>
         <div className="rail-spacer" />
+        {active && screen === 'workspace' && <DesktopUpdateButton />}
         <AgentPicker
           compact
           provider={provider}
@@ -4545,7 +4547,7 @@ export default function Workbench({
         />
       </>
     ),
-    [provider, agents, setProvider, providerBusy, active, openWorkspaceSettings],
+    [provider, agents, setProvider, providerBusy, active, screen, openWorkspaceSettings],
   );
   const requestPropertiesSave = useEditorAction((saveAs: boolean) => {
     // The property commit has already advanced Core beyond this render's doc.
@@ -6001,6 +6003,7 @@ export default function Workbench({
                 onNewSession={onNewProjectSession}
               />
               <div className="rail-spacer" />
+              {active && <DesktopUpdateButton />}
               <AgentPicker
                 compact
                 provider={provider}

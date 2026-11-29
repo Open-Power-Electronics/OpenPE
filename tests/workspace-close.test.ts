@@ -99,6 +99,62 @@ test('recovery failure is reported to the confirmation and can be retried', asyn
   assert.equal(approved, true);
 });
 
+test('a failed update handoff restores every live project removed from recovery', async () => {
+  const documents = [document('A'), document('B')];
+  documents[0].native.sourceDraft = '{retained pending Source';
+  documents[1].native.dirty = false;
+  const review = new WorkspaceCloseReview();
+  review.accept('A', documents[0], 'discard');
+  const writes: string[][] = [];
+  const failures: string[] = [];
+  assert.equal(
+    await review.finish(
+      () => documents,
+      async (ids) => {
+        writes.push([...ids]);
+      },
+      async () => {
+        throw new Error('The installer could not start.');
+      },
+      (error) => {
+        assert.deepEqual(
+          writes,
+          [['B'], ['A', 'B']],
+          'Recovery is restored before resuming editing.',
+        );
+        failures.push(error.message);
+      },
+    ),
+    false,
+  );
+  assert.deepEqual(failures, ['The installer could not start.']);
+  assert.equal(
+    new WorkspaceCloseReview().pending(documents)?.native.sourceDraft,
+    '{retained pending Source',
+  );
+});
+
+test('an invalidated update close review restores recovery before asking again', async () => {
+  const documents = [document('A')];
+  const review = new WorkspaceCloseReview();
+  review.accept('A', documents[0], 'discard');
+  const writes: string[][] = [];
+  assert.equal(
+    await review.finish(
+      () => documents,
+      async (ids) => {
+        writes.push([...ids]);
+        if (!ids.size) documents[0].ordinaryDraftRevision = 1;
+      },
+      async () => assert.fail('The changed project needs a fresh decision before restarting.'),
+      () => assert.fail('A stale decision returns to review before any handoff.'),
+    ),
+    false,
+  );
+  assert.deepEqual(writes, [[], ['A']]);
+  assert.equal(review.pending(documents)?.id, 'A');
+});
+
 test('background edits during recovery require another review before native quit', async () => {
   const documents = [document('A')];
   const review = new WorkspaceCloseReview();

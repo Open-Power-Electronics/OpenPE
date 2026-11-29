@@ -37,8 +37,10 @@ const fileGrants = new FileGrants();
 let win,
   service,
   history,
+  updates,
   dirty = false,
-  closePending = false,
+  closePending = null,
+  installingUpdate = false,
   closeApproved = false;
 const inTest = process.env.OPENPE_TEST === '1';
 // Set the application data root before Electron applies the product display name.
@@ -223,11 +225,13 @@ app.whenReady().then(async () => {
   let nativeRequests = 0;
   let rawPicker = false;
   let rawEpoch = 0;
+  let updateOrigin = 0;
   const workbenchIpc = {
     handle(channel, handler) {
       ipcMain.handle(channel, async (event, ...args) => {
         trusted(event);
         if (rawMode) throw new Error('This action is unavailable in Raw KiCad mode.');
+        if (installingUpdate) throw new Error('OpenPE is preparing to restart.');
         ++nativeRequests;
         try {
           return await handler(event, ...args);
@@ -240,6 +244,22 @@ app.whenReady().then(async () => {
   ipcMain.handle('openpe:connection', (event) => {
     trusted(event);
     return { base: service.base, token: service.token };
+  });
+  ipcMain.handle('openpe:update-status', (event, ...args) => {
+    trusted(event);
+    if (args.length) throw new Error('The update status accepts no arguments.');
+    return updates?.status() ?? null;
+  });
+  ipcMain.handle('openpe:start-update', async (event, ...args) => {
+    trusted(event);
+    if (args.length) throw new Error('Starting the update accepts no arguments.');
+    if (!updates) throw new Error('No OpenPE update is available.');
+    const origin = updateOrigin;
+    await updates.start(() => {
+      if (origin !== updateOrigin) return false;
+      trusted(event);
+      return requestUpdateRestart();
+    });
   });
   ipcMain.handle('openpe:set-raw-kicad-mode', (event, value) => {
     trusted(event);
@@ -494,15 +514,42 @@ app.whenReady().then(async () => {
     trusted(event);
     return history.create(fileId, source, message);
   });
-  ipcMain.handle('openpe:resolve-close', (event, allow) => {
-    trusted(event);
-    // A renderer response can only complete a close already requested by the OS.
-    if (!closePending) return;
-    closePending = false;
-    if (allow === true) {
-      closeApproved = true;
-      win.close();
+  function requestUpdateRestart() {
+    if (win.isDestroyed() || closePending || closeApproved || nativeRequests || rawPicker || rawMode)
+      return false;
+    closePending = 'update';
+    try {
+      win.webContents.send('openpe:close-requested', 'update');
+    } catch (error) {
+      closePending = null;
+      throw error;
     }
+    return true;
+  }
+  ipcMain.handle('openpe:resolve-close', async (event, allow) => {
+    trusted(event);
+    if (typeof allow !== 'boolean') throw new Error('Invalid window close decision.');
+    // A renderer response only completes a close already requested by the host.
+    if (!closePending || installingUpdate) return;
+    if (!allow) {
+      const update = closePending === 'update';
+      closePending = null;
+      if (update) updates?.deferRestart();
+      return;
+    }
+    if (closePending === 'update') {
+      if (nativeRequests || rawPicker)
+        throw new Error('Wait for the native file operation to finish before restarting.');
+      installingUpdate = true;
+      try {
+        await updates.install();
+      } finally {
+        installingUpdate = false;
+      }
+    }
+    closePending = null;
+    closeApproved = true;
+    win.close();
   });
   const nativeSave = createNativeSave({
     parseProject,
@@ -568,13 +615,14 @@ app.whenReady().then(async () => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const url = process.env.OPENPE_DEV_URL || service.base;
   win.webContents.on('will-navigate', (event, target) => {
-    if (new URL(target).origin !== new URL(url).origin) event.preventDefault();
+    if (installingUpdate || new URL(target).origin !== new URL(url).origin)
+      event.preventDefault();
   });
   win.on('close', (event) => {
-    if (dirty && !closeApproved) {
+    if (!closeApproved && (dirty || closePending)) {
       event.preventDefault();
       if (!closePending) {
-        closePending = true;
+        closePending = 'window';
         win.webContents.send('openpe:close-requested');
       }
     }
@@ -583,23 +631,62 @@ app.whenReady().then(async () => {
     // Loading activity can belong to a subframe or same-document navigation.
     // Revoke grants only when the renderer document itself is being replaced.
     if (!details.isMainFrame || details.isSameDocument) return;
+    ++updateOrigin;
     if (rawMode) {
       service.setRawKiCadMode(false);
       rawMode = false;
       ++rawEpoch;
     }
-    closePending = false;
+    if (!installingUpdate) {
+      const update = closePending === 'update';
+      closePending = null;
+      if (update) updates?.deferRestart();
+    }
     pendingFile = null;
     fileGrants.clear();
     projectDirectory.clear();
   });
   await win.loadURL(url);
+  if (app.isPackaged && !inTest && !process.env.OPENPE_DEV_URL && !win.isDestroyed()) {
+    setImmediate(async () => {
+      try {
+        if (win.isDestroyed()) return;
+        // NSIS relaunches through the Windows shell, which may lack a process-local override.
+        if (process.platform === 'win32' && process.env.OPENPE_DATA_DIR) return;
+        const { resolveUpdateInstaller } = require('./desktop-update-install.cjs');
+        const installedVersion = app.getVersion();
+        const installer = await resolveUpdateInstaller({
+          platform: process.platform,
+          arch: process.arch,
+          execPath: process.execPath,
+          installedVersion,
+          appImage: process.env.APPIMAGE,
+          appDir: process.env.APPDIR,
+          relaunch: (options) => app.relaunch(options),
+        });
+        if (!installer || win.isDestroyed()) return;
+        const { createDesktopUpdate } = require('./desktop-update.cjs');
+        updates = createDesktopUpdate({
+          installedVersion,
+          installer,
+          fetcher: (url, options) => net.fetch(url, options),
+          onChange: (update) => {
+            if (!win.isDestroyed()) win.webContents.send('openpe:update-changed', update);
+          },
+        });
+        await updates.check();
+      } catch {
+        // Startup and the workspace remain usable if the update check fails.
+      }
+    }).unref();
+  }
 });
 // One window owns the service, grants and history. The traffic-light close and
 // Command+Q both reach this window's close review; the last window then quits
 // so a windowless process is not left running.
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => {
+  updates?.close();
   history?.close();
   service?.close();
 });
