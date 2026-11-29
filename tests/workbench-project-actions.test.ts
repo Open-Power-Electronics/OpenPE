@@ -139,12 +139,54 @@ test('versions.restore uses the shared restoration port with cancellation and va
       revision: '7',
     });
     assert.equal(received[2], 'design.kicad_sch');
+    assert.equal(received[3], 'human');
+    await host.execute('versions.restore', { id }, { actor: 'agent' });
+    assert.equal(received[3], 'agent');
+    await assert.rejects(
+      host.execute('versions.restore', { id, file: 'models/private.lib' }, { actor: 'agent' }),
+      /model contents and logs/,
+    );
+    assert.equal(received[2], undefined, 'The restricted filename never reaches the restore port.');
     await assert.rejects(host.execute('versions.restore', { id, file: '' }), /input/i);
     await assert.rejects(host.execute('versions.restore', { id: '../unreachable' }), /input/i);
     await assert.rejects(
       host.execute('versions.restore', { id }, { expectedRevision: '6' }),
       /changed/,
     );
+  } finally {
+    dispose();
+    host.dispose();
+  }
+});
+
+test('Source file selection is a session operation for the active editor with Agent file restrictions', async () => {
+  const host = createCapabilityHost();
+  let active = true;
+  const selection: string[] = [];
+  const ports = {
+    revision: () => '0',
+    sourceFile: {
+      available: () => active || 'Open the active Source editor.',
+      select: (name: string) => selection.push(name),
+    },
+  } as unknown as WorkbenchCapabilityPorts;
+  const dispose = registerWorkbenchCapabilities(host, () => ports);
+  try {
+    const id = 'workbench.sourceFile';
+    const definition = host.catalog().find((item) => item.id === id);
+    assert.equal(definition?.mutation, 'session');
+    assert.equal(definition?.review, 'none');
+    for (const name of ['design.kicad_sch', 'notes/design.md']) {
+      assert.deepEqual(await host.execute(id, { name }, { actor: 'agent' }), { name });
+    }
+    await assert.rejects(
+      host.execute(id, { name: 'models/device.lib' }, { actor: 'agent' }),
+      /model contents and logs/,
+    );
+    await assert.rejects(host.execute(id, { name: '' }), /input/i);
+    active = false;
+    await assert.rejects(host.execute(id, { name: 'design.kicad_sch' }), /active Source editor/);
+    assert.deepEqual(selection, ['design.kicad_sch', 'notes/design.md']);
   } finally {
     dispose();
     host.dispose();

@@ -20,11 +20,6 @@ export const agentProviders = [
     name: 'Pi',
     settingsName: 'Pi',
   },
-  {
-    id: 'cursor',
-    name: 'Cursor',
-    settingsName: 'Cursor',
-  },
 ] as const;
 
 type AgentProviderId = (typeof agentProviders)[number]['id'];
@@ -43,13 +38,16 @@ export const reasoningEfforts = [
   'ultra',
 ] as const;
 export type ReasoningEffort = (typeof reasoningEfforts)[number];
-export const defaultReasoningEffort: ReasoningEffort = 'medium';
+
+export function defaultReasoningEffort(provider: string): ReasoningEffort {
+  return provider === 'pi' ? 'high' : 'medium';
+}
+
 export const providerReasoningEfforts: Record<AgentProviderId, readonly ReasoningEffort[]> = {
   codex: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
   deepseek: [],
   pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-  cursor: reasoningEfforts,
 };
 
 export function isReasoningEffort(value: unknown): value is ReasoningEffort {
@@ -85,6 +83,22 @@ export function validAgentModelId(provider: string, value: unknown): value is st
       !/[\u0000-\u001f\u007f-\u009f]/.test(value)
     );
   return validModelId(value);
+}
+
+export function validDeepSeekReasoningEffort(value: unknown): value is string {
+  // ACP uses the empty string for an explicitly selected provider default.
+  return (
+    typeof value === 'string' && value.length <= 128 && !/[\u0000-\u001f\u007f-\u009f]/.test(value)
+  );
+}
+
+export function validDeepSeekReasoningOverride(provider: unknown, model: unknown, value: unknown) {
+  return (
+    value === undefined ||
+    (provider === 'deepseek' &&
+      validAgentModelId(provider, model) &&
+      validDeepSeekReasoningEffort(value))
+  );
 }
 
 export function agentName(value: string): string {

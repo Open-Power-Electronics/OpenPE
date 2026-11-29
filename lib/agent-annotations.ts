@@ -160,16 +160,22 @@ export function validateAnnotationImage(value: unknown): asserts value is Annota
     throw new Error('Annotation screenshots must be bounded PNG images.');
   const base64 = image.dataUrl.slice('data:image/png;base64,'.length);
   if (base64.length % 4) throw new Error('Invalid annotation image encoding.');
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const view = new DataView(bytes.buffer);
-  if (bytes.length < 57 || view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a)
+  const bytes = atob(base64);
+  if (bytes.length < 57 || !bytes.startsWith('\x89PNG\r\n\x1a\n'))
     throw new Error('Invalid annotation PNG.');
+  // PNG metadata is big endian. Read it directly from the decoded byte string
+  // so the walk skips each chunk's contents without copying them to an array.
+  const uint32 = (offset: number) =>
+    bytes.charCodeAt(offset) * 0x1000000 +
+    bytes.charCodeAt(offset + 1) * 0x10000 +
+    bytes.charCodeAt(offset + 2) * 0x100 +
+    bytes.charCodeAt(offset + 3);
   let offset = 8,
     data = false,
     end = false;
   while (offset + 12 <= bytes.length) {
-    const length = view.getUint32(offset);
-    const type = String.fromCharCode(...bytes.slice(offset + 4, offset + 8));
+    const length = uint32(offset);
+    const type = bytes.slice(offset + 4, offset + 8);
     if (
       offset + length + 12 > bytes.length ||
       !['IHDR', 'IDAT', 'IEND', 'sRGB', 'gAMA', 'cHRM', 'pHYs', 'PLTE', 'tRNS', 'sBIT'].includes(
@@ -180,9 +186,7 @@ export function validateAnnotationImage(value: unknown): asserts value is Annota
     if (offset === 8 && (type !== 'IHDR' || length !== 13)) throw new Error('Invalid PNG header.');
     if (
       type === 'IHDR' &&
-      (offset !== 8 ||
-        view.getUint32(offset + 8) !== image.width ||
-        view.getUint32(offset + 12) !== image.height)
+      (offset !== 8 || uint32(offset + 8) !== image.width || uint32(offset + 12) !== image.height)
     )
       throw new Error('Invalid PNG dimensions.');
     if (type === 'IDAT') data = true;

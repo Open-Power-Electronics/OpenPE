@@ -9,7 +9,6 @@ import {
 } from 'react';
 import { ChevronRight, ListOrdered, WrapText } from 'lucide-react';
 import type { Element } from 'hast';
-import CopyButton from './CopyButton';
 import Dialog from './Dialog';
 import { isGoToCodeLineShortcut, revealCodeLine } from './agent-code-navigation';
 
@@ -182,7 +181,6 @@ export default function AgentCodeBlock({
               <ListOrdered size={14} aria-hidden="true" />
             </button>
           )}
-          <CopyButton text={text} label="Copy code" />
         </div>
       </div>
       <pre

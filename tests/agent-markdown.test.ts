@@ -38,14 +38,14 @@ test('agent replies format emphasis, nested lists, tables and literal code', () 
     /aria-hidden="true" data-line="2"><\/span><span class="agent-code-line-source">\* \*\*literal\*\*\n/,
   );
   assert.match(html, /aria-label="spice block"/);
-  assert.match(html, /aria-label="Copy code"/);
+  assert.doesNotMatch(html, /aria-label="Copy (?:code|table as Markdown)"/);
 });
 
-test('code blocks provide separate copy actions while inline code stays inline', () => {
+test('code blocks have separate readers while inline code stays inline', () => {
   const inline = render('Set `R1` to `55.3k`.');
   assert.doesNotMatch(inline, /Copy code|agent-code-block/);
   const html = render('```spice\nR1 out fb 55.3k\n```\n\n    Plain indented code');
-  assert.equal(html.match(/aria-label="Copy code"/g)?.length, 2);
+  assert.equal(html.match(/class="agent-code-block"/g)?.length, 2);
   assert.match(html, /aria-label="Code block"/);
   const literal = render('```text\n<script>alert(1)</script>\n\\(V_{OUT}\\)\n```');
   assert.doesNotMatch(literal, /<script|class="katex"/);

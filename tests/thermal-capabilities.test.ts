@@ -5,6 +5,7 @@ import { createCapabilityHost } from '../api/capabilities';
 import {
   registerThermalCapabilities,
   type ThermalCapabilityAdapter,
+  type ThermalPresentation,
 } from '../plugins/layout-thermal/renderer/thermal-capabilities';
 
 await prepareWorkbenchPlugins();
@@ -14,12 +15,21 @@ function fixture() {
   let enabled = true;
   let visible = true;
   let running = false;
+  let presentation: ThermalPresentation = {
+    surface: 'front',
+    shown: true,
+    outlinesShown: true,
+    probing: false,
+  };
   let received: unknown;
   let finish: (() => void) | null = null;
   const adapter: ThermalCapabilityAdapter = {
     available: () => enabled || 'Enable Layout Thermal first.',
     canRun: () => visible || 'Open Layout Thermal first.',
-    read: () => ({ running, received: received ?? null }),
+    canConfigure: () => visible || 'Open Layout Thermal first.',
+    canPresent: () => visible || 'Open the completed result first.',
+    canExport: () => visible || 'Open the completed result first.',
+    read: () => ({ running, received: received ?? null, presentation }),
     configure: async (input) => {
       received = input;
       return adapter.read();
@@ -38,6 +48,7 @@ function fixture() {
       return { cancelled: true };
     },
     probe: async (input) => input,
+    present: (changes) => (presentation = { ...presentation, ...changes }),
     exportImage: async () => ({ exported: true }),
     importSpice: async (input) => {
       received = input;
@@ -69,6 +80,7 @@ test('thermal capabilities share validated session inputs and bounded probe coor
       'thermal.run',
       'thermal.cancel',
       'thermal.probe',
+      'thermal.presentation',
       'thermal.exportImage',
     ],
   );
@@ -79,6 +91,10 @@ test('thermal capabilities share validated session inputs and bounded probe coor
     config: { ambientC: 40 },
   });
   await host.execute('thermal.probe', { point: { x: 1, y: 2 } });
+  await host.execute('thermal.configure', { heatInput: 'spice' }, { actor: 'human' });
+  assert.deepEqual(((await host.query('thermal.status')) as { received: unknown }).received, {
+    heatInput: 'spice',
+  });
   await host.execute('thermal.importSpice', {});
   assert.deepEqual(((await host.query('thermal.status')) as { received: unknown }).received, {});
   await assert.rejects(
@@ -86,16 +102,39 @@ test('thermal capabilities share validated session inputs and bounded probe coor
     /Invalid input/,
   );
   for (const input of [
+    {},
     { config: {} },
     { config: { meshSizeMm: 0 } },
     { config: { source: 'arbitrary' } },
     { source: 'deck' },
+    { heatInput: 'external' },
   ])
     await assert.rejects(host.execute('thermal.configure', input), /Invalid input/);
   await assert.rejects(
     host.execute('thermal.probe', { point: { x: 1, y: 2, node: 5 } }),
     /Invalid input/,
   );
+});
+
+test('thermal presentation shares one bounded session between GUI and Agent', async () => {
+  const { host, hide } = fixture();
+  assert.deepEqual(
+    await host.execute('thermal.presentation', { surface: 'back', probing: true }, { actor: 'human' }),
+    { surface: 'back', shown: true, outlinesShown: true, probing: true },
+  );
+  assert.deepEqual(
+    await host.execute('thermal.presentation', { outlinesShown: false }, { actor: 'agent' }),
+    { surface: 'back', shown: true, outlinesShown: false, probing: true },
+  );
+  for (const input of [{}, { surface: 'bottom' }, { probing: 'yes' }, { file: 'plot.png' }])
+    await assert.rejects(host.execute('thermal.presentation', input), /Invalid input/);
+  assert.deepEqual(await host.execute('thermal.exportImage', {}, { actor: 'human' }), {
+    exported: true,
+  });
+  hide();
+  assert.equal(host.catalog().find((entry) => entry.id === 'thermal.presentation')?.available, false);
+  await assert.rejects(host.execute('thermal.presentation', { surface: 'front' }), /completed result/);
+  await assert.rejects(host.execute('thermal.exportImage'), /completed result/);
 });
 
 test('thermal host cancellation covers a human run, close suspension and plugin removal', async () => {

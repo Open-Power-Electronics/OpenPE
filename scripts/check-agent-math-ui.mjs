@@ -1,4 +1,4 @@
-// Actual local KaTeX styles/fonts and deferred replies; no Electron, provider or native clipboard.
+// Actual local KaTeX styles/fonts and deferred replies; no Electron or provider.
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -55,62 +55,29 @@ try {
     content:
       'html,body{height:auto;overflow:auto}.chat-panel{width:100%;max-width:640px;padding:16px;margin:auto}',
   });
-  await page.evaluate(() => {
-    window.copies = [];
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: async (text) => {
-          if (window.holdCopy)
-            await new Promise((resolve) => {
-              window.releaseCopy = resolve;
-            });
-          window.copies.push(text);
-        },
-      },
-    });
-  });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const setReply = (text) => page.evaluate((text) => window.setReply(text), text);
   const formula = String.raw`V_{OUT} = D V_{IN}`;
   const second = String.raw`\Delta I_L = \frac{(V_{IN}-V_{OUT})D}{L f_s}`;
   const block = (source) => '$$\n' + source + '\n$$';
   const regions = page.getByRole('region', { name: 'Formula', exact: true });
-  const copies = page.getByRole('button', { name: 'Copy formula as LaTeX', exact: true });
   await setReply('Inline $V_{OUT}$ stays inline.\n\n```latex\n' + formula + '\n```');
   await page.locator('.katex').waitFor();
-  assert.equal(await copies.count(), 0, 'Inline formulas and code get no formula controls.');
+  assert.equal(await regions.count(), 0, 'Inline formulas and code get no formula reader.');
   await setReply(
     '```openpe_session\n{"title":"Reserved title"}\n```\n\n' +
       block(formula) +
       '\n\n' +
       block(second),
   );
-  await copies.nth(1).waitFor();
+  await regions.nth(1).waitFor();
   await page.evaluate(() => document.fonts.ready);
   assert.equal(await regions.first().locator('math').count(), 1, 'MathML remains available.');
   assert.equal(await regions.first().locator('.katex-html[aria-hidden="true"]').count(), 1);
-  await copies.first().focus();
-  await copies.first().dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
-  assert.equal(await page.evaluate(() => window.copies.length), 0);
-  const idleCopyX = (await copies.first().boundingBox()).x;
-  await copies.first().press('Enter');
-  await waitForAsync(page, () => window.copies.length === 1);
-  assert.equal(
-    (await copies.first().boundingBox()).x,
-    idleCopyX,
-    'Formula copy feedback grows away from its fixed action target.',
-  );
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), formula);
-  await copies.nth(1).click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), second);
+  assert.deepEqual(await regions.locator('annotation').allTextContents(), [formula, second]);
+  assert.equal(await page.getByRole('button', { name: /^Copy / }).count(), 0);
   assert.doesNotMatch(await page.locator('article').innerText(), /Reserved title|openpe_session/);
 
-  await page.evaluate(() => {
-    window.holdCopy = true;
-  });
-  await copies.first().click();
-  await waitForAsync(page, () => typeof window.releaseCopy === 'function');
   const updated = formula + String.raw`\quad (0 < D < 1)`;
   await setReply(block(updated));
   await waitForAsync(
@@ -118,15 +85,6 @@ try {
     (source) => document.querySelector('.agent-math-scroll annotation').textContent === source,
     updated,
   );
-  await page.evaluate(() => {
-    window.holdCopy = false;
-    window.releaseCopy();
-  });
-  await page.locator('.agent-math-actions .copy-action[data-state="idle"]').waitFor();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), formula);
-  await copies.first().click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), updated);
-
   const wide =
     'Z = ' +
     Array.from(
@@ -207,14 +165,11 @@ try {
     true,
   );
   assert.equal(await regions.first().evaluate((element) => element.scrollLeft), retained);
-  await copies.first().click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), hidden);
   await setReply(block(String.raw`\frac{1}{`));
   await page.locator('.katex-error').waitFor();
-  assert.equal(await copies.count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    'Agent math passed: literal LaTeX copies, MathML, inline/code isolation, keyboard/IME, streaming/hidden identity and bounded responsive scrolling with bundled fonts.',
+    'Agent math passed: exact MathML source, inline/code isolation, keyboard reading, streaming/hidden identity and bounded responsive scrolling with bundled fonts.',
   );
 } finally {
   await browser.close();

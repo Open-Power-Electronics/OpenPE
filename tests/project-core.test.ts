@@ -11,7 +11,8 @@ import {
 import { updatePCBFromSchematic } from '../lib/pcb-sync';
 import { PCBProjectSync } from '../lib/pcb-project-sync';
 import { child, children, parseSExpr, val } from '../lib/sexpr';
-import { createEmptyPCB } from '../lib/pcb-layout';
+import { createEmptyPCB, pcbSelectionRotationPivot, rotatePCBSelection } from '../lib/pcb-layout';
+import { preparePCBRoute, type PCBRouteLeg } from '../lib/pcb-route-edit';
 import { isOwnedProject } from '../lib/immutable-project';
 import { displayPartValue, partFields } from '../lib/library';
 
@@ -964,13 +965,33 @@ test('Layout route through-via transitions commit all layers in one edit and rej
           { x: 10, y: 0 },
         ],
       },
-    ],
+    ] satisfies PCBRouteLeg[],
   };
+  const canvas = new ProjectCore(project);
+  const canvasBoard = canvas.getSnapshot().project!.pcb!;
+  const previewViaId = uid();
+  const [front, back] = route.legs;
+  const proposed = preparePCBRoute(canvasBoard, route, [
+    { ...front, via: { ...front.via!, id: previewViaId } },
+    back,
+  ]);
+  assert.deepEqual(proposed.viaIds, [previewViaId]);
+  assert.equal(canvas.replaceBoard(proposed.board), true);
   core.execute('layout.route', route);
   assert.equal(core.getSnapshot().undoDepth, 1);
   assert.equal(core.getSnapshot().project!.pcb!.tracks.length, 2);
   assert.equal(core.getSnapshot().project!.pcb!.vias.length, 1);
   assert.equal(core.getSnapshot().project!.pcb!.tracks[1].layer, 'B.Cu');
+  const geometry = (target: ProjectCore) => {
+    const pcb = projectFromNativeFiles(target.getNativeFiles()).pcb!;
+    return {
+      tracks: pcb.tracks.map(({ id, netId, ...track }) => track),
+      vias: pcb.vias.map(({ id, netId, ...via }) => via),
+    };
+  };
+  assert.deepEqual(geometry(canvas), geometry(core));
+  canvas.undo();
+  assert.deepEqual(canvas.getNativeFiles(), new ProjectCore(project).getNativeFiles());
   const basis = core.getSnapshot();
   assert.throws(() => core.execute('layout.route', route), /hole|Via|via/);
   assert.equal(core.getSnapshot(), basis);
@@ -994,6 +1015,58 @@ test('Layout route through-via transitions commit all layers in one edit and rej
     /unfinished layer transition/,
   );
   assert.equal(core.getSnapshot().undoDepth, 0);
+});
+
+test('Layout selection pivot matches canvas rotation and copies reserve native schematic references', () => {
+  const { project, boardId, netId } = layoutFixture();
+  const board = project.pcb!;
+  const original = {
+    id: uid(),
+    symbolId: null,
+    reference: 'R2',
+    value: 'Marker',
+    libraryId: 'Test:Marker',
+    x: 0,
+    y: 0,
+    rotation: 0,
+    side: 'front' as const,
+    pads: [],
+    graphics: [],
+  };
+  project.schematic.parts.push(createPart(project.schematic, 'R', 5.08, 5.08));
+  assert.equal(project.schematic.parts.at(-1)!.ref, 'R1');
+  board.footprints.push(original);
+  const via = { id: uid(), netId, x: 20, y: 0, diameter: 0.8, drill: 0.4 };
+  board.vias.push(via);
+  const selection = [
+    { kind: 'footprint' as const, id: original.id },
+    { kind: 'via' as const, id: via.id },
+  ];
+  const canvas = new ProjectCore(project);
+  const basis = canvas.getSnapshot().project!.pcb!;
+  const candidate = rotatePCBSelection(
+    basis,
+    selection,
+    90,
+    pcbSelectionRotationPivot(basis, selection),
+  );
+  canvas.replaceBoard(candidate);
+  const agent = new ProjectCore(project);
+  agent.execute('layout.rotate', { boardId, selection, pivot: 'selection' });
+  assert.deepEqual(agent.getNativeFiles(), canvas.getNativeFiles());
+  assert.notEqual(agent.getSnapshot().project!.pcb!.vias[0].y, via.y);
+  const result = agent.execute('layout.duplicate', {
+    boardId,
+    selection,
+    delta: { x: 5, y: 5 },
+  }) as { selection: typeof selection };
+  const reopened = projectFromNativeFiles(agent.getNativeFiles()).pcb!;
+  const copy = reopened.footprints.find(({ id }) => id === result.selection[0].id)!;
+  assert.equal(copy.reference, 'R3');
+  assert.equal(copy.symbolId, null);
+  assert.notEqual(copy.id, original.id);
+  agent.undo();
+  assert.deepEqual(agent.getNativeFiles(), canvas.getNativeFiles());
 });
 
 test('Layout selection commands preserve identities, assign fresh copies, clear linked packages and reject stale IDs', () => {

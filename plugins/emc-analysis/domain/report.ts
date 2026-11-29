@@ -1,5 +1,11 @@
 import { compileCapabilitySchema } from '../../../api/capability-schema';
-import { validateEmcReviewResult, type EmcReviewResult } from './review';
+import {
+  EMC_REVIEW_INPUT_SCHEMA,
+  EMC_REVIEW_LIMITS,
+  validateEmcReviewResult,
+  type EmcReviewInput,
+  type EmcReviewResult,
+} from './review';
 
 /** Original manual review prompts. These are not automated checks or standards. */
 export const EMC_MANUAL_CHECKS: readonly {
@@ -76,6 +82,10 @@ export type EmcReport = EmcReportInput & {
   format: 'openpe-emc-review';
   version: 1;
 };
+export type EmcReportExportInput = Pick<EmcReportInput, 'manualReviews' | 'exceptions'> & {
+  review: EmcReviewInput;
+  format: 'html' | 'json';
+};
 
 export const EMC_REPORT_LIMITS = Object.freeze({
   jsonBytes: 2 * 1024 * 1024,
@@ -101,7 +111,7 @@ const inputProperties = {
       required: ['checkId', 'status', 'notes'],
       additionalProperties: false,
       properties: {
-        checkId: identity,
+        checkId: { enum: EMC_MANUAL_CHECKS.map(({ id }) => id) },
         status: { enum: ['unreviewed', 'reviewed', 'needs-work'] },
         notes: { type: 'string', maxLength: EMC_REPORT_LIMITS.noteCharacters },
       },
@@ -109,7 +119,7 @@ const inputProperties = {
   },
   exceptions: {
     type: 'array',
-    maxItems: 500,
+    maxItems: EMC_REVIEW_LIMITS.findings,
     items: {
       type: 'object',
       required: ['findingId', 'reason'],
@@ -124,6 +134,17 @@ const inputProperties = {
         },
       },
     },
+  },
+};
+export const EMC_REPORT_EXPORT_INPUT_SCHEMA = {
+  type: 'object',
+  required: ['review', 'manualReviews', 'exceptions', 'format'],
+  additionalProperties: false,
+  properties: {
+    review: EMC_REVIEW_INPUT_SCHEMA,
+    manualReviews: inputProperties.manualReviews,
+    exceptions: inputProperties.exceptions,
+    format: { enum: ['html', 'json'] },
   },
 };
 const required = Object.keys(inputProperties);

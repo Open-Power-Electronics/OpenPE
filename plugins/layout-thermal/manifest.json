@@ -24,6 +24,7 @@
       "thermal.run",
       "thermal.cancel",
       "thermal.probe",
+      "thermal.presentation",
       "thermal.exportImage"
     ]
   },

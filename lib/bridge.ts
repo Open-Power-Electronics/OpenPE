@@ -41,9 +41,6 @@ declare global {
       setRawKiCadMode(value: boolean): Promise<void>;
       chooseRawKiCadFiles(): Promise<RawKiCadSelection | null>;
       openLibraryHomepage(site: 'jlceda' | 'easyeda'): Promise<void>;
-      cursorCredentialStatus(): Promise<{ configured: boolean; suffix?: string }>;
-      cursorCredentialStore(key: string): Promise<{ configured: boolean; suffix?: string }>;
-      cursorCredentialRemove(): Promise<{ configured: false }>;
       writeWorkspaceRecovery(content: string | null): Promise<void>;
       open(): Promise<
         | { source: string; name: string; native: boolean; openId: number }

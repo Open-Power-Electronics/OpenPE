@@ -6713,9 +6713,10 @@ function oriented(points, positive3 = true) {
   return import_clipper_lib2.default.Clipper.Orientation(path) === positive3 ? path : path.reverse();
 }
 var paths = (polygons) => polygons.flatMap((p) => [oriented(p.outer), ...p.holes.map((h) => oriented(h, false))]);
-function operation(subject, clip, type) {
+function operation(subject, clip, type, strictlySimple = false) {
   if (!subject.length) return [];
   const engine = new import_clipper_lib2.default.Clipper(), tree = new import_clipper_lib2.default.PolyTree();
+  engine.StrictlySimple = strictlySimple;
   engine.AddPaths(paths(subject), import_clipper_lib2.default.PolyType.ptSubject, true);
   engine.AddPaths(paths(clip), import_clipper_lib2.default.PolyType.ptClip, true);
   engine.Execute(type, tree, import_clipper_lib2.default.PolyFillType.pftNonZero, import_clipper_lib2.default.PolyFillType.pftNonZero);
@@ -6725,7 +6726,7 @@ function operation(subject, clip, type) {
   }));
 }
 var subtractPolygons = (a, b) => operation(a, b, import_clipper_lib2.default.ClipType.ctDifference);
-var intersectPolygons = (a, b) => operation(a, b, import_clipper_lib2.default.ClipType.ctIntersection);
+var intersectPolygons = (a, b, strictlySimple = false) => operation(a, b, import_clipper_lib2.default.ClipType.ctIntersection, strictlySimple);
 function circleSideCount(radius) {
   return Math.min(128, Math.max(24, Math.ceil(Math.PI * Math.sqrt(Math.max(radius, 0.01) / 0.01))));
 }
@@ -6941,12 +6942,12 @@ function decodeSavedCopper(contours) {
   const subject = contours.map((p) => ({ outer: p.points, holes: [] }));
   return operation(subject, [], import_clipper_lib2.default.ClipType.ctUnion);
 }
-function readSavedCopper(board, decode) {
+function readSavedCopper(board, decode, netId) {
   const result = /* @__PURE__ */ new Map();
   let vertices = 0;
   for (const z of worldZones(board)) {
     const contours = z.filledPolygons;
-    if (!z.layer.endsWith(".Cu") || z.keepout || z.fillEnabled === false || contours === void 0)
+    if (netId !== void 0 && z.netId !== netId || !z.layer.endsWith(".Cu") || z.keepout || z.fillEnabled === false || contours === void 0)
       continue;
     vertices += contours.reduce((n, p) => n + p.points.length, 0);
     if (vertices > 6e4)
@@ -6955,8 +6956,8 @@ function readSavedCopper(board, decode) {
   }
   return result;
 }
-function filledCopperPolygons(board) {
-  return readSavedCopper(board, decodeSavedCopper);
+function filledCopperPolygons(board, netId) {
+  return readSavedCopper(board, decodeSavedCopper, netId);
 }
 
 // lib/pcb-connectivity.ts

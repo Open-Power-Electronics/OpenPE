@@ -59,15 +59,14 @@ OpenPE bundles OpenCASCADE, ngspice, Gmsh and Elmer. Manual editing and supporte
 
 ## Agents
 
-OpenPE connects to Agent runtimes you install separately. Access depends on the Agent:
+OpenPE connects to Agent runtimes you install separately. Supported runtimes share the same scoped workbench access.
 
 | Agent | Access |
 | --- | --- |
 | Codex | Scoped tools on the open schematic, PCB layout, Model CAD and supported simulation |
 | Claude Code | Scoped tools on the open schematic, PCB layout, Model CAD and supported simulation |
-| Cursor | Scoped tools on the open schematic, PCB layout, Model CAD and supported simulation |
-| DeepSeek Harness | Project context and proposals |
-| Pi | Project context and proposals |
+| DeepSeek Harness | Scoped tools on the open schematic, PCB layout, Model CAD and supported simulation |
+| Pi | Scoped tools on the open schematic, PCB layout, Model CAD and supported simulation |
 
 [Raw KiCad mode](DESIGN.md#settings-and-appearance) pauses the workbench and sends selected native files from a chat-only view. Projects stay on disk as native KiCad files. The provider you choose receives the prompts and context you send. See [Agent tools](docs/API.md#agent-tools).
 
@@ -77,7 +76,7 @@ OpenPE connects to Agent runtimes you install separately. Access depends on the 
 | --- | --- | --- |
 | [SPICE Simulation](docs/SIMULATION.md) | Runs supported transients and shows waveforms | Bundled ngspice 47; not production validation |
 | [Layout Thermal](docs/THERMAL.md) | Estimates steady PCB temperature with Gmsh and Elmer | Board temperature, not junction temperature; no airflow model |
-| [Layout Parasitics](docs/LAYOUT.md) | Measures two-terminal DC resistance and partial inductance | Same-net pads or vias; no return path |
+| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | Inspects copper networks, measures between terminals and produces SPICE subcircuits or an editable R/L schematic | Ideal pads and branch self partial inductance |
 | [EMC Analysis](docs/EMC.md) | Reviews PCB geometry for EMC risks and records reports | A design review, not an emission or compliance verdict |
 | PE Layout Skill | Gives Agents power-electronics PCB design guidance | Guidance only; not an autorouter |
 

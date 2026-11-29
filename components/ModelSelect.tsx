@@ -1,37 +1,52 @@
 'use client';
-import { useEffect, useSyncExternalStore, type RefObject } from 'react';
-import { api } from '@/lib/bridge';
-import Select from './Select';
-import { AlertCircle } from 'lucide-react';
-import type { ReasoningEffort } from '@/lib/chat-stream';
-import { isProviderReasoningEffort, validAgentModelId } from '@/lib/agent-providers';
 import {
-  readCursorUnavailableModels,
-  type CursorUnavailableModel,
-} from '@/lib/cursor-catalog';
-
-const parameterIdPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-const parameterValuePattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { api } from '@/lib/bridge';
+import Select, { type SelectOption } from './Select';
+import { AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
+import { scrollMovesAnchor } from '@/lib/popup-scroll';
+import type { ReasoningEffort } from '@/lib/chat-stream';
+import {
+  isProviderReasoningEffort,
+  validAgentModelId,
+  validDeepSeekReasoningEffort,
+} from '@/lib/agent-providers';
 const hiddenCodexModelIds = new Set(['gpt-reserve', 'codex-auto-review']);
+const settingsLabel = 'Model and reasoning effort';
+const modelFields = new Set([
+  'id',
+  'label',
+  'description',
+  'textInput',
+  'efforts',
+  'deepseekReasoning',
+]);
 
-export type AgentModelParameter = {
-  id: string;
-  label: string;
-  values: { value: string; label: string }[];
-  default: string;
+type DeepSeekReasoning = {
+  options: { value: string; label: string; description?: string }[];
+  currentValue: string;
 };
+
 type ModelOption = {
   id: string;
   label: string;
   description?: string;
   textInput?: false;
   efforts?: ReasoningEffort[];
-  effortParameter?: string;
-  parameters?: AgentModelParameter[];
+  deepseekReasoning?: DeepSeekReasoning | null;
 };
 type ModelCatalog = {
   models: ModelOption[];
-  unavailable: CursorUnavailableModel[];
   defaultModel?: string | null;
 };
 type CatalogRequest = {
@@ -39,8 +54,14 @@ type CatalogRequest = {
   catalog?: ModelCatalog;
   error?: string;
 };
+type DeepSeekReasoningRequest = {
+  control: AbortController;
+  reasoning?: DeepSeekReasoning | null;
+  error?: string;
+};
 
 const catalogRequests = new Map<string, CatalogRequest>();
+const deepseekReasoningRequests = new Map<string, DeepSeekReasoningRequest>();
 const catalogListeners = new Set<() => void>();
 
 function subscribeToCatalogs(listener: () => void) {
@@ -54,13 +75,39 @@ function notifyCatalogListeners() {
   for (const listener of catalogListeners) listener();
 }
 
-function validParameterText(value: unknown) {
-  return typeof value === 'string' && value.length > 0 && value.length <= 100 && !/[\u0000-\u001F\u007F]/.test(value);
+function validDeepSeekReasoning(reasoning: DeepSeekReasoning | null) {
+  if (reasoning === null) return true;
+  if (
+    typeof reasoning !== 'object' ||
+    Object.keys(reasoning).length !== 2 ||
+    !validDeepSeekReasoningEffort(reasoning.currentValue) ||
+    !Array.isArray(reasoning.options) ||
+    !reasoning.options.length ||
+    reasoning.options.length > 64 ||
+    reasoning.options.some(
+      (option) =>
+        !option ||
+        !validDeepSeekReasoningEffort(option.value) ||
+        typeof option.label !== 'string' ||
+        !option.label.trim() ||
+        option.label.length > 100 ||
+        (option.description !== undefined &&
+          (typeof option.description !== 'string' || option.description.length > 300)) ||
+        Object.keys(option).some((key) => !['value', 'label', 'description'].includes(key)),
+    )
+  )
+    return false;
+  const values = new Set(reasoning.options.map((option) => option.value));
+  return values.size === reasoning.options.length && values.has(reasoning.currentValue);
 }
 
 function validModelOption(provider: string, item: ModelOption) {
-  if (!item || !validAgentModelId(provider, item.id) || typeof item.label !== 'string') return false;
-  if (item.textInput !== undefined && (!['codex', 'pi'].includes(provider) || item.textInput !== false))
+  if (!item || !validAgentModelId(provider, item.id) || typeof item.label !== 'string')
+    return false;
+  if (
+    item.textInput !== undefined &&
+    (!['codex', 'pi'].includes(provider) || item.textInput !== false)
+  )
     return false;
   if (
     item.efforts !== undefined &&
@@ -68,43 +115,12 @@ function validModelOption(provider: string, item: ModelOption) {
       item.efforts.some((effort) => !isProviderReasoningEffort(provider, effort)))
   )
     return false;
-  if (provider === 'cursor' && !Array.isArray(item.parameters)) return false;
-  if (item.parameters === undefined) return item.effortParameter === undefined;
-  if (!Array.isArray(item.parameters) || item.parameters.length > 16 || !Array.isArray(item.efforts))
+  if (
+    item.deepseekReasoning !== undefined &&
+    (provider !== 'deepseek' || !validDeepSeekReasoning(item.deepseekReasoning))
+  )
     return false;
-  const ids = new Set<string>();
-  for (const parameter of item.parameters) {
-    if (
-      !parameter ||
-      !parameterIdPattern.test(parameter.id) ||
-      ids.has(parameter.id) ||
-      !validParameterText(parameter.label) ||
-      !Array.isArray(parameter.values) ||
-      parameter.values.length < 1 ||
-      parameter.values.length > 32
-    )
-      return false;
-    ids.add(parameter.id);
-    const values = new Set<string>();
-    for (const entry of parameter.values) {
-      if (
-        !entry ||
-        !parameterValuePattern.test(entry.value) ||
-        values.has(entry.value) ||
-        !validParameterText(entry.label)
-      )
-        return false;
-      values.add(entry.value);
-    }
-    if (!values.has(parameter.default)) return false;
-  }
-  if (item.efforts.length === 0) return item.effortParameter === undefined;
-  const effort = item.parameters.find((parameter) => parameter.id === item.effortParameter);
-  return (
-    effort !== undefined &&
-    effort.values.every((entry) => isProviderReasoningEffort(provider, entry.value)) &&
-    effort.values.map((entry) => entry.value).join('\u0000') === item.efforts.join('\u0000')
-  );
+  return Object.keys(item).every((key) => modelFields.has(key));
 }
 
 export function loadAgentModelCatalog(provider: string) {
@@ -126,8 +142,7 @@ export function loadAgentModelCatalog(provider: string) {
     .then((result) => {
       if (
         !Array.isArray(result.models) ||
-        result.models.some((item: ModelOption) => !validModelOption(provider, item)) ||
-        (provider === 'cursor' && result.models.length === 0)
+        result.models.some((item: ModelOption) => !validModelOption(provider, item))
       )
         throw new Error('The agent returned an invalid model catalog.');
       settle({
@@ -136,7 +151,6 @@ export function loadAgentModelCatalog(provider: string) {
             provider === 'codex'
               ? result.models.filter((model: ModelOption) => !hiddenCodexModelIds.has(model.id))
               : result.models,
-          unavailable: provider === 'cursor' ? readCursorUnavailableModels(result.unavailable) : [],
           defaultModel: result.defaultModel,
         },
       });
@@ -144,9 +158,35 @@ export function loadAgentModelCatalog(provider: string) {
     .catch((error) => settle({ error: error.message || 'Model discovery failed.' }));
 }
 
+function loadDeepSeekReasoning(model: string) {
+  if (deepseekReasoningRequests.has(model)) return;
+  const control = new AbortController();
+  deepseekReasoningRequests.set(model, { control });
+  notifyCatalogListeners();
+  const query = new URLSearchParams({ provider: 'deepseek', model });
+  function settle(result: Omit<DeepSeekReasoningRequest, 'control'>) {
+    if (control.signal.aborted) return;
+    deepseekReasoningRequests.set(model, { control, ...result });
+    notifyCatalogListeners();
+  }
+  void api(`models?${query}`, { signal: control.signal, cache: 'no-store' })
+    .then((response) => response.json())
+    .then((catalog) => {
+      const item = Array.isArray(catalog.models)
+        ? catalog.models.find((entry: ModelOption) => entry?.id === model)
+        : undefined;
+      if (!validModelOption('deepseek', item) || item.deepseekReasoning === undefined)
+        throw new Error('The Agent returned invalid reasoning options.');
+      settle({ reasoning: item.deepseekReasoning });
+    })
+    .catch((error) => settle({ error: error.message || 'Reasoning discovery failed.' }));
+}
+
 export function resetAgentModelCatalogs() {
   for (const request of catalogRequests.values()) request.control.abort();
+  for (const request of deepseekReasoningRequests.values()) request.control.abort();
   catalogRequests.clear();
+  deepseekReasoningRequests.clear();
   notifyCatalogListeners();
 }
 
@@ -171,63 +211,90 @@ export function useAgentModelCatalog({
   }, [provider, available, current]);
   const loading = available && !current?.catalog && !current?.error;
   const models = current?.catalog?.models ?? [];
-  const unavailable = current?.catalog?.unavailable ?? [];
   const currentModel = value || current?.catalog?.defaultModel || observedModel;
+  const selected = models.find((model) => model.id === currentModel);
+  const deepseekModel =
+    provider === 'deepseek' && selected?.deepseekReasoning === undefined ? selected?.id : undefined;
+  const reasoningRequest = useSyncExternalStore(
+    subscribeToCatalogs,
+    () => (available && deepseekModel ? deepseekReasoningRequests.get(deepseekModel) : undefined),
+    () => undefined,
+  );
+  useEffect(() => {
+    if (available && deepseekModel && !reasoningRequest) loadDeepSeekReasoning(deepseekModel);
+  }, [available, deepseekModel, reasoningRequest]);
   return {
     models,
-    unavailable,
     currentModel,
-    selected: models.find((model) => model.id === currentModel),
+    selected:
+      selected && reasoningRequest?.reasoning !== undefined
+        ? { ...selected, deepseekReasoning: reasoningRequest.reasoning }
+        : selected,
+    deepseekReasoningLoading: Boolean(
+      available &&
+      deepseekModel &&
+      reasoningRequest?.reasoning === undefined &&
+      !reasoningRequest?.error,
+    ),
+    deepseekReasoningError: reasoningRequest?.error,
+    retryDeepSeekReasoning() {
+      if (
+        !available ||
+        !deepseekModel ||
+        !reasoningRequest?.error ||
+        deepseekReasoningRequests.get(deepseekModel) !== reasoningRequest
+      )
+        return;
+      deepseekReasoningRequests.delete(deepseekModel);
+      loadDeepSeekReasoning(deepseekModel);
+    },
     loading,
     error: current?.error,
   };
 }
 
-function unavailableOptions(models: ModelOption[], unavailable: CursorUnavailableModel[]) {
-  const used = new Set(models.map((model) => model.id));
-  return unavailable.map((model, index) => {
-    let value = model.id;
-    if (used.has(value)) {
-      let suffix = 2;
-      while (used.has(`${model.id}#${suffix}`)) suffix += 1;
-      value = `${model.id}#${suffix}`;
-    }
-    used.add(value);
-    return {
-      value,
-      label: model.id,
-      description: model.reason,
-      disabled: true,
-      muted: true,
-      separatorBefore: index === 0,
-    };
-  });
-}
-
 export default function ModelSelect({
   models,
-  unavailable,
   currentModel,
   loading,
   placeholder,
   error,
   showErrorIcon,
   composing,
-  onChange,
+  active,
+  onModelChange,
+  effortOptions,
+  effortValue,
+  onEffortChange,
   disabled,
 }: {
   models: ModelOption[];
-  unavailable: CursorUnavailableModel[];
   currentModel: string;
   loading: boolean;
   placeholder: string;
   error?: string;
   showErrorIcon: boolean;
   composing: RefObject<boolean>;
-  onChange: (value: string) => void;
+  active: boolean;
+  onModelChange: (value: string) => void;
+  effortOptions: { value: string; label: string }[];
+  effortValue: string;
+  onEffortChange?: (value: string) => void;
   disabled: boolean;
 }) {
-  const selected = models.some((model) => model.id === currentModel);
+  const id = useId();
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDialogElement>(null);
+  const slider = useRef<HTMLInputElement>(null);
+  const restoreFocus = useRef(false);
+  const [open, setOpen] = useState(false);
+  const modelLabel = models.find(({ id }) => id === currentModel)?.label ?? placeholder;
+  const effortIndex = effortOptions.findIndex(({ value }) => value === effortValue);
+  const effortLabel = effortOptions[effortIndex]?.label;
+  const hasEffort = effortIndex >= 0;
+  const enabled = hasEffort && active && !disabled;
+  const expanded = enabled && open;
   const popupStatus = loading
     ? 'Loading models…'
     : error
@@ -235,38 +302,257 @@ export default function ModelSelect({
       : !models.length
         ? 'No models available.'
         : undefined;
+  const modelOptions: SelectOption[] = models.map((model) => ({
+    value: model.id,
+    label: model.label,
+    ...(model.textInput === false && {
+      disabled: true,
+      description: 'This model does not accept text input.',
+    }),
+  }));
+  function closeAndFocus() {
+    restoreFocus.current = true;
+    setOpen(false);
+  }
+
+  function guardComposition(event: KeyboardEvent<HTMLElement>) {
+    if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+      event.preventDefault();
+      event.stopPropagation();
+      return true;
+    }
+    return false;
+  }
+
+  function chooseModel(value: string) {
+    if (!composing.current) onModelChange(value);
+  }
+
+  useLayoutEffect(() => {
+    if (!enabled) setOpen(false);
+    if (!expanded && restoreFocus.current) {
+      restoreFocus.current = false;
+      if (active)
+        container.current
+          ?.querySelector<HTMLButtonElement>('.agent-settings-trigger')
+          ?.focus({ preventScroll: true });
+    }
+  }, [active, enabled, expanded]);
+
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    const panel = popup.current;
+    if (!expanded || !button || !panel) return;
+    const place = () => {
+      const anchor = button.getBoundingClientRect();
+      const above = Math.max(0, anchor.top - 16);
+      const below = Math.max(0, innerHeight - anchor.bottom - 16);
+      const height = panel.scrollHeight + panel.offsetHeight - panel.clientHeight;
+      const placeBelow = above < height && below > above;
+      panel.style.maxHeight = `${placeBelow ? below : above}px`;
+      const left = Math.max(
+        8,
+        Math.min(anchor.right - panel.offsetWidth, innerWidth - panel.offsetWidth - 8),
+      );
+      const top = placeBelow ? anchor.bottom + 8 : Math.max(8, anchor.top - panel.offsetHeight - 8);
+      panel.style.left = `${left}px`;
+      panel.style.top = `${top}px`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(button);
+    observer.observe(panel);
+    const focus = slider.current?.disabled ? panel.querySelector('button') : slider.current;
+    focus?.focus({ preventScroll: true });
+    return () => observer.disconnect();
+  }, [expanded]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const dismiss = () => setOpen(false);
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!trigger.current?.contains(target) && !popup.current?.contains(target)) dismiss();
+    };
+    const scroll = (event: Event) => {
+      if (scrollMovesAnchor(event, trigger.current)) dismiss();
+    };
+    document.addEventListener('pointerdown', outside, true);
+    window.addEventListener('scroll', scroll, true);
+    window.addEventListener('resize', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('scroll', scroll, true);
+      window.removeEventListener('resize', dismiss);
+    };
+  }, [expanded]);
+
+  const modelText = (
+    <span className="select-value agent-settings-model" title={modelLabel}>
+      {modelLabel}
+    </span>
+  );
   return (
     <div
-      className="composer-model-picker"
+      ref={container}
+      className="composer-settings"
       onPointerDownCapture={(event) => {
         if (composing.current) event.preventDefault();
       }}
     >
-      <Select
-        label="Choose model"
-        popupStatus={popupStatus}
-        popupClassName="model-menu composer-choice-menu"
-        popupMatchWidth="content"
-        popupMaxOptions={5}
-        value={selected ? currentModel : ''}
-        placeholder={placeholder}
-        disabled={disabled}
-        compact
-        showChevron={false}
-        options={[
-          ...models.map((model) => ({
-            value: model.id,
-            label: model.label,
-            ...(model.textInput === false && {
-              disabled: true,
-              description: 'This model does not accept text input.',
-            }),
-          })),
-          ...unavailableOptions(models, unavailable),
-        ]}
-        onBeforeOpen={() => !composing.current}
-        onChange={onChange}
-      />
+      {hasEffort ? (
+        <button
+          ref={trigger}
+          className="select-trigger select-compact agent-settings-trigger"
+          type="button"
+          aria-label={settingsLabel}
+          aria-description={`${modelLabel}, ${effortLabel}`}
+          aria-haspopup="dialog"
+          aria-expanded={expanded}
+          aria-controls={expanded ? id : undefined}
+          disabled={!enabled}
+          onClick={() => {
+            if (!composing.current) setOpen((value) => !value);
+          }}
+          onKeyDown={(event) => {
+            if (guardComposition(event)) return;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              setOpen(true);
+            } else if (expanded && event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              closeAndFocus();
+            }
+          }}
+          onKeyUp={guardComposition}
+        >
+          {modelText}
+          <span className="agent-settings-effort" title={effortLabel}>
+            {effortLabel}
+          </span>
+          <ChevronDown aria-hidden="true" />
+        </button>
+      ) : (
+        <Select
+          label={settingsLabel}
+          popupStatus={popupStatus}
+          popupClassName="agent-settings-menu composer-choice-menu"
+          popupMatchWidth="content"
+          popupPlacement="top-end"
+          popupMaxOptions={5}
+          triggerClassName="agent-settings-trigger"
+          value={currentModel}
+          selectedLabel={modelLabel}
+          displayValue={modelText}
+          active={active}
+          disabled={disabled}
+          compact
+          options={modelOptions}
+          onBeforeOpen={() => !composing.current}
+          onChange={chooseModel}
+        />
+      )}
+      {expanded &&
+        createPortal(
+          <dialog
+            open
+            id={id}
+            ref={popup}
+            className="agent-settings-popover"
+            aria-label={settingsLabel}
+            onBlur={(event) => {
+              if (
+                !popup.current?.contains(event.relatedTarget) &&
+                event.relatedTarget !== trigger.current
+              )
+                setOpen(false);
+            }}
+            onKeyDownCapture={(event) => {
+              if (guardComposition(event) || event.key !== 'Tab') return;
+              const fromSlider = event.target === slider.current;
+              if (slider.current?.disabled || fromSlider !== event.shiftKey) {
+                trigger.current?.focus({ preventScroll: true });
+                setOpen(false);
+              } else {
+                event.preventDefault();
+                (fromSlider ? popup.current?.querySelector('button') : slider.current)?.focus();
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeAndFocus();
+              }
+            }}
+            onKeyUpCapture={guardComposition}
+          >
+            <span className="agent-effort-label" title={effortLabel}>
+              {effortLabel}
+            </span>
+            <Select
+              label="Choose model"
+              value={currentModel}
+              selectedLabel={modelLabel}
+              compact
+              showChevron={false}
+              suffix={<ChevronRight size={14} aria-hidden="true" />}
+              triggerClassName="agent-settings-model-row"
+              popupClassName="agent-settings-menu composer-choice-menu"
+              popupMatchWidth="content"
+              popupPlacement="right"
+              popupMaxOptions={5}
+              options={modelOptions}
+              onChange={(value) => {
+                if (composing.current) return;
+                chooseModel(value);
+                closeAndFocus();
+              }}
+              onClosedEscape={closeAndFocus}
+            />
+            <div
+              className="agent-effort-ruler"
+              data-single={effortOptions.length === 1 || undefined}
+            >
+              <div className="agent-effort-track">
+                <input
+                  ref={slider}
+                  type="range"
+                  aria-label="Reasoning effort"
+                  aria-valuetext={effortLabel}
+                  min={0}
+                  max={effortOptions.length - 1}
+                  step={1}
+                  value={effortIndex}
+                  disabled={!onEffortChange || effortOptions.length === 1}
+                  style={
+                    {
+                      '--effort-progress': `${(100 * effortIndex) / Math.max(1, effortOptions.length - 1)}%`,
+                    } as CSSProperties
+                  }
+                  onChange={(event) => {
+                    if (composing.current) return;
+                    const effort = effortOptions[event.currentTarget.valueAsNumber];
+                    if (effort) onEffortChange?.(effort.value);
+                  }}
+                />
+                <span className="agent-effort-ticks" aria-hidden="true">
+                  {effortOptions.map(({ value, label }, index) => (
+                    <span
+                      key={value}
+                      className="agent-effort-tick"
+                      title={label}
+                      data-reached={index < effortIndex || undefined}
+                      data-current={index === effortIndex || undefined}
+                    />
+                  ))}
+                </span>
+              </div>
+            </div>
+          </dialog>,
+          trigger.current?.closest('dialog') ?? document.body,
+        )}
       {showErrorIcon && error && (
         <span
           className="model-list-error"

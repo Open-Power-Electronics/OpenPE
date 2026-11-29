@@ -46,22 +46,6 @@ try {
     content:
       'html,body{height:auto;overflow:auto}.chat-panel{width:100%;max-width:640px;padding:16px;margin:auto}',
   });
-  await page.evaluate(() => {
-    window.copies = [];
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: async (text) => {
-          if (window.holdCopy)
-            await new Promise((resolve) => {
-              window.releaseCopy = resolve;
-            });
-          if (window.failCopy) throw Error('Controlled clipboard failure');
-          window.copies.push(text);
-        },
-      },
-    });
-  });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const work = page.locator('.agent-process');
   const workSummary = work.locator(':scope > summary');
@@ -157,32 +141,11 @@ try {
   await args.evaluate((element) => {
     element.scrollTop = 70;
   });
-  const argumentGroup = row.getByRole('group', {
-    name: 'project.inspect.11 arguments details',
-    exact: true,
-  });
-  const copyArguments = argumentGroup.getByRole('button', {
-    name: 'Copy arguments preview',
-    exact: true,
-  });
-  await copyArguments.evaluate((element) => element.focus({ preventScroll: true }));
-  await copyArguments.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
-  assert.deepEqual(await page.evaluate(() => window.copies), []);
-  await copyArguments.press('Enter');
-  await argumentGroup.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), await args.textContent());
-  const resultGroup = row.getByRole('group', {
-    name: 'project.inspect.11 result details',
-    exact: true,
-  });
-  const copyResult = resultGroup.getByRole('button', { name: 'Copy result preview', exact: true });
-  const capturedResult = await resultGroup.locator('pre').textContent();
-  await page.evaluate(() => {
-    window.holdCopy = true;
-  });
-  await copyResult.evaluate((element) => element.focus({ preventScroll: true }));
-  await copyResult.press('Enter');
-  await resultGroup.getByText('Copying…', { exact: true }).waitFor();
+  assert.equal(await args.textContent(), 'Captured argument line\n'.repeat(40));
+  assert.equal(await row.getByRole('button', { name: /^Copy / }).count(), 0);
+  const result = row.getByLabel('project.inspect.11 result', { exact: true });
+  assert.equal(await result.textContent(), 'Result 0\nRead-only observation\n');
+  await result.evaluate((element) => element.focus({ preventScroll: true }));
   await list.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
     element.dispatchEvent(new Event('scroll'));
@@ -201,27 +164,8 @@ try {
     'A growing result preserves the history reading position even when it was at the bottom.',
   );
   assert.equal(await args.evaluate((element) => element.scrollTop), 70);
-  await page.evaluate(() => {
-    window.holdCopy = false;
-    window.releaseCopy();
-  });
-  await resultGroup.locator('.copy-action[data-state="idle"]').waitFor();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), capturedResult);
-  await page.evaluate(() => {
-    window.failCopy = true;
-  });
-  await copyResult.press('Enter');
-  await resultGroup.getByText('Could not copy. Try again.', { exact: true }).waitFor();
-  assert.equal(await copyResult.evaluate((element) => element === document.activeElement), true);
-  await page.evaluate(() => {
-    window.failCopy = false;
-  });
-  await copyResult.press('Enter');
-  await resultGroup.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(
-    await page.evaluate(() => window.copies.at(-1)),
-    await resultGroup.locator('pre').textContent(),
-  );
+  assert.equal(await result.textContent(), 'Result 0\n' + 'Read-only observation\n'.repeat(40));
+  assert.equal(await result.evaluate((element) => element === document.activeElement), true);
   await list.evaluate((element) => {
     element.scrollTop = 65;
     element.dispatchEvent(new Event('scroll'));
@@ -384,35 +328,24 @@ try {
     name: 'project.inspect.11 arguments details',
     exact: true,
   });
-  const liveCopy = liveArguments.getByRole('button', {
-    name: 'Copy arguments preview',
-    exact: true,
-  });
   await page.evaluate(() => {
     document.documentElement.style.setProperty('--font-step', '4px');
-    window.failCopy = true;
   });
-  const liveCopyX = (await liveCopy.boundingBox()).x;
-  await liveCopy.click();
-  await liveArguments.getByText('Could not copy. Try again.', { exact: true }).waitFor();
-  assert.equal((await liveCopy.boundingBox()).x, liveCopyX);
+  const liveReader = liveArguments.locator('pre');
   assert.equal(
-    await liveArguments
-      .locator('.tool-preview-title > span')
-      .first()
-      .evaluate((element) => {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        return range.getClientRects().length;
-      }),
+    await liveArguments.getByText('Arguments', { exact: true }).evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getClientRects().length;
+    }),
     1,
-    'Retry feedback cannot squeeze the Arguments heading into broken fragments.',
+    'The Arguments heading fits on one line at the narrow large font size.',
   );
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
     }, theme);
-    await liveCopy.evaluate((element) => {
+    await liveReader.evaluate((element) => {
       const viewport = element.closest('.agent-tool-history-body');
       viewport.scrollTop +=
         element.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 4;
@@ -422,10 +355,9 @@ try {
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
       true,
     );
-    await history.screenshot({ path: `test-results/agent-history/copy-${theme}-328.png` });
+    await history.screenshot({ path: `test-results/agent-history/arguments-${theme}-328.png` });
   }
   await page.evaluate(() => {
-    window.failCopy = false;
     document.documentElement.style.removeProperty('--font-step');
     window.setRunning(false);
   });
@@ -443,16 +375,20 @@ try {
     exact: true,
   });
   await deliveryDiagnostic.waitFor();
-  const deliveryText = await deliveryDiagnostic.textContent();
   assert.equal(await deliveryDiagnostic.locator('script').count(), 0);
-  await page.getByRole('button', { name: 'Copy result delivery error', exact: true }).click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), deliveryText);
+  assert.equal(
+    await deliveryDiagnostic.textContent(),
+    'Result delivery failed: disconnected.\n' +
+      'Retained Ω and <script>literal</script>.\n'.repeat(40),
+  );
+  assert.equal(await page.getByRole('button', { name: /^Copy / }).count(), 0);
+  await deliveryDiagnostic.press('End');
   assert.equal(
     await deliveryDiagnostic.evaluate((element) =>
       element.closest('.agent-tool-call').getAttribute('data-tool-status'),
     ),
     'completed',
-    'Copying a delivery diagnostic cannot change the completed host execution outcome.',
+    'Reading the delivery diagnostic keeps the completed host execution outcome.',
   );
   assert.deepEqual(errors, []);
   console.log(

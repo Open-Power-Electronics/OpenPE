@@ -11,16 +11,16 @@ import {
 } from 'react';
 import { ArrowUp, Maximize2, Minimize2, Square, ShieldCheck, ShieldAlert } from 'lucide-react';
 import type { ReasoningEffort } from '@/lib/chat-stream';
+import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { smartPunctuationEdit } from '@/lib/appearance';
 import Select from './Select';
-import ModelSelect, { useAgentModelCatalog, type AgentModelParameter } from './ModelSelect';
+import ModelSelect, { useAgentModelCatalog } from './ModelSelect';
 import useRetiringConversationControl from './useRetiringConversationControl';
 import {
   agentName,
   defaultReasoningEffort,
   isProviderReasoningEffort,
 } from '@/lib/agent-providers';
-import { isCursorBooleanParameter } from '@/lib/cursor-catalog';
 
 const effortLabels: Record<ReasoningEffort, string> = {
   none: 'None',
@@ -36,11 +36,13 @@ const effortLabels: Record<ReasoningEffort, string> = {
 export type AgentComposerProps = {
   provider: string;
   available: boolean;
+  active?: boolean;
   agentAvailabilityKnown?: boolean;
   requiresAgent?: boolean;
-  agentSupportsEffort?: boolean;
   effort: ReasoningEffort;
   setEffort: (value: ReasoningEffort) => void;
+  deepseekReasoning?: DeepSeekReasoningPreference;
+  setDeepSeekReasoning?: (value: DeepSeekReasoningPreference) => void;
   approvalMode?: 'review' | 'auto';
   setApprovalMode?: (value: 'review' | 'auto') => void;
   model: string;
@@ -49,8 +51,8 @@ export type AgentComposerProps = {
   setInput: (value: string) => void;
   onSubmit: (
     effort: ReasoningEffort | undefined,
-    parameters?: { id: string; value: string }[],
     model?: string,
+    deepseekReasoningEffort?: string,
   ) => void;
   onStop?: () => void;
   onAgentSettings?: () => void;
@@ -76,11 +78,13 @@ export type AgentComposerProps = {
 export default function AgentComposer({
   provider,
   available,
+  active = true,
   agentAvailabilityKnown = true,
   requiresAgent = true,
-  agentSupportsEffort,
   effort,
   setEffort,
+  deepseekReasoning,
+  setDeepSeekReasoning,
   approvalMode,
   setApprovalMode,
   model,
@@ -147,47 +151,35 @@ export default function AgentComposer({
   const catalog = useAgentModelCatalog({ provider, available, value: model, observedModel });
   const selected = catalog.selected;
   const modelEfforts = selected?.efforts ?? null;
-  const effortOptions = (modelEfforts ?? []).map((value) => ({
-    value,
-    label: effortLabels[value],
-  }));
-  const cursorParameters = provider === 'cursor' && selected ? selected.parameters : undefined;
-  const supportsEffort =
-    modelEfforts === null
-      ? !selected && (provider === 'codex' || agentSupportsEffort)
-      : modelEfforts.length > 0;
-  const showEffort = supportsEffort && effortOptions.length > 0;
-  const [parameterChoices, setParameterChoices] = useState<Record<string, Record<string, string>>>(
-    {},
-  );
-  function chosenParameter(parameter: AgentModelParameter) {
-    if (!selected) return undefined;
-    const chosen = parameterChoices[selected.id]?.[parameter.id];
-    if (chosen === undefined) return parameter.default;
-    return parameter.values.some((entry) => entry.value === chosen) ? chosen : undefined;
-  }
-  const genericParameters = (cursorParameters ?? []).filter(
-    (parameter) => parameter.id !== selected?.effortParameter,
-  );
-  const unresolvedParameter = genericParameters.find((parameter) => !chosenParameter(parameter));
+  const reasoning = selected?.deepseekReasoning;
+  const reasoningOverride =
+    deepseekReasoning?.model === selected?.id
+      ? reasoning?.options.find((option) => option.value === deepseekReasoning?.value)?.value
+      : undefined;
+  const effortOptions = reasoning
+    ? reasoning.options.map(({ value, label }) => ({ value, label }))
+    : (modelEfforts ?? []).map((value) => ({ value, label: effortLabels[value] }));
+  const providerDefaultEffort = defaultReasoningEffort(provider);
   const usesNativeModel =
     provider === 'deepseek' && !model && !catalog.error && catalog.models.length === 0;
   const submissionBlocked =
     requiresAgent &&
     (!available ||
       catalog.loading ||
+      catalog.deepseekReasoningLoading ||
+      Boolean(catalog.deepseekReasoningError) ||
       (!selected && !usesNativeModel) ||
-      selected?.textInput === false ||
-      Boolean(unresolvedParameter));
+      selected?.textInput === false);
   const effectiveEffort = modelEfforts?.length
     ? modelEfforts.includes(effort)
       ? effort
-      : modelEfforts.includes(defaultReasoningEffort)
-        ? defaultReasoningEffort
+      : modelEfforts.includes(providerDefaultEffort)
+        ? providerDefaultEffort
         : modelEfforts[0]
     : isProviderReasoningEffort(provider, effort)
       ? effort
-      : defaultReasoningEffort;
+      : providerDefaultEffort;
+  const effortValue = reasoning ? (reasoningOverride ?? reasoning.currentValue) : effectiveEffort;
   const effectiveFollowUp =
     followUpMode === 'steer' && canSteer && !hasAttachments ? 'steer' : 'queue';
   const hasDraft = Boolean(input.trim() || hasAttachments);
@@ -209,10 +201,16 @@ export default function AgentComposer({
         availabilityText = `${name} is unavailable.`;
         if (onAgentSettings) availabilityAction = { label: 'Agent settings', run: onAgentSettings };
       }
-    } else if (unresolvedParameter) {
-      availabilityText = `Choose a catalog value for ${unresolvedParameter.label}.`;
     } else if (catalog.error || (!usesNativeModel && !catalog.models.length)) {
       availabilityText = catalog.error ? 'Could not load models.' : 'No models available.';
+    } else if (catalog.deepseekReasoningLoading) {
+      placeholderStatus = 'Loading reasoning options…';
+    } else if (catalog.deepseekReasoningError) {
+      availabilityText = 'Could not load reasoning options.';
+      availabilityAction = {
+        label: 'Retry reasoning options',
+        run: catalog.retryDeepSeekReasoning,
+      };
     } else if (submissionBlocked) {
       placeholderStatus = 'Choose an available model to send.';
     }
@@ -224,16 +222,11 @@ export default function AgentComposer({
       className={placeholderStatus ? 'composer-placeholder-status' : undefined}
       id={availabilityId}
       role="status"
-      aria-description={catalog.error}
+      aria-description={catalog.error ?? catalog.deepseekReasoningError}
     >
       {statusText}
     </span>
   );
-  const unavailableText = catalog.unavailable.length
-    ? `Unavailable models: ${catalog.unavailable
-        .map((model) => `${model.id} — ${model.reason}`)
-        .join('; ')}`
-    : '';
   function submit() {
     if (
       composing.current ||
@@ -245,16 +238,7 @@ export default function AgentComposer({
       return;
     // Focus before dispatch so a synchronous dialog or navigation keeps its own focus.
     focusDraft();
-    onSubmit(
-      modelEfforts?.length ? effectiveEffort : undefined,
-      genericParameters.length
-        ? genericParameters.map((parameter) => ({
-            id: parameter.id,
-            value: chosenParameter(parameter)!,
-          }))
-        : undefined,
-      selected?.id,
-    );
+    onSubmit(modelEfforts?.length ? effectiveEffort : undefined, selected?.id, reasoningOverride);
   }
   return (
     <div className={`composer-stack ${className}`}>
@@ -400,126 +384,31 @@ export default function AgentComposer({
               />
             </div>
           )}
-          <div
-            className="composer-settings"
-            data-single-effort={showEffort && !cursorParameters ? true : undefined}
-          >
-            <ModelSelect
-              key={provider}
-              models={catalog.models}
-              unavailable={catalog.unavailable}
-              currentModel={catalog.currentModel}
-              loading={catalog.loading}
-              placeholder={
-                catalog.loading && (!loadingModels || Boolean(input))
-                  ? 'Loading model…'
-                  : 'Choose model'
-              }
-              error={catalog.error}
-              showErrorIcon={!requiresAgent}
-              composing={composing}
-              onChange={setModel}
-              disabled={busy || !available}
-            />
-            {cursorParameters ? (
-              <>
-                {cursorParameters.map((parameter) =>
-                  parameter.id === selected?.effortParameter ? (
-                    showEffort ? (
-                      <Select
-                        key={parameter.id}
-                        label="Reasoning effort"
-                        value={effectiveEffort}
-                        disabled={busy || !available || catalog.loading || !modelEfforts?.length}
-                        compact
-                        showChevron={false}
-                        triggerClassName="composer-effort-trigger"
-                        popupClassName="composer-choice-menu composer-effort-menu"
-                        popupMatchWidth="content"
-                        popupPlacement="top-start"
-                        placeholder={effortLabels[effectiveEffort]}
-                        onChange={(value) => setEffort(value as ReasoningEffort)}
-                        options={effortOptions}
-                      />
-                    ) : null
-                  ) : isCursorBooleanParameter(parameter) ? (
-                    <span key={parameter.id} className="composer-boolean">
-                      <span>{parameter.label}</span>
-                      <button
-                        type="button"
-                        role="switch"
-                        className="appearance-toggle"
-                        aria-label={parameter.label}
-                        aria-checked={chosenParameter(parameter) === 'true'}
-                        disabled={
-                          busy ||
-                          !available ||
-                          catalog.loading ||
-                          (chosenParameter(parameter) !== 'true' &&
-                            chosenParameter(parameter) !== 'false')
-                        }
-                        onPointerDown={(event) => {
-                          if (composing.current) event.preventDefault();
-                        }}
-                        onKeyDown={guardComposition}
-                        onClick={() => {
-                          if (composing.current) return;
-                          const chosen = chosenParameter(parameter);
-                          if (chosen !== 'true' && chosen !== 'false') return;
-                          setParameterChoices((choices) => ({
-                            ...choices,
-                            [selected!.id]: {
-                              ...choices[selected!.id],
-                              [parameter.id]: chosen === 'true' ? 'false' : 'true',
-                            },
-                          }));
-                        }}
-                      >
-                        <span />
-                      </button>
-                    </span>
-                  ) : (
-                    <Select
-                      key={parameter.id}
-                      label={parameter.label}
-                      value={chosenParameter(parameter) ?? ''}
-                      disabled={busy || !available || catalog.loading}
-                      compact
-                      showChevron={false}
-                      fitLabels={parameter.values.map(({ label }) => label)}
-                      popupClassName="composer-choice-menu composer-inline-menu"
-                      placeholder={parameter.label}
-                      onChange={(value) =>
-                        setParameterChoices((choices) => ({
-                          ...choices,
-                          [selected!.id]: { ...choices[selected!.id], [parameter.id]: value },
-                        }))
-                      }
-                      options={parameter.values.map((entry) => ({
-                        value: entry.value,
-                        label: entry.label,
-                      }))}
-                    />
-                  ),
-                )}
-              </>
-            ) : showEffort ? (
-              <Select
-                label="Reasoning effort"
-                value={effectiveEffort}
-                disabled={busy || !available || catalog.loading || !modelEfforts?.length}
-                compact
-                showChevron={false}
-                triggerClassName="composer-effort-trigger"
-                popupClassName="composer-choice-menu composer-effort-menu"
-                popupMatchWidth="content"
-                popupPlacement="top-start"
-                placeholder={effortLabels[effectiveEffort]}
-                onChange={(value) => setEffort(value as ReasoningEffort)}
-                options={effortOptions}
-              />
-            ) : null}
-          </div>
+          <ModelSelect
+            key={provider}
+            active={active}
+            models={catalog.models}
+            currentModel={catalog.currentModel}
+            loading={catalog.loading}
+            placeholder={
+              catalog.loading && (!loadingModels || Boolean(input))
+                ? 'Loading model…'
+                : 'Choose model'
+            }
+            error={catalog.error}
+            showErrorIcon={!requiresAgent}
+            composing={composing}
+            onModelChange={setModel}
+            effortOptions={effortOptions}
+            effortValue={effortValue}
+            onEffortChange={
+              reasoning && selected
+                ? setDeepSeekReasoning &&
+                  ((value) => setDeepSeekReasoning({ model: selected.id, value }))
+                : (value) => setEffort(value as ReasoningEffort)
+            }
+            disabled={busy || !available}
+          />
           {busy && allowFollowUp && hasDraft && (
             <button
               className="send-button stop"
@@ -551,14 +440,9 @@ export default function AgentComposer({
             {isStop ? <Square size={14} /> : <ArrowUp size={17} />}
           </button>
         </div>
-        {(availabilityText || unavailableText) && (
+        {availabilityText && (
           <div className="composer-availability">
-            {availabilityText && availabilityStatus}
-            {unavailableText && (
-              <span className="composer-unavailable-models" role="note">
-                {unavailableText}
-              </span>
-            )}
+            {availabilityStatus}
             {availabilityAction && (
               <button
                 type="button"

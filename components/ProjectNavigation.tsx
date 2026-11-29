@@ -30,8 +30,7 @@ export type ProjectNavigationItem = {
 };
 export type ProjectFileAction = 'rename' | 'save' | 'save-as' | 'reveal' | 'close';
 export type ProjectAction = ProjectFileAction | 'pin' | 'unpin';
-const actions = [
-  { id: 'new-session', label: 'New session', icon: MessageSquarePlus },
+const projectFileActions = [
   { id: 'rename', label: 'Rename', icon: Pencil },
   { id: 'save', label: 'Save', icon: Save },
   { id: 'save-as', label: 'Save as', icon: SaveAll },
@@ -332,12 +331,13 @@ export default function ProjectNavigation({
                   </button>
                 ))
               : [
+                  { id: 'new-session' as const, label: 'New session', icon: MessageSquarePlus },
                   {
                     id: menuProject?.pinned ? ('unpin' as const) : ('pin' as const),
                     label: menuProject?.pinned ? 'Unpin' : 'Pin',
                     icon: menuProject?.pinned ? PinOff : Pin,
                   },
-                  ...actions,
+                  ...projectFileActions,
                 ].map(({ id, label, icon: Icon }) => (
                   <button
                     key={id}

@@ -24,6 +24,10 @@ const { buildSpiceDeck } = await tsImport(
 );
 const { pinPositions } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
+const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
+  '../lib/appearance.ts',
+  import.meta.url,
+);
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
 const project = createProject(switchingStageFixture());
 project.pcb = createEmptyPCB();
@@ -108,6 +112,45 @@ try {
       setDirty: async () => {},
       onCloseRequested: () => () => {},
     };
+    const fetch = window.fetch.bind(window);
+    const encoder = new TextEncoder();
+    let deliverResult;
+    window.workspaceObservations = [];
+    window.fetch = async (input, options) => {
+      const pathname = new URL(String(input), location.href).pathname;
+      if (pathname === '/api/chat/tool-result') {
+        const response = JSON.parse(options.body);
+        window.workspaceObservations.push(response);
+        deliverResult();
+        return new Response('{"ok":true}', { headers: { 'Content-Type': 'application/json' } });
+      }
+      const response = await fetch(input, options);
+      if (pathname !== '/api/chat' || !window.observeWorkspace) return response;
+      window.observeWorkspace = false;
+      const tail = await response.text();
+      const { sessionId } = JSON.parse(options.body);
+      const event = {
+        type: 'capability-request',
+        sessionId,
+        runId: crypto.randomUUID(),
+        requestId: crypto.randomUUID(),
+        token: crypto.randomUUID(),
+        tool: 'openpe_query',
+        arguments: { name: 'workbench.state' },
+      };
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            deliverResult = () => {
+              controller.enqueue(encoder.encode(tail));
+              controller.close();
+            };
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          },
+        }),
+        { headers: response.headers },
+      );
+    };
   });
   await page.route('http://localhost/**', async (route) => {
     const pathname = new URL(route.request().url()).pathname;
@@ -117,7 +160,9 @@ try {
     }
     if (pathname === '/api/agent-settings')
       return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (pathname === '/api/appearance') return route.fulfill({ json: null });
+    if (pathname === '/api/appearance') return route.fulfill({ json: defaultAppearance });
+    if (pathname === '/api/layout-preferences')
+      return route.fulfill({ json: defaultLayoutPreferences });
     if (pathname === '/api/agents')
       return route.fulfill({ json: [{ id: 'codex', available: true, supportsEffort: true }] });
     if (pathname === '/api/models')
@@ -201,9 +246,13 @@ try {
     JSON.stringify(presentation),
     /credential-secret|hidden-secret|conversation-secret|clipped-secret/,
   );
-  async function send(text) {
+  async function send(text, observe = false) {
     const count = chats.length;
     const replies = await page.locator('.agent-markdown').count();
+    const observations = await page.evaluate((observe) => {
+      window.observeWorkspace = observe;
+      return window.workspaceObservations.length;
+    }, observe);
     await page.getByRole('textbox', { name: 'Message your agent' }).fill(text);
     await button('Send message').click();
     await page.waitForFunction(
@@ -212,7 +261,26 @@ try {
     );
     await button('Send message').waitFor();
     assert.equal(chats.length, count + 1);
-    return chats.at(-1).context.workspace;
+    const overview = chats.at(-1).context.workspace;
+    assert.deepEqual(Object.keys(overview.ui).sort(), [
+      'active',
+      'activeSchematicId',
+      'schematicSection',
+      'selection',
+      'view',
+    ]);
+    if (!observe) return overview;
+    const { result, error } = await page.evaluate(
+      (index) => window.workspaceObservations[index],
+      observations,
+    );
+    assert.equal(error, undefined);
+    assert.equal(overview.simulation.status, result.simulation.status);
+    assert.equal(overview.simulation.result ?? null, null);
+    assert.ok(
+      Buffer.byteLength(JSON.stringify(overview)) < Buffer.byteLength(JSON.stringify(result)),
+    );
+    return result;
   }
   let context = await send('Before simulation');
   assert.equal(
@@ -223,10 +291,12 @@ try {
   assert.deepEqual(context.project, JSON.parse(source));
   assert.equal(context.simulation.status, 'not-opened');
   assert.equal(runs, 0);
+  context = await send('Read live controls', true);
   assert.equal(context.ui.mode, 'interaction');
   assert.ok(
     context.ui.presentation.controls.some((control) => control.label === 'SPICE Simulation'),
   );
+  const observedReads = await page.evaluate(() => window.agentProjectReads.length);
   // Keep the submitted draft unchanged while editing: the retained conversation
   // must obtain the live design at Send, even without another composer render.
   const composer = page.getByRole('textbox', { name: 'Message your agent' });
@@ -234,7 +304,7 @@ try {
   await page.getByTestId('symbol-hit-R1').click();
   await canvas.press('ArrowRight');
   await page.locator('.dirty-dot').first().waitFor();
-  await page.waitForFunction((count) => window.agentProjectReads.length > count, preparedReads);
+  await page.waitForFunction((count) => window.agentProjectReads.length > count, observedReads);
   const editedReads = await page.evaluate(() => window.agentProjectReads.length);
   const editedChat = page.waitForRequest(
     (request) => new URL(request.url()).pathname === '/api/chat',
@@ -250,13 +320,13 @@ try {
   );
   assert.equal(editedPayload.context.parts, undefined);
   assert.notEqual(editedPayload.context.basis, chats[0].context.basis);
-  await page.waitForFunction(() => document.querySelectorAll('.agent-markdown').length >= 2);
+  await page.waitForFunction(() => document.querySelectorAll('.agent-markdown').length >= 3);
   await button('Stop generation').waitFor({ state: 'hidden' });
   await canvas.press('Control+z');
   await page.waitForFunction(() => !document.querySelector('.dirty-dot'));
   await button('Layout').click();
   await page.getByTestId('layout-canvas').waitFor();
-  context = await send('Inspect Layout presentation');
+  context = await send('Inspect Layout presentation', true);
   assert.equal(context.ui.view, 'layout');
   assert.equal(context.ui.layoutView.boardId, project.pcb.id);
   assert.ok(context.ui.layoutView.viewport.width > 0);
@@ -282,9 +352,21 @@ try {
   await button('Add second cursor').click();
   await cursorA.press('Home');
   await cursorB.press('End');
-  context = await send('Read the simulation and cursor measurements');
+  context = await send('Read the simulation and cursor measurements', true);
   assert.equal(context.simulation.status, 'completed');
   assert.equal(context.simulation.waveformsVisible, true);
+  const { icDatasheet: _icDatasheet, ...fullSubmission } = context;
+  const submittedOverview = chats.at(-1).context.workspace;
+  const fullBytes = Buffer.byteLength(JSON.stringify(fullSubmission));
+  const overviewBytes = Buffer.byteLength(JSON.stringify(submittedOverview));
+  const curvePoints = context.simulation.result.traces.reduce(
+    (total, trace) => total + trace.samples.length + (trace.visibleWindow?.samples.length ?? 0),
+    0,
+  );
+  assert.ok(curvePoints > 0 && overviewBytes < fullBytes);
+  console.log(
+    `SPICE fixture workspace payload: ${fullBytes} bytes with ${curvePoints} curve points; ${overviewBytes} bytes on bridged Send.`,
+  );
   const trace = context.simulation.result.traces.find((trace) => trace.selected);
   assert.ok(trace.visibleWindow);
   assert.equal(
@@ -301,23 +383,23 @@ try {
     buildSpiceDeck(project.schematic, context.simulation.config).traces.length,
   );
   await button('Annotation mode').click();
-  context = await send('Same result in Annotation mode');
+  context = await send('Same result in Annotation mode', true);
   assert.equal(context.ui.mode, 'annotation');
   assert.equal(context.simulation.result.status, 'completed');
   await button('Close simulation settings').click();
-  context = await send('Closed settings keep completed results');
+  context = await send('Closed settings keep completed results', true);
   assert.equal(context.simulation.settingsVisible, false);
   assert.equal(context.simulation.waveformsVisible, false);
   assert.equal(context.simulation.result.status, 'completed');
   const completedConfig = context.simulation.config;
   await button('SPICE Simulation').click();
   await page.getByLabel('Input voltage (V)', { exact: true }).fill('18');
-  context = await send('Edited setup keeps the previous result configuration');
+  context = await send('Edited setup keeps the previous result configuration', true);
   assert.equal(context.simulation.config.voltage, 18);
   assert.deepEqual(context.simulation.resultConfig, completedConfig);
   assert.equal(context.simulation.result.status, 'completed');
   await page.getByLabel('Duration (ms)', { exact: true }).fill('invalid');
-  context = await send('Invalid timing');
+  context = await send('Invalid timing', true);
   assert.equal(
     context.simulation.result.status,
     'completed',

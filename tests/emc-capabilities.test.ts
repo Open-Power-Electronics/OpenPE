@@ -8,6 +8,7 @@ import { createProject, type Project } from '../lib/project';
 import { registerWorkbenchPluginCapabilities } from '../lib/workbench-plugins';
 import { EMC_PLUGIN_ID } from '../plugins/catalog.mjs';
 import { inspectEmcLayout } from '../plugins/emc-analysis/domain/layout';
+import { EMC_MANUAL_CHECKS } from '../plugins/emc-analysis/domain/report';
 import { reviewEmcLayout, EMC_REVIEW_DEFAULT_LIMITS } from '../plugins/emc-analysis/domain/review';
 import { registerEmcCapabilities } from '../plugins/emc-analysis/renderer/capabilities';
 
@@ -60,12 +61,19 @@ test('EMC GUI/Agent layout inspection shares native preservation and lifecycle g
   });
   const core = new ProjectCore({ ...createProject(emptyCircuit()), pcb });
   let projectOverride: Project | null | undefined;
+  let active = true;
+  const downloads: { text: string; name: string; type?: string }[] = [];
   const host = createCapabilityHost({ revision: () => String(core.getSnapshot().revision) });
   const removePlugins = registerWorkbenchPluginCapabilities(host);
-  const removeEmc = registerEmcCapabilities(host, () => {
-    const state = core.getSnapshot();
-    return { ...state, project: projectOverride === undefined ? state.project : projectOverride };
-  });
+  const removeEmc = registerEmcCapabilities(
+    host,
+    () => {
+      const state = core.getSnapshot();
+      return { ...state, project: projectOverride === undefined ? state.project : projectOverride };
+    },
+    () => active,
+    (text, name, type) => downloads.push({ text, name, type }),
+  );
   try {
     await host.query('workbench.plugins.list', { refresh: true });
     const entry = host.catalog().find((row) => row.id === 'emc.inspectLayout')!;
@@ -93,6 +101,18 @@ test('EMC GUI/Agent layout inspection shares native preservation and lifecycle g
       decoupling: [],
       edgeConnectorIds: [],
     };
+    const result = reviewEmcLayout(pcb, reviewInput);
+    const exportInput = {
+      review: reviewInput,
+      format: 'json',
+      manualReviews: EMC_MANUAL_CHECKS.map((item) => ({
+        checkId: item.id,
+        status: 'needs-work',
+        notes: 'Recheck this path in the final assembly.',
+      })),
+      exceptions: [{ findingId: result.findings[0].id, reason: 'Record the open review.' }],
+    };
+    assert.equal(host.catalog().find((row) => row.id === 'emc.exportReport')?.mutation, 'external');
     for (const actor of ['human', 'agent'] as const) {
       const options = { actor, expectedRevision: String(before.revision) };
       assert.deepEqual(await host.query('emc.inspectLayout', inspectInput, options), {
@@ -103,9 +123,36 @@ test('EMC GUI/Agent layout inspection shares native preservation and lifecycle g
       assert.deepEqual(await host.query('emc.reviewLayout', reviewInput, options), {
         boardId: pcb.id,
         revision: before.revision,
-        result: reviewEmcLayout(pcb, reviewInput),
+        result,
+      });
+      assert.deepEqual(await host.execute('emc.exportReport', exportInput, options), {
+        exported: true,
+        name: 'emc-review.json',
+        boardId: pcb.id,
+        revision: before.revision,
       });
     }
+    assert.equal(downloads.length, 2);
+    assert.deepEqual(downloads[0], downloads[1]);
+    const exported = JSON.parse(downloads[0].text);
+    assert.deepEqual(exported.result, result);
+    assert.deepEqual(exported.manualReviews, exportInput.manualReviews);
+    assert.deepEqual(exported.exceptions, exportInput.exceptions);
+    await assert.rejects(
+      host.execute('emc.exportReport', { ...exportInput, path: 'elsewhere' }),
+      /Invalid input/,
+    );
+    await assert.rejects(
+      host.execute('emc.exportReport', {
+        ...exportInput,
+        exceptions: [{ findingId: 'obsolete', reason: 'Old review' }],
+      }),
+      /must name a finding/,
+    );
+    active = false;
+    await assert.rejects(host.execute('emc.exportReport', exportInput), /Activate this project/);
+    active = true;
+    assert.equal(downloads.length, 2);
     assert.deepEqual(core.getNativeFiles(), files);
     assert.equal(core.getSnapshot().revision, before.revision);
     assert.equal(core.getSnapshot().undoDepth, before.undoDepth);
@@ -155,6 +202,7 @@ test('EMC GUI/Agent layout inspection shares native preservation and lifecycle g
     core.updateSource('pending native edits');
     await assert.rejects(host.query('emc.inspectLayout', inspectInput), /Source edits/);
     await assert.rejects(host.query('emc.reviewLayout', reviewInput), /Source edits/);
+    await assert.rejects(host.execute('emc.exportReport', exportInput), /Source edits/);
     core.updateSource(null);
     core.setEditingBlocked('The project is closing.');
     await assert.rejects(host.query('emc.inspectLayout', inspectInput), /project is closing/);
@@ -164,6 +212,7 @@ test('EMC GUI/Agent layout inspection shares native preservation and lifecycle g
     assert.equal(host.catalog().find((row) => row.id === 'emc.inspectLayout')?.available, false);
     await assert.rejects(host.query('emc.inspectLayout', inspectInput), /Install and enable/);
     await assert.rejects(host.query('emc.reviewLayout', reviewInput), /Install and enable/);
+    await assert.rejects(host.execute('emc.exportReport', exportInput), /Install and enable/);
     await host.execute('workbench.plugins.change', { id: EMC_PLUGIN_ID, action: 'enable' });
     await host.query('emc.inspectLayout', inspectInput);
     await host.query('emc.reviewLayout', reviewInput);

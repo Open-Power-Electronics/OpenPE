@@ -89,6 +89,21 @@ export const schematicRuleDefinitions = {
 export type SchematicRuleId = keyof typeof schematicRuleDefinitions;
 export const schematicRuleIds = Object.keys(schematicRuleDefinitions) as SchematicRuleId[];
 export type SchematicRuleSeverities = Partial<Record<SchematicRuleId, DesignRuleSeverity>>;
+export type RuleSeveritySettings = {
+  erc: SchematicRuleSeverities;
+  drc: PCBDesignRuleSeverities;
+};
+
+export function ruleSeveritySchema(ruleIds: readonly string[]) {
+  return {
+    type: 'object',
+    properties: Object.fromEntries(
+      ruleIds.map((id) => [id, { type: 'string', enum: designRuleSeverities }]),
+    ),
+    additionalProperties: false,
+  };
+}
+
 type PCBClearanceOverride = { key: string; clearance: number; enabled?: boolean };
 export const maxPCBClearanceOverrides = 512;
 export type PCBDesignRuleConfig = PCBDesignRuleThresholds & {

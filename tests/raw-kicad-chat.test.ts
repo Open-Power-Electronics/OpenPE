@@ -166,6 +166,7 @@ test('Raw KiCad HTTP isolates capabilities and revokes live turns and file IDs',
     assert.equal((await raw(payload, { Origin: 'https://foreign.example' })).status, 403);
     assert.equal((await raw(payload, { 'X-OpenPE-Token': 'invalid' })).status, 401);
     assert.equal((await raw({ ...payload, context: {} })).status, 400);
+    assert.equal((await raw({ ...payload, provider: 'cursor' })).status, 400);
     const stream = await raw(payload);
     assert.equal(stream.status, 200);
     const reply = await stream.text();
@@ -179,11 +180,57 @@ test('Raw KiCad HTTP isolates capabilities and revokes live turns and file IDs',
           prompt: `${payload.prompt}\n\nKiCad file "design.kicad_sch" (${Buffer.byteLength(source)} UTF-8 bytes):\n${source}`,
           model: undefined,
           effort: undefined,
-          parameters: undefined,
         },
-        ['cursorCredential', 'questions'],
+        ['questions'],
       ],
     ]);
+    const nativeDefault = {
+      ...payload,
+      provider: 'deepseek',
+      model: '["fixture-provider","fixture/model"]',
+      deepseekReasoningEffort: '',
+    };
+    assert.equal((await raw({ ...nativeDefault, model: undefined })).status, 400);
+    assert.equal((await raw({ ...nativeDefault, provider: 'pi' })).status, 400);
+    const deepseek = await raw(nativeDefault);
+    assert.equal(deepseek.status, 200);
+    assert.match(await deepseek.text(), /"outcome":"completed"/);
+    assert.deepEqual(calls.at(-1), [
+      'deepseek',
+      {
+        prompt: `${payload.prompt}\n\nKiCad file "design.kicad_sch" (${Buffer.byteLength(source)} UTF-8 bytes):\n${source}`,
+        model: nativeDefault.model,
+        effort: undefined,
+        deepseekReasoningEffort: '',
+      },
+      ['questions'],
+    ]);
+    const history = Array.from({ length: 35 }, (_, index) => [
+      { role: 'user', text: `Prompt ${index + 1}` },
+      { role: 'assistant', text: `Reply ${index + 1}: 100 µF` },
+    ]).flat();
+    const fullHistory = await raw({ ...payload, history });
+    assert.equal(fullHistory.status, 200);
+    assert.match(await fullHistory.text(), /"outcome":"completed"/);
+    assert.deepEqual(calls.at(-1), [
+      'codex',
+      {
+        prompt: `${payload.prompt}\n\nConversation history:\n${JSON.stringify(history)}\n\nKiCad file "design.kicad_sch" (${Buffer.byteLength(source)} UTF-8 bytes):\n${source}`,
+        model: undefined,
+        effort: undefined,
+      },
+      ['questions'],
+    ]);
+    const acceptedCalls = calls.length;
+    const oversized = await raw({
+      ...payload,
+      history: [{ role: 'assistant', text: 'µ'.repeat(64 * 1024) }],
+    });
+    assert.equal(oversized.status, 400);
+    assert.deepEqual(await oversized.json(), {
+      error: 'Raw KiCad conversation history exceeds 128 KiB. Choose KiCad files to start a new conversation.',
+    });
+    assert.equal(calls.length, acceptedCalls, 'Oversized history is rejected before launching an Agent.');
     const waiting = await raw({ ...payload, prompt: 'Wait' });
     assert.equal(waiting.status, 200);
     assert.equal((await raw(payload)).status, 409);

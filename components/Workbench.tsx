@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -34,13 +35,17 @@ import { createBlankProject, DEFAULT_PROJECT_FILENAME } from '@/lib/create-blank
 import { projectMetadataEqual } from '@/lib/project-metadata-equal';
 import { modelCadFromProject, MODEL_CAD_EXTENSION } from '@/lib/model-cad';
 import { prepareModelCadObjects } from './model-cad-preparation';
-import { createCapabilityHost } from '@/api/capabilities';
+import { createCapabilityHost, type CapabilityActor } from '@/api/capabilities';
 import { registerProjectCapabilities } from '@/core/register-project';
 import {
   registerWorkbenchCapabilities,
   type WorkbenchCapabilityPorts,
 } from '@/lib/workbench-capabilities';
 import { registerProviderPluginCapabilities } from '@/lib/provider-plugin-capabilities';
+import {
+  registerModelCheckCapabilities,
+  registerWorkbenchRuleCapabilities,
+} from '@/lib/workbench-rule-capabilities';
 import {
   registerLibraryCapabilities,
   type LibraryCapabilityPorts,
@@ -59,6 +64,7 @@ import ThermalLayoutResults, {
 import {
   AlertCircle,
   Blocks,
+  ClipboardCheck,
   FolderPlus,
   FolderOpen,
   Grid3X3,
@@ -97,7 +103,7 @@ import {
   type Project,
 } from '@/lib/project';
 import { applyProposal, type Operation } from '@/lib/proposals';
-import { restoreHistoryFile } from '@/lib/project-history';
+import { compareProjectFiles, restoreHistoryFile } from '@/lib/project-history';
 import {
   selectedField,
   objectPosition,
@@ -146,9 +152,15 @@ import EditorViewSwitch, { type EditorView } from './EditorViewSwitch';
 import RevealButton from './RevealButton';
 import EditorStatusBar from './EditorStatusBar';
 import RuleStatus from './RuleStatus';
+import type { LayoutAnalysisTerminal } from './LayoutEditor';
 const LayoutEditor = lazy(() => import('./LayoutEditor'));
 import type { PCB3DViewState } from './PCBModelPreview';
-import type { ModelCheckIssue, ModelCheckFocus, ModelCheckReport } from './model-checks';
+import {
+  modelCheckObservation,
+  type ModelCheckIssue,
+  type ModelCheckFocus,
+  type ModelCheckReport,
+} from './model-checks';
 import type { RuleCheckKind } from './RuleCheckPanel';
 import type { RuleSettingsDraft } from './RuleSettings';
 const PCBModelPreview = lazy(() => import('./PCBModelPreview'));
@@ -208,7 +220,11 @@ import AnnotationDialog from './AnnotationDialog';
 import { validateAnnotations, type AgentAnnotation } from '@/lib/agent-annotations';
 import { captureAgentPresentation } from '@/context/agent-presentation';
 import { agentSource, type AgentWorkspaceContext } from '@/context/agent-workspace-context';
-import { agentProject, assertAgentSourceDraftSafe } from '@/lib/agent-project-access';
+import {
+  agentProject,
+  assertAgentHistoryRestoreSafe,
+  assertAgentSourceDraftSafe,
+} from '@/lib/agent-project-access';
 import type { AgentSimulationContext } from '@/context/agent-simulation-context';
 import {
   LAYOUT_PARASITICS_PLUGIN_ID,
@@ -230,7 +246,12 @@ import ProjectNavigation, {
 } from './ProjectNavigation';
 import { emptyWorkspaceProjects } from './WorkspacePresentation';
 import SchematicFileTabs from './SchematicFileTabs';
-import type { AgentPreferences, DocumentState } from '@/lib/workspace-state';
+import {
+  selectAgentProvider,
+  type AgentPreferences,
+  type DeepSeekReasoningPreference,
+  type DocumentState,
+} from '@/lib/workspace-state';
 import { useProjectDirectory } from './useProjectDirectory';
 import { isCloseSnapshotUnsaved, type CloseSnapshot } from '@/lib/workspace-close';
 import type { DocumentController, DocumentUpdate } from './DesktopWorkspace';
@@ -241,6 +262,7 @@ import {
   type RuleCheckFocus,
   type RuleCheckIssue,
   type RuleCheckResult,
+  type RuleSeveritySettings,
   type SchematicRuleSeverities,
 } from '@/lib/design-rule-checks';
 
@@ -254,8 +276,11 @@ const ThermalSimulation = lazy(
 const LayoutParasiticsPanel = lazy(
   () => import('../plugins/layout-parasitics/renderer/LayoutParasiticsPanel'),
 );
+type ParasiticsMode = 'net' | 'terminal';
+const noParasiticsTerminals: readonly LayoutAnalysisTerminal[] = [];
 const EmcAnalysisPanel = lazy(() => import('../plugins/emc-analysis/renderer/EmcAnalysisPanel'));
 const RuleCheckPanel = lazy(() => import('./RuleCheckPanel'));
+const RuleSettings = lazy(() => import('./RuleSettings'));
 const LibraryChooser = lazy(() => import('./LibraryChooser'));
 const ComponentDrawingEditor = lazy(() => import('./ComponentDrawingEditor'));
 const ProjectHistoryView = lazy(() => import('./ProjectHistoryView'));
@@ -302,8 +327,7 @@ type Modal =
   | 'library'
   | 'settings'
   | 'agent-settings'
-  | 'erc-settings'
-  | 'drc-settings'
+  | 'rules'
   | 'about'
   | 'parts'
   | 'annotation'
@@ -320,8 +344,10 @@ function ToolButton({
   hint = label,
   active,
   disabled,
+  opensDialog = false,
   buttonRef,
   onKeyDown,
+  onKeyUp,
   onPointerDown,
   onClick,
   children,
@@ -330,8 +356,10 @@ function ToolButton({
   hint?: string;
   active?: boolean;
   disabled?: boolean;
+  opensDialog?: boolean;
   buttonRef?: React.Ref<HTMLButtonElement>;
   onKeyDown?: React.KeyboardEventHandler<HTMLButtonElement>;
+  onKeyUp?: React.KeyboardEventHandler<HTMLButtonElement>;
   onPointerDown?: React.PointerEventHandler<HTMLButtonElement>;
   onClick: () => void;
   children: React.ReactNode;
@@ -339,12 +367,16 @@ function ToolButton({
   return (
     <button
       ref={buttonRef}
-      className={`tool-button ${active ? 'active' : ''}`}
+      type="button"
+      className={`tool-button${active ? ' active' : ''}`}
       aria-label={label}
       title={hint}
-      aria-pressed={active}
+      aria-pressed={opensDialog ? undefined : active}
+      aria-haspopup={opensDialog ? 'dialog' : undefined}
+      aria-expanded={opensDialog ? active : undefined}
       disabled={disabled}
       onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
       onPointerDown={onPointerDown}
       onClick={onClick}
     >
@@ -601,6 +633,10 @@ export default function Workbench({
   const [emcSelectedNetId, setEmcSelectedNetId] = useState<string>();
   const thermalEnabled = layoutAnalysis === 'thermal';
   const parasiticsButton = useRef<HTMLButtonElement>(null);
+  const layoutParasiticsSelection = useRef<(() => { board: PCB; netId: string } | null) | null>(
+    null,
+  );
+  const layoutParasiticsImportBlock = useRef<(() => string | undefined) | null>(null);
   const closeThermal = useCallback(
     () => setLayoutAnalysis((current) => (current === 'thermal' ? null : current)),
     [],
@@ -617,7 +653,9 @@ export default function Workbench({
     () => <div style={{ display: 'contents' }} ref={setLayoutAnalysisPanelTarget} />,
     [],
   );
-  const thermalAgentContext = useRef<(() => AgentThermalContext) | null>(null);
+  const thermalAgentContext = useRef<((includeResult?: boolean) => AgentThermalContext) | null>(
+    null,
+  );
   const thermalLocateRef = useRef<((footprintId: string) => boolean) | null>(null);
   useEffect(() => {
     if (!thermalAvailable) closeThermal();
@@ -630,7 +668,9 @@ export default function Workbench({
   }, [spiceAvailable]);
   // Keep simulation state resident after first use without preparing a netlist on startup.
   const [simulationOpened, setSimulationOpened] = useState(false);
-  const simulationAgentContext = useRef<(() => AgentSimulationContext) | null>(null);
+  const simulationAgentContext = useRef<
+    ((includeResult?: boolean) => AgentSimulationContext) | null
+  >(null);
   const simulationSettingsHost = useRef<HTMLDivElement>(null);
   const waveformHost = useRef<HTMLDivElement>(null);
   const [waveformRequested, setWaveformRequested] = useState(false);
@@ -803,13 +843,31 @@ export default function Workbench({
   const thermalVisible = thermalAvailable && thermalEnabled && view === 'layout';
   const parasiticsVisible = canShowParasitics && layoutAnalysis === 'parasitics';
   const emcVisible = canShowEmc && layoutAnalysis === 'emc';
-  const [parasiticsTerminals, setParasiticsTerminals] = useState<
-    readonly { id: string; netId: string }[]
-  >([]);
+  const [parasiticsMode, setParasiticsMode] = useState<ParasiticsMode>('net');
+  const [parasiticsNet, setParasiticsNet] = useState<{ boardId: string; netId: string }>();
+  const [parasiticsTerminalPick, setParasiticsTerminalPick] = useState<{
+    board: PCB;
+    terminals: readonly LayoutAnalysisTerminal[];
+  }>();
+  const parasiticsNetId = useMemo(
+    () =>
+      parasiticsVisible && parasiticsNet?.boardId === project?.pcb?.id
+        ? project?.pcb?.nets.find(({ id }) => id === parasiticsNet?.netId)?.id
+        : undefined,
+    [parasiticsVisible, parasiticsNet, project?.pcb],
+  );
   const parasiticsComposing = useRef(false);
-  useLayoutEffect(() => {
-    setParasiticsTerminals((current) => (current.length ? [] : current));
-  }, [parasiticsVisible, coreSnapshot.revision]);
+  const parasiticsTerminals =
+    parasiticsVisible && parasiticsTerminalPick?.board === project?.pcb
+      ? (parasiticsTerminalPick?.terminals ?? noParasiticsTerminals)
+      : noParasiticsTerminals;
+  const parasiticsTerminalIds = useMemo(
+    () => parasiticsTerminals.map(({ id }) => id),
+    [parasiticsTerminals],
+  );
+  useEffect(() => {
+    setParasiticsTerminalPick((current) => (current?.board === project?.pcb ? current : undefined));
+  }, [project?.pcb]);
   const layoutAnalysisVisible = thermalVisible || parasiticsVisible || emcVisible;
   const showLayoutSidebar = useCallback(() => {
     setLayoutAnalysis(null);
@@ -831,6 +889,8 @@ export default function Workbench({
   const rulesOpen = openRuleView === view ? ruleKind : null;
   const rulePanelId = useId();
   const ruleStatusButton = useRef<HTMLButtonElement>(null);
+  const ruleSettingsTrigger = useRef<HTMLButtonElement>(null);
+  const ruleSettingsOpen = modal === 'rules';
   const ruleOpenRefresh = useRef<EditorView | null>(null);
   const [ruleDRCDraftPending, setRuleDRCDraftPending] = useState(false);
   const rulePanelVisible =
@@ -858,15 +918,55 @@ export default function Workbench({
     erc: null,
     drc: null,
   });
-  const [drcSeverities, setDRCSeverities] = useState<PCBDesignRuleConfig['severities']>({});
+  const [ruleSeverities, setRuleSeverities] = useState<RuleSeveritySettings>({ erc: {}, drc: {} });
+  const { erc: ercSeverities, drc: drcSeverities } = ruleSeverities;
+  const appliedRuleSeverities = useRef(ruleSeverities);
+  const readRuleSeverities = useCallback(() => appliedRuleSeverities.current, []);
   const nativeFiles = project?.nativeFiles;
   const fillRules = useMemo(() => pcbFillRuleContext({ nativeFiles }), [nativeFiles]);
   const drcSettings = useMemo(
     () => ({ ...projectPCBDesignRules(nativeFiles), severities: drcSeverities }),
     [nativeFiles, drcSeverities],
   );
-  const [ercSeverities, setERCSeverities] = useState<SchematicRuleSeverities>({});
   const ruleSettingsDraft = useRef<RuleSettingsDraft | null>(null);
+  const openRuleSettings = useEditorAction((fromReport = false) => {
+    const snapshot = core.getSnapshot();
+    if (
+      !active ||
+      screen !== 'workspace' ||
+      !snapshot.project ||
+      snapshot.editingBlocked ||
+      schematicComposing.current ||
+      modal ||
+      confirmation
+    )
+      return;
+    // The report closes when a dialog opens, so return focus to the persistent entry.
+    if (fromReport) ruleSettingsTrigger.current?.focus({ preventScroll: true });
+    setModal('rules');
+  });
+  const ruleSettingsAvailability = useEditorAction((write: boolean) => {
+    const snapshot = core.getSnapshot();
+    if (snapshot.editingBlocked) return snapshot.editingBlocked;
+    if (!snapshot.project) return 'Open a project before accessing rule settings.';
+    if (!write) return true as const;
+    if (!active || screen !== 'workspace')
+      return 'Activate the originating project before changing rule settings.';
+    if (snapshot.sourceDraft !== null) return 'Apply Source edits before changing rule settings.';
+    if (modal || confirmation || ruleSettingsDraft.current)
+      return 'Finish the current dialog or retained Rule settings draft before changing rules.';
+    return true as const;
+  });
+  const configureRuleSeverities = useCallback((changes: Partial<RuleSeveritySettings>) => {
+    const current = appliedRuleSeverities.current;
+    const next = {
+      erc: changes.erc ?? current.erc,
+      drc: changes.drc ?? current.drc,
+    };
+    appliedRuleSeverities.current = next;
+    setRuleSeverities(next);
+    return next;
+  }, []);
   const retainedDRCQuickLimits = useRef<readonly PCBDesignRuleLimit[]>([]);
   const ruleBases = useMemo(
     () => ({
@@ -919,8 +1019,7 @@ export default function Workbench({
       )
         return false;
       if (!applyBasicDRCSettings(drc)) return false;
-      setERCSeverities(erc);
-      setDRCSeverities(drc.severities);
+      configureRuleSeverities({ erc, drc: drc.severities });
       return true;
     },
   );
@@ -1081,13 +1180,14 @@ export default function Workbench({
     if (kind === 'drc' && settings && !applyBasicDRCSettings(settings)) return;
     const snapshot = core.getSnapshot();
     if (!snapshot.project) return;
+    const severities = readRuleSeverities();
     const config = {
       ...projectPCBDesignRules(snapshot.project.nativeFiles),
-      severities: drcSeverities,
+      severities: severities.drc,
     };
     const basis =
       kind === 'erc'
-        ? JSON.stringify([snapshot.revision, doc.id, ercSeverities])
+        ? JSON.stringify([snapshot.revision, doc.id, severities.erc])
         : JSON.stringify([snapshot.revision, snapshot.project.pcb?.id, config]);
     ruleOpenRefresh.current = null;
     const controller = new AbortController();
@@ -1106,6 +1206,7 @@ export default function Workbench({
         lifetime.screen === 'workspace' &&
         lifetime.view === view &&
         lifetime.schematicId === schematicId &&
+        readRuleSeverities()[kind] === severities[kind] &&
         core.getSnapshot().revision === snapshot.revision
       );
     };
@@ -1116,9 +1217,7 @@ export default function Workbench({
         );
       const result = (await capabilityHost.query(
         kind === 'erc' ? 'schematic.erc' : 'layout.drc',
-        kind === 'erc'
-          ? { schematicId, settings: { severities: ercSeverities } }
-          : { boardId: snapshot.project.pcb?.id, settings: { severities: drcSeverities } },
+        kind === 'erc' ? { schematicId } : { boardId: snapshot.project.pcb?.id },
         { signal: controller.signal },
       )) as RuleCheckResult;
       if (!isCurrent()) return;
@@ -1199,13 +1298,15 @@ export default function Workbench({
     });
     if (view !== targetView) setOpenRuleView(targetView);
   }
-  async function locateModelCheckIssue(issue: ModelCheckIssue) {
+  async function locateModelCheckIssue(issue: ModelCheckIssue, signal?: AbortSignal) {
     const report = currentModelCheckReport;
     const snapshot = core.getSnapshot();
     if (
-      rulesOpen !== 'model' ||
+      (signal ? view !== '3d' : rulesOpen !== 'model') ||
       !active ||
       screen !== 'workspace' ||
+      modal ||
+      confirmation ||
       !report ||
       report.state !== 'ready' ||
       !report.canLocate ||
@@ -1216,8 +1317,9 @@ export default function Workbench({
       report.board !== snapshot.project?.pcb ||
       report.schematic !== snapshot.project?.schematic
     )
-      return;
-    if (!(await changeView('3d'))) return;
+      return false;
+    if (!(await changeView('3d', signal))) return false;
+    signal?.throwIfAborted();
     const latest = core.getSnapshot();
     if (
       latest.revision !== snapshot.revision ||
@@ -1225,15 +1327,45 @@ export default function Workbench({
       latest.editingBlocked ||
       !ruleLifetime.current.active ||
       ruleLifetime.current.screen !== 'workspace' ||
-      latest.project?.pcb !== report.board
+      ruleLifetime.current.view !== '3d' ||
+      latest.project?.pcb !== report.board ||
+      latest.project.schematic !== report.schematic
     )
-      return;
+      return false;
+    if (signal) setOpenRuleView('3d');
     setModelCheckFocus({
       request: ++ruleFocusSequence.current,
       board: report.board,
       footprintId: issue.footprintId,
     });
+    return true;
   }
+  const modelChecksAvailability = useCallback((): true | string => {
+    const snapshot = core.getSnapshot();
+    if (snapshot.editingBlocked) return snapshot.editingBlocked;
+    if (snapshot.sourceDraft !== null) return 'Apply Source edits before accessing Model checks.';
+    return !!snapshot.project?.pcb || 'This project has no PCB layout.';
+  }, [core]);
+  const readModelChecks = useEditorAction((boardId: string) => {
+    const available = modelChecksAvailability();
+    if (available !== true) throw new Error(available);
+    const current = core.getSnapshot().project!;
+    if (current.pcb?.id !== boardId) throw new Error('This PCB layout is no longer in the project.');
+    const report =
+      modelCheckReport?.board === current.pcb && modelCheckReport.schematic === current.schematic
+        ? modelCheckReport
+        : null;
+    return modelCheckObservation(boardId, report);
+  });
+  const locateModelCheck = useEditorAction(
+    (boardId: string, footprintId: string, signal: AbortSignal) => {
+      const report = currentModelCheckReport;
+      const issue = report?.board.id === boardId
+        ? report.issues.find((candidate) => candidate.footprintId === footprintId)
+        : undefined;
+      return issue ? locateModelCheckIssue(issue, signal) : Promise.resolve(false);
+    },
+  );
 
   const [navigation, setNavigation] = useState<{
     documentKey: string;
@@ -1261,13 +1393,18 @@ export default function Workbench({
     setScreen(target.screen);
   }
 
-  const { provider, effort, approvalMode, models } = preferences;
+  const { provider, effort, approvalMode, models, deepseekReasoning } = preferences;
   const setProvider = useCallback(
-    (provider: string) => setPreferences((p) => ({ ...p, provider })),
+    (provider: string) => setPreferences((p) => selectAgentProvider(p, provider)),
     [setPreferences],
   );
   const setEffort = useCallback(
     (effort: ReasoningEffort) => setPreferences((p) => ({ ...p, effort })),
+    [setPreferences],
+  );
+  const setDeepSeekReasoning = useCallback(
+    (deepseekReasoning: DeepSeekReasoningPreference) =>
+      setPreferences((p) => ({ ...p, deepseekReasoning })),
     [setPreferences],
   );
   const setApprovalMode = useCallback(
@@ -1543,6 +1680,17 @@ export default function Workbench({
   useEffect(() => {
     const disposeCore = registerProjectCapabilities(capabilityHost, core, {
       prepareModelCad: (objects, signal) => prepareModelCadObjects(core, objects, signal),
+      ruleSeverities: readRuleSeverities,
+    });
+    const disposeRules = registerWorkbenchRuleCapabilities(capabilityHost, {
+      available: ruleSettingsAvailability,
+      get: readRuleSeverities,
+      configure: configureRuleSeverities,
+    });
+    const disposeModelChecks = registerModelCheckCapabilities(capabilityHost, {
+      available: modelChecksAvailability,
+      read: readModelChecks,
+      locate: locateModelCheck,
     });
     const disposePlugins = registerWorkbenchPluginCapabilities(capabilityHost);
     const disposeGuidance = registerPcbDesignCapability(capabilityHost);
@@ -1550,9 +1698,13 @@ export default function Workbench({
     const disposeParasitics = registerLayoutParasiticsCapability(
       capabilityHost,
       core.getSnapshot,
-      (next) => core.commitProject(next),
+      (project) => core.commitProject(project),
     );
-    const disposeEmc = registerEmcCapabilities(capabilityHost, core.getSnapshot);
+    const disposeEmc = registerEmcCapabilities(
+      capabilityHost,
+      core.getSnapshot,
+      () => originRef.current.active,
+    );
     const disposeProviderPlugins = registerProviderPluginCapabilities(capabilityHost);
     const disposeLibraries = registerLibraryCapabilities(capabilityHost, core, {
       available: () => resourcePorts.current.available?.() ?? false,
@@ -1589,9 +1741,20 @@ export default function Workbench({
       disposeParasitics();
       disposeEmc();
       disposePlugins();
+      disposeModelChecks();
+      disposeRules();
       disposeCore();
     };
-  }, [core, capabilityHost]);
+  }, [
+    core,
+    capabilityHost,
+    configureRuleSeverities,
+    readRuleSeverities,
+    ruleSettingsAvailability,
+    modelChecksAvailability,
+    readModelChecks,
+    locateModelCheck,
+  ]);
   useEffect(() => {
     setInspectedPartId(null);
     setExplicitPropertiesId(null);
@@ -1999,24 +2162,34 @@ export default function Workbench({
     setClosedSchematics((ids) => [...ids.filter((closed) => closed !== id), id]);
     return true;
   }
-  async function restoreProjectVersion(restored: string, signal: AbortSignal, file?: string) {
+  async function restoreProjectVersion(
+    restored: string,
+    signal: AbortSignal,
+    file: string | undefined,
+    actor: CapabilityActor,
+  ) {
     signal.throwIfAborted();
     const basis = core.getSnapshot();
     if (basis.sourceDraft !== null)
       throw new Error('Apply the source edits before restoring a version.');
     if (basis.editingBlocked) throw new Error(basis.editingBlocked);
-    function requireFileReady() {
-      if (!file) return;
-      if (directoryEditorRef.current.saving)
-        throw new Error('Wait for the current project file write to finish.');
-      if (directoryEditorRef.current.hasPendingFile(file))
-        throw new Error('Save or discard the pending edits to this file before restoring it.');
-    }
-    requireFileReady();
     if (!basis.project) throw new Error('Open a project before restoring a version.');
     const version = parseProject(restored);
     const candidate = file ? restoreHistoryFile(basis.project, version, file) : version;
+    if (actor === 'agent') assertAgentHistoryRestoreSafe(basis.project, candidate);
     if (candidate === basis.project) return;
+    const affected = file
+      ? [file]
+      : compareProjectFiles(projectNativeFiles(basis.project), projectNativeFiles(candidate)).map(
+          ({ name }) => name,
+        );
+    function requireFileReady() {
+      if (directoryEditorRef.current.saving)
+        throw new Error('Wait for the current project file write to finish.');
+      if (affected.some(directoryEditorRef.current.hasPendingFile))
+        throw new Error('Save or discard pending edits to files affected by this restore.');
+    }
+    requireFileReady();
     const intent = cancelPendingNavigation(),
       control = new AbortController();
     const abort = () => control.abort(signal.reason);
@@ -2036,12 +2209,8 @@ export default function Workbench({
       )
         throw new Error('The project changed while the version was prepared. Try again.');
       requireFileReady();
-      if (file) {
-        core.commitHistoryFile(candidate);
-        pcbSync.current.retainNativeSnapshot(core.getSnapshot().project!);
-      } else {
-        core.commitProject(candidate);
-      }
+      core.commitHistoryRestore(candidate);
+      pcbSync.current.retainNativeSnapshot(core.getSnapshot().project!);
       setSelection([]);
       setSelected(null);
       setTool('select');
@@ -2133,12 +2302,18 @@ export default function Workbench({
   async function save(
     saveAs = false,
     signal?: AbortSignal,
+    actor: CapabilityActor = 'human',
   ): Promise<'saved' | 'cancelled' | Error> {
     if (!doc) return 'cancelled';
     if (nativeFileBusy.current || closingDocument.current)
       return new Error('A project file operation is already in progress.');
+    const checkOrdinaryDrafts = () => {
+      if (actor === 'agent' && directoryEditorRef.current.hasRestrictedDraft())
+        throw new Error('Review pending model or log file edits in Source before saving.');
+    };
     nativeFileBusy.current = true;
     try {
+      checkOrdinaryDrafts();
       const applied = await applySource(signal);
       if (!applied) throw new Error('Fix the source errors before saving.');
       const snapshot = await completeLayout(applied);
@@ -2151,6 +2326,7 @@ export default function Workbench({
       let savedName = saveProject.nativeFiles.entry;
       const checkSaveBasis = () => {
         signal?.throwIfAborted();
+        checkOrdinaryDrafts();
         const current = core.getSnapshot();
         if (current.project !== snapshot || current.sourceDraft !== null || current.editingBlocked)
           throw new Error(
@@ -2685,7 +2861,7 @@ export default function Workbench({
         }
         if ((k === 'z' || (k === 'y' && !e.shiftKey)) && screen === 'workspace') {
           e.preventDefault();
-          if (!e.repeat && canUseEditCommands()) {
+          if (!e.repeat && !parasiticsVisible && canUseEditCommands()) {
             if (k === 'y' || e.shiftKey) redoStep();
             else undoStep();
           }
@@ -2853,7 +3029,7 @@ export default function Workbench({
 
   async function readWorkspaceContext(
     signal?: AbortSignal,
-    includeReference = true,
+    purpose: 'query' | 'submission' | 'progressive' = 'query',
   ): Promise<AgentWorkspaceContext> {
     const state = core.getSnapshot();
     const schematic =
@@ -2861,7 +3037,7 @@ export default function Workbench({
       (findSchematic(state.project, activeSchematicRef.current ?? '') ?? state.project.schematic);
     if (!schematic) throw new Error('Open a project to read workspace content.');
     signal?.throwIfAborted();
-    const reference = includeReference ? await readProjectDatasheet(signal) : undefined;
+    const reference = purpose === 'query' ? await readProjectDatasheet(signal) : undefined;
     if (
       core.getSnapshot().revision !== state.revision ||
       core.getSnapshot().sourceDraft !== state.sourceDraft ||
@@ -2871,35 +3047,51 @@ export default function Workbench({
       throw new Error(
         'The project or active file changed while preparing Agent context. Submit again.',
       );
+    const includeResult = purpose !== 'progressive';
     const simulation =
-      spiceAvailable && simulationOpened ? simulationAgentContext.current?.() : null;
+      spiceAvailable && simulationOpened ? simulationAgentContext.current?.(includeResult) : null;
     const currentSimulation =
       simulation &&
       simulation.circuitId === schematic.id &&
       simulation.basis === circuitFingerprint(schematic)
         ? simulation
         : null;
-    // Explicit observations read live Core files even while Source presentation
-    // is hidden, retaining the selected resident filename and reference policy.
-    const observedSourceFile = sourceFileFrom(core.getNativeFiles().files);
-    return {
+    const context: AgentWorkspaceContext = {
       version: 1,
       capturedAt: new Date().toISOString(),
       // The prepared object stays inside Chat's request serialization. Public
       // observations get their own project container from Core.
-      project: includeReference ? agentProject(core.query('project.get')) : prepareChatProject(),
+      project: purpose === 'query' ? agentProject(core.query('project.get')) : prepareChatProject(),
       ...(reference ? { icDatasheet: reference } : {}),
       source: agentSource(state.sourceDraft, state.sourceError),
       ui: {
         active,
-        revision: String(core.getSnapshot().revision),
-        screen,
         view,
-        mode: tool === 'annotate' ? 'annotation' : 'interaction',
-        tool,
         activeSchematicId: schematic.id,
         schematicSection,
         selection,
+      },
+      simulation: !spiceAvailable
+        ? { status: 'disabled' }
+        : (currentSimulation ?? { status: 'not-opened' }),
+      thermal: !thermalAvailable
+        ? { status: 'disabled' }
+        : (thermalAgentContext.current?.(includeResult) ?? { status: 'not-opened' }),
+    };
+    // Scoped tools read presentation and results on demand. A bridged Send
+    // needs the current overview and never captures those details.
+    if (purpose === 'progressive') return context;
+    // Explicit observations read live Core files even while Source presentation
+    // is hidden, retaining the selected resident filename and reference policy.
+    const observedSourceFile = sourceFileFrom(core.getNativeFiles().files);
+    return {
+      ...context,
+      ui: {
+        ...context.ui,
+        revision: String(state.revision),
+        screen,
+        mode: tool === 'annotate' ? 'annotation' : 'interaction',
+        tool,
         inspectedPartId,
         filename,
         sourceFile: diskObservationSelected ? null : (observedSourceFile?.name ?? null),
@@ -2923,12 +3115,6 @@ export default function Workbench({
           ? captureAgentPresentation()
           : { text: '', controls: [], drawings: [], truncated: false },
       },
-      simulation: !spiceAvailable
-        ? { status: 'disabled' }
-        : (currentSimulation ?? { status: 'not-opened' }),
-      thermal: !thermalAvailable
-        ? { status: 'disabled' }
-        : (thermalAgentContext.current?.() ?? { status: 'not-opened' }),
     };
   }
   const capabilityPorts = useRef<WorkbenchCapabilityPorts>(null!);
@@ -2974,6 +3160,7 @@ export default function Workbench({
   capabilityPorts.current = {
     revision: () => String(core.getSnapshot().revision),
     beforeAgentCommand: (id, input) => {
+      if (id === 'workbench.sourceFile') return;
       const snapshot = core.getSnapshot();
       assertAgentSourceDraftSafe(snapshot);
       if (
@@ -3004,6 +3191,24 @@ export default function Workbench({
         throw new Error('Apply Source edits before switching schematics.');
       await selectSchematic(id, signal);
     },
+    sourceFile: {
+      available: () => {
+        const available = nativeActionAvailability();
+        if (available !== true) return available;
+        return (
+          (sourceVisible && !modal && !!core.getSnapshot().project) ||
+          'Open the active Source editor before selecting a file.'
+        );
+      },
+      select: (name) => {
+        if (
+          !core.getNativeFiles().files.some((file) => file.name === name) &&
+          !directoryObservation.files.some((file) => file.name === name)
+        )
+          throw new Error('Choose an exact filename from the current Source file list.');
+        setSelectedSourceFile(name);
+      },
+    },
     selection: (ids) => {
       if (!doc) throw new Error('Open a schematic before selecting objects.');
       const visible = selectableSchematicIds(doc, layers, selectionFilters, schematicSection);
@@ -3025,7 +3230,7 @@ export default function Workbench({
           throw new Error('Apply valid Source edits before opening Git.');
       } else setModal(panel);
     },
-    save,
+    save: (saveAs, actor, signal) => save(saveAs, signal, actor),
     export: async (format, signal) => {
       const result = await exportFile(format, signal);
       if (result instanceof Error) throw result;
@@ -3119,7 +3324,7 @@ export default function Workbench({
         nativeFileBusy.current = false;
       }
     },
-    historyRestore: async (id, signal, file) => {
+    historyRestore: async (id, signal, file, actor) => {
       signal.throwIfAborted();
       const available = nativeActionAvailability();
       if (available !== true) throw new Error(String(available));
@@ -3141,7 +3346,7 @@ export default function Workbench({
           current.editingBlocked
         )
           throw new Error('The project changed while the version was read. Try again.');
-        await restoreProjectVersion(restored, signal, file);
+        await restoreProjectVersion(restored, signal, file, actor);
       } finally {
         nativeFileBusy.current = false;
       }
@@ -3251,7 +3456,7 @@ export default function Workbench({
     const inConversation = Boolean(target?.closest('.chat-panel'));
     const design = screen === 'workspace' && Boolean(doc) && !text && !inConversation;
     const snapshot = core.getSnapshot();
-    const canEditDesign = design && snapshot.sourceDraft === null;
+    const canEditDesign = design && !parasiticsVisible && snapshot.sourceDraft === null;
     const schematic = canEditDesign && view === 'canvas' && tool !== 'annotate';
     const picked = schematic && selection.some((id) => !selectedField(id));
     const mutableSelection = picked && !propertiesDraftPending();
@@ -3618,8 +3823,8 @@ export default function Workbench({
     () => agentCapabilitiesForHost(capabilityHost),
     [capabilityHost],
   );
-  const readChatContext = useEditorAction((signal?: AbortSignal) =>
-    readWorkspaceContext(signal, false),
+  const readChatContext = useEditorAction((signal: AbortSignal, bridged: boolean) =>
+    readWorkspaceContext(signal, bridged ? 'progressive' : 'submission'),
   );
   const applyChatProposal = useEditorAction(onApply);
   const openChatSettings = useCallback(() => setModal('agent-settings'), []);
@@ -3652,6 +3857,98 @@ export default function Workbench({
     dismissParasitics();
     parasiticsButton.current?.focus({ preventScroll: true });
   }, [dismissParasitics]);
+  const openParasitics = useEditorAction(() => {
+    if (schematicComposing.current || parasiticsComposing.current) return;
+    if (layoutAnalysis === 'parasitics') {
+      dismissParasitics();
+      return;
+    }
+    const board = core.getSnapshot().project?.pcb;
+    if (!canShowParasitics || !board) return;
+    const selection = layoutParasiticsSelection.current?.();
+    setParasiticsMode('net');
+    setParasiticsTerminalPick(undefined);
+    setParasiticsNet(
+      selection?.board === board ? { boardId: board.id, netId: selection.netId } : undefined,
+    );
+    setLayoutAnalysis('parasitics');
+  });
+  function canPickLayoutParasitics(board: PCB) {
+    const snapshot = core.getSnapshot();
+    return (
+      parasiticsVisible &&
+      contextActive.current &&
+      !modal &&
+      !confirmation &&
+      !parasiticsComposing.current &&
+      snapshot.sourceDraft === null &&
+      !snapshot.editingBlocked &&
+      snapshot.project?.pcb === board
+    );
+  }
+  const changeParasiticsMode = useEditorAction((mode: ParasiticsMode) => {
+    const currentBoard = core.getSnapshot().project?.pcb;
+    if (currentBoard && canPickLayoutParasitics(currentBoard)) setParasiticsMode(mode);
+  });
+  const selectLayoutParasiticsNet = useEditorAction((selection: { board: PCB; netId?: string }) => {
+    if (parasiticsMode !== 'net' || !canPickLayoutParasitics(selection.board)) return;
+    const { board, netId } = selection;
+    if (!netId) {
+      setParasiticsNet(undefined);
+      return;
+    }
+    setParasiticsNet((current) =>
+      current?.boardId === board.id && current.netId === netId
+        ? current
+        : { boardId: board.id, netId },
+    );
+  });
+  const selectLayoutParasiticsTerminal = useEditorAction(
+    ({ board, terminal }: { board: PCB; terminal?: LayoutAnalysisTerminal }) => {
+      if (parasiticsMode !== 'terminal' || !canPickLayoutParasitics(board)) return;
+      if (!terminal) {
+        setParasiticsTerminalPick(undefined);
+        return;
+      }
+      setParasiticsTerminalPick((current) => {
+        const terminals = current?.board === board ? current.terminals : noParasiticsTerminals;
+        if (terminals.some(({ id }) => id === terminal.id)) return current;
+        if (terminals.length === 1) {
+          if (terminals[0].netId !== terminal.netId) return current;
+          return { board, terminals: [terminals[0], terminal] };
+        }
+        return { board, terminals: [terminal] };
+      });
+    },
+  );
+  const clearLayoutParasiticsTerminals = useEditorAction(() => {
+    const board = core.getSnapshot().project?.pcb;
+    if (board) selectLayoutParasiticsTerminal({ board });
+  });
+  const getParasiticsImportBlock = useEditorAction(() => {
+    const snapshot = core.getSnapshot();
+    if (!parasiticsVisible || !contextActive.current || snapshot.sourceDraft !== null)
+      return 'Return to the current Layout before importing.';
+    const availability = nativeActionAvailability();
+    if (availability !== true) return availability;
+    if (modal || confirmation || document.querySelector('dialog[open]'))
+      return 'Close the current dialog before importing.';
+    if (parasiticsComposing.current || schematicComposing.current || editComposing.current)
+      return 'Finish composing text before importing.';
+    if (propertiesDraftPending())
+      return 'Apply or discard the Schematic Properties edits before importing.';
+    const getLayoutBlock = layoutParasiticsImportBlock.current;
+    return getLayoutBlock ? getLayoutBlock() : 'Wait for the Layout editor before importing.';
+  });
+  const showImportedParasitics = useEditorAction((id: string) => {
+    const project = core.getSnapshot().project;
+    if (!contextActive.current || !project || !findSchematic(project, id)) return;
+    setSchematicSections((previous) => ({ ...previous, [id]: 'simulation' }));
+    setTool('select');
+    void selectSchematic(id).catch((error: unknown) => {
+      if (error instanceof Error) notify(error.message);
+    });
+  });
   const openEmc = useEditorAction(() => {
     if (schematicComposing.current) return;
     if (layoutAnalysis === 'emc') {
@@ -3677,27 +3974,6 @@ export default function Workbench({
     setEmcSelectedNetId(netIds.size === 1 ? [...netIds][0] : undefined);
     setLayoutAnalysis('emc');
   });
-  const parasiticsProbe = useMemo(
-    () =>
-      parasiticsVisible
-        ? {
-            terminals: parasiticsTerminals,
-            composing: parasiticsComposing,
-            onPick(terminal: { id: string; netId: string } | null) {
-              setParasiticsTerminals((current) => {
-                if (!terminal) return current.length ? [] : current;
-                if (current.length !== 1) return [terminal];
-                const [start] = current;
-                return terminal.id !== start.id && terminal.netId === start.netId
-                  ? [start, terminal]
-                  : current;
-              });
-            },
-            onExit: dismissParasitics,
-          }
-        : undefined,
-    [parasiticsVisible, parasiticsTerminals, dismissParasitics],
-  );
   const rightSidebarAction = useMemo(
     () => (
       <SidebarToggle
@@ -3843,9 +4119,18 @@ export default function Workbench({
               active={parasiticsVisible}
               buttonRef={parasiticsButton}
               disabled={!canShowParasitics}
-              onClick={() =>
-                setLayoutAnalysis((current) => (current === 'parasitics' ? null : 'parasitics'))
-              }
+              onKeyDown={(event) => {
+                if (
+                  schematicComposing.current ||
+                  parasiticsComposing.current ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }
+              }}
+              onClick={openParasitics}
             >
               <PluginLogo id={LAYOUT_PARASITICS_PLUGIN_ID} />
             </ToolButton>
@@ -3891,6 +4176,7 @@ export default function Workbench({
       sourcePending,
       project?.pcb,
       openThermal,
+      openParasitics,
       openEmc,
     ],
   );
@@ -4064,15 +4350,23 @@ export default function Workbench({
   const undoAction = useMemo(
     () => (
       <>
-        <ToolButton label="Undo" disabled={!coreSnapshot.canUndo} onClick={undoStep}>
+        <ToolButton
+          label="Undo"
+          disabled={parasiticsVisible || !coreSnapshot.canUndo}
+          onClick={undoStep}
+        >
           <Undo2 size={16} />
         </ToolButton>
-        <ToolButton label="Redo" disabled={!coreSnapshot.canRedo} onClick={redoStep}>
+        <ToolButton
+          label="Redo"
+          disabled={parasiticsVisible || !coreSnapshot.canRedo}
+          onClick={redoStep}
+        >
           <Redo2 size={16} />
         </ToolButton>
       </>
     ),
-    [coreSnapshot.canUndo, coreSnapshot.canRedo, undoStep, redoStep],
+    [coreSnapshot.canUndo, coreSnapshot.canRedo, parasiticsVisible, undoStep, redoStep],
   );
   const onSourceChange = useCallback(
     (value: string) => {
@@ -4089,14 +4383,54 @@ export default function Workbench({
     ],
   );
   const onSourceApply = useEditorAction(async () => {
-    if (core.getSnapshot().editingBlocked) return;
+    if (nativeActionAvailability() !== true || editComposing.current) return;
     if (diskObservationSelected && activeSourceFile) {
       try {
-        await directoryObservation.save(activeSourceFile.name);
+        await directoryObservation.save(activeSourceFile.name, {
+          check: () => {
+            if (core.getSnapshot().sourceDraft !== null)
+              throw new Error('Apply native Source edits before saving project directory files.');
+          },
+        });
       } catch (error) {
         notify((error as Error).message);
       }
     } else await applySource();
+  });
+  const onSourceDiscard = useEditorAction(() => {
+    if (nativeActionAvailability() !== true || editComposing.current) return;
+    const basis = core.getSnapshot();
+    const name = diskObservationSelected ? activeSourceFile?.name : undefined;
+    const fileRevision = directoryObservation.pendingRevision();
+    if (
+      name
+        ? basis.sourceDraft !== null || !directoryObservation.hasPendingFile(name)
+        : basis.sourceDraft === null
+    )
+      return;
+    setConfirmError('');
+    setConfirmation({
+      kind: name ? 'discard-file' : 'discard-source',
+      documentTitle: name,
+      action: async () => {
+        if (!originRef.current.active || core.getSnapshot().revision !== basis.revision)
+          throw new Error('The project changed. Review the current Source drafts and try again.');
+        if (name) {
+          if (
+            directoryEditorRef.current.saving ||
+            directoryEditorRef.current.pendingRevision() !== fileRevision
+          )
+            throw new Error('The file draft changed. Review the current edits and try again.');
+          directoryEditorRef.current.discard(name);
+        } else {
+          await capabilityHost.execute(
+            'source.discard',
+            {},
+            { expectedRevision: String(basis.revision) },
+          );
+        }
+      },
+    });
   });
   const onSourceCopy = useEditorAction(
     () =>
@@ -4306,34 +4640,51 @@ export default function Workbench({
     setModal('parts');
   });
   const openHistory = useEditorAction(() => openProjectHistory());
+  const guardRuleSettingsKey = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (
+      schematicComposing.current ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, []);
   const projectWindowActions = useMemo(
     () => (
       <>
-        <button
-          type="button"
-          className={`tool-button${modal === 'parts' ? ' active' : ''}`}
-          aria-label="List"
-          title="List"
-          aria-haspopup="dialog"
-          aria-expanded={modal === 'parts'}
-          onClick={openPartsList}
-        >
+        <ToolButton label="List" opensDialog active={modal === 'parts'} onClick={openPartsList}>
           <List size={17} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={`tool-button${modal === 'history' ? ' active' : ''}`}
-          aria-label="Git"
-          title="Git"
-          aria-haspopup="dialog"
-          aria-expanded={modal === 'history'}
-          onClick={openHistory}
-        >
+        </ToolButton>
+        <ToolButton label="Git" opensDialog active={modal === 'history'} onClick={openHistory}>
           <GitIcon size={17} aria-hidden="true" />
-        </button>
+        </ToolButton>
+        <ToolButton
+          buttonRef={ruleSettingsTrigger}
+          label="Rules"
+          opensDialog
+          active={ruleSettingsOpen}
+          disabled={Boolean(coreSnapshot.editingBlocked)}
+          onKeyDown={guardRuleSettingsKey}
+          onKeyUp={guardRuleSettingsKey}
+          onPointerDown={(event) => {
+            if (schematicComposing.current) event.preventDefault();
+          }}
+          onClick={() => openRuleSettings()}
+        >
+          <ClipboardCheck size={17} aria-hidden="true" />
+        </ToolButton>
       </>
     ),
-    [modal, openPartsList, openHistory],
+    [
+      modal,
+      openPartsList,
+      openHistory,
+      ruleSettingsOpen,
+      coreSnapshot.editingBlocked,
+      guardRuleSettingsKey,
+      openRuleSettings,
+    ],
   );
   const activateSchematicTool = useEditorAction(async (next: Tool) => {
     if (!(await changeView('canvas'))) return;
@@ -4808,11 +5159,7 @@ export default function Workbench({
         retainedDRCQuickLimits={retainedDRCQuickLimits}
         onDRCDraftChange={setRuleDRCDraftPending}
         onDRCSettingsChange={applyBasicDRCSettings}
-        onOpenSettings={
-          rulesOpen === 'model'
-            ? undefined
-            : () => setModal(rulesOpen === 'erc' ? 'erc-settings' : 'drc-settings')
-        }
+        onOpenSettings={rulesOpen === 'model' ? undefined : () => openRuleSettings(true)}
         onRun={(settings) => {
           if (rulesOpen !== 'model') void runRuleChecks(rulesOpen, settings);
         }}
@@ -4873,9 +5220,10 @@ export default function Workbench({
             composer={{
               provider,
               available: Boolean(agents.find((a) => a.id === provider)?.available),
-              agentSupportsEffort: agents.find((a) => a.id === provider)?.supportsEffort,
               effort,
               setEffort,
+              deepseekReasoning,
+              setDeepSeekReasoning,
               approvalMode,
               setApprovalMode,
               model: models[provider] || '',
@@ -4946,6 +5294,8 @@ export default function Workbench({
                 agents={agents}
                 provider={provider}
                 effort={effort}
+                deepseekReasoning={deepseekReasoning}
+                setDeepSeekReasoning={setDeepSeekReasoning}
                 approvalMode={approvalMode}
                 setApprovalMode={setApprovalMode}
                 setEffort={setEffort}
@@ -4962,6 +5312,8 @@ export default function Workbench({
                 <div className="editor-mode-actions" role="group" aria-label="Project actions">
                   <ToolButton
                     label="Draw component"
+                    opensDialog
+                    active={modal === 'drawing'}
                     disabled={
                       sourcePending || Boolean(coreSnapshot.editingBlocked) || modelDrawingBlocked
                     }
@@ -4969,7 +5321,7 @@ export default function Workbench({
                       if (!modelDrawingBlocked) setModal('drawing');
                     }}
                   >
-                    <PencilRuler size={17} />
+                    <PencilRuler size={17} aria-hidden="true" />
                   </ToolButton>
                   {projectWindowActions}
                   {(view === 'canvas' ||
@@ -5604,7 +5956,23 @@ export default function Workbench({
                             ? currentThermalPresentation.probeAt
                             : undefined
                         }
-                        parasiticsProbe={parasiticsProbe}
+                        analysisComposing={parasiticsVisible ? parasiticsComposing : undefined}
+                        analysisNetId={parasiticsNetId}
+                        analysisNetSelectionRef={layoutParasiticsSelection}
+                        onAnalysisNetSelection={
+                          parasiticsVisible && parasiticsMode === 'net'
+                            ? selectLayoutParasiticsNet
+                            : undefined
+                        }
+                        analysisTerminals={parasiticsTerminals}
+                        onAnalysisTerminalSelection={
+                          parasiticsVisible && parasiticsMode === 'terminal'
+                            ? selectLayoutParasiticsTerminal
+                            : undefined
+                        }
+                        analysisImportBlockRef={
+                          parasiticsVisible ? layoutParasiticsImportBlock : undefined
+                        }
                         annotationSessionId={activeSessionId}
                         annotations={annotations}
                         onAnnotationsChange={onAnnotationsChange}
@@ -5650,83 +6018,23 @@ export default function Workbench({
                               />
                             </Suspense>
                           )}
-                          {parasiticsVisible && project.pcb && doc && (
+                          {parasiticsVisible && project.pcb && (
                             <Suspense fallback={null}>
                               <LayoutParasiticsPanel
                                 board={project.pcb}
                                 schematic={project.schematic}
-                                schematicId={doc.id}
                                 host={capabilityHost}
                                 revision={coreSnapshot.revision}
-                                startId={parasiticsTerminals[0]?.id}
-                                endId={parasiticsTerminals[1]?.id}
+                                mode={parasiticsMode}
+                                onModeChange={changeParasiticsMode}
+                                terminalIds={parasiticsTerminalIds}
+                                onClearTerminals={clearLayoutParasiticsTerminals}
+                                selectedNetId={parasiticsNetId}
+                                onSelectNet={setParasiticsNet}
                                 composing={parasiticsComposing}
-                                onReset={() => setParasiticsTerminals([])}
-                                onAdded={(id, blockIds) => {
-                                  const current = core.getSnapshot();
-                                  const target =
-                                    current.project && findSchematic(current.project, id);
-                                  if (!target || current.editingBlocked) return;
-                                  if (propertiesDraftPending()) {
-                                    notify(
-                                      'Parasitic components added. Finish the Properties edits before switching section.',
-                                    );
-                                    return;
-                                  }
-                                  const present = new Set(
-                                    [
-                                      ...target.parts,
-                                      ...target.wires,
-                                      ...target.labels,
-                                      ...target.junctions,
-                                    ].map((object) => object.id),
-                                  );
-                                  const objectIds = blockIds.filter((objectId) =>
-                                    present.has(objectId),
-                                  );
-                                  void selectSchematic(id)
-                                    .then(() => {
-                                      const latest = core.getSnapshot();
-                                      if (
-                                        !contextActive.current ||
-                                        latest.revision !== current.revision ||
-                                        latest.sourceDraft !== null ||
-                                        latest.editingBlocked
-                                      )
-                                        return;
-                                      setPropertiesFocusRequest(null);
-                                      setInspectedPartId(null);
-                                      setExplicitPropertiesId(null);
-                                      setPropertiesDismissed(true);
-                                      const eligible = selectableSchematicIds(
-                                        target,
-                                        layers,
-                                        selectionFilters,
-                                        'simulation',
-                                      );
-                                      setSchematicSections((previous) => ({
-                                        ...previous,
-                                        [id]: 'simulation',
-                                      }));
-                                      setFileSelections((previous) => ({
-                                        ...previous,
-                                        [id]: objectIds.filter((objectId) =>
-                                          eligible.has(objectId),
-                                        ),
-                                      }));
-                                      setTool('select');
-                                      setSchematicNavigationRequest({
-                                        id: ++navigationRequestSequence.current,
-                                        basis: target,
-                                        revision: latest.revision,
-                                        tool: 'select',
-                                        objectIds,
-                                        cancelPending: true,
-                                      });
-                                    })
-                                    .catch((error: Error) => notify(error.message));
-                                }}
                                 onClose={closeParasitics}
+                                getImportBlock={getParasiticsImportBlock}
+                                onImported={showImportedParasitics}
                               />
                             </Suspense>
                           )}
@@ -5870,9 +6178,14 @@ export default function Workbench({
                             : sourcePending
                         }
                         applyLabel={diskObservationSelected ? 'Save file' : 'Apply'}
+                        draftActionsBlocked={
+                          Boolean(coreSnapshot.editingBlocked) ||
+                          (diskObservationSelected && coreSnapshot.sourceDraft !== null)
+                        }
                         error={sourceError}
                         onChange={onSourceChange}
                         onApply={onSourceApply}
+                        onDiscard={onSourceDiscard}
                         onCopy={onSourceCopy}
                       />
                     </Suspense>
@@ -6027,7 +6340,11 @@ export default function Workbench({
           </div>
         )}
         {modal === 'drawing' && project && doc && (
-          <DeferredDialog title="Draw component" onClose={() => setModal(null)}>
+          <DeferredDialog
+            title="Draw component"
+            icon={<PencilRuler size={20} />}
+            onClose={() => setModal(null)}
+          >
             <ComponentDrawingEditor
               project={project}
               schematic={doc}
@@ -6213,33 +6530,30 @@ export default function Workbench({
             <AboutDialog onClose={() => setModal(null)} />
           </DeferredDialog>
         )}
-        {(modal === 'settings' ||
-          modal === 'agent-settings' ||
-          modal === 'erc-settings' ||
-          modal === 'drc-settings') && (
+        {ruleSettingsOpen && project && (
+          <DeferredDialog
+            title="Rules"
+            icon={<ClipboardCheck size={20} />}
+            onClose={() => setModal(null)}
+          >
+            <RuleSettings
+              erc={ercSeverities}
+              drc={drcSettings}
+              retainedDraft={ruleSettingsDraft}
+              initialTab={view === 'layout' || view === '3d' ? 'layout' : 'schematic'}
+              blockedReason={
+                coreSnapshot.editingBlocked ??
+                (sourcePending ? 'Apply Source edits before changing rules.' : '')
+              }
+              onApply={applyRuleSettings}
+              onClose={() => setModal(null)}
+            />
+          </DeferredDialog>
+        )}
+        {(modal === 'settings' || modal === 'agent-settings') && (
           <DeferredDialog title="Settings" onClose={() => setModal(null)}>
             <SettingsDialog
-              initialSection={
-                modal === 'agent-settings'
-                  ? 'agents'
-                  : modal === 'erc-settings' || modal === 'drc-settings'
-                    ? 'rules'
-                    : 'appearance'
-              }
-              ruleSettings={
-                screen === 'workspace' && project
-                  ? {
-                      erc: ercSeverities,
-                      drc: drcSettings,
-                      retainedDraft: ruleSettingsDraft,
-                      initialTab: modal === 'drc-settings' ? 'Copper & Routing' : 'Schematic',
-                      blockedReason:
-                        coreSnapshot.editingBlocked ??
-                        (sourcePending ? 'Apply Source edits before changing rules.' : ''),
-                      onApply: applyRuleSettings,
-                    }
-                  : undefined
-              }
+              initialSection={modal === 'agent-settings' ? 'agents' : 'appearance'}
               appearance={appearanceSettings}
               agents={agents}
               detecting={detecting}

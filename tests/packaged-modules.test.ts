@@ -77,17 +77,3 @@ test('service specifier scan detects literal dependencies and ignores bundled aj
     false,
   );
 });
-
-test('Cursor SDK is external to the desktop package and dependency lock', () => {
-  const app = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const lock = JSON.parse(readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
-  assert.equal(Object.hasOwn(app.dependencies, '@cursor/sdk'), false);
-  assert.equal(
-    Object.keys(lock.packages).some((name) => name.includes('/@cursor/sdk')),
-    false,
-  );
-  assert.equal(
-    app.build.asarUnpack.some((name: string) => name.includes('@cursor/sdk')),
-    false,
-  );
-});

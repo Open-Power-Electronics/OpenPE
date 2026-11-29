@@ -595,6 +595,7 @@ try {
   );
   await assertToolbarSidebarPlacement(
     preview.getByRole('group', { name: 'Model tools', exact: true }),
+    ['List', 'Git', 'Toggle right sidebar'],
   );
   const originalDockWidth = (await sidebar.boundingBox()).width;
   const resize = sidebar.locator('..').getByRole('button', {

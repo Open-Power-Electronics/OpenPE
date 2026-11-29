@@ -128,7 +128,6 @@ export default function PanelFind({
         'aria-expanded',
         'data-expanded',
         'data-wrap',
-        'data-freeze-first',
         'viewBox',
         'transform',
         'x',

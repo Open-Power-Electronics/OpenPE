@@ -144,6 +144,7 @@ export async function windowsDeepSeekNpmLaunch(shim, exists, run = exec) {
   );
 }
 
+export const piToolAllowlistFlag = '--tools';
 export const piIsolationFlags = [
   '--no-tools',
   '--no-extensions',
@@ -181,8 +182,17 @@ export async function verifyPiIsolation(launch, options = {}) {
     timeout: 10000,
     maxBuffer: 1024 * 1024,
   });
-  if (piIsolationFlags.some((flag) => !new RegExp(`${flag}\\b`).test(stdout)))
+  if (
+    [...piIsolationFlags, piToolAllowlistFlag].some(
+      (flag) => !new RegExp(`${flag}\\b`).test(stdout),
+    )
+  )
     throw new Error(
       'Update Pi to a version with isolated RPC support, then detect again in Agent connections.',
     );
+  return {
+    supportsNativeSession: ['--session', '--session-dir', '--session-id'].every((flag) =>
+      new RegExp(`(?:^|\\s)${flag}(?=\\s|[,=]|$)`).test(stdout),
+    ),
+  };
 }

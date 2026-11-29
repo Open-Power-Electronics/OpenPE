@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectDirectoryListing, ProjectFilePreview } from '@/lib/project-directory';
 import { acceptProjectFileSave, type ProjectFileDraft } from '@/lib/project-file-drafts';
+import { isAgentRestrictedFile } from '@/lib/agent-file-policy';
 import {
   createProjectFileAccess,
   type ProjectFileAccessPorts,
@@ -214,6 +215,14 @@ export function useProjectDirectory(
     const draft = draftsRef.current.get(JSON.stringify([scopeRef.current, name]));
     return !!draft && draft.source !== draft.expectedSource;
   }, []);
+  const hasRestrictedDraft = useCallback(
+    () =>
+      [...draftsRef.current.values()].some(
+        ({ name, source, expectedSource }) =>
+          source !== expectedSource && isAgentRestrictedFile(name),
+      ),
+    [],
+  );
   const files = useMemo(() => {
     const files = current.entries
       .filter((entry) => entry.kind === 'file')
@@ -334,5 +343,6 @@ export function useProjectDirectory(
     discard,
     pendingRevision,
     hasPendingFile,
+    hasRestrictedDraft,
   };
 }

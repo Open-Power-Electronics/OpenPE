@@ -4,17 +4,32 @@ import type { PluginManifest } from '../../../api/plugins';
 import { workbenchPluginLifecycle } from '../../../lib/workbench-plugins';
 import { emptyCapabilityInput, type CapabilityHost } from '../../../api/capabilities';
 import { thermalConfigSchema, type ThermalConfig } from '../domain/thermal';
+import type { ThermalSurface } from '../domain/thermal-view';
 
-export type ThermalConfigurationInput = { config: Partial<ThermalConfig> };
+export type ThermalHeatInput = 'manual' | 'spice';
+export type ThermalConfigurationInput = {
+  config?: Partial<ThermalConfig>;
+  heatInput?: ThermalHeatInput;
+};
 export type ThermalProbeInput = { point: { x: number; y: number; z?: number } | null };
+export type ThermalPresentation = {
+  surface: ThermalSurface;
+  shown: boolean;
+  outlinesShown: boolean;
+  probing: boolean;
+};
 export type ThermalCapabilityAdapter = {
   available: () => boolean | string;
   canRun: () => boolean | string;
+  canConfigure: () => boolean | string;
+  canPresent: () => boolean | string;
+  canExport: () => boolean | string;
   read: () => unknown;
   configure: (input: ThermalConfigurationInput, signal: AbortSignal) => Promise<unknown>;
   run: (signal: AbortSignal) => Promise<unknown>;
   cancel: () => unknown;
   probe: (input: ThermalProbeInput, signal: AbortSignal) => Promise<unknown>;
+  present: (input: Partial<ThermalPresentation>, signal: AbortSignal) => ThermalPresentation;
   exportImage: (signal: AbortSignal) => Promise<unknown>;
   canImport?: () => boolean | string;
   importSpice?: (input: Record<string, never>, signal: AbortSignal) => Promise<unknown>;
@@ -48,14 +63,17 @@ export function registerThermalCapabilities(
       id: 'thermal.configure',
       kind: 'command',
       description:
-        'Update session thermal inputs: ambient in °C, convection in W/(m²·K), conductivity in W/(m·K), geometry in mm and each footprint heat input in W into the board. Heat sources replace the complete list.',
+        'Update session thermal settings or select manual or SPICE heat input. Units are °C, W/(m²·K), W/(m·K), mm and W into the board. Explicit manual heat sources replace the complete list. Selecting SPICE does not load heat sources or run a solver.',
       mutation: 'session',
       review: 'none',
+      available: () =>
+        adapter.available() === true ? adapter.canConfigure() : adapter.available(),
       inputSchema: {
         type: 'object',
-        required: ['config'],
+        minProperties: 1,
         properties: {
           config: { ...thermalConfigSchema, required: [], minProperties: 1 },
+          heatInput: { enum: ['manual', 'spice'] },
         },
         additionalProperties: false,
       },
@@ -132,6 +150,30 @@ export function registerThermalCapabilities(
       },
       handler: (input, { signal }) => adapter.probe(input, signal),
     }),
+    scope.register<Partial<ThermalPresentation>>({
+      owner: 'plugin',
+      ...shared,
+      id: 'thermal.presentation',
+      kind: 'command',
+      description:
+        'Change the completed temperature map surface, or control its Layout overlay, component outlines and interactive probe mode. Returns the current presentation. Hiding the overlay exits probe mode.',
+      mutation: 'session',
+      review: 'none',
+      available: () =>
+        adapter.available() === true ? adapter.canPresent() : adapter.available(),
+      inputSchema: {
+        type: 'object',
+        minProperties: 1,
+        properties: {
+          surface: { enum: ['front', 'back'] },
+          shown: { type: 'boolean' },
+          outlinesShown: { type: 'boolean' },
+          probing: { type: 'boolean' },
+        },
+        additionalProperties: false,
+      },
+      handler: (input, { signal }) => adapter.present(input, signal),
+    }),
     scope.register({
       owner: 'plugin',
       ...shared,
@@ -141,6 +183,7 @@ export function registerThermalCapabilities(
         'Export the visible solved board-temperature map, scale and probe to PNG using the native image picker.',
       mutation: 'external',
       review: 'optional',
+      available: () => adapter.available() === true ? adapter.canExport() : adapter.available(),
       inputSchema: emptyCapabilityInput,
       handler: (_input, { signal }) => adapter.exportImage(signal),
     }),

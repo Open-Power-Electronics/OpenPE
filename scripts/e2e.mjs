@@ -41,6 +41,16 @@ const firstExampleButton = `Open ${homeManifest.examples[0].title} example`;
 const projectButtonSelector = '.project-navigation:not([hidden] *) .project-folder > button';
 const activeProjectButton = projectButtonSelector + '[aria-current="page"]';
 const projectDirtyDot = projectButtonSelector + ' .dirty-dot';
+const agentSettingsName = 'Model and reasoning effort';
+const agentSettings = (scope) => scope.locator('.agent-settings-trigger:visible');
+const modelLabel = (scope) => agentSettings(scope).locator('.agent-settings-model');
+const effortLabel = (scope) => agentSettings(scope).locator('.agent-settings-effort');
+const agentSettingsMenu = (page) =>
+  page.getByRole('listbox', { name: agentSettingsName, exact: true });
+const agentSettingsDialog = (page) =>
+  page.getByRole('dialog', { name: agentSettingsName, exact: true });
+const effortSlider = (page) =>
+  agentSettingsDialog(page).getByRole('slider', { name: 'Reasoning effort', exact: true });
 const profile = path.join(root, 'test-results', `profile-${Date.now()}-${process.pid}`);
 const nativeFixtures = `${profile}-native-fixtures`;
 // Assertions use the internal model adapter only after reading every native file
@@ -58,6 +68,25 @@ async function chooseSelect(page, trigger, value) {
   await trigger.press('Home');
   for (let i = 0; i < index; i++) await trigger.press('ArrowDown');
   await trigger.press('Enter');
+}
+async function chooseModel(page, label, trigger = agentSettings(page)) {
+  await trigger.click();
+  const choices = agentSettingsMenu(page);
+  const modelField = agentSettingsDialog(page).getByRole('combobox', {
+    name: 'Choose model',
+    exact: true,
+  });
+  const inlineChoice = choices.getByRole('option', { name: label, exact: true });
+  await modelField.or(inlineChoice).first().waitFor();
+  if (await modelField.isVisible()) {
+    await modelField.click();
+    await page
+      .getByRole('listbox', { name: 'Choose model', exact: true })
+      .getByRole('option', { name: label, exact: true })
+      .click();
+  } else {
+    await inlineChoice.click();
+  }
 }
 async function settleNativeLayout(page) {
   if (process.platform === 'linux')
@@ -295,24 +324,16 @@ async function checkHome(page) {
       .filter({ has: page.getByText(value, { exact: true }) })
       .click();
   };
-  await chooseHome('Choose model', 'GPT-6 Astra');
-  await chooseHome('Reasoning effort', 'Medium');
+  await chooseModel(page, 'GPT-6 Astra', agentSettings(home));
+  await chooseEffort(page, 'Medium', agentSettings(home));
   await chooseHome('Agent permissions', 'Auto-approve');
-  const homeModelLabel = await home
-    .getByRole('combobox', { name: 'Choose model', exact: true })
-    .innerText();
+  const homeModelLabel = await modelLabel(home).innerText();
   await page.getByRole('button', { name: 'Start project', exact: true }).click();
   await canvas.waitFor();
   assert.equal(await page.getByLabel('Message your agent', { exact: true }).inputValue(), brief);
   assert.equal(await page.locator('.message').count(), 0);
-  assert.equal(
-    await page.getByRole('combobox', { name: 'Choose model', exact: true }).innerText(),
-    homeModelLabel,
-  );
-  assert.match(
-    await page.getByRole('combobox', { name: 'Reasoning effort', exact: true }).innerText(),
-    /Medium/,
-  );
+  assert.equal(await modelLabel(page).innerText(), homeModelLabel);
+  assert.equal(await effortLabel(page).innerText(), 'Medium');
   assert.match(
     await page
       .getByRole('combobox', { name: 'Agent permissions', exact: true })
@@ -849,17 +870,23 @@ async function checkGrid(page) {
   assert.equal(await page.locator(projectDirtyDot).count(), dirtyBefore);
   console.log('PASS: grid follows its density control without changing project data.');
 }
-async function chooseEffort(page, label) {
-  await page.getByRole('combobox', { name: 'Reasoning effort', exact: true }).click();
-  await page
-    .getByRole('option')
-    .filter({ has: page.getByText(label, { exact: true }) })
-    .click();
+async function chooseEffort(page, label, trigger = agentSettings(page)) {
+  await trigger.click();
+  const slider = effortSlider(page);
+  await slider.waitFor();
+  const labels = await agentSettingsDialog(page)
+    .locator('.agent-effort-tick')
+    .evaluateAll((ticks) => ticks.map((tick) => tick.title));
+  const index = labels.indexOf(label);
+  assert.notEqual(index, -1, `Reasoning effort ${label} is available.`);
+  await slider.press('Home');
+  for (let i = 0; i < index; i++) await slider.press('ArrowRight');
+  assert.equal(await slider.getAttribute('aria-valuetext'), label);
+  await slider.press('Escape');
 }
 async function checkComposerLayout(page) {
-  const effort = page.getByRole('combobox', { name: 'Reasoning effort', exact: true });
+  const picker = agentSettings(page);
   const agent = page.getByRole('combobox', { name: 'Choose agent', exact: true });
-  const model = page.getByRole('combobox', { name: 'Choose model', exact: true });
   const textSize = async (label) => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -870,11 +897,7 @@ async function checkComposerLayout(page) {
     );
     await settings.getByRole('button', { name: 'Done', exact: true }).click();
   };
-  await model.click();
-  await page
-    .getByRole('option')
-    .filter({ has: page.getByText('GPT-6 Astra', { exact: true }) })
-    .click();
+  await chooseModel(page, 'GPT-6 Astra');
   for (const size of [
     { width: 1480, height: 920, font: 'Standard · 15 px' },
     { width: 1120, height: 760, font: 'Standard · 15 px' },
@@ -889,21 +912,20 @@ async function checkComposerLayout(page) {
       const box = (selector) => document.querySelector(selector).getBoundingClientRect();
       const composer = el.getBoundingClientRect();
       const text = box('.composer textarea');
-      const model = box('[aria-label="Choose model"]');
-      const effort = box('[aria-label="Reasoning effort"]');
+      const picker = box('.composer .agent-settings-trigger');
       const send = box('.send-button');
       const permission = box('.approval-control');
       const agent = box('.rail-agent');
       const settings = box('.nav-rail [aria-label="Settings"]');
       return {
         fits: el.scrollWidth <= el.clientWidth && composer.bottom <= innerHeight,
-        settingsBelowText: model.top >= text.bottom && effort.top >= text.bottom,
-        order: model.right <= effort.left && effort.right <= send.left,
-        aligned: Math.abs((effort.top + effort.bottom - send.top - send.bottom) / 2) < 2,
+        settingsBelowText: picker.top >= text.bottom,
+        order: picker.right <= send.left,
+        aligned: Math.abs((picker.top + picker.bottom - send.top - send.bottom) / 2) < 2,
         permissionInsideComposer:
           permission.top >= text.bottom &&
           permission.left >= composer.left &&
-          permission.right <= model.left,
+          permission.right <= picker.left,
         agentAboveSettings: agent.bottom <= settings.top && agent.right <= composer.left,
       };
     });
@@ -911,9 +933,9 @@ async function checkComposerLayout(page) {
       Object.values(layout).every(Boolean),
       `Composer fits ${size.width} × ${size.height}, ${size.font}: ${JSON.stringify(layout)}`,
     );
-    await effort.click();
-    const menu = await page.getByRole('listbox').boundingBox();
-    const trigger = await effort.boundingBox();
+    await picker.click();
+    const menu = await agentSettingsDialog(page).boundingBox();
+    const trigger = await picker.boundingBox();
     assert.ok(menu.y >= 0 && menu.x >= 0 && menu.x + menu.width <= size.width);
     assert.ok(
       menu.y + menu.height <= trigger.y,
@@ -921,7 +943,7 @@ async function checkComposerLayout(page) {
     );
     assert.ok(trigger.y - menu.y - menu.height <= 8, 'The menu stays anchored to the trigger.');
     await page.keyboard.press('Escape');
-    assert.equal(await effort.evaluate((el) => el === document.activeElement), true);
+    assert.equal(await picker.evaluate((el) => el === document.activeElement), true);
     await page
       .getByLabel('Message your agent', { exact: true })
       .fill('Unsent composer layout check');
@@ -940,20 +962,16 @@ async function checkComposerLayout(page) {
   }
   await textSize('Standard · 15 px');
   await page.getByLabel('Message your agent', { exact: true }).fill('');
-  await model.click();
-  await page
-    .getByRole('option')
-    .filter({ has: page.getByText('GPT-6 Astra', { exact: true }) })
-    .click();
+  await chooseModel(page, 'GPT-6 Astra');
   await chooseEffort(page, 'Low');
   await page.setViewportSize({ width: 1480, height: 920 });
   console.log(
-    'PASS: composer geometry at three desktop sizes and extreme font sizes, anchored upward effort menu, focus restoration and unsent draft preservation.',
+    'PASS: composer geometry at three desktop sizes and extreme font sizes, anchored model and reasoning menu, focus restoration and unsent draft preservation.',
   );
 }
 async function checkModelSelection(page) {
   const agent = page.getByRole('combobox', { name: 'Choose agent', exact: true });
-  const model = page.getByRole('combobox', { name: 'Choose model', exact: true });
+  const picker = agentSettings(page);
   const choose = async (trigger, label) => {
     await trigger.click();
     await page
@@ -961,17 +979,17 @@ async function checkModelSelection(page) {
       .filter({ has: page.getByText(label, { exact: true }) })
       .click();
   };
-  await choose(model, 'GPT-6 Astra');
+  await chooseModel(page, 'GPT-6 Astra');
   await choose(agent, 'Claude Code');
-  await page.waitForFunction(
-    () => document.querySelector('[aria-label="Choose model"]')?.textContent === 'Choose model',
-  );
-  await choose(model, 'Sonnet');
+  await modelLabel(page)
+    .filter({ hasText: /^Choose model$/ })
+    .waitFor();
+  await chooseModel(page, 'Sonnet');
   await page.locator('.chat-header').click({ position: { x: 1, y: 1 } });
   await capture('test-results/composer-claude.png');
   await choose(agent, 'Codex');
   assert.match(
-    await model.innerText(),
+    await modelLabel(page).innerText(),
     /GPT-6 Astra|gpt-6-astra/,
     'Each agent retains its own model.',
   );
@@ -983,14 +1001,14 @@ async function checkModelSelection(page) {
   await page
     .getByLabel('Message your agent', { exact: true })
     .fill('Preserve draft while selecting a model');
-  await model.click();
+  await picker.click();
   await page.keyboard.press('Escape');
-  assert.match(await model.innerText(), /GPT-6 Astra|gpt-6-astra/);
+  assert.match(await modelLabel(page).innerText(), /GPT-6 Astra|gpt-6-astra/);
   assert.equal(
     await page.getByLabel('Message your agent', { exact: true }).inputValue(),
     'Preserve draft while selecting a model',
   );
-  await choose(model, 'GPT-6 Astra');
+  await chooseModel(page, 'GPT-6 Astra');
   await waitForAsync(
     page,
     async () => {
@@ -1011,20 +1029,13 @@ async function checkModelSelection(page) {
     { polling: 100 },
   );
   await page.reload();
-  await page.waitForFunction(() => {
-    const trigger = document.querySelector('.workspace:not([hidden]) [aria-label="Choose model"]');
-    return (
-      trigger?.getAttribute('aria-description')?.includes('gpt-6-astra') ||
-      trigger?.textContent?.includes('GPT-6 Astra')
-    );
-  });
+  await modelLabel(page)
+    .filter({ hasText: /GPT-6 Astra|gpt-6-astra/ })
+    .waitFor();
   await choose(agent, 'Claude Code');
-  await page.waitForFunction(() =>
-    /sonnet/i.test(
-      document.querySelector('.workspace:not([hidden]) [aria-label="Choose model"]')?.textContent ??
-        '',
-    ),
-  );
+  await modelLabel(page)
+    .filter({ hasText: /sonnet/i })
+    .waitFor();
   await choose(agent, 'Codex');
   await page.setViewportSize({ width: 1480, height: 920 });
   console.log(
@@ -1117,18 +1128,17 @@ async function checkDialogs(page) {
     (await agent.getAttribute('aria-description')).includes('Codex'),
     'Escape cancels a highlighted choice.',
   );
-  const effort = page.getByRole('combobox', { name: 'Reasoning effort', exact: true });
-  await effort.focus();
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('End');
-  await page.keyboard.press('Enter');
-  assert.equal((await effort.innerText()).trim(), 'High');
-  await effort.click();
+  const picker = agentSettings(page);
+  await picker.press('Enter');
+  const slider = effortSlider(page);
+  await slider.press('End');
+  assert.equal((await effortLabel(page).innerText()).trim(), 'High');
+  assert.equal(await slider.getAttribute('aria-valuetext'), 'High');
   await capture('test-results/menu-effort.png');
-  await page.keyboard.press('Home');
-  await page.keyboard.press('Enter');
-  assert.equal((await effort.innerText()).trim(), 'Low');
+  await slider.press('Home');
+  assert.equal((await effortLabel(page).innerText()).trim(), 'Low');
   await agent.click();
+  assert.equal(await agentSettingsDialog(page).count(), 0, 'Outside click dismisses the scale.');
   await page
     .getByRole('complementary', { name: 'Object properties', exact: true })
     .locator('.inspector-body')
@@ -1882,10 +1892,9 @@ try {
     };
   });
   await page.reload();
-  await page.waitForFunction(
-    () =>
-      document.querySelector('[aria-label="Reasoning effort"]')?.textContent.trim() === 'Medium',
-  );
+  await effortLabel(page)
+    .filter({ hasText: /^Medium$/ })
+    .waitFor();
   await page.setViewportSize({ width: 1480, height: 920 });
   await (async () => {
     if (section === 'all' || section === 'appearance') {
@@ -2216,10 +2225,7 @@ try {
     });
     const push = (e) => page.evaluate((event) => window.__chatFixture.push(event), e);
     const finishStream = () => page.evaluate(() => window.__chatFixture.close());
-    assert.equal(
-      (await page.getByLabel('Reasoning effort', { exact: true }).innerText()).trim(),
-      'Low',
-    );
+    assert.equal((await effortLabel(page).innerText()).trim(), 'Low');
     await page.getByLabel('Message your agent', { exact: true }).fill('Test the proposal flow');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
     assert.equal(await page.evaluate(() => window.__chatFixture.request.effort), 'low');
@@ -2254,8 +2260,7 @@ try {
       await page.getByRole('button', { name: 'Stop generation', exact: true }).count(),
       1,
     );
-    assert.equal(await page.getByLabel('Reasoning effort', { exact: true }).isDisabled(), true);
-    assert.equal(await page.getByLabel('Choose model', { exact: true }).isDisabled(), true);
+    assert.equal(await agentSettings(page).isDisabled(), true);
     assert.equal(await page.getByLabel('Choose agent', { exact: true }).isDisabled(), true);
     await push({
       type: 'text-delta',
@@ -2362,10 +2367,7 @@ try {
     await page.getByTestId('schematic-canvas').waitFor();
     assert.deepEqual(await page.locator('.message-timing').allTextContents(), savedTimingLabels);
     assert.equal(await page.locator('.chat-progress').count(), 0);
-    assert.equal(
-      (await page.getByLabel('Reasoning effort', { exact: true }).innerText()).trim(),
-      'High',
-    );
+    assert.equal((await effortLabel(page).innerText()).trim(), 'High');
     await chooseEffort(page, 'Low');
     await page.setViewportSize({ width: 1120, height: 760 });
     await capture('test-results/desktop-compact.png');

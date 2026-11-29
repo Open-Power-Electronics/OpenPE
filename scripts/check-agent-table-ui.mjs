@@ -1,4 +1,4 @@
-// Actual deferred Markdown/table presentation; controlled clipboard and no native/provider access.
+// Actual deferred Markdown/table presentation; no native/provider access.
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -35,22 +35,7 @@ try {
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   await page.addStyleTag({
     content:
-      'html,body{height:auto;overflow:auto}.chat-panel{width:100%;max-width:640px;padding:16px;margin:auto}',
-  });
-  await page.evaluate(() => {
-    window.copies = [];
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: async (text) => {
-          if (window.holdCopy)
-            await new Promise((resolve) => {
-              window.releaseCopy = resolve;
-            });
-          window.copies.push(text);
-        },
-      },
-    });
+      'html,body{height:auto;overflow:auto}.chat-panel{width:100%;max-width:640px;padding:16px;margin:auto}.message.assistant[hidden]{display:none}',
   });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const setReply = (text) => page.evaluate((text) => window.setReply(text), text);
@@ -62,9 +47,7 @@ try {
     reserved + 'Component summary.\n\n' + firstTable + '\n\nSecond table:\n\n' + secondTable,
   );
   const tables = page.getByRole('region', { name: 'Response table', exact: true });
-  const copies = page.getByRole('button', { name: 'Copy table as Markdown', exact: true });
-  const freezes = page.getByRole('button', { name: 'Freeze first column', exact: true });
-  await copies.nth(1).waitFor();
+  await tables.nth(1).waitFor();
   await tables.first().locator('.katex').waitFor();
   assert.equal(
     await tables
@@ -73,51 +56,30 @@ try {
       .evaluate((element) => getComputedStyle(element).textAlign),
     'right',
   );
-  await copies.first().focus();
-  await copies.first().dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
-  assert.equal(await page.evaluate(() => window.copies.length), 0);
-  const idleCopyX = (await copies.first().boundingBox()).x;
-  const idleFreezeX = (await freezes.first().boundingBox()).x;
-  await copies.first().press('Enter');
-  await waitForAsync(page, () => window.copies.length === 1);
+  assert.equal(await page.getByRole('button', { name: /^Copy / }).count(), 0);
   assert.equal(
-    (await copies.first().boundingBox()).x,
-    idleCopyX,
-    'Table copy feedback grows away from its fixed action target.',
+    await page.getByRole('button', { name: 'Freeze first column', exact: true }).count(),
+    0,
   );
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), firstTable);
-  assert.equal((await freezes.first().boundingBox()).x, idleFreezeX);
-  await freezes.first().dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
-  assert.equal(await freezes.first().getAttribute('aria-pressed'), 'false');
-  await freezes.first().press('Enter');
-  assert.equal(await freezes.first().getAttribute('aria-pressed'), 'true');
-  assert.equal(await freezes.nth(1).getAttribute('aria-pressed'), 'false');
-  await copies.nth(1).click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), secondTable);
   assert.doesNotMatch(await page.locator('article').innerText(), /Reserved title|openpe_session/);
 
-  // A streamed row changes only its own copy source, not the other table's feedback.
+  // Streaming updates change the rendered rows while preserving each mounted table.
+  await tables.evaluateAll((elements) => (window.streamingTables = elements));
   const updated = firstTable + '\n| C1 | 10 µF | Feedback |';
   await setReply(
     'A longer introduction changes every parser offset.\n\n' + updated + '\n\n' + secondTable,
   );
   await tables.first().getByRole('cell', { name: 'C1', exact: true }).waitFor();
-  await copies.first().click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), updated);
-  await page.evaluate(() => {
-    window.holdCopy = true;
-  });
-  await copies.first().click();
-  await waitForAsync(page, () => typeof window.releaseCopy === 'function');
+  assert.equal(
+    await tables.evaluateAll((elements) =>
+      elements.every((element, index) => element === window.streamingTables[index]),
+    ),
+    true,
+  );
+  assert.equal(await tables.nth(1).getByRole('cell', { name: 'LM2596', exact: true }).count(), 1);
   const latest = updated + '\n| L1 | 100 µH | Output filter |';
   await setReply(latest);
   await tables.first().getByRole('cell', { name: 'L1', exact: true }).waitFor();
-  await page.evaluate(() => {
-    window.holdCopy = false;
-    window.releaseCopy();
-  });
-  await page.locator('.agent-table-actions .copy-action[data-state="idle"]').waitFor();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), updated);
 
   const header =
     '| Part | Value | Voltage | Current | Tolerance | Notes |\n| --- | ---: | --- | --- | --- | --- |';
@@ -159,6 +121,28 @@ try {
         Math.abs(bounds.headerTop - bounds.top) < 2,
         'Column headings remain visible while scrolling.',
       );
+      if (theme === 'light' && width === 760) {
+        const probe = await page.addStyleTag({
+          content: '.message-table tbody td { color: #f0f; }',
+        });
+        const png = await region.screenshot({ scale: 'css' });
+        const leaks = await page.evaluate(async (encoded) => {
+          const bytes = Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0));
+          const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+          const strip = new OffscreenCanvas(bitmap.width, 6);
+          const context = strip.getContext('2d');
+          context.drawImage(bitmap, 0, 0);
+          const { data } = context.getImageData(0, 0, strip.width, strip.height);
+          bitmap.close();
+          for (let index = 0; index < data.length; index += 4) {
+            if (data[index] - data[index + 1] > 12 && data[index + 2] - data[index + 1] > 12)
+              return true;
+          }
+          return false;
+        }, png.toString('base64'));
+        await probe.evaluate((style) => style.remove());
+        assert.equal(leaks, false, 'Body text never appears above the sticky table header.');
+      }
       assert.equal(bounds.containment, 'contain');
       if (width === 328) {
         assert.ok(bounds.scrollWidth > bounds.width);
@@ -178,35 +162,34 @@ try {
         await cues(0, 0, 1);
         await cues(1, 0, 0);
         await region.focus();
-        await region.press('ArrowRight');
-        await waitForAsync(page, () => document.querySelector('.message-table').scrollLeft > 0);
-        if ((await freezes.first().getAttribute('aria-pressed')) !== 'true')
-          await freezes.first().press('Enter');
         await region.evaluate((element) => {
-          element.scrollTop = 150;
-          element.scrollLeft = 120;
+          window.tableKeyboardScrollEnded = false;
+          const onScrollEnd = () => {
+            if (element.scrollLeft <= 0) return;
+            element.removeEventListener('scrollend', onScrollEnd);
+            window.tableKeyboardScrollEnded = true;
+          };
+          element.addEventListener('scrollend', onScrollEnd);
         });
-        const frozen = await region.evaluate((element) => {
-          const corner = element.querySelector('th');
+        await region.press('ArrowRight');
+        await waitForAsync(page, () => window.tableKeyboardScrollEnded);
+        const horizontal = await region.evaluate((element) => {
           const firstCell = element.querySelector('tbody td');
-          const bounds = element.getBoundingClientRect();
+          element.scrollTop = 150;
+          element.scrollLeft = 0;
+          const start = firstCell.getBoundingClientRect().left;
+          element.scrollLeft = 120;
           return {
-            cornerX: corner.getBoundingClientRect().left - bounds.left,
-            cornerY: corner.getBoundingClientRect().top - bounds.top,
-            cellX: firstCell.getBoundingClientRect().left - bounds.left,
-            width: corner.getBoundingClientRect().width,
+            cellShift: start - firstCell.getBoundingClientRect().left,
             top: element.scrollTop,
             left: element.scrollLeft,
           };
         });
+        assert.deepEqual([horizontal.top, horizontal.left], [150, 120]);
         assert.ok(
-          Math.abs(frozen.cornerX) < 2 &&
-            Math.abs(frozen.cornerY) < 2 &&
-            Math.abs(frozen.cellX) < 2,
-          JSON.stringify(frozen),
+          Math.abs(horizontal.cellShift - horizontal.left) < 2,
+          'The first column scrolls with the table.',
         );
-        assert.ok(frozen.width < bounds.width * 0.6, JSON.stringify(frozen));
-        assert.deepEqual([frozen.top, frozen.left], [150, 120]);
         await cues(0, 1, 1);
         await region.evaluate((element) => (element.scrollLeft = element.scrollWidth));
         await cues(0, 1, 0);
@@ -230,18 +213,15 @@ try {
     return [element.scrollTop, element.scrollLeft];
   });
   await page.evaluate(() => window.setVisible(false));
-  await page.locator('article[hidden]').waitFor({ state: 'attached' });
-  await page
-    .locator('.agent-table-freeze')
-    .first()
-    .evaluate((button) => button.click());
+  const hiddenArticle = page.locator('article[hidden]');
+  await hiddenArticle.waitFor({ state: 'attached' });
+  await hiddenArticle.waitFor({ state: 'hidden' });
   const hiddenLatest = longTable + '\n| R61 | 61 kΩ | 24 V | 1 A | 1% | Added while hidden |';
   const hiddenReply = hiddenLatest + '\n\n' + secondTable;
   await setReply(hiddenReply);
   await waitForAsync(page, (text) => window.reply === text, hiddenReply);
   await page.evaluate(() => window.setVisible(true));
   await region.getByRole('cell', { name: 'R61', exact: true }).waitFor({ state: 'attached' });
-  assert.equal(await freezes.first().getAttribute('aria-pressed'), 'true');
   assert.equal(
     await page.evaluate(() => window.retainedTable === document.querySelector('.message-table')),
     true,
@@ -250,8 +230,6 @@ try {
     await region.evaluate((element) => [element.scrollTop, element.scrollLeft]),
     retained,
   );
-  await copies.first().click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), hiddenLatest);
   await setReply('| Part | Value |\n| --- | --- |\n| R1 | 1 kΩ |');
   await waitForAsync(page, () => {
     const element = document.querySelector('.message-table');
@@ -259,7 +237,7 @@ try {
   });
   assert.deepEqual(errors, []);
   console.log(
-    'Agent tables passed: isolated Markdown copies, formulas/alignment, keyboard/IME, streaming/hidden identity, sticky headers and bounded responsive scrolling.',
+    'Agent tables passed: formulas/alignment, keyboard scrolling, streaming/hidden identity, sticky headers and bounded responsive scrolling.',
   );
 } finally {
   await browser.close();

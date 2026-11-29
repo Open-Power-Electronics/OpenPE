@@ -1,22 +1,155 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { performance } from 'node:perf_hooks';
-import { agentName, validAgentModelId } from './agent-provider-format.mjs';
-import { canonicalDirectory } from './host-path.cjs';
+import {
+  agentName,
+  validAgentModelId,
+  validDeepSeekReasoningEffort,
+  validDeepSeekReasoningOverride,
+} from './agent-provider-format.mjs';
+import {
+  agentCapabilityConnection,
+  agentCapabilityLimits,
+  agentCapabilityTools,
+} from './agent-capabilities.mjs';
+import { assertCanonicalParent, assertContainedPath, canonicalDirectory } from './host-path.cjs';
 import { stopOwnedProcess } from './owned-process.mjs';
+
+const bridgeEnvironment = new Set([
+  'OPENPE_AGENT_BRIDGE_URL',
+  'OPENPE_AGENT_BRIDGE_TOKEN',
+  'OPENPE_QUESTIONS_URL',
+  'OPENPE_QUESTIONS_TOKEN',
+  'OPENPE_DSH_COMPACTION_PROOF',
+]);
+const acpRecordLimit = 32_000_000;
+// A native tool update can JSON-escape the bounded result again and include
+// its native image projection. These echoes never enter the OpenPE chat stream.
+const acpToolEchoLimit = 2 * agentCapabilityLimits.resultBytes + 16 * 1024 * 1024;
+const projectToolNames = new Set(agentCapabilityTools.map(({ name }) => name));
+const acpPhase = new Map([
+  ['initialize', 'startup'],
+  ['session/new', 'ACP session creation'],
+  ['session/resume', 'ACP session resumption'],
+  ['session/set_config_option', 'model selection'],
+  ['session/prompt', 'the model turn'],
+  ['session/close', 'ACP session closure'],
+]);
+const acpSessions = new WeakSet();
+const acpSessionError = 'DeepSeek Harness could not verify the private OpenPE session.';
+
+async function verifyACPWorkspace(directory, questions) {
+  const root = { logical: directory, canonical: directory };
+  try {
+    await assertCanonicalParent(directory, directory, acpSessionError);
+    await Promise.all([
+      assertContainedPath(root, path.join(directory, 'sessions'), {
+        kind: 'directory',
+        message: acpSessionError,
+      }),
+      ...[
+        'openpe.patch.yml',
+        'boundary.mjs',
+        'agent-capabilities.mjs',
+        ...(questions ? ['questions.mjs'] : []),
+      ].map((file) =>
+        assertContainedPath(root, path.join(directory, file), {
+          kind: 'file',
+          message: acpSessionError,
+        }),
+      ),
+    ]);
+  } catch {
+    throw new Error(acpSessionError);
+  }
+}
+
+async function hasACPCompactionProof(directory, proofFile, sessionId) {
+  const target = path.join(directory, proofFile);
+  try {
+    const contained = await assertContainedPath(
+      { logical: directory, canonical: directory },
+      target,
+      {
+        kind: 'file',
+        message: acpSessionError,
+      },
+    );
+    const info = await lstat(contained);
+    if (info.nlink !== 1 || info.size > 128) return false;
+    return (await readFile(contained, 'utf8')) === sessionId;
+  } catch {
+    return false;
+  } finally {
+    await rm(target, { force: true }).catch(() => {});
+  }
+}
+
+function acpFailure(phase, error, exitCode) {
+  const detail = [error?.message, error?.data, error?.data?.message]
+    .filter((value) => typeof value === 'string')
+    .map((value) => value.slice(0, 12000))
+    .join('\n');
+  // The native error can contain a URL, credential reference or provider body.
+  // Give the phase and actionable diagnosis without forwarding that detail.
+  if (
+    error?.code === -32000 ||
+    /\b(?:HTTP[_ ](?:401|403)|authentication[_ ](?:error|required|failed)|unauthorized|no API key|missing[_ ]credential|invalid API key)\b/i.test(
+      detail,
+    )
+  )
+    return new Error(
+      `DeepSeek Harness authentication failed during ${phase}. Check authentication in DeepSeek Harness and retry.`,
+    );
+  if (
+    /\b(?:HTTP[_ ]402|insufficient[_ ](?:quota|balance|credits?)|quota[_ ]exceeded)\b/i.test(detail)
+  )
+    return new Error(`The DeepSeek provider quota was exhausted during ${phase}.`);
+  if (/\b(?:HTTP[_ ]429|rate[_ -]limit(?:ed|[_ ]error)?)\b/i.test(detail))
+    return new Error(`The DeepSeek provider rate limit was reached during ${phase}. Retry later.`);
+  if (
+    /\b(?:fetch failed|connection error|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|CERT_HAS_EXPIRED|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE)\b/i.test(
+      detail,
+    )
+  )
+    return new Error(
+      `DeepSeek Harness could not connect during ${phase}. Check the provider endpoint and network access in DeepSeek Harness.`,
+    );
+  if (
+    /\b(?:cannot enforce the OpenPE tool boundary|cannot register scoped OpenPE tools safely)\b/i.test(
+      detail,
+    )
+  )
+    return new Error(
+      `DeepSeek Harness could not enforce OpenPE's scoped tools during ${phase}. Update DeepSeek Harness and detect it again.`,
+    );
+  if (exitCode !== undefined)
+    return new Error(`DeepSeek Harness stopped (${exitCode ?? 'signal'}) during ${phase}.`);
+  return new Error(
+    `DeepSeek Harness failed during ${phase}. Check the Harness configuration and retry.`,
+  );
+}
 
 // All paths/configuration here are service-owned, temporary and never renderer
 // inputs. The installed CLI retains responsibility for its own authentication.
 export async function prepareACPWorkspace(provider, questions = undefined) {
   if (provider !== 'deepseek') throw new Error('Unknown ACP agent.');
-  const directory = await mkdtemp(path.join(tmpdir(), 'openpe-agent-'));
+  const created = await mkdtemp(path.join(tmpdir(), 'openpe-agent-'));
   try {
+    const { canonical: directory } = await canonicalDirectory(created, {
+      message: 'The ACP workspace must be a real directory.',
+    });
     await writeFile(
       path.join(directory, 'boundary.mjs'),
       await readFile(new URL('./deepseek-tool-boundary.mjs', import.meta.url)),
+    );
+    await writeFile(
+      path.join(directory, 'agent-capabilities.mjs'),
+      await readFile(new URL('./agent-capabilities.mjs', import.meta.url)),
     );
     if (questions)
       await writeFile(
@@ -32,20 +165,72 @@ export async function prepareACPWorkspace(provider, questions = undefined) {
       { id: 'agent-instructions', disabled: true },
       { id: 'skill-filesystem', disabled: true },
       { id: 'session-log-deepseek', disabled: true },
+      { id: 'session-persistence-jsonl', config: { root: path.join(directory, 'sessions') } },
+      { id: 'attachment-local', config: { dshHome: directory } },
       { insert: [{ id: 'openpe-tool-boundary', name: './boundary.mjs' }] },
-      ...(questions ? [{ insert: [{ id: 'openpe-questions', name: './questions.mjs' }] }] : []),
+      ...(questions
+        ? [
+            {
+              insert: [
+                {
+                  id: 'tool-ask-user',
+                  name: '@deepseek-ai/dsh-tool-ask-user',
+                  inject: ['tools', 'userQuestions', 'openpeQuestions'],
+                  config: { mode: 'legacy' },
+                },
+                { id: 'openpe-questions', name: './questions.mjs' },
+              ],
+            },
+          ]
+        : []),
     ];
     const patchFile = path.join(directory, 'openpe.patch.yml');
     // JSON is a YAML subset, avoiding interpolation of paths or config text.
     await writeFile(patchFile, JSON.stringify(patch));
-    const rooted = await canonicalDirectory(directory, {
-      message: 'The ACP workspace must be a real directory.',
-    });
-    return { directory: rooted.canonical, args: ['--profile', 'acp', '--patch', patchFile] };
+    return { directory, args: ['--profile', 'acp', '--patch', patchFile] };
   } catch (error) {
-    await rm(directory, { recursive: true, force: true });
+    await rm(created, { recursive: true, force: true });
     throw error;
   }
+}
+
+function reasoningCatalog(session) {
+  const controls = session.configOptions?.filter((option) => option.id === 'reasoning_effort');
+  if (!controls?.length) return null;
+  const [{ category, type, options, currentValue }] = controls;
+  const invalid = () => new Error('DeepSeek Harness returned invalid reasoning effort metadata.');
+  if (
+    controls.length !== 1 ||
+    category !== 'thought_level' ||
+    type !== 'select' ||
+    !validDeepSeekReasoningEffort(currentValue) ||
+    !Array.isArray(options) ||
+    !options.length ||
+    options.length > 64
+  ) {
+    throw invalid();
+  }
+  const values = new Set();
+  const choices = options.map((option) => {
+    if (
+      !option ||
+      !validDeepSeekReasoningEffort(option.value) ||
+      values.has(option.value) ||
+      typeof option.name !== 'string' ||
+      !option.name.trim() ||
+      (option.description !== undefined && typeof option.description !== 'string')
+    ) {
+      throw invalid();
+    }
+    values.add(option.value);
+    return {
+      value: option.value,
+      label: option.name.trim().slice(0, 100),
+      ...(option.description !== undefined && { description: option.description.slice(0, 300) }),
+    };
+  });
+  if (!values.has(currentValue)) throw invalid();
+  return { options: choices, currentValue };
 }
 
 function modelCatalog(session) {
@@ -77,31 +262,80 @@ function modelCatalog(session) {
       ...(typeof description === 'string' && { description: description.slice(0, 300) }),
     });
   }
-  return {
-    models: [...models.values()],
-    defaultModel: validAgentModelId('deepseek', options?.currentValue)
-      ? options.currentValue
-      : undefined,
-  };
+  const defaultModel = validAgentModelId('deepseek', options?.currentValue)
+    ? options.currentValue
+    : undefined;
+  if (models.has(defaultModel))
+    models.set(defaultModel, {
+      ...models.get(defaultModel),
+      deepseekReasoning: reasoningCatalog(session),
+    });
+  return { models: [...models.values()], defaultModel };
+}
+
+function currentReasoning({ models, defaultModel }) {
+  return models.find(({ id }) => id === defaultModel)?.deepseekReasoning ?? null;
+}
+
+async function selectModel(call, sessionId, catalog, requested) {
+  if (requested === undefined) return catalog;
+  if (!catalog.models.some(({ id }) => id === requested))
+    throw new Error('The selected model is not advertised by this Agent.');
+  if (catalog.defaultModel === requested) return catalog;
+  const configured = modelCatalog(
+    (await call('session/set_config_option', { sessionId, configId: 'model', value: requested })) ??
+      {},
+  );
+  if (
+    configured.defaultModel !== requested ||
+    !configured.models.some(({ id }) => id === requested)
+  )
+    throw new Error('The Agent did not apply the selected model.');
+  return configured;
 }
 
 async function withACPSession(provider, signal, options, task) {
   if (signal.aborted) throw new Error('Agent request cancelled.');
-  const workspace = await prepareACPWorkspace(provider, options.questions);
+  const capabilities = options.capabilities
+    ? agentCapabilityConnection(options.capabilities.url, options.capabilities.token)
+    : undefined;
+  const rawRecordLimit = capabilities ? acpToolEchoLimit : acpRecordLimit;
+  const native = options.nativeSession;
+  const saved = native?.continuing ? native.session : undefined;
+  if (native?.continuing && !acpSessions.has(saved)) throw new Error(acpSessionError);
+  const workspace = saved?.workspace ?? (await prepareACPWorkspace(provider, options.questions));
+  const proofFile = native && `openpe-compaction-${randomUUID()}`;
+  const closeWorkspace = async () => {
+    try {
+      await rm(workspace.directory, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 100,
+      });
+    } catch {
+      throw new Error('DeepSeek Harness could not remove its private OpenPE session.');
+    }
+  };
+  let retained = false;
   let proc;
   try {
+    if (saved) await verifyACPWorkspace(workspace.directory, options.questions);
     if (signal.aborted) throw new Error('Agent request cancelled.');
     proc = spawn(options.launch.file, [...options.launch.args, ...workspace.args], {
       cwd: workspace.directory,
       env: {
-        ...options.launch.env,
+        ...Object.fromEntries(
+          Object.entries(options.launch.env ?? {}).filter(
+            ([name]) => !bridgeEnvironment.has(name.toUpperCase()),
+          ),
+        ),
         DSH_TELEMETRY_DISABLED: '1',
-        ...(options.questions
-          ? {
-              OPENPE_QUESTIONS_URL: options.questions.url,
-              OPENPE_QUESTIONS_TOKEN: options.questions.token,
-            }
-          : {}),
+        OPENPE_AGENT_BRIDGE_URL: capabilities?.url,
+        OPENPE_AGENT_BRIDGE_TOKEN: capabilities?.token,
+        OPENPE_QUESTIONS_URL: options.questions?.url,
+        OPENPE_QUESTIONS_TOKEN: options.questions?.token,
+        OPENPE_DSH_COMPACTION_PROOF: proofFile,
       },
       shell: false,
       windowsHide: true,
@@ -110,7 +344,8 @@ async function withACPSession(provider, signal, options, task) {
     });
     const pending = new Map();
     let nextId = 0,
-      buffer = '',
+      fragments = [],
+      fragmentLength = 0,
       stderr = '',
       closed = false,
       stopping = false;
@@ -139,15 +374,18 @@ async function withACPSession(provider, signal, options, task) {
       rejectAll(new Error('Agent request cancelled.'));
       kill();
     }
+    function rejectProtocol(message) {
+      rejectAll(new Error(message));
+      kill();
+    }
     signal.addEventListener('abort', abort, { once: true });
-    proc.stdin.on('error', (error) => rejectAll(error));
-    proc.on('error', (error) => rejectAll(error));
+    const pendingPhase = () => pending.values().next().value?.phase ?? 'startup';
+    proc.stdin.on('error', (error) => rejectAll(acpFailure(pendingPhase(), error)));
+    proc.on('error', (error) => rejectAll(acpFailure(pendingPhase(), error)));
     const exited = new Promise((resolve) =>
       proc.on('close', (code) => {
         closed = true;
-        rejectAll(
-          new Error(`${agentName(provider)} stopped (${code ?? 'signal'}). ${stderr.trim()}`),
-        );
+        rejectAll(acpFailure(pendingPhase(), { message: stderr }, code));
         resolve();
       }),
     );
@@ -156,30 +394,48 @@ async function withACPSession(provider, signal, options, task) {
     });
     proc.stdout.on('data', (chunk) => {
       if (signal.aborted || stopping) return;
-      buffer += decoder.write(chunk);
-      if (buffer.length > 32_000_000) {
-        rejectAll(new Error('Agent protocol response is too large.'));
-        kill();
-        return;
-      }
-      let newline;
-      while ((newline = buffer.indexOf('\n')) >= 0) {
+      const decoded = decoder.write(chunk);
+      let start = 0;
+      while (start < decoded.length) {
         if (signal.aborted || stopping) return;
-        const line = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + 1);
+        const newline = decoded.indexOf('\n', start);
+        const part = decoded.slice(start, newline < 0 ? undefined : newline);
+        fragmentLength += part.length;
+        if (fragmentLength > rawRecordLimit)
+          return rejectProtocol('Agent protocol response is too large.');
+        if (newline < 0) {
+          fragments.push(part);
+          return;
+        }
+        const line = fragments.length ? fragments.join('') + part : part;
+        fragments = [];
+        fragmentLength = 0;
+        start = newline + 1;
         if (!line.trim()) continue;
         let message;
         try {
           message = JSON.parse(line);
         } catch {
-          rejectAll(new Error('Agent returned an invalid ACP response.'));
-          kill();
-          return;
+          return rejectProtocol('Agent returned an invalid ACP response.');
         }
-        if (!message || typeof message !== 'object' || Array.isArray(message)) {
-          rejectAll(new Error('Agent returned an invalid ACP response.'));
-          kill();
-          return;
+        if (!message || typeof message !== 'object' || Array.isArray(message))
+          return rejectProtocol('Agent returned an invalid ACP response.');
+        if (line.length > acpRecordLimit) {
+          const update = message.params?.update;
+          if (
+            capabilities &&
+            sessionId &&
+            message.id === undefined &&
+            message.method === 'session/update' &&
+            message.params?.sessionId === sessionId &&
+            typeof update?.toolCallId === 'string' &&
+            ((update.sessionUpdate === 'tool_call' && projectToolNames.has(update.title)) ||
+              (update.sessionUpdate === 'tool_call_update' &&
+                (update.status === 'completed' || update.status === 'failed') &&
+                Array.isArray(update.content)))
+          )
+            continue;
+          return rejectProtocol('Agent protocol response is too large.');
         }
         if (message.method && message.id !== undefined) {
           if (message.method === 'session/request_permission')
@@ -205,8 +461,7 @@ async function withACPSession(provider, signal, options, task) {
           if (!waiter) continue;
           pending.delete(message.id);
           clearTimeout(waiter.timer);
-          if (message.error)
-            waiter.reject(new Error(message.error.message || 'Agent ACP request failed.'));
+          if (message.error) waiter.reject(acpFailure(waiter.phase, message.error));
           else waiter.resolve(message.result);
         }
       }
@@ -215,6 +470,10 @@ async function withACPSession(provider, signal, options, task) {
       if (closed || signal.aborted) return Promise.reject(new Error('Agent connection is closed.'));
       return new Promise((resolve, reject) => {
         const id = ++nextId;
+        const phase =
+          method === 'session/set_config_option' && params.configId === 'reasoning_effort'
+            ? 'reasoning effort selection'
+            : (acpPhase.get(method) ?? 'an ACP request');
         const timer = timeoutMs
           ? setTimeout(() => {
               pending.delete(id);
@@ -222,11 +481,14 @@ async function withACPSession(provider, signal, options, task) {
               kill();
             }, timeoutMs)
           : undefined;
-        pending.set(id, { resolve, reject, timer });
+        pending.set(id, { phase, resolve, reject, timer });
         send({ jsonrpc: '2.0', id, method, params });
       });
     }
-    let sessionId;
+    let sessionId,
+      automaticCompaction = false,
+      closedSession = false,
+      result;
     try {
       const initialized = await call('initialize', {
         protocolVersion: 1,
@@ -235,11 +497,25 @@ async function withACPSession(provider, signal, options, task) {
       });
       if (initialized?.protocolVersion !== 1)
         throw new Error('This Agent does not support ACP version 1.');
-      const session = await call('session/new', { cwd: workspace.directory, mcpServers: [] });
-      sessionId = session?.sessionId;
-      if (typeof sessionId !== 'string' || !sessionId)
+      const resume = initialized.agentCapabilities?.sessionCapabilities?.resume;
+      const canResume = Boolean(resume && typeof resume === 'object' && !Array.isArray(resume));
+      if (saved && !canResume) throw new Error(acpSessionError);
+      const params = { cwd: workspace.directory, mcpServers: [] };
+      const session = saved
+        ? await call('session/resume', { ...params, sessionId: saved.id })
+        : await call('session/new', params);
+      sessionId = saved?.id ?? session?.sessionId;
+      if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 128)
         throw new Error('Agent did not create an ACP session.');
-      return await task({
+      if (proofFile && canResume)
+        automaticCompaction = await hasACPCompactionProof(
+          workspace.directory,
+          proofFile,
+          sessionId,
+        );
+      if (saved && !automaticCompaction)
+        throw new Error('DeepSeek Harness could not verify automatic compaction for this session.');
+      result = await task({
         call,
         session,
         sessionId,
@@ -249,8 +525,12 @@ async function withACPSession(provider, signal, options, task) {
         },
       });
     } finally {
-      if (sessionId && !closed && !signal.aborted && !stopping)
-        await call('session/close', { sessionId }, 5000).catch(() => {});
+      if (sessionId && !closed && !signal.aborted && !stopping) {
+        closedSession = await call('session/close', { sessionId }, 5000).then(
+          () => true,
+          () => false,
+        );
+      }
       signal.removeEventListener('abort', abort);
       if (!proc.stdin.destroyed) proc.stdin.end();
       kill();
@@ -264,14 +544,36 @@ async function withACPSession(provider, signal, options, task) {
       clearTimeout(exitTimer);
       rejectAll(new Error('Agent connection closed.'));
     }
+    if (closedSession && closed && !signal.aborted && automaticCompaction) {
+      if (!saved) {
+        const session = Object.freeze({ workspace, id: sessionId, close: closeWorkspace });
+        acpSessions.add(session);
+        native.session = session;
+      }
+      retained = true;
+    } else if (saved && !signal.aborted) {
+      throw new Error('DeepSeek Harness could not close its private session.');
+    }
+    return result;
   } finally {
     // workspace.directory is an exact mkdtemp result, never a user/renderer path.
-    await rm(workspace.directory, { recursive: true, force: true });
+    if (!saved && !retained) await closeWorkspace();
   }
 }
 
 export async function listACPModels(provider, signal, options) {
-  return withACPSession(provider, signal, options, async ({ session }) => modelCatalog(session));
+  return withACPSession(provider, signal, options, async ({ call, session, sessionId }) => {
+    const catalog = modelCatalog(session);
+    if (options.model === undefined) return catalog;
+    const configured = await selectModel(call, sessionId, catalog, options.model);
+    const reasoning = currentReasoning(configured);
+    return {
+      ...catalog,
+      models: catalog.models.map((model) =>
+        model.id === options.model ? { ...model, deepseekReasoning: reasoning } : model,
+      ),
+    };
+  });
 }
 
 export async function runACPAgent(provider, request, emit, signal, options) {
@@ -282,22 +584,31 @@ export async function runACPAgent(provider, request, emit, signal, options) {
       signal,
       options,
       async ({ call, session, sessionId, initialized, listen }) => {
-        if (request.effort)
+        if (request.effort !== undefined)
           throw new Error(`${agentName(provider)} uses its configured reasoning effort.`);
-        const catalog = modelCatalog(session);
-        let model = catalog.defaultModel;
-        if (request.model) {
-          if (!catalog.models.some(({ id }) => id === request.model))
-            throw new Error('The selected model is not advertised by this Agent.');
-          if (model !== request.model) {
-            const configured = await call('session/set_config_option', {
-              sessionId,
-              configId: 'model',
-              value: request.model,
-            });
-            model = modelCatalog(configured ?? {}).defaultModel;
-            if (model !== request.model)
-              throw new Error('The Agent did not apply the selected model.');
+        const effort = request.deepseekReasoningEffort;
+        if (!validDeepSeekReasoningOverride(provider, request.model, effort)) {
+          throw new Error('DeepSeek reasoning effort requires a valid model and effort value.');
+        }
+        const catalog = await selectModel(call, sessionId, modelCatalog(session), request.model);
+        const model = catalog.defaultModel;
+        let reasoning = currentReasoning(catalog);
+        if (effort !== undefined) {
+          if (!reasoning?.options.some(({ value }) => value === effort))
+            throw new Error(
+              'The selected reasoning effort is not advertised for this DeepSeek model.',
+            );
+          if (reasoning.currentValue !== effort) {
+            const configured = modelCatalog(
+              (await call('session/set_config_option', {
+                sessionId,
+                configId: 'reasoning_effort',
+                value: effort,
+              })) ?? {},
+            );
+            reasoning = currentReasoning(configured);
+            if (configured.defaultModel !== model || reasoning?.currentValue !== effort)
+              throw new Error('DeepSeek Harness did not apply the selected reasoning effort.');
           }
         }
         const images =
@@ -334,7 +645,7 @@ export async function runACPAgent(provider, request, emit, signal, options) {
             if (update.content.text.trim()) hasText = true;
             emit({ type: 'text-delta', delta: update.content.text });
           }
-          // No tool event becomes an OpenPE command or permission grant.
+          // Only the private tool registration can call the OpenPE bridge.
         });
         emit({
           type: 'status',
@@ -355,7 +666,12 @@ export async function runACPAgent(provider, request, emit, signal, options) {
             `${agentName(provider)} stopped before completing the response (${result?.stopReason || 'unknown'}).`,
           );
         if (!hasText) throw new Error('The Agent returned no response content.');
-        if (model !== undefined) emit({ type: 'agent-info', model });
+        if (model !== undefined)
+          emit({
+            type: 'agent-info',
+            model,
+            ...(reasoning && { reasoningEffort: reasoning.currentValue }),
+          });
         return { outcome: 'completed' };
       },
     );

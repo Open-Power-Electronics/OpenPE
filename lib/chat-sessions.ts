@@ -1,7 +1,7 @@
 import type { ChatOutcome, ChatTimings } from './chat-stream';
-import { validateAnnotations, type AgentAnnotation } from './agent-annotations';
+import { annotationContext, validateAnnotations, type AgentAnnotation } from './agent-annotations';
 import { displayName } from './display-name';
-import { compactSessionTitle, validSuggestedTitle } from './session-title';
+import { compactSessionTitle, validSuggestedTitle, withoutSessionTitle } from './session-title';
 
 export type Message = {
   id: string;
@@ -17,6 +17,26 @@ export type Message = {
   model?: string;
   annotations?: AgentAnnotation[];
 };
+
+export function chatRequestHistory(messages: readonly Message[]) {
+  const history: Pick<Message, 'role' | 'text'>[] = [];
+  for (const message of messages) {
+    if (message.error && message.outcome !== 'cancelled') continue;
+    const { role, text, annotations } = message;
+    const visibleText = withoutSessionTitle(text);
+    if (!visibleText && !annotations?.length) continue;
+    history.push({
+      role,
+      text:
+        visibleText +
+        (annotations?.length
+          ? '\nPrevious annotation metadata (screenshots remain in the conversation UI; not reattached): ' +
+            JSON.stringify(annotationContext(annotations))
+          : ''),
+    });
+  }
+  return history;
+}
 
 export type ChatSession = {
   id: string;

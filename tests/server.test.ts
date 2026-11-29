@@ -134,16 +134,19 @@ test('closing a project clears recovery through the authenticated state queue', 
     service.close();
   }
 });
-test('prompt carries current schematic and bounded history', () => {
+test('prompt carries current schematic and all conversation history in order', () => {
+  const history = Array.from({ length: 34 }, (_, index) => ({
+    role: index % 2 ? 'assistant' : 'user',
+    text: `第 ${index + 1} 条消息\nR${index + 1}`,
+  }));
   const p = makePrompt({
     prompt: '调整 C2',
     context: { title: 'Buck' },
-    history: Array.from({ length: 20 }, (_, i) => ({ role: 'user', text: 'turn-' + i })),
+    history,
   });
   assert.ok(p.includes('Buck'));
   assert.ok(p.includes('调整 C2'));
-  assert.ok(p.includes('turn-19'));
-  assert.ok(!p.includes('"turn-0"'));
+  assert.deepEqual(JSON.parse(p.split('<history>\n')[1].split('\n</history>')[0]), history);
   assert.ok(
     p.includes('When no edits are proposed, answer normally without a proposal code block.'),
   );

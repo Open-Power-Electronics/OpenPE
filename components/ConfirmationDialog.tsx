@@ -1,7 +1,14 @@
-import { FileText, LoaderCircle, Save, Trash2 } from 'lucide-react';
+import { FileText, LoaderCircle, RotateCcw, Save, Trash2 } from 'lucide-react';
 import Dialog from './Dialog';
 
-export type ConfirmationKind = 'close' | 'close-project' | 'remove-schematic';
+export type ConfirmationKind =
+  'close' | 'close-project' | 'remove-schematic' | 'discard-source' | 'discard-file';
+
+const draftActions = {
+  'remove-schematic': { title: 'Remove schematic?', label: 'Remove', Icon: Trash2 },
+  'discard-source': { title: 'Discard Source changes?', label: 'Discard', Icon: RotateCcw },
+  'discard-file': { title: 'Discard file changes?', label: 'Discard', Icon: RotateCcw },
+} as const;
 
 export default function ConfirmationDialog({
   kind,
@@ -18,12 +25,13 @@ export default function ConfirmationDialog({
   onCancel: () => void;
   onConfirm: (saveFirst?: boolean) => Promise<void>;
 }) {
-  const removingSchematic = kind === 'remove-schematic';
+  const action = kind === 'close' || kind === 'close-project' ? null : draftActions[kind];
+  const Icon = action?.Icon ?? Save;
   return (
     <Dialog
       compact
-      title={removingSchematic ? 'Remove schematic?' : 'Save changes?'}
-      icon={removingSchematic ? <Trash2 size={20} /> : <Save size={20} />}
+      title={action?.title ?? 'Save changes?'}
+      icon={<Icon size={20} />}
       busy={busy}
       onClose={onCancel}
       footer={
@@ -36,14 +44,14 @@ export default function ConfirmationDialog({
           >
             Cancel
           </button>
-          {removingSchematic ? (
+          {action ? (
             <button
               className="dialog-button primary"
               disabled={busy}
               onClick={() => void onConfirm()}
             >
-              {busy ? <LoaderCircle className="spin" size={15} /> : <Trash2 size={15} />}
-              Remove
+              {busy ? <LoaderCircle className="spin" size={15} /> : <Icon size={15} />}
+              {action.label}
             </button>
           ) : (
             <div className="dialog-footer-actions">
@@ -73,7 +81,8 @@ export default function ConfirmationDialog({
           <strong>{documentTitle}</strong>
         </span>
       </div>
-      {removingSchematic && <p>You can restore this schematic with Undo.</p>}
+      {kind === 'remove-schematic' && <p>You can restore this schematic with Undo.</p>}
+      {kind === 'discard-source' && <p>This discards pending edits in all native Source files.</p>}
       {error && (
         <p className="dialog-error" role="alert">
           {error}

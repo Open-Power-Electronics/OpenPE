@@ -25,7 +25,6 @@ test('desktop preload forwards every operation to a registered main channel and 
         directorySource,
         spicePickerSource,
         readFileSync(new URL('../electron/component-model-picker.cjs', import.meta.url), 'utf8'),
-        readFileSync(new URL('../electron/cursor-credential.cjs', import.meta.url), 'utf8'),
       ]
         .join('\n')
         .matchAll(/(?:ipcMain|workbenchIpc)\.handle\(\s*'([^']+)'/g),
@@ -74,9 +73,6 @@ test('desktop preload forwards every operation to a registered main channel and 
     ['setRawKiCadMode', 'set-raw-kicad-mode', [true]],
     ['chooseRawKiCadFiles', 'choose-raw-kicad-files', []],
     ['openLibraryHomepage', 'open-library-homepage', ['jlceda']],
-    ['cursorCredentialStatus', 'cursor-credential-status', []],
-    ['cursorCredentialStore', 'cursor-credential-store', ['cursor_test_key_value_0001']],
-    ['cursorCredentialRemove', 'cursor-credential-remove', []],
     ['chooseComponentModel', 'choose-component-model', ['opaque-project-id']],
     ['open', 'open', []],
     ['openRecent', 'open-recent', ['recent-id']],
@@ -234,7 +230,6 @@ test('desktop bootstrap sets its OpenPE data directory before applying the appli
             './project-directory.cjs',
             '../plugins/spice-simulation/electron/spice-model-picker.cjs',
             './component-model-picker.cjs',
-            './cursor-credential.cjs',
             './plugin-installer.cjs',
           ].includes(specifier),
           `Unexpected bootstrap dependency: ${specifier}`,

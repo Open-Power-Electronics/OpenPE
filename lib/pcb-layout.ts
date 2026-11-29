@@ -968,6 +968,33 @@ export function movePCBSelection(board: PCB, selection: Selection, delta: Point)
     ),
   };
 }
+export function pcbSelectionRotationPivot(
+  board: PCB,
+  selection: readonly PCBSelection[],
+): Point | undefined {
+  if (selection.length < 2) return;
+  const ids = new Set(selection.map(({ id }) => id));
+  const { minX, minY, maxX, maxY } = pcbBounds({
+    ...board,
+    footprints: board.footprints.filter(({ id }) => ids.has(id)),
+    tracks: board.tracks.filter(({ id }) => ids.has(id)),
+    arcTracks: undefined,
+    vias: board.vias.filter(({ id }) => ids.has(id)),
+    graphics: [
+      ...board.graphics.filter(({ id }) => ids.has(id)),
+      ...selection.flatMap(({ id, kind }) => {
+        if (kind !== 'graphic') return [];
+        const hit = findPCBGraphic(board, id);
+        if (!hit?.owner || ids.has(hit.owner.id)) return [];
+        const at = footprintPoint(hit.owner, hit.graphic.start);
+        return [{ ...hit.graphic, start: at, end: at }];
+      }),
+    ],
+    zones: board.zones.filter(({ id }) => ids.has(id)),
+  });
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+}
+
 /** A supplied pivot rotates the complete selection as one group in board coordinates. */
 export function rotatePCBSelection(
   board: PCB,

@@ -4,7 +4,7 @@ import { createCapabilityHost } from '../api/capabilities';
 import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
 import { uid } from '../lib/circuit';
-import { createEmptyPCB, movePCBSelection } from '../lib/pcb-layout';
+import { createEmptyPCB, movePCBSelection, previewPCBMove } from '../lib/pcb-layout';
 import { createProject } from '../lib/project';
 import { projectFromNativeFiles } from '../lib/kicad-project';
 import { createPCBInteractiveDrag } from '../lib/pcb-interactive-drag';
@@ -245,7 +245,7 @@ test('canvas and Agent footprint drag share native placement and undo for a clea
   }
 });
 
-test('canvas footprint drag and Move preserve native fills in their undo transactions', () => {
+test('canvas and Agent free footprint poses retain saved fills and share native undo', async () => {
   const { project, board } = footprintFixture();
   const footprint = board.footprints[0];
   const foreignNet = board.nets[1].id;
@@ -257,7 +257,12 @@ test('canvas footprint drag and Move preserve native fills in their undo transac
     pads: footprint.pads.map((pad) => ({ ...pad, id: uid(), netId: foreignNet })),
   });
   board.vias.push({ ...board.vias[0], id: uid(), x: 7, y: 10 });
-  const edge = [{ x: 0, y: 0 }, { x: 24, y: 0 }, { x: 24, y: 20 }, { x: 0, y: 20 }];
+  const edge = [
+    { x: 0, y: 0 },
+    { x: 24, y: 0 },
+    { x: 24, y: 20 },
+    { x: 0, y: 20 },
+  ];
   board.graphics = edge.map((start, index) => ({
     id: uid(),
     layer: 'Edge.Cuts',
@@ -265,20 +270,31 @@ test('canvas footprint drag and Move preserve native fills in their undo transac
     start,
     end: edge[(index + 1) % edge.length],
   }));
-  board.zones = [{
-    id: uid(),
-    netId: foreignNet,
-    layer: 'F.Cu',
-    outline: [{ x: 1, y: 1 }, { x: 23, y: 1 }, { x: 23, y: 19 }, { x: 1, y: 19 }],
-    clearance: 0.25,
-    minThickness: 0.2,
-    thermalGap: 0.3,
-    thermalBridge: 0.3,
-  }];
+  board.zones = [
+    {
+      id: uid(),
+      netId: foreignNet,
+      layer: 'F.Cu',
+      outline: [
+        { x: 1, y: 1 },
+        { x: 23, y: 1 },
+        { x: 23, y: 19 },
+        { x: 1, y: 19 },
+      ],
+      clearance: 0.25,
+      minThickness: 0.2,
+      thermalGap: 0.3,
+      thermalBridge: 0.3,
+    },
+  ];
   project.pcb = fillCopperZones(board);
   const core = new ProjectCore(project);
+  const agent = new ProjectCore(project);
+  const host = createCapabilityHost({ revision: () => String(agent.getSnapshot().revision) });
+  registerProjectCapabilities(host, agent);
   const basis = core.getSnapshot().project!.pcb!;
   const native = core.getNativeFiles();
+  const placement = { footprintPlacement: 'free' as const };
   const args = {
     boardId: board.id,
     selection: [{ kind: 'footprint' as const, id: footprint.id }],
@@ -288,7 +304,11 @@ test('canvas footprint drag and Move preserve native fills in their undo transac
     ...args,
     footprintPlacement: 'free',
   });
-  for (const delta of [{ x: 0, y: 4 }, { x: -3.125, y: 0 }, { x: 0, y: 12 }]) {
+  for (const delta of [
+    { x: 0, y: 4 },
+    { x: -3.125, y: 0 },
+    { x: 0, y: 12 },
+  ]) {
     const preview = engine.preview(delta);
     assert.equal(preview.error, '');
     assert.equal(preview.constraint, undefined);
@@ -302,12 +322,38 @@ test('canvas footprint drag and Move preserve native fills in their undo transac
   }
   assert.deepEqual(core.getNativeFiles(), native);
 
-  const outside = engine.preview({ x: 0, y: 12 }).board;
+  const delta = { x: -12, y: 0 };
+  const outside = engine.preview(delta).board;
   assert.equal(core.replaceBoard(outside, undefined, 'footprint-position'), true);
   assert.equal(core.getSnapshot().undoDepth, 1);
   const placed = core.getNativeFiles();
+  const definition = host.catalog().find(({ id }) => id === 'layout.drag')!;
+  assert.match(JSON.stringify(definition.inputSchema), /footprintPlacement/);
+  await assert.rejects(
+    host.execute(
+      'layout.drag',
+      { ...args, ...placement, delta, constrain: true },
+      { actor: 'agent' },
+    ),
+    /no obstacle or constraint options/,
+  );
+  assert.deepEqual(agent.getNativeFiles(), native);
+  const result = (await host.execute(
+    'layout.drag',
+    { ...args, ...placement, delta },
+    { actor: 'agent' },
+  )) as {
+    appliedDelta: typeof delta;
+    constrained: boolean;
+  };
+  assert.deepEqual(result.appliedDelta, delta);
+  assert.equal(result.constrained, false);
+  assert.equal(agent.getSnapshot().undoDepth, 1);
+  assert.deepEqual(agent.getNativeFiles(), placed);
+  agent.undo();
+  assert.deepEqual(agent.getNativeFiles(), native);
   const reopened = projectFromNativeFiles(placed).pcb!;
-  assert.equal(reopened.footprints[0].y, 22);
+  assert.equal(reopened.footprints[0].x, footprint.x + delta.x);
   assert.deepEqual(reopened.zones[0].filledPolygons, basis.zones[0].filledPolygons);
   core.undo();
   assert.deepEqual(core.getNativeFiles(), native);
@@ -321,15 +367,38 @@ test('canvas footprint drag and Move preserve native fills in their undo transac
 
   const move = new ProjectCore(project);
   const moveBasis = move.getSnapshot().project!.pcb!;
-  const candidate = movePCBSelection(moveBasis, args.selection, { x: 0, y: 12 });
+  const moveDelta = { x: 0, y: 12 };
+  const candidate = movePCBSelection(moveBasis, args.selection, moveDelta);
   assert.equal(move.replaceBoard(candidate, undefined, 'footprint-position'), true);
   assert.equal(move.getSnapshot().undoDepth, 1);
   const moved = projectFromNativeFiles(move.getNativeFiles()).pcb!;
   assert.equal(moved.footprints[0].y, 22);
   assert.deepEqual(moved.tracks[0].start, moveBasis.tracks[0].start);
   assert.deepEqual(moved.zones[0].filledPolygons, moveBasis.zones[0].filledPolygons);
+  const { boardId, selection } = args;
+  await host.execute(
+    'layout.move',
+    { boardId, selection, delta: moveDelta, ...placement },
+    { actor: 'agent' },
+  );
+  assert.deepEqual(agent.getNativeFiles(), move.getNativeFiles());
+  agent.undo();
   move.undo();
   assert.deepEqual(move.getNativeFiles(), native);
+
+  const anchor = { x: footprint.x, y: footprint.y };
+  const target = { ...anchor, y: anchor.y + moveDelta.y };
+  const operations = ['rotate'] as const;
+  const pose = previewPCBMove(moveBasis, selection, anchor, target, operations);
+  assert.equal(move.replaceBoard(pose, undefined, 'footprint-position'), true);
+  await host.execute(
+    'layout.pose',
+    { boardId, selection, anchor, target, operations, ...placement },
+    { actor: 'agent' },
+  );
+  assert.deepEqual(agent.getNativeFiles(), move.getNativeFiles());
+  agent.undo();
+  assert.deepEqual(agent.getNativeFiles(), native);
 });
 
 test('footprint drag bends native leads and checks hidden obstacles and same-net islands', () => {

@@ -490,11 +490,8 @@ try {
   assert.equal(state.result.points, undefined, 'Agent status never exposes the full mesh.');
   assert.equal(state.result.hottest.temperatureC, 70);
   assert.ok([0, 1, 2, 3].includes(state.probe.node));
-  assert.equal(
-    await page.getByRole('button', { name: 'Export temperature map', exact: true }).count(),
-    0,
-  );
-  await page.evaluate(() => window.thermalTest.host.execute('thermal.exportImage'));
+  await page.getByRole('button', { name: 'Export temperature map PNG', exact: true }).waitFor();
+  await page.evaluate(() => window.thermalTest.host.execute('thermal.exportImage', {}, { actor: 'agent' }));
   await page.waitForFunction(() => window.thermalExports.length === 1);
   assert.equal(
     await page.evaluate(() =>

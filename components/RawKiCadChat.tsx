@@ -4,8 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { agentName } from '@/lib/agent-providers';
 import { api, type RawKiCadSelection } from '@/lib/bridge';
 import { readChatEvents, type AgentQuestionRequest, type ReasoningEffort } from '@/lib/chat-stream';
-import type { AgentPreferences } from '@/lib/workspace-state';
-import AgentAttentionNavigation from './AgentAttentionNavigation';
+import { exceedsUtf8ByteLimit } from '@/lib/utf8-byte-limit';
+import { selectAgentProvider, type AgentPreferences } from '@/lib/workspace-state';
 import AgentComposer from './AgentComposer';
 import AgentPicker from './AgentPicker';
 import AgentQuestions from './AgentQuestions';
@@ -22,16 +22,12 @@ type QuestionCard = Pick<AgentQuestionRequest, 'requestId' | 'questions'> & {
 };
 
 function conversationHistory(turns: Turn[]) {
-  const history = turns
+  return turns
     .filter((turn) => turn.completed)
-    .slice(-8)
     .flatMap(({ prompt, reply }) => [
       { role: 'user', text: prompt },
       { role: 'assistant', text: reply },
     ]);
-  const encoder = new TextEncoder();
-  while (encoder.encode(JSON.stringify(history)).length > 128 * 1024) history.splice(0, 2);
-  return history;
 }
 
 export default function RawKiCadChat({
@@ -49,13 +45,13 @@ export default function RawKiCadChat({
   preferences: AgentPreferences;
   onExit: () => Promise<void>;
 }) {
-  const [provider, setProvider] = useState(preferences.provider);
-  const [models, setModels] = useState(preferences.models);
-  const [effort, setEffort] = useState(preferences.effort);
+  const [rawPreferences, setRawPreferences] = useState(preferences);
+  const { provider, models, effort, deepseekReasoning } = rawPreferences;
   const [selection, setSelection] = useState<RawKiCadSelection | null>(null);
   const [draft, setDraft] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [questionCards, setQuestionCards] = useState<QuestionCard[]>([]);
+  const [questionDock, setQuestionDock] = useState<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [nativeBusy, setNativeBusy] = useState(false);
   const [error, setError] = useState('');
@@ -68,11 +64,7 @@ export default function RawKiCadChat({
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const following = useRef(true);
   const agent = agents.find(({ id }) => id === provider);
-  const pendingCount = questionCards.reduce(
-    (count, card) => count + (card.state === 'pending' ? card.questions.length : 0),
-    0,
-  );
-  const questionState = pendingCount
+  const questionState = questionCards.some((card) => card.state === 'pending')
     ? 'waiting'
     : questionCards.some((card) => card.state === 'sending')
       ? 'sending'
@@ -147,28 +139,10 @@ export default function RawKiCadChat({
     }
   }
 
-  function navigateQuestion() {
-    const container = transcript.current;
-    if (!container || composing.current) return;
-    const card = container.querySelector<HTMLElement>('.agent-questions[data-state="pending"]');
-    const target =
-      card?.querySelector<HTMLElement>('fieldset[data-awaiting-answer] > legend') ??
-      card?.querySelector<HTMLButtonElement>('button[type="submit"]:not(:disabled)');
-    if (!card || !target) return;
-    following.current = false;
-    target.focus({ preventScroll: true });
-    const top = container.getBoundingClientRect().top + container.clientTop;
-    const height = container.clientHeight;
-    const cardBounds = card.getBoundingClientRect();
-    const view = cardBounds.height <= height ? cardBounds : target.getBoundingClientRect();
-    if (view.top < top) container.scrollTop += view.top - top;
-    else if (view.bottom > top + height) container.scrollTop += view.bottom - top - height;
-  }
-
   async function submit(
     resolvedEffort: ReasoningEffort | undefined,
-    parameters?: { id: string; value: string }[],
     model?: string,
+    deepseekReasoningEffort?: string,
   ) {
     if (
       !selection ||
@@ -182,6 +156,12 @@ export default function RawKiCadChat({
       return;
     const prompt = draft;
     const history = conversationHistory(turns);
+    if (exceedsUtf8ByteLimit(JSON.stringify(history), 128 * 1024)) {
+      setError(
+        'Raw KiCad conversation history exceeds 128 KiB. Choose KiCad files to start a new conversation.',
+      );
+      return;
+    }
     const id = ++nextTurn.current;
     const request = new AbortController();
     control.current = request;
@@ -207,13 +187,13 @@ export default function RawKiCadChat({
           history,
           model,
           effort: resolvedEffort,
-          parameters,
+          deepseekReasoningEffort,
         }),
       });
       request.signal.throwIfAborted();
       if (!response.body) throw new Error('The Agent returned an empty stream.');
       admitted = true;
-      setTurns((previous) => [...previous, { id, prompt, reply: '', completed: false }].slice(-32));
+      setTurns((previous) => [...previous, { id, prompt, reply: '', completed: false }]);
       setQuestionCards((cards) => cards.filter((card) => card.turnId > id - 32));
       await readChatEvents(
         response.body,
@@ -330,7 +310,7 @@ export default function RawKiCadChat({
                 composing.current
               )
                 return;
-              setProvider(value);
+              setRawPreferences((current) => selectAgentProvider(current, value));
               resetConversation();
             }}
           />
@@ -405,6 +385,8 @@ export default function RawKiCadChat({
                       requestId={card.requestId}
                       questions={card.questions}
                       disabled={card.state === 'closed'}
+                      dock={questionDock}
+                      composerInput={composerInput}
                       onAnswer={(answers) => answerQuestion(card.requestId, answers)}
                     />
                   ))}
@@ -419,27 +401,29 @@ export default function RawKiCadChat({
           </div>
         </div>
         <div className={styles.composer}>
-          <AgentAttentionNavigation
-            kind="question"
-            count={pendingCount}
-            active={busy}
-            onNavigate={navigateQuestion}
-            onFocusInput={() => composerInput.current?.focus({ preventScroll: true })}
-          />
           {(error || agentError) && (
             <p className="dialog-error" role="alert">
               {error || agentError}
             </p>
           )}
+          <div className="agent-question-dock" ref={setQuestionDock} />
           <AgentComposer
             inputRef={composerInput}
             provider={provider}
             available={!!agent?.available}
-            agentSupportsEffort={agent?.supportsEffort}
             effort={effort}
-            setEffort={setEffort}
+            setEffort={(effort) => setRawPreferences((current) => ({ ...current, effort }))}
+            deepseekReasoning={deepseekReasoning}
+            setDeepSeekReasoning={(deepseekReasoning) =>
+              setRawPreferences((current) => ({ ...current, deepseekReasoning }))
+            }
             model={models[provider] ?? ''}
-            setModel={(value) => setModels((previous) => ({ ...previous, [provider]: value }))}
+            setModel={(value) =>
+              setRawPreferences((current) => ({
+                ...current,
+                models: { ...current.models, [provider]: value },
+              }))
+            }
             input={draft}
             setInput={setDraft}
             onSubmit={submit}

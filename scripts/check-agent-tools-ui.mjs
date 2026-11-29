@@ -18,7 +18,10 @@ const { createProject, serializeProject, parseProject } = await tsImport(
   import.meta.url,
 );
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
-const { defaultAppearance } = await tsImport('../lib/appearance.ts', import.meta.url);
+const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
+  '../lib/appearance.ts',
+  import.meta.url,
+);
 const project = createProject(switchingStageFixture());
 const target = project.schematic.parts.find((part) => part.ref === 'R1');
 assert.ok(target);
@@ -63,7 +66,10 @@ const browser = await chromium.launch({
   headless: true,
 });
 async function runChecks() {
-  const page = await browser.newPage({ viewport: { width: 1480, height: 920 } });
+  const page = await browser.newPage({
+    viewport: { width: 1480, height: 920 },
+    reducedMotion: 'no-preference',
+  });
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -90,11 +96,6 @@ async function runChecks() {
     const originalFetch = window.fetch.bind(window);
     const encoder = new TextEncoder();
     window.toolResponses = [];
-    window.copies = [];
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText: async (text) => window.copies.push(text) },
-    });
     window.chatRequests = [];
     window.toolPlan = [];
     let controller, sessionId, runId, requestId, token, remaining;
@@ -178,6 +179,8 @@ async function runChecks() {
     if (pathname === '/api/agent-settings')
       return route.fulfill({ json: { followUpMode: 'queue' } });
     if (pathname === '/api/appearance') return route.fulfill({ json: defaultAppearance });
+    if (pathname === '/api/layout-preferences')
+      return route.fulfill({ json: defaultLayoutPreferences });
     if (pathname === '/api/agents')
       return route.fulfill({ json: [{ id: 'codex', available: true, supportsEffort: true }] });
     if (pathname === '/api/models')
@@ -234,7 +237,30 @@ async function runChecks() {
       before + plan.filter((step) => step.tool).length,
     );
     await button('Send message').waitFor();
+    await page.locator('.message.assistant').last().locator('.agent-live-work').waitFor({
+      state: 'detached',
+    });
     return page.evaluate((index) => window.toolResponses.slice(index), before);
+  }
+  async function watchCompletionMotion(reply) {
+    await reply.evaluate((element) => {
+      window.agentCompletionMotion = null;
+      const observer = new MutationObserver(() => {
+        if (!element.querySelector('.agent-process > summary')) return;
+        const work = element.querySelector('.agent-live-work');
+        const answer = element.querySelector('.agent-answer-part');
+        window.agentCompletionMotion = {
+          work:
+            work?.getAnimations().some((animation) => animation.playState === 'running') ?? false,
+          inaccessible: Boolean(work?.inert && work.getAttribute('aria-hidden') === 'true'),
+          answer:
+            answer?.getAnimations().some((animation) => animation.id === 'agent-answer-entry') ??
+            false,
+        };
+        observer.disconnect();
+      });
+      observer.observe(element, { childList: true, subtree: true });
+    });
   }
   const query = (name, input) => ({
     tool: 'openpe_query',
@@ -282,13 +308,11 @@ async function runChecks() {
     await firstReply.evaluate((reply) => {
       const tool = reply.querySelector('.agent-tool-list');
       const body = reply.querySelector('.agent-markdown');
-      return (
-        Boolean(tool.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-        reply.querySelector('.agent-answer-part').nextElementSibling.matches('.message-actions')
-      );
+      return Boolean(tool.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING);
     }),
     'Tool activity precedes the answer; an unchanged reply has no file footer.',
   );
+  assert.equal(await firstReply.locator('.message-actions').count(), 0);
   await firstTool.locator('summary').click();
   await page.evaluate(() => {
     window.pauseToolCompletion = true;
@@ -311,7 +335,13 @@ async function runChecks() {
   assert.equal(
     await liveWork.locator(':scope > summary').count(),
     0,
-    'Live work needs no Working row.',
+    'The live process uses its own header control.',
+  );
+  assert.equal(
+    await liveWork
+      .getByRole('button', { name: 'Thinking process', exact: true })
+      .getAttribute('aria-expanded'),
+    'true',
   );
   await liveWork.locator('.agent-process-body').waitFor();
   assert.match(await liveWork.innerText(), /Before tools\.|Checking results/);
@@ -324,9 +354,15 @@ async function runChecks() {
       .evaluate((element) => getComputedStyle(element).maxHeight),
     'none',
   );
+  const timelineReply = page.locator('.message.assistant').last();
+  await watchCompletionMotion(timelineReply);
   await page.evaluate(() => window.resumeToolCompletion());
   await timelineRun;
-  const timelineReply = page.locator('.message.assistant').last();
+  assert.deepEqual(await page.evaluate(() => window.agentCompletionMotion), {
+    work: true,
+    inaccessible: true,
+    answer: true,
+  });
   assert.equal(await timelineReply.locator('.agent-process[open]').count(), 0);
   assert.equal(await timelineReply.locator('.agent-process').count(), 1);
   assert.equal(
@@ -340,7 +376,12 @@ async function runChecks() {
   await mkdir('test-results/agent-tools', { recursive: true });
   await timelineReply.screenshot({ path: 'test-results/agent-tools/compact.png' });
   const workSummary = timelineReply.locator('.agent-process > summary');
-  assert.equal(await workSummary.locator('svg').count(), 0);
+  const workChevron = workSummary.locator(':scope > .agent-process-chevron');
+  await workChevron.waitFor({ state: 'visible' });
+  assert.equal(
+    await workChevron.evaluate((element) => getComputedStyle(element).transform),
+    'none',
+  );
   assert.equal(await timelineReply.locator('.message-author .message-timing').count(), 1);
   assert.equal(await workSummary.locator('.message-agent-name').innerText(), 'Codex');
   await workSummary.getByLabel('Elapsed time', { exact: true }).waitFor();
@@ -357,6 +398,15 @@ async function runChecks() {
     await summary.click();
     await summary.locator('..').locator('.agent-process-body').waitFor();
   }
+  assert.equal(
+    await workChevron.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((motion) => motion.finished));
+      return new DOMMatrixReadOnly(getComputedStyle(element).transform).b;
+    }),
+    1,
+    'The expanded header chevron points down.',
+  );
+  await timelineReply.locator('.agent-process-body').getByText('Project inspected').waitFor();
   assert.deepEqual(
     await timelineReply.evaluate((reply) =>
       [...reply.querySelectorAll('.agent-answer-part, .agent-process-text, .agent-tool-list')].map(
@@ -401,6 +451,22 @@ async function runChecks() {
   await mkdir('test-results/agent-tools', { recursive: true });
   await timelineReply.screenshot({ path: 'test-results/agent-tools/timeline.png' });
   assert.equal(await timelineReply.locator('.agent-tool-issues').count(), 0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => {
+    window.pauseToolCompletion = true;
+    window.resumeToolCompletion = null;
+  });
+  const reducedRun = send([{ type: 'process', id: 'reduced-motion', text: 'Checking values.' }]);
+  await page.waitForFunction(() => typeof window.resumeToolCompletion === 'function');
+  const reducedReply = page.locator('.message.assistant').last();
+  await reducedReply.getByRole('button', { name: 'Thinking process', exact: true }).waitFor();
+  await watchCompletionMotion(reducedReply);
+  await page.evaluate(() => window.resumeToolCompletion());
+  await reducedRun;
+  const reducedMotion = await page.evaluate(() => window.agentCompletionMotion);
+  assert.equal(reducedMotion.work, false);
+  assert.equal(reducedMotion.answer, false);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => {
     window.pauseToolCompletion = true;
     window.resumeToolCompletion = null;
@@ -643,6 +709,24 @@ async function runChecks() {
   const reviewDescription = reviewReply.locator('.tool-review-description');
   assert.equal(await reviewDescription.innerText(), descriptor.description);
   assert.equal(await reviewDescription.isVisible(), true);
+  assert.deepEqual(
+    await reviewReply.locator('[data-tool-status="review"]').evaluate((card) => {
+      const details = card.querySelector(':scope > details').getBoundingClientRect();
+      const description = card.querySelector('.tool-review-description').getBoundingClientRect();
+      const actions = card.querySelector('.tool-actions').getBoundingClientRect();
+      const [reject, apply] = Array.from(
+        card.querySelectorAll('.tool-actions > button'),
+        (button) => button.getBoundingClientRect(),
+      );
+      return [
+        description.top - details.bottom,
+        actions.top - description.bottom,
+        apply.left - reject.right,
+      ].map(Math.round);
+    }),
+    [4, 4, 4],
+    'Review descriptions and controls have consistent spacing.',
+  );
   assert.equal(await reviewReply.locator('.agent-tool-call > details[open]').count(), 0);
   assert.equal(await reviewReply.locator('.agent-file-changes').count(), 0);
   assert.equal(readPart(await snapshot()).value, target.value, 'Review cannot write before Apply.');
@@ -723,11 +807,11 @@ async function runChecks() {
     'Code-block keyboard focus cannot undo the circuit.',
   );
   assert.equal(current.undoDepth, 1);
-  const copyCode = codeReply.getByRole('button', { name: 'Copy code', exact: true });
-  await copyCode.focus();
-  await copyCode.press('Control+z');
+  const wrapCode = codeReply.getByRole('button', { name: 'Wrap code', exact: true });
+  await wrapCode.focus();
+  await wrapCode.press('Control+z');
   current = await snapshot();
-  assert.equal(current.undoDepth, 1, 'Copy controls cannot invoke circuit undo shortcuts.');
+  assert.equal(current.undoDepth, 1, 'Code controls cannot invoke circuit undo shortcuts.');
   await button('Undo').click();
   current = await snapshot();
   assert.equal(readPart(current).value, target.value);
@@ -814,51 +898,44 @@ async function runChecks() {
   await send([execute('part.properties', { ...props, value: longValue })]);
   const longReview = page.locator('[data-tool-status="review"]');
   await longReview.locator(':scope > details > summary').click();
-  const deliveriesBeforeCopy = await page.evaluate(() => [
+  const deliveriesBeforeReading = await page.evaluate(() => [
     window.chatRequests.length,
     window.toolResponses.length,
   ]);
+  const fullCommand = longReview.getByLabel('part.properties full command', { exact: true });
   assert.equal(
-    await longReview.getByRole('button', { name: 'Copy full command', exact: true }).count(),
+    await fullCommand.count(),
     0,
-    'Full command copying stays lazy with its disclosure.',
+    'The full command reader stays lazy with its disclosure.',
   );
-  await longReview.getByRole('button', { name: 'Copy arguments preview', exact: true }).click();
-  const copiedPreview = await page.evaluate(() => window.copies.at(-1));
-  assert.equal(
-    copiedPreview,
-    await longReview.getByLabel('part.properties arguments', { exact: true }).textContent(),
-  );
-  assert.doesNotMatch(copiedPreview, /-full-command-tail/);
+  const preview = await longReview
+    .getByLabel('part.properties arguments', { exact: true })
+    .textContent();
+  assert.doesNotMatch(preview, /-full-command-tail/);
+  await longReview.getByText('Preview truncated', { exact: true }).waitFor();
   const fullCommandSummary = longReview.getByText('Full command', { exact: true });
+  await fullCommandSummary.dispatchEvent('keydown', {
+    key: 'Enter',
+    keyCode: 229,
+    isComposing: true,
+  });
+  assert.equal(await fullCommand.count(), 0);
   await fullCommandSummary.press('Enter');
   await fullCommandSummary.press('Tab');
-  assert.match(
-    await longReview.locator('[aria-label="part.properties full command"]').innerText(),
-    /-full-command-tail/,
-  );
-  const copyFullCommand = longReview.getByRole('button', {
-    name: 'Copy full command',
-    exact: true,
-  });
   assert.equal(
-    await copyFullCommand.evaluate((element) => element === document.activeElement),
+    await fullCommand.evaluate((element) => element === document.activeElement),
     true,
-    'Immediate Tab after expanding Full command reaches its copy control.',
+    'Immediate Tab after expanding Full command reaches its reader.',
   );
-  const copiesBeforeComposition = await page.evaluate(() => window.copies.length);
-  await copyFullCommand.focus();
-  await copyFullCommand.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
-  assert.equal(await page.evaluate(() => window.copies.length), copiesBeforeComposition);
-  await copyFullCommand.press('Enter');
   assert.equal(
-    await page.evaluate(() => window.copies.at(-1)),
+    await fullCommand.textContent(),
     JSON.stringify({ name: 'part.properties', input: { ...props, value: longValue } }, null, 2),
   );
+  assert.equal(await longReview.getByRole('button', { name: /^Copy / }).count(), 0);
   assert.deepEqual(
     await page.evaluate(() => [window.chatRequests.length, window.toolResponses.length]),
-    deliveriesBeforeCopy,
-    'Copying either representation neither submits a request nor resolves the pending review.',
+    deliveriesBeforeReading,
+    'Inspecting the full command leaves the pending review and request counts intact.',
   );
   assert.equal(await longReview.getAttribute('data-tool-status'), 'review');
   await button('Reject part.properties').click();
@@ -984,15 +1061,16 @@ async function runChecks() {
   assert.equal(await failedTool.getAttribute('data-tool-status'), 'failed');
   assert.match(await failedTool.innerText(), /Source|source/);
   const toolError = failedTool.getByRole('region', { name: 'Tool error', exact: true });
-  const requestsBeforeErrorCopy = await page.evaluate(() => [
+  const requestsBeforeReadingError = await page.evaluate(() => [
     window.chatRequests.length,
     window.toolResponses.length,
   ]);
-  await failedTool.getByRole('button', { name: 'Copy tool error', exact: true }).click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), await toolError.textContent());
+  assert.equal(await toolError.textContent(), blocked.error);
+  assert.equal(await failedTool.getByRole('button', { name: /^Copy / }).count(), 0);
+  await toolError.press('End');
   assert.deepEqual(
     await page.evaluate(() => [window.chatRequests.length, window.toolResponses.length]),
-    requestsBeforeErrorCopy,
+    requestsBeforeReadingError,
   );
   assert.equal(await failedTool.getAttribute('data-tool-status'), 'failed');
   const pending = await snapshot();
@@ -1047,12 +1125,14 @@ async function runChecks() {
     assert.ok(
       await page
         .locator('.chat-transcript:visible')
-        .evaluate((el) => el.getBoundingClientRect().width <= 800),
+        .evaluate((el) => el.getBoundingClientRect().width > 800),
+      'The transcript expands with a wide Agent panel.',
     );
     assert.ok(
       await page
         .locator('.chat-panel:visible .composer-stack')
-        .evaluate((el) => el.getBoundingClientRect().width <= 800),
+        .evaluate((el) => el.getBoundingClientRect().width > 800),
+      'The composer expands with a wide Agent panel.',
     );
     await page
       .locator('.chat-panel:visible')

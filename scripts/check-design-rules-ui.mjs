@@ -397,6 +397,159 @@ try {
   };
   const panel = () => page.getByRole('dialog', { name: 'Rule', exact: true });
   const ruleButton = button('Rule');
+  const ruleSettings = page.getByRole('dialog', { name: 'Rules', exact: true });
+  const ruleCategories = ruleSettings.getByRole('tablist', {
+    name: 'Rule categories',
+    exact: true,
+  });
+  const ruleCategory = (name) => ruleCategories.getByRole('tab', { name, exact: true });
+  const activeRulePage = ruleSettings.getByRole('tabpanel');
+  const checks = activeRulePage.getByRole('region', { name: 'Severity levels', exact: true });
+  const numericalLimits = activeRulePage.getByRole('region', {
+    name: 'Numerical limits',
+    exact: true,
+  });
+  const ruleGroup = (section, name) => section.getByRole('group', { name, exact: true });
+  const severityControls = (group) => group.getByRole('combobox', { name: / severity$/ });
+  const readRuleSeverities = (group) =>
+    severityControls(group).evaluateAll((controls) =>
+      controls.map((control) => ({
+        name: control.getAttribute('aria-label'),
+        severity: control.getAttribute('aria-description'),
+      })),
+    );
+  const assertRuleSeverityOrder = async (group) => {
+    const order = ['Error', 'Warning', 'Off'];
+    const severities = (await readRuleSeverities(group)).map(({ severity }) => severity);
+    assert.ok(severities.every((severity) => order.includes(severity)));
+    assert.deepEqual(
+      severities,
+      [...severities].sort((left, right) => order.indexOf(left) - order.indexOf(right)),
+      'Each group orders Error, Warning and Off rules by their displayed severity.',
+    );
+  };
+  const chooseRuleSeverity = async (group, name, severity) => {
+    const label = `${name} severity`;
+    const selector = group.getByRole('combobox', { name: label, exact: true });
+    await selector.click();
+    await ruleSettings
+      .getByRole('listbox', { name: label, exact: true })
+      .getByRole('option', { name: severity, exact: true })
+      .click();
+    assert.equal(await selector.getAttribute('aria-description'), severity);
+  };
+  const assertRuleHeadingIcon = async (section, name, iconName) => {
+    const heading = section.getByRole('heading', { name, exact: true });
+    const icon = heading.locator(`svg.lucide-${iconName}`);
+    assert.equal(await heading.locator('svg').count(), 1);
+    assert.equal(await icon.getAttribute('aria-hidden'), 'true');
+    assert.equal(await icon.getAttribute('width'), '17');
+    assert.equal(await icon.getAttribute('height'), '17');
+  };
+  const assertRuleSettingsSingleLine = async (expectHorizontalScroll = false) => {
+    const issues = await ruleSettings
+      .locator('.dialog-content')
+      .evaluate((content, expectScroll) => {
+        const failures = [];
+        if (content.scrollWidth > content.clientWidth + 1 !== expectScroll)
+          failures.push(
+            expectScroll
+              ? 'The dialog cannot scroll horizontally.'
+              : 'The dialog scrolls horizontally.',
+          );
+        const textRects = (element) => {
+          const rectangles = [];
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent.trim()) continue;
+            range.selectNodeContents(node);
+            rectangles.push(...range.getClientRects());
+          }
+          return rectangles;
+        };
+        const assertTextLine = (element) => {
+          const name = element.textContent.trim();
+          const rects = textRects(element);
+          const bounds = element.getBoundingClientRect();
+          if (rects.length === 0 || rects.some((rect) => Math.abs(rect.top - rects[0].top) > 1))
+            failures.push(`${name} spans more than one line.`);
+          if (rects.some((rect) => rect.left < bounds.left - 1 || rect.right > bounds.right + 1))
+            failures.push(`${name} extends beyond its label.`);
+        };
+        const panel = content.querySelector('[role="tabpanel"]:not([hidden])');
+        if (!panel) return [...failures, 'There is no active rule panel.'];
+        for (const heading of panel.querySelectorAll('section :is(h2, h3)'))
+          assertTextLine(heading);
+        for (const row of panel.querySelectorAll('section [role="group"] > div > div')) {
+          const label = row.querySelector(':scope > :is(label, span)');
+          const controls = [...row.querySelectorAll('input[type="number"], [role="combobox"]')];
+          if (!label || controls.length === 0) {
+            failures.push('A rule row is missing its label or controls.');
+            continue;
+          }
+          assertTextLine(label);
+          const labelBounds = label.getBoundingClientRect();
+          const labelCenter = labelBounds.top + labelBounds.height / 2;
+          const rowBounds = row.getBoundingClientRect();
+          let previousRight = labelBounds.right;
+          for (const control of controls) {
+            const bounds = control.getBoundingClientRect();
+            if (Math.abs(bounds.top + bounds.height / 2 - labelCenter) > 1)
+              failures.push(`${label.textContent.trim()} has a control on a separate line.`);
+            if (bounds.left < previousRight - 1 || bounds.right > rowBounds.right + 1)
+              failures.push(`${label.textContent.trim()} has a control outside its space.`);
+            previousRight = bounds.right;
+          }
+        }
+        return failures;
+      }, expectHorizontalScroll);
+    assert.deepEqual(issues, [], 'Every Rules heading, label and control fits on one line.');
+  };
+  const assertRuleCategory = async (category) => {
+    await ruleSettings.getByRole('tabpanel', { name: category, exact: true }).waitFor();
+    assert.equal(await activeRulePage.count(), 1);
+    assert.equal(await ruleCategory(category).getAttribute('aria-selected'), 'true');
+    assert.equal(await ruleCategory(category).getAttribute('tabindex'), '0');
+  };
+  const assertRuleColumns = async (stacked = false) => {
+    const checksBounds = await checks.boundingBox();
+    const limitBounds = await numericalLimits.boundingBox();
+    assert.ok(
+      stacked
+        ? Math.abs(checksBounds.x - limitBounds.x) <= 1 &&
+            checksBounds.y + checksBounds.height <= limitBounds.y
+        : checksBounds.x + checksBounds.width <= limitBounds.x &&
+            Math.abs(checksBounds.y - limitBounds.y) <= 1,
+      `Severity levels and numerical limits ${stacked ? 'stack' : 'appear side by side'}.`,
+    );
+  };
+  const openRuleSettings = async (category, action = 'Rules') => {
+    await button(action).click();
+    await assertRuleCategory(category);
+    await checks.waitFor();
+    assert.equal(await ruleSettings.getByRole('tablist').count(), 1);
+    assert.deepEqual(await ruleCategories.getByRole('tab').allTextContents(), [
+      'Schematic',
+      'Layout',
+    ]);
+    assert.equal(await checks.getByRole('combobox').count(), category === 'Schematic' ? 14 : 6);
+    assert.equal(await checks.getByRole('spinbutton').count(), 0);
+    await assertRuleHeadingIcon(checks, 'Severity levels', 'list-checks');
+    assert.equal(await ruleSettings.locator('h3 svg').count(), 0);
+    await numericalLimits.waitFor();
+    await assertRuleHeadingIcon(numericalLimits, 'Numerical limits', 'numerical-limits');
+    assert.equal(
+      await numericalLimits.getByRole('spinbutton').count(),
+      category === 'Schematic' ? 0 : 11,
+    );
+    if (category === 'Schematic') {
+      const limitsHint = numericalLimits.getByText('No settings available.', { exact: true });
+      await limitsHint.waitFor();
+      assert.equal(await numericalLimits.getByRole('combobox').count(), 0);
+    }
+    await assertRuleColumns();
+  };
   const assertRulePlacement = async (kind) => {
     const action = page.locator('button[aria-label="Rule"]:visible');
     assert.equal(await action.count(), 1, 'Rule uses one footer summary.');
@@ -421,20 +574,32 @@ try {
       true,
       'Footer warnings are amber for positive counts and gray otherwise.',
     );
-    const order = await page
-      .locator('.editor-mode-actions:visible')
-      .evaluate((element) =>
-        [...element.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')),
-      );
+    const projectActions = page.locator('.editor-mode-actions:visible');
+    const order = await projectActions.evaluate((element) =>
+      [...element.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')),
+    );
     const sourceView =
       (await page.locator('.editor').getAttribute('data-editor-view')) === 'source';
     assert.deepEqual(order, [
       'Draw component',
       'List',
       'Git',
+      'Rules',
       ...(sourceView ? [] : ['Toggle right sidebar']),
     ]);
-    assert.equal(await page.locator('.editor-mode-actions [aria-label="Rule"]').count(), 0);
+    const settingsAction = projectActions.getByRole('button', {
+      name: 'Rules',
+      exact: true,
+    });
+    assert.equal(await settingsAction.getAttribute('aria-haspopup'), 'dialog');
+    const actionsBounds = await projectActions.boundingBox();
+    const settingsBounds = await settingsAction.boundingBox();
+    const trailingSpace =
+      actionsBounds.x + actionsBounds.width - (settingsBounds.x + settingsBounds.width);
+    assert.ok(
+      Math.abs(trailingSpace - (sourceView ? 0 : 34)) <= 1,
+      'Rules keeps the former Git slot relative to the right edge.',
+    );
     assert.equal(await page.getByRole('combobox', { name: 'Editor mode', exact: true }).count(), 0);
     assert.equal(await page.locator('.editor-toolbar [aria-label="Rule"]').count(), 0);
     const bounds = await panel(kind).boundingBox();
@@ -695,7 +860,7 @@ try {
   );
   await assertUnknownCounts('Checking…');
   assert.equal(await panel().count(), 0, 'Automatic checks do not open Rule.');
-  assert.equal(await page.locator('.editor-mode-actions [aria-label="Rule"]').count(), 0);
+  assert.equal(await ruleSettings.count(), 0, 'Automatic checks keep the Rules dialog closed.');
   assert.equal(
     await ruleButton.evaluate((element) => {
       for (const key of ['Enter', ' ']) {
@@ -875,7 +1040,14 @@ try {
   );
   await button('Recheck ERC').click();
   await ercIssue.waitFor();
-  await button('Close Rule').click();
+  await openRuleSettings('Schematic', 'ERC settings');
+  await ruleSettings.getByRole('button', { name: 'Done', exact: true }).click();
+  await ruleSettings.waitFor({ state: 'hidden' });
+  assert.equal(
+    await button('Rules').evaluate((trigger) => document.activeElement === trigger),
+    true,
+    'Closing Rules from the report returns focus to the toolbar action.',
+  );
   await settled();
   assert.equal(
     recovery.documents[0].dirty,
@@ -1080,30 +1252,66 @@ try {
   );
   await clearance.fill('0.15');
   const editAnnular = async (value) => {
-    await button('DRC settings').click();
-    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-    const categories = settings.getByRole('tablist', { name: 'Settings sections' });
-    await categories.waitFor();
-    assert.deepEqual(await categories.getByRole('tab').allTextContents(), [
-      'Appearance',
-      'Workspace',
-      'Rule',
-      'Agents',
-    ]);
-    const ruleTabs = settings.getByRole('tablist', { name: 'Rule settings', exact: true });
-    const ruleTab = (name) => ruleTabs.getByRole('tab', { name, exact: true });
-    const rulePage = (name) => settings.getByRole('tabpanel', { name, exact: true });
-    const copper = rulePage('Copper & Routing');
-    assert.equal(await ruleTab('Copper & Routing').getAttribute('aria-selected'), 'true');
+    await openRuleSettings('Layout', 'DRC settings');
+    const settings = ruleSettings;
+    assert.equal(await numericalLimits.getByRole('combobox', { name: / severity$/ }).count(), 11);
+    for (const name of ['Copper connectivity', 'Outline & keepouts', 'Footprint courtyards']) {
+      const group = ruleGroup(checks, name);
+      assert.equal(await group.getByRole('combobox').count(), 2);
+      await assertRuleSeverityOrder(group);
+    }
+    for (const [name, count] of [
+      ['Copper & tracks', 2],
+      ['Holes & vias', 5],
+      ['Board edge', 1],
+      ['Silkscreen', 3],
+    ]) {
+      const group = ruleGroup(numericalLimits, name);
+      assert.equal(await group.getByRole('spinbutton').count(), count);
+      assert.equal(await severityControls(group).count(), count);
+      await assertRuleSeverityOrder(group);
+    }
     assert.equal(
-      await copper
-        .getByRole('group', { name: 'Connectivity', exact: true })
-        .getByRole('combobox')
-        .count(),
-      2,
+      await ruleCategory('Layout').evaluate((tab) => {
+        const event = new KeyboardEvent('keydown', {
+          key: 'ArrowLeft',
+          keyCode: 229,
+          bubbles: true,
+          cancelable: true,
+        });
+        tab.dispatchEvent(event);
+        return event.defaultPrevented;
+      }),
+      true,
+      'IME activation cannot change the Rules tab.',
     );
-    await ruleTab('Schematic').click();
-    const conflictSeverity = settings.getByRole('combobox', { name: 'Output conflict severity' });
+    await assertRuleCategory('Layout');
+    await ruleCategory('Layout').press('ArrowLeft');
+    await assertRuleCategory('Schematic');
+    assert.equal(
+      await ruleCategory('Schematic').evaluate((tab) => document.activeElement === tab),
+      true,
+    );
+    for (const [name, count] of [
+      ['Pin & net checks', 6],
+      ['Wiring & markers', 5],
+      ['Symbols & pins', 3],
+    ]) {
+      const group = ruleGroup(checks, name);
+      assert.equal(await group.getByRole('combobox').count(), count);
+      await assertRuleSeverityOrder(group);
+    }
+    const pinNetChecks = ruleGroup(checks, 'Pin & net checks');
+    const defaultPinNetOrder = (await readRuleSeverities(pinNetChecks)).map(({ name }) => name);
+    assert.deepEqual(defaultPinNetOrder, [
+      'Unconnected pin severity',
+      'Undriven input severity',
+      'Undriven power input severity',
+      'Output conflict severity',
+      'Net name conflict severity',
+      'Pin conflict severity',
+    ]);
+    const conflictSeverity = checks.getByRole('combobox', { name: 'Output conflict severity' });
     assert.equal(await conflictSeverity.getAttribute('aria-description'), 'Error');
     await conflictSeverity.click();
     const conflictOptions = settings.getByRole('listbox', { name: 'Output conflict severity' });
@@ -1114,15 +1322,58 @@ try {
       'Off',
     ]);
     await conflictSeverity.press('Escape');
+    await conflictSeverity.press('Tab');
+    const netNameConflict = checks.getByRole('combobox', {
+      name: 'Net name conflict severity',
+      exact: true,
+    });
+    assert.equal(
+      await netNameConflict.evaluate((element) => document.activeElement === element),
+      true,
+    );
+    await conflictSeverity.press('ArrowDown');
+    await conflictSeverity.press('End');
+    await conflictSeverity.press('Enter');
+    assert.equal(await conflictSeverity.getAttribute('aria-description'), 'Off');
+    assert.equal(
+      await conflictSeverity.evaluate((element) => document.activeElement === element),
+      true,
+      'Changing severity keeps focus on the same rule as it moves.',
+    );
+    assert.deepEqual(
+      (await readRuleSeverities(pinNetChecks)).map(({ name }) => name),
+      [
+        ...defaultPinNetOrder.filter((name) => name !== 'Output conflict severity'),
+        'Output conflict severity',
+      ],
+      'Moving a rule to Off keeps the other rules in the same order.',
+    );
+    await assertRuleSeverityOrder(pinNetChecks);
     assert.equal(
       await settings.getByRole('button', { name: 'Apply rules', exact: true }).count(),
       0,
     );
-    const holesTab = ruleTab('Holes & Vias');
-    await holesTab.click();
-    const holes = rulePage('Holes & Vias');
-    const viaCopper = holes.getByRole('group', { name: 'Via & pad copper', exact: true });
-    const severity = viaCopper.getByRole('combobox', { name: 'Minimum annular ring severity' });
+    await ruleCategory('Schematic').press('End');
+    await assertRuleCategory('Layout');
+    const outlineChecks = ruleGroup(checks, 'Outline & keepouts');
+    await chooseRuleSeverity(outlineChecks, 'Board outline', 'Warning');
+    assert.deepEqual(await readRuleSeverities(outlineChecks), [
+      { name: 'Keepout violations severity', severity: 'Error' },
+      { name: 'Board outline severity', severity: 'Warning' },
+    ]);
+    const holeLimits = ruleGroup(numericalLimits, 'Holes & vias');
+    await chooseRuleSeverity(holeLimits, 'Minimum through-hole diameter', 'Off');
+    await chooseRuleSeverity(holeLimits, 'Copper to hole', 'Warning');
+    assert.deepEqual(await readRuleSeverities(holeLimits), [
+      { name: 'Hole to hole severity', severity: 'Error' },
+      { name: 'Minimum via diameter severity', severity: 'Error' },
+      { name: 'Minimum annular ring severity', severity: 'Error' },
+      { name: 'Copper to hole severity', severity: 'Warning' },
+      { name: 'Minimum through-hole diameter severity', severity: 'Off' },
+    ]);
+    const severity = numericalLimits.getByRole('combobox', {
+      name: 'Minimum annular ring severity',
+    });
     assert.equal(await severity.getAttribute('aria-description'), 'Error');
     assert.equal(await severity.locator('svg.lucide-circle-alert').count(), 1);
     await severity.click();
@@ -1136,37 +1387,37 @@ try {
       1,
     );
     await severity.press('Escape');
-    const rows = await holes
+    const rows = await numericalLimits
       .getByRole('spinbutton')
       .evaluateAll((inputs) => inputs.map((input) => input.getBoundingClientRect().top));
-    assert.equal(rows.length, 5);
+    assert.equal(rows.length, 11);
     assert.ok(
       rows.slice(1).every((top, index) => rows[index] < top),
       'Each threshold occupies its own row.',
     );
-    const annular = viaCopper.getByRole('spinbutton', {
+    const annular = numericalLimits.getByRole('spinbutton', {
       name: 'Minimum annular ring (mm)',
       exact: true,
     });
     const done = settings.getByRole('button', { name: 'Done', exact: true });
     const reset = settings.getByRole('button', { name: 'Reset to default', exact: true });
     await annular.fill('1000.1');
-    const boardTab = ruleTab('Board & Placement');
-    await boardTab.click();
-    const outline = rulePage('Board & Placement').getByRole('group', {
-      name: 'Outline & keepouts',
-      exact: true,
-    });
-    await outline.getByRole('combobox', { name: 'Board outline severity', exact: true }).waitFor();
-    await outline
+    await checks.getByRole('combobox', { name: 'Board outline severity', exact: true }).focus();
+    await numericalLimits
       .getByRole('spinbutton', { name: 'Copper to board edge (mm)', exact: true })
       .waitFor();
-    await boardTab.press('ArrowLeft');
-    assert.equal(await holesTab.getAttribute('aria-selected'), 'true');
-    assert.equal(await holesTab.evaluate((tab) => document.activeElement === tab), true);
-    assert.equal(await annular.inputValue(), '1000.1', 'Changing tabs retains the invalid draft.');
+    assert.equal(await annular.inputValue(), '1000.1', 'Moving focus retains the invalid draft.');
+    await ruleCategory('Layout').press('Home');
+    await assertRuleCategory('Schematic');
     await done.click();
     assert.equal(await settings.isVisible(), true);
+    await assertRuleCategory('Layout');
+    assert.equal(Number(await annular.inputValue()), 1000.1, 'Done retains the invalid draft.');
+    assert.equal(await annular.getAttribute('aria-invalid'), 'true');
+    await settings.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await settings.waitFor({ state: 'hidden' });
+    await openRuleSettings('Layout');
+    assert.equal(await annular.inputValue(), '1000.10', 'Both entry points retain the same draft.');
     assert.equal(await annular.getAttribute('aria-invalid'), 'true');
     const runsBeforeReset = await runCount('layout.drc');
     await reset.click();
@@ -1181,7 +1432,7 @@ try {
     await cancelReset.click();
     await confirmation.waitFor({ state: 'hidden' });
     assert.equal(await reset.evaluate((button) => document.activeElement === button), true);
-    assert.equal(await annular.inputValue(), '1000.1');
+    assert.equal(await annular.inputValue(), '1000.10');
     await reset.press('Enter');
     await confirmation.getByRole('button', { name: 'Reset', exact: true }).click();
     await confirmation.waitFor({ state: 'hidden' });
@@ -1195,6 +1446,7 @@ try {
     await annular.dispatchEvent('compositionend');
     await done.click();
     await settings.waitFor({ state: 'hidden' });
+    await waitForFooterCounts();
     await openDRC();
   };
   await editAnnular('1');
@@ -1449,6 +1701,108 @@ try {
     false,
     'Reports, focus markers and checking limits never enter recovery.',
   );
+  await button('Settings').click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const categories = settings.getByRole('tablist', { name: 'Settings sections' });
+  await categories.waitFor();
+  assert.deepEqual(await categories.getByRole('tab').allTextContents(), [
+    'Appearance',
+    'Workspace',
+    'Agents',
+  ]);
+  const settingsBounds = await settings.boundingBox();
+  await settings.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await settings.waitFor({ state: 'hidden' });
+  const assertRuleSettingsEntry = async (mode) => {
+    await button(mode).click();
+    const trigger = button('Rules');
+    const windowActions = page.locator(
+      '.editor-mode-actions button[aria-haspopup="dialog"]:visible',
+    );
+    assert.deepEqual(
+      await windowActions.evaluateAll((elements) =>
+        elements.map((element) => [
+          element.getAttribute('aria-label'),
+          element.classList.contains('tool-button'),
+        ]),
+      ),
+      [
+        ['Draw component', true],
+        ['List', true],
+        ['Git', true],
+        ['Rules', true],
+      ],
+    );
+    assert.equal(
+      await trigger.evaluate((element) =>
+        ['keydown', 'keyup'].every((type) => {
+          const event = new KeyboardEvent(type, {
+            key: 'Enter',
+            keyCode: 229,
+            bubbles: true,
+            cancelable: true,
+          });
+          element.dispatchEvent(event);
+          return event.defaultPrevented;
+        }),
+      ),
+      true,
+      'IME activation cannot open the Rules dialog.',
+    );
+    assert.equal(await trigger.locator('svg.lucide-clipboard-check').count(), 1);
+    await openRuleSettings(mode === 'Schematic' || mode === 'Source' ? 'Schematic' : 'Layout');
+    await ruleSettings.getByRole('button', { name: 'Maximize dialog', exact: true }).waitFor();
+    assert.equal(
+      await ruleSettings.locator('.dialog-header .dialog-icon svg.lucide-clipboard-check').count(),
+      1,
+    );
+    const footerActions = ruleSettings.locator('.dialog-footer > .dialog-footer-toolbar');
+    assert.equal(
+      await footerActions
+        .locator('.icon-button.dialog-footer-icon[aria-label="Reset to default"]')
+        .count(),
+      1,
+    );
+    assert.equal(await footerActions.getByRole('button', { name: 'Done', exact: true }).count(), 1);
+    const bounds = await ruleSettings.boundingBox();
+    assert.ok(Math.abs(bounds.width - settingsBounds.width) <= 1);
+    assert.ok(Math.abs(bounds.height - settingsBounds.height) <= 1);
+    await ruleSettings.getByRole('button', { name: 'Done', exact: true }).press('Escape');
+    await ruleSettings.waitFor({ state: 'hidden' });
+    assert.equal(
+      await trigger.evaluate((element) => document.activeElement === element),
+      true,
+      'Escape returns focus to the Rules action.',
+    );
+    assert.equal(await button(mode).getAttribute('aria-pressed'), 'true');
+  };
+  await assertRuleSettingsEntry('Schematic');
+  await assertRuleSettingsEntry('Source');
+  await selectProject(1);
+  await assertRuleSettingsEntry('Layout');
+  await assertRuleSettingsEntry('Model');
+  await openRuleSettings('Layout');
+  await assertRuleSettingsSingleLine();
+  await ruleCategory('Layout').press('ArrowRight');
+  await assertRuleCategory('Schematic');
+  await assertRuleSettingsSingleLine();
+  await ruleCategory('Layout').click();
+  await assertRuleCategory('Layout');
+  const wideViewport = page.viewportSize();
+  await page.setViewportSize({ width: 640, height: wideViewport.height });
+  await assertRuleColumns(true);
+  await assertRuleSettingsSingleLine();
+  await ruleCategory('Schematic').click();
+  await assertRuleCategory('Schematic');
+  await assertRuleColumns(true);
+  await assertRuleSettingsSingleLine();
+  await ruleCategory('Layout').click();
+  await assertRuleCategory('Layout');
+  await page.setViewportSize({ width: 380, height: wideViewport.height });
+  await assertRuleSettingsSingleLine(true);
+  await page.setViewportSize(wideViewport);
+  await ruleSettings.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await ruleSettings.waitFor({ state: 'hidden' });
   assert.equal(
     unexpectedRequests,
     0,

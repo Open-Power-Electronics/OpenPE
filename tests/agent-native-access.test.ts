@@ -13,6 +13,7 @@ import {
 import {
   agentProject,
   agentProjectSource,
+  assertAgentHistoryRestoreSafe,
   assertAgentSourceDraftSafe,
 } from '../lib/agent-project-access';
 
@@ -196,4 +197,26 @@ test('canonical Source updates retain protected backing without adding a private
   assert.equal(f.core.getSnapshot().project!.name, 'Canonical edit');
   assert.equal(f.protectedBytes(), secret);
   assert.doesNotThrow(() => parseProject(f.core.query('project.source') as string));
+});
+
+test('Agent version restores preserve restricted native bytes, names and encodings', () => {
+  const f = fixture();
+  const current = f.core.getSnapshot().project!;
+  const native = f.core.getNativeFiles();
+  const model = native.files.find((file) => file.name === 'models/device.lib')!;
+  const permitted = projectFromNativeFiles({ ...native, files: [...native.files].reverse() });
+  assert.doesNotThrow(() => assertAgentHistoryRestoreSafe(current, permitted));
+  const ordinary = native.files.filter((file) => file !== model);
+  for (const files of [
+    ordinary,
+    [...ordinary, { ...model, source: secret + '* Different\n' }],
+    [...ordinary, { ...model, name: 'models/another.lib' }],
+    [...ordinary, { ...model, encoding: 'latin1' as const }],
+    [...native.files, { ...model, name: 'logs/tool.lib' }],
+  ]) {
+    assert.throws(
+      () => assertAgentHistoryRestoreSafe(current, projectFromNativeFiles({ ...native, files })),
+      /Use the Git window/,
+    );
+  }
 });

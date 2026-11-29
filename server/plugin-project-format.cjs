@@ -81,6 +81,7 @@ var manifest_default2 = {
       "thermal.run",
       "thermal.cancel",
       "thermal.probe",
+      "thermal.presentation",
       "thermal.exportImage"
     ]
   },
@@ -116,23 +117,27 @@ var manifest_default3 = {
 var manifest_default4 = {
   id: "layout-parasitics@openpe",
   name: "Layout Parasitics",
-  description: "Extract PCB parasitics and add editable schematic components.",
-  detail: "Choose two pads or vias on the same net. Estimate DC resistance, shortest route length and partial inductance with explicit copper and via assumptions. Add a labelled R/L block to the selected schematic while retaining its existing circuit and PCB.",
-  version: "1.1.0",
+  description: "Extract R/L networks from filled copper, tracks and vias on the selected PCB net.",
+  detail: "Inspect PCB net connections, copy or import the R/L network, or measure between two copper terminals.",
+  version: "2.2.0",
   author: "OpenPE",
   category: "PCB design",
   capabilities: [
-    "Two-terminal DC resistance",
-    "Parallel copper paths",
-    "Shortest path length",
-    "Partial inductance",
-    "Labelled schematic studies"
+    "Copper R/L networks",
+    "Filled copper zones",
+    "SPICE subcircuits",
+    "Schematic import",
+    "Two-terminal measurement"
   ],
   apiVersion: 1,
   runtime: "builtin",
   permissions: [],
   contributes: {
-    capabilities: ["parasitics.measure", "parasitics.createStudy"]
+    capabilities: [
+      "parasitics.extractNetwork",
+      "parasitics.measure",
+      "parasitics.importSchematic"
+    ]
   },
   projectDirectory: "layout-parasitics"
 };
@@ -158,7 +163,7 @@ var manifest_default5 = {
   runtime: "builtin",
   permissions: [],
   contributes: {
-    capabilities: ["emc.inspectLayout", "emc.reviewLayout"]
+    capabilities: ["emc.inspectLayout", "emc.reviewLayout", "emc.exportReport"]
   },
   projectDirectory: "emc-analysis"
 };

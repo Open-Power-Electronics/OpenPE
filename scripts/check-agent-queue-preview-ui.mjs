@@ -46,13 +46,6 @@ try {
     content:
       'html,body{height:auto;overflow:auto;min-height:1500px}#root{display:flex;gap:24px;padding:60px 12px 12px}main{width:448px;height:600px}#editor{width:400px;height:600px;overflow:auto}',
   });
-  await page.evaluate(() => {
-    window.copies = [];
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText: async (text) => window.copies.push(text) },
-    });
-  });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const input = page.getByRole('textbox', { name: 'Retained composer', exact: true });
   const editor = page.getByRole('textbox', { name: 'Editor draft', exact: true });
@@ -81,8 +74,7 @@ try {
   assert.equal(await body.evaluate((element) => element === document.activeElement), true);
   await body.press('End');
   await waitForAsync(page, () => document.querySelector('.agent-queue-preview-text').scrollTop > 0);
-  await dialog.getByRole('button', { name: 'Copy queued message', exact: true }).click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), original.text);
+  assert.equal(await dialog.getByRole('button', { name: /^Copy / }).count(), 0);
   await page.evaluate(() => window.mutateCapture());
   assert.equal(
     await dialog.locator('.annotation-attachment-preview img').getAttribute('src'),
@@ -150,15 +142,11 @@ try {
   await page.evaluate(() => window.resetQueue(true));
   await preview.click();
   assert.equal(await body.count(), 0);
-  assert.equal(
-    await dialog.getByRole('button', { name: 'Copy queued message', exact: true }).count(),
-    0,
-  );
   await dialog.getByRole('button', { name: 'Preview annotation 1', exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.operations), []);
   assert.deepEqual(errors, []);
   console.log(
-    'Queued message preview passed: literal text/copy, independent captured annotations, nested viewing, retained draft/caret/viewports, removal focus, hidden cancellation and narrow themes.',
+    'Queued message preview passed: literal text, independent captured annotations, nested viewing, retained draft/caret/viewports, removal focus, hidden cancellation and narrow themes.',
   );
 } finally {
   await browser.close();

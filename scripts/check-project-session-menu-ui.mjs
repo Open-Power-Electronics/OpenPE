@@ -84,8 +84,8 @@ try {
   });
   await first.click({ button: 'right' });
   assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), [
-    'Pin',
     'New session',
+    'Pin',
     'Rename',
     'Save',
     'Save as',
@@ -103,8 +103,12 @@ try {
   ]);
   await first.focus();
   await first.press('Shift+F10');
-  await page.keyboard.press('ArrowDown');
   const newSession = menu.getByRole('menuitem', { name: 'New session', exact: true });
+  assert.equal(await newSession.evaluate((element) => element === document.activeElement), true);
+  await page.keyboard.press('ArrowDown');
+  const pin = menu.getByRole('menuitem', { name: 'Pin', exact: true });
+  assert.equal(await pin.evaluate((element) => element === document.activeElement), true);
+  await page.keyboard.press('ArrowUp');
   assert.equal(await newSession.evaluate((element) => element === document.activeElement), true);
   const compositionPrevented = await newSession.evaluate(
     (element) =>

@@ -151,26 +151,11 @@ project stem when available and owns the optional PCB; sheets have no cross-file
 electrical joins. Geometry determines connectivity. UUIDs, embedded libraries,
 fields, assignments, copper and model transforms survive round trips.
 
-Explicitly added [parasitic study components](LAYOUT.md#parasitic-study-schematics)
-are ordinary content in the selected existing `.kicad_sch`: embedded passive
-symbols, endpoint-identifying local labels, hidden native group properties
-and wires. A series insertion shortens the end pin's exclusive leaf lead and
-adds connection-label copies as part of the same native edit. The edit changes that native file through
-Source and Save without adding a sheet, native file or private plugin
-format. Other schematics and PCB native bytes are preserved.
-
-Every inserted R/L stores `OpenPE.Parasitics.Connection` as `series`, one shared
-UUID in `OpenPE.Parasitics.GroupId`, and its `OpenPE.Parasitics.Role` as
-`resistor` or `inductor`. `OpenPE.Parasitics.StartLabel` and
-`OpenPE.Parasitics.EndLabel` store the two generated endpoint label names.
-`OpenPE.Parasitics.BoardId`, `OpenPE.Parasitics.StartId` and
-`OpenPE.Parasitics.EndId` retain the exact board and mapped pad UUIDs;
-`OpenPE.Parasitics.Start` and `OpenPE.Parasitics.End` retain readable endpoint
-descriptions. These are hidden ordinary native symbol properties retained by
-Source, Save, recovery and undo. Only a complete validated series group can
-participate in the [PCB-only conductive projection](LAYOUT.md#project-integrity-and-schematic-synchronization);
-names or provenance alone do not establish it. SPICE compiles the native
-geometry rather than interpreting these fields as an instruction to rewire.
+The [Layout Parasitics import](LAYOUT.md#importing-a-copper-network-into-schematic)
+adds an independent `.kicad_sch` with embedded passive symbols, wires and
+local connection labels. Simulation-section components use the native
+`on_board no` flag. The sheet uses the ordinary Save, Source, recovery and
+history mechanisms.
 
 New Untitled project starts with complete empty `untitled.kicad_pro`,
 `untitled.kicad_sch` and `untitled.kicad_pcb` native texts. Its empty Model CAD
@@ -309,7 +294,8 @@ read-only prefix and other binary files show size metadata. PDFs up to 32 MiB
 are read through the same grant and displayed locally. Eight preview buffers/editor
 states are retained per Workbench. Ordinary text drafts retain their original text and
 encoding across file selection, views and refresh. Save file writes the selected
-draft. Project Save validates and applies pending native Source first. It then
+draft. Discard changes asks before clearing the selected ordinary-file draft.
+Project Save validates and applies pending native Source first. It then
 writes pending ordinary-file drafts before saving native content.
 Changed disk bytes reject the write and retain the draft. Pending text participates
 in project close review. These file edits never enter Core, native drafts, undo,
@@ -317,9 +303,12 @@ recovery, native save/export sets or automatic Agent context.
 
 Agent `project.files.*` capabilities explicitly access these same ordinary-file
 drafts through relative listed names and opaque read revisions. Native files use
-`source.*`. Model contents and logs remain unavailable to Agent reads/writes,
-including model/circuit/solver/log directories; listing exposes metadata only.
-Pending native Source blocks ordinary-file mutations. Destination/draft changes,
+`source.*`. `workbench.sourceFile` selects a listed file in the active Source
+editor and retains pending drafts. Model contents and logs remain unavailable to
+Agent reads/writes, including model/circuit/solver/log directories. Listings
+expose metadata only. Agent Save asks the user to review pending restricted
+ordinary-file drafts in Source before saving. Pending native Source blocks
+ordinary-file Save and Discard, and Agent draft updates. Destination/draft changes,
 stale disk bytes and cancellation reject pending work without discarding drafts.
 The [API contract](API.md#ordinary-project-files) defines schemas and results.
 
@@ -332,7 +321,8 @@ reveal and explicit observations read the current Core baseline.
 
 Apply, Save and leaving Source validate all pending files, prepare changed advanced
 CAD through the fixed host kernel and commit one whole-project undo edit.
-Invalid, failed or stale preparation retains drafts and blocks writes.
+Invalid, failed or stale preparation retains drafts and blocks writes. With a
+native file selected, Discard changes asks before clearing all native drafts.
 Pending Source blocks conflicting canvas/Agent commands, document undo/redo,
 sheet creation/switching, history creation/restoration and Model entry. File
 selection does not apply drafts. Recovery stores drafts separately from

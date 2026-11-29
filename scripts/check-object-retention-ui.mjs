@@ -315,11 +315,17 @@ try {
     const labels = await toolbar
       .locator('button:visible')
       .evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label')));
-    const expected = mode === 'Source' ? ['List', 'Git'] : ['List', 'Git', 'Toggle right sidebar'];
+    const expected = [
+      'Draw component',
+      'List',
+      'Git',
+      'Rules',
+      ...(mode === 'Source' ? [] : ['Toggle right sidebar']),
+    ];
     assert.deepEqual(
       labels,
       expected,
-      `${mode} keeps List and Git before the rightmost dock visibility control.`,
+      `${mode} keeps Rules between Git and the optional dock visibility control.`,
     );
     const rules = page.getByRole('button', { name: 'Rule', exact: true });
     assert.equal(
@@ -1952,7 +1958,7 @@ try {
   await page.waitForFunction((before) => window.disposed > before, disposed);
   assert.deepEqual(errors, []);
   console.log(
-    'Selection and Visualization: four-mode List/Git toolbar order, retained drawing-mode display drawers, current-mode filter categories, window/drawer bounds at 1120/1480 px in light/dark themes, Escape/focus restoration, Source without display drawers and retained editor/text/selection/undo/dirty invariants passed. Model: orthographic/perspective projection, preserved camera/scale, context-menu/wheel zoom without floating controls, retained scenes/camera/display/selection filters, paused hidden rendering, project/Home/Layout/Source round trips, shared model cache, deferred edits, undo, retry and renderer disposal passed.',
+    'Selection and Visualization: four-mode project toolbar order, retained drawing-mode display drawers, current-mode filter categories, window/drawer bounds at 1120/1480 px in light/dark themes, Escape/focus restoration, Source without display drawers and retained editor/text/selection/undo/dirty invariants passed. Model: orthographic/perspective projection, preserved camera/scale, context-menu/wheel zoom without floating controls, retained scenes/camera/display/selection filters, paused hidden rendering, project/Home/Layout/Source round trips, shared model cache, deferred edits, undo, retry and renderer disposal passed.',
   );
 } catch (cause) {
   if (cause !== focusedLayoutComplete) {

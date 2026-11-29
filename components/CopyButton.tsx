@@ -6,17 +6,14 @@ export default memo(function CopyButton({
   text,
   label,
   className = '',
-  snapshot = false,
 }: {
   text: string;
   label: string;
   className?: string;
-  snapshot?: boolean;
 }) {
   const [feedback, setFeedback] = useState<{
     text: string;
     state: 'copied' | 'error';
-    snapshot: boolean;
   } | null>(null);
   const [copying, setCopying] = useState(false);
   const pending = useRef(false);
@@ -29,8 +26,7 @@ export default memo(function CopyButton({
       clearTimeout(timer.current);
     };
   }, []);
-  const currentFeedback =
-    feedback && (feedback.snapshot || feedback.text === text) ? feedback : null;
+  const currentFeedback = feedback?.text === text ? feedback : null;
   const state = copying ? 'copying' : (currentFeedback?.state ?? 'idle');
   async function copy() {
     if (pending.current || !text) return;
@@ -41,10 +37,10 @@ export default memo(function CopyButton({
     try {
       await navigator.clipboard.writeText(text);
       if (!mounted.current) return;
-      setFeedback({ text, state: 'copied', snapshot });
+      setFeedback({ text, state: 'copied' });
       timer.current = setTimeout(() => setFeedback(null), 2000);
     } catch {
-      if (mounted.current) setFeedback({ text, state: 'error', snapshot });
+      if (mounted.current) setFeedback({ text, state: 'error' });
     } finally {
       pending.current = false;
       if (mounted.current) setCopying(false);
@@ -72,9 +68,7 @@ export default memo(function CopyButton({
         {state === 'copying'
           ? 'Copying…'
           : state === 'copied'
-            ? currentFeedback?.snapshot
-              ? 'Copied snapshot'
-              : 'Copied'
+            ? 'Copied'
             : state === 'error'
               ? 'Could not copy. Try again.'
               : ''}

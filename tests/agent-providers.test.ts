@@ -11,14 +11,13 @@ import {
   providerReasoningEfforts,
   reasoningEfforts,
 } from '../lib/agent-providers';
-import { defaultAgentPreferences, restoreWorkspace } from '../lib/workspace-state';
+import { defaultAgentPreferences, restoreWorkspace, selectAgentProvider } from '../lib/workspace-state';
 import { readChatEvents, type ChatEvent } from '../lib/chat-stream';
 import { restoreWorkspace as restoreServiceWorkspace } from '../server/workspace-format.mjs';
 import { startServer } from '../server/index.mjs';
 
 test('the Agent catalog exposes every supported provider independently of local installation', () => {
-  assert.equal(agentProviderIds.length, 5);
-  assert.equal(new Set(agentProviderIds).size, 5);
+  assert.deepEqual(agentProviderIds, ['codex', 'claude', 'deepseek', 'pi']);
   assert.deepEqual(
     agentProviders.map((provider) => provider.id),
     agentProviderIds,
@@ -28,9 +27,19 @@ test('the Agent catalog exposes every supported provider independently of local 
     assert.equal(agentName(provider.id), provider.name);
     assert.ok(provider.settingsName.trim());
   }
-  for (const name of ['DeepSeek Harness', 'Pi', 'Cursor'])
+  for (const name of ['DeepSeek Harness', 'Pi'])
     assert.ok(agentProviders.some((provider) => provider.name === name));
-  for (const invalid of [undefined, null, '', 'unknown', 'CODEX', '--help', ['pi'], { id: 'pi' }])
+  for (const invalid of [
+    undefined,
+    null,
+    '',
+    'unknown',
+    'cursor',
+    'CODEX',
+    '--help',
+    ['pi'],
+    { id: 'pi' },
+  ])
     assert.equal(isAgentProvider(invalid), false);
 });
 
@@ -55,7 +64,7 @@ test('workspace recovery retains each selected Agent and its independent model p
   }
 });
 
-test('new Agent preferences default to medium and recovery preserves every native effort', () => {
+test('recovery preserves the active generic effort without inferring other preferences', () => {
   assert.equal(defaultAgentPreferences.effort, 'medium');
   const state = {
     version: 2,
@@ -64,10 +73,49 @@ test('new Agent preferences default to medium and recovery preserves every nativ
     ...defaultAgentPreferences,
   };
   for (const restore of [restoreWorkspace, restoreServiceWorkspace]) {
+    assert.equal(Object.hasOwn(restore(state), 'agentEfforts'), false);
     for (const effort of reasoningEfforts)
       assert.equal(restore({ ...state, effort }).effort, effort);
     for (const effort of [undefined, null, '', 'unknown', 'HIGH', ['high'], 1, {}])
       assert.throws(() => restore({ ...state, effort }), /Invalid saved Agent reasoning effort/);
+  }
+});
+
+test('Agent switching starts with provider defaults and restores independent choices', () => {
+  const codex = { ...defaultAgentPreferences, effort: 'ultra' as const };
+  const pi = selectAgentProvider(codex, 'pi');
+  assert.equal(pi.effort, 'high');
+  assert.deepEqual(pi.agentEfforts, { codex: 'ultra' });
+  const claude = selectAgentProvider({ ...pi, effort: 'off' }, 'claude');
+  assert.equal(claude.effort, 'medium');
+  assert.deepEqual(claude.agentEfforts, { codex: 'ultra', pi: 'off' });
+
+  const deepseekReasoning = { model: '["fixture","deepseek"]', value: '' };
+  const deepseek = selectAgentProvider({ ...claude, effort: 'low', deepseekReasoning }, 'deepseek');
+  assert.deepEqual(deepseek.deepseekReasoning, deepseekReasoning);
+  assert.deepEqual(deepseek.agentEfforts, { codex: 'ultra', pi: 'off', claude: 'low' });
+  const state = { version: 2, documents: [], activeDocumentId: null, ...deepseek };
+  for (const restore of [restoreWorkspace, restoreServiceWorkspace]) {
+    const restored = restore(JSON.parse(JSON.stringify(state)));
+    assert.deepEqual(restored, state);
+    const restoredPi = selectAgentProvider(restored, 'pi');
+    assert.equal(restoredPi.effort, 'off');
+    assert.deepEqual(restoredPi.agentEfforts, { codex: 'ultra', claude: 'low' });
+    assert.equal(selectAgentProvider(restoredPi, 'codex').effort, 'ultra');
+    assert.equal(selectAgentProvider(restoredPi, 'claude').effort, 'low');
+    for (const agentEfforts of [
+      { deepseek: 'high' },
+      { pi: 'ultra' },
+      { claude: 'off' },
+      { cursor: 'medium' },
+    ]) {
+      assert.throws(() => restore({ ...state, agentEfforts }), /Invalid saved per-Agent/);
+    }
+    assert.throws(
+      () => restore({ ...state, provider: 'pi' }),
+      /Invalid saved per-Agent/,
+      'The active preference has one storage slot.',
+    );
   }
 });
 
@@ -100,7 +148,16 @@ test('recovery rejects invalid or missing provider and model choices without def
         }),
         /Invalid saved Agent model/,
       );
-    for (const provider of [undefined, null, '', 'unknown', '--help', ['pi'], { id: 'pi' }]) {
+    for (const provider of [
+      undefined,
+      null,
+      '',
+      'unknown',
+      'cursor',
+      '--help',
+      ['pi'],
+      { id: 'pi' },
+    ]) {
       assert.throws(
         () =>
           restore({
@@ -113,6 +170,16 @@ test('recovery rejects invalid or missing provider and model choices without def
         /Invalid saved Agent provider/,
       );
     }
+    const staleRecovery = {
+      version: 2,
+      documents: [],
+      activeDocumentId: null,
+      ...defaultAgentPreferences,
+      models: { ...defaultAgentPreferences.models, cursor: 'fixture/model' },
+    };
+    const before = structuredClone(staleRecovery);
+    assert.throws(() => restore(staleRecovery), /Invalid saved Agent model list/);
+    assert.deepEqual(staleRecovery, before);
     assert.deepEqual(
       restore({
         version: 2,
@@ -128,6 +195,7 @@ test('recovery rejects invalid or missing provider and model choices without def
 test('authenticated Agent routes dispatch only catalog IDs to the selected provider adapter', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-agent-providers-'));
   const modelCalls: string[] = [];
+  const modelSelections: unknown[] = [];
   const modelId = (provider: string) =>
     provider === 'deepseek' ? '["fixture-provider","vendor/model:v2"]' : `fixture/${provider}`;
   const runCalls: { provider: string; request: unknown }[] = [];
@@ -138,8 +206,9 @@ test('authenticated Agent routes dispatch only catalog IDs to the selected provi
       emit({ type: 'text-delta', delta: `Reply from ${provider}` });
       return { outcome: 'completed' };
     },
-    modelLister: async (provider) => {
+    modelLister: async (provider, _cwd, _signal, options: { model?: string } = {}) => {
       modelCalls.push(provider);
+      modelSelections.push(options.model);
       return { models: [{ id: modelId(provider), label: `Fixture ${provider}` }] };
     },
   });
@@ -180,7 +249,7 @@ test('authenticated Agent routes dispatch only catalog IDs to the selected provi
       agentProviderIds,
     );
 
-    for (const provider of ['', 'unknown', '--help', 'pi;echo injected']) {
+    for (const provider of ['', 'unknown', 'cursor', '--help', 'pi;echo injected']) {
       const response = await fetch(
         `${service.base}/api/models?provider=${encodeURIComponent(provider)}`,
         { headers },
@@ -191,11 +260,29 @@ test('authenticated Agent routes dispatch only catalog IDs to the selected provi
       headers,
     });
     assert.equal(duplicateQuery.status, 400);
-    for (const provider of [undefined, null, '', 'unknown', '--help', ['pi'], { id: 'pi' }]) {
+    for (const query of [
+      'provider=pi&model=fixture/model',
+      'provider=deepseek&model=',
+      'provider=deepseek&model=a&model=b',
+      'provider=deepseek&path=a',
+    ]) {
+      const response = await fetch(`${service.base}/api/models?${query}`, { headers });
+      assert.equal(response.status, 400, query);
+    }
+    for (const provider of [
+      undefined,
+      null,
+      '',
+      'unknown',
+      'cursor',
+      '--help',
+      ['pi'],
+      { id: 'pi' },
+    ]) {
       const response = await fetch(`${service.base}/api/chat`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ ...request, provider }),
+        body: JSON.stringify({ ...request, provider, sessionId: 'rejected-provider' }),
       });
       assert.equal(response.status, 400);
     }
@@ -225,6 +312,14 @@ test('authenticated Agent routes dispatch only catalog IDs to the selected provi
       agentProviderIds,
       'Rejected requests never reach the Agent runner.',
     );
+    const model = modelId('deepseek');
+    const response = await fetch(
+      `${service.base}/api/models?provider=deepseek&model=${encodeURIComponent(model)}`,
+      { headers },
+    );
+    assert.equal(response.status, 200);
+    await response.json();
+    assert.deepEqual(modelSelections, [...agentProviderIds.map(() => undefined), model]);
   } finally {
     service.close();
     await rm(dataDir, { recursive: true, force: true });
@@ -233,14 +328,16 @@ test('authenticated Agent routes dispatch only catalog IDs to the selected provi
 
 test('chat admission preserves every provider-native effort and rejects foreign or invalid values', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-agent-efforts-'));
-  const calls: { provider: string; effort: unknown; parameters?: unknown }[] = [];
+  const calls: { provider: string; effort: unknown; deepseekReasoningEffort?: string }[] = [];
   const service = await startServer({
     dataDir,
     agentRunner: async (provider, request) => {
       calls.push({
         provider,
         effort: request.effort,
-        ...(request.parameters ? { parameters: request.parameters } : {}),
+        ...(request.deepseekReasoningEffort !== undefined && {
+          deepseekReasoningEffort: request.deepseekReasoningEffort,
+        }),
       });
       return { outcome: 'completed' };
     },
@@ -269,13 +366,42 @@ test('chat admission preserves every provider-native effort and rejects foreign 
         if (accepted) assert.deepEqual(calls.at(-1), { provider, effort });
       }
     }
-    const parameters = [{ id: 'context', value: '500k' }];
-    for (const [provider, body, status] of [
-      ['cursor', { parameters }, 200],
-      ['cursor', { parameters: [{ id: 'context', value: '500k', extra: true }] }, 400],
-      ['cursor', { parameters: [] }, 400],
-      ['codex', { parameters }, 400],
+    const model = '["fixture-provider","vendor/model:v2"]';
+    for (const [provider, chosenModel, value, accepted] of [
+      ['deepseek', model, '', true],
+      ['deepseek', model, 'vendor-high', true],
+      ['deepseek', undefined, 'high', false],
+      ['deepseek', model, 'high\n', false],
+      ['deepseek', model, 'x'.repeat(129), false],
+      ['deepseek', model, 42, false],
+      ['pi', 'fixture/model', 'high', false],
     ] as const) {
+      const before = calls.length;
+      const response = await fetch(`${service.base}/api/chat`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          provider,
+          model: chosenModel,
+          deepseekReasoningEffort: value,
+          prompt: 'Fixture',
+          context: {},
+          history: [],
+          sessionId: 'deepseek-effort-admission',
+        }),
+      });
+      assert.equal(response.status, accepted ? 200 : 400);
+      await response.text();
+      assert.equal(calls.length, before + Number(accepted));
+      if (accepted)
+        assert.deepEqual(calls.at(-1), {
+          provider,
+          effort: undefined,
+          deepseekReasoningEffort: value,
+        });
+    }
+    const parameters = [{ id: 'context', value: '500k' }];
+    for (const provider of agentProviderIds) {
       const before = calls.length;
       const response = await fetch(`${service.base}/api/chat`, {
         method: 'POST',
@@ -286,18 +412,13 @@ test('chat admission preserves every provider-native effort and rejects foreign 
           context: {},
           history: [],
           sessionId: 'parameter-admission',
-          ...body,
+          parameters,
         }),
       });
-      assert.equal(response.status, status, `${provider} parameters`);
+      assert.equal(response.status, 400, `${provider} parameters`);
       await response.text();
-      assert.equal(calls.length, before + Number(status === 200));
+      assert.equal(calls.length, before);
     }
-    assert.deepEqual(calls.at(-1), {
-      provider: 'cursor',
-      effort: undefined,
-      parameters,
-    });
   } finally {
     service.close();
     await rm(dataDir, { recursive: true, force: true });

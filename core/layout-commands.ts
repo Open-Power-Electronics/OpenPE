@@ -1,11 +1,13 @@
-import { uid, type Point } from '../lib/circuit';
-import { type BoardZone, type CopperLayer, type PCB } from '../lib/pcb';
+import { uid } from '../lib/circuit';
+import { type BoardZone, type PCB } from '../lib/pcb';
 import { pcbCopperLayers, pcbCopperStacks } from '../lib/pcb-layer-stack';
 import {
   deletePCBSelection,
+  assertPCBSelectionUnlocked,
   findPCBGraphic,
   flipPCBSelection,
   movePCBSelection,
+  pcbSelectionRotationPivot,
   previewPCBMove,
   replacePCBGraphic,
   rotatePCBSelection,
@@ -16,6 +18,7 @@ import { previewConstrainedPCBTrackDrag } from '../lib/pcb-track-drag';
 import { createPCBInteractiveDrag } from '../lib/pcb-interactive-drag';
 import { createPCBRouter } from '../lib/pcb-routing';
 import { createPCBViaValidator } from '../lib/pcb-via-routing';
+import { preparePCBRoute } from '../lib/pcb-route-edit';
 import { fillCopperZone, fillCopperZones } from '../lib/pcb-polygons';
 import type { PCBFillRuleContext } from '../lib/pcb-clearance-sources';
 import type { CoreDefinition } from './project-core';
@@ -78,6 +81,7 @@ const selection = {
   ),
 };
 const clearance = { type: 'number', minimum: 0.05, maximum: 20 };
+const footprintPlacement = { enum: ['free'] };
 const placementInput = {
   footprintIds: { type: 'array', items: identity, minItems: 2, maxItems: 8, uniqueItems: true },
   spacing: { enum: [...layoutGridSpacingOptions] },
@@ -198,11 +202,12 @@ export const layoutCommandDefinitions: CoreDefinition[] = [
   ),
   operationCommand(
     'layout.pose',
-    'Commit a complete canvas pickup pose in one undo transaction. Apply ordered quarter-turn rotations and package flips around anchor, then translate anchor to target. Flip changes only selected footprints and reflects their origins across the horizontal anchor axis.',
+    'Commit a complete canvas pickup pose. Apply ordered quarter-turn rotations and package flips around anchor, then translate anchor to target. Use footprintPlacement: free to place a selection containing footprints while retaining saved fills, like GUI Move.',
     {
       selection,
       anchor: point,
       target: point,
+      footprintPlacement,
       operations: {
         type: 'array',
         maxItems: 128,
@@ -213,17 +218,18 @@ export const layoutCommandDefinitions: CoreDefinition[] = [
   ),
   objectCommand(
     'layout.move',
-    'Move selected physical packages, copper, zones or artwork together.',
-    { selection, delta: point },
+    'Move selected physical packages, copper, zones or artwork together. Use footprintPlacement: free to move a selection containing footprints while retaining saved fills, like GUI Move.',
+    { selection, delta: point, footprintPlacement },
     ['selection', 'delta'],
   ),
   operationCommand(
     'layout.drag',
-    'Drag a footprint-only selection with its attached track ends using Walk Around, or drag tracks with connected chain reshaping (default Shove) or picked corner editing. Default exact placement rejects blocked poses; constrain explicitly accepts a checked boundary and reports its displacement.',
+    'Drag a footprint-only selection with its attached track ends or drag connected tracks or corners. Checked placement rejects blocked poses unless constrain explicitly accepts a legal boundary. Use footprintPlacement: free for the GUI footprint drag, retaining saved fills and reconnecting existing leads without obstacle checks.',
     {
       selection,
       delta: point,
       clearance,
+      footprintPlacement,
       posture: { type: 'boolean' },
       obstacleMode: { enum: ['shove', 'walk-around'] },
       mode: { enum: ['connected', 'corner'] },
@@ -236,8 +242,8 @@ export const layoutCommandDefinitions: CoreDefinition[] = [
   ),
   objectCommand(
     'layout.rotate',
-    'Rotate selected board objects around a supplied group pivot or their own centers.',
-    { selection, degrees: { type: 'number' }, pivot: point },
+    'Rotate selected board objects around a supplied point, the canvas selection center, or their own centers when pivot is omitted.',
+    { selection, degrees: { type: 'number' }, pivot: { anyOf: [point, { const: 'selection' }] } },
     ['selection'],
   ),
   objectCommand(
@@ -460,8 +466,6 @@ function freshIds<T>(value: T): T {
   visit(copy);
   return copy;
 }
-const same = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 0.000001;
-
 function preparePlacement(board: PCB, footprintIds: string[], spacing: number) {
   const selection = footprintIds.map((id) => ({ kind: 'footprint' as const, id }));
   checkSelection(board, selection);
@@ -520,10 +524,16 @@ export function executeLayout(
   board: PCB | null | undefined,
   id: string,
   args: Record<string, any>,
-  fillRules?: PCBFillRuleContext,
-): { board: PCB; result?: Record<string, unknown> } {
+  options: { fillRules?: PCBFillRuleContext; reservedReferences?: readonly string[] } = {},
+): { board: PCB; footprintPosition: boolean; result?: Record<string, unknown> } {
   checkBoard(board, args.boardId);
   if (args.selection) checkSelection(board, args.selection);
+  const footprintPosition = args.footprintPlacement === 'free';
+  if (
+    footprintPosition &&
+    !(args.selection as PCBSelection[]).some(({ kind }) => kind === 'footprint')
+  )
+    throw new Error('Free placement requires a selection containing a footprint.');
   let next = board;
   let result: Record<string, unknown> | undefined;
   switch (id) {
@@ -555,7 +565,12 @@ export function executeLayout(
       next = previewPCBMove(board, args.selection, args.anchor, args.target, args.operations);
       break;
     case 'layout.rotate':
-      next = rotatePCBSelection(board, args.selection, args.degrees, args.pivot);
+      next = rotatePCBSelection(
+        board,
+        args.selection,
+        args.degrees,
+        args.pivot === 'selection' ? pcbSelectionRotationPivot(board, args.selection) : args.pivot,
+      );
       break;
     case 'layout.flip':
       next = flipPCBSelection(board, args.selection);
@@ -565,6 +580,7 @@ export function executeLayout(
       break;
     case 'layout.duplicate': {
       const selected = args.selection as PCBSelection[];
+      assertPCBSelectionUnlocked(board, selected);
       if (
         board.footprints.some(
           (footprint) =>
@@ -576,15 +592,30 @@ export function executeLayout(
           'Assigned physical packages cannot be duplicated. Add a schematic component and assign its footprint first.',
         );
       const collection = {
-        footprint: 'footprints',
         track: 'tracks',
         via: 'vias',
         graphic: 'graphics',
         zone: 'zones',
       } as const;
       const copies: PCBSelection[] = [];
+      const references = new Set([
+        ...board.footprints.flatMap(({ reference }) => (reference ? [reference] : [])),
+        ...(options.reservedReferences ?? []),
+      ]);
       next = { ...board };
       for (const item of selected) {
+        if (item.kind === 'footprint') {
+          const copy = freshIds(board.footprints.find(({ id }) => id === item.id)!);
+          const prefix = copy.reference?.replace(/\d+$/, '') || 'U';
+          let index = 1;
+          while (references.has(prefix + index)) index++;
+          copy.reference = prefix + index;
+          references.add(copy.reference);
+          delete copy.nativeMissingReference;
+          next.footprints = [...next.footprints, copy];
+          copies.push({ ...item, id: copy.id });
+          continue;
+        }
         const ownedText = item.kind === 'graphic' ? findPCBGraphic(board, item.id) : undefined;
         if (ownedText?.owner) {
           const { owner, graphic } = ownedText;
@@ -614,8 +645,19 @@ export function executeLayout(
       const selected = args.selection as PCBSelection[];
       if (args.previousDelta && !args.constrain)
         throw new Error('A previous drag displacement requires constrain to be enabled.');
+      if (
+        footprintPosition &&
+        (selected.some(({ kind }) => kind !== 'footprint') ||
+          args.mode === 'corner' ||
+          args.obstacleMode ||
+          args.constrain)
+      )
+        throw new Error(
+          'Free footprint drag requires only footprints and no obstacle or constraint options.',
+        );
       const engine = createPCBInteractiveDrag(board, selected, {
         clearance: args.clearance,
+        footprintPlacement: args.footprintPlacement,
         obstacleMode: args.obstacleMode,
         mode: args.mode,
         pickup: args.pickup,
@@ -642,74 +684,13 @@ export function executeLayout(
       break;
     }
     case 'layout.route': {
-      const legs = args.legs as {
-        layer: CopperLayer;
-        points: Point[];
-        via?: { diameter: number; drill: number };
-      }[];
-      if (legs.reduce((count, leg) => count + leg.points.length, 0) > 15000)
-        throw new Error('Routing exceeds the geometry limit. Finish a shorter route.');
-      const vias: PCB['vias'] = [];
-      for (let index = 0; index < legs.length; index++) {
-        const leg = legs[index],
-          following = legs[index + 1];
-        if (following) {
-          if (
-            !leg.via ||
-            leg.layer === following.layer ||
-            !same(leg.points.at(-1)!, following.points[0])
-          )
-            throw new Error(
-              'Each route layer transition needs a through via at the shared leg endpoint.',
-            );
-          vias.push({ id: uid(), ...leg.points.at(-1)!, ...leg.via, netId: args.netId });
-        } else if (leg.via)
-          throw new Error('The final route leg cannot contain an unfinished layer transition.');
-      }
-      let work = 0;
-      const spend = () => {
-        if (++work > 2_000_000)
-          throw new Error('Routing exceeds the geometry limit. Finish a shorter route.');
-      };
-      for (const leg of legs) {
-        const issue = createPCBRouter(board, {
-          layer: leg.layer,
-          width: args.width,
-          netId: args.netId,
-          clearance: args.clearance,
-        }).validate(leg.points, spend);
-        if (issue) throw new Error(issue);
-      }
-      for (const via of vias) {
-        const issue = createPCBViaValidator(
-          { ...board, vias: [...board.vias, ...vias.filter((other) => other !== via)] },
-          {
-            netId: args.netId,
-            diameter: via.diameter,
-            drill: via.drill,
-            clearance: args.clearance,
-          },
-        ).validate(via, spend);
-        if (issue) throw new Error(issue);
-      }
-      const tracks = legs.flatMap((leg) =>
-        leg.points.slice(1).flatMap((end, index) =>
-          same(leg.points[index], end)
-            ? []
-            : [
-                {
-                  id: uid(),
-                  start: leg.points[index],
-                  end,
-                  layer: leg.layer,
-                  width: args.width,
-                  netId: args.netId,
-                },
-              ],
-        ),
+      const { board: routed, ...identities } = preparePCBRoute(
+        board,
+        { netId: args.netId, width: args.width, clearance: args.clearance },
+        args.legs,
       );
-      next = { ...board, tracks: [...board.tracks, ...tracks], vias: [...board.vias, ...vias] };
-      result = { trackIds: tracks.map((track) => track.id), viaIds: vias.map((via) => via.id) };
+      next = routed;
+      result = identities;
       break;
     }
     case 'layout.via': {
@@ -761,8 +742,8 @@ export function executeLayout(
     }
     case 'layout.fill':
       next = args.zoneId
-        ? fillCopperZone(board, args.zoneId, args.clearance, fillRules)
-        : fillCopperZones(board, args.clearance, fillRules);
+        ? fillCopperZone(board, args.zoneId, args.clearance, options.fillRules)
+        : fillCopperZones(board, args.clearance, options.fillRules);
       break;
     case 'layout.net': {
       const name = args.name.trim();
@@ -835,5 +816,5 @@ export function executeLayout(
       throw new Error(`Unknown Layout command: ${id}.`);
   }
   assertPCBLockedEdits(board, next);
-  return { board: next, ...(result ? { result } : {}) };
+  return { board: next, footprintPosition, ...(result ? { result } : {}) };
 }

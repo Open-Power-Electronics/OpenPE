@@ -9701,12 +9701,12 @@ var bounded2 = (items) => ({
   items: items.slice(0, collectionLimit),
   ...items.length > collectionLimit ? { truncated: true } : {}
 });
-function agentPromptContext(value, progressive = false) {
+function agentPromptContext(value, progressive = false, validatedProject) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const context = value;
   const workspace = context.workspace;
   if (!workspace) return value;
-  const project = parseProject(JSON.stringify(workspace.project));
+  const project = validatedProject ?? parseProject(JSON.stringify(workspace.project));
   const datasheet = projectDatasheetContext(project);
   const selected = new Set(
     Array.isArray(workspace.ui.selection) ? workspace.ui.selection : []
@@ -9878,6 +9878,7 @@ function agentPromptContext(value, progressive = false) {
         active: workspace.ui.active,
         view: workspace.ui.view,
         activeSchematicId: workspace.ui.activeSchematicId,
+        schematicSection: workspace.ui.schematicSection,
         selection: bounded2([...selected])
       } : observedUI,
       icDatasheet: progressive ? {
@@ -9946,7 +9947,7 @@ function validateAgentWorkspaceContext(value, circuitId, basis) {
   const simulation = context.simulation;
   if (["disabled", "not-opened"].includes(simulation.status)) {
     if ("result" in simulation || "circuitId" in simulation) fail2();
-    return;
+    return project;
   }
   if (!("circuitId" in simulation) || ![
     "idle",
@@ -9984,6 +9985,7 @@ function validateAgentWorkspaceContext(value, circuitId, basis) {
       }
     }
   }
+  return project;
 }
 export {
   agentPromptContext,

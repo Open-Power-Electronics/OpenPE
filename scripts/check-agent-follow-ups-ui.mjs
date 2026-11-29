@@ -58,9 +58,9 @@ try {
       window.requests[index].controller.enqueue(
         encoder.encode('data: ' + JSON.stringify(event) + '\n\n'),
       );
-    window.complete = (index, outcome = 'completed') => {
+    window.complete = (index, outcome = 'completed', continuation) => {
       window.emit(index, { type: 'text', text: 'Response ' + index });
-      window.emit(index, { type: 'done', outcome });
+      window.emit(index, { type: 'done', outcome, continuation });
       window.requests[index].controller.close();
     };
     window.ready = (index) =>
@@ -75,6 +75,11 @@ try {
       if (path === '/api/chat') {
         const run = { body: JSON.parse(options.body), closed: false };
         window.requests.push(run);
+        if (run.body.continuation && window.rejectContinuation)
+          return Response.json(
+            { code: 'OPENPE_AGENT_CONTINUATION_UNAVAILABLE', error: 'Session expired' },
+            { status: 409 },
+          );
         return new Response(
           new ReadableStream({
             start(controller) {
@@ -136,7 +141,8 @@ try {
   await page.goto('http://localhost');
   for (const file of ['app/globals.css', 'app/workspace.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  await page.addStyleTag({ content: bundle.outputFiles.find((file) => file.path.endsWith('.css')).text });
+  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+    await page.addStyleTag({ content: file.text });
   await page.addStyleTag({
     content:
       'body{overflow:auto}nav{display:flex;gap:16px;padding:12px}main{width:448px;height:800px;margin:0 auto}main>.chat-panel{height:100%}',
@@ -174,8 +180,15 @@ try {
     'Suggestions never auto-send.',
   );
   await input.fill('Initial task');
-  await chat.getByRole('combobox', { name: 'Choose model', exact: true }).click();
-  await page.getByRole('option', { name: 'GPT-6-Astra', exact: true }).click();
+  await chat.locator('.agent-settings-trigger').click();
+  await page
+    .getByRole('dialog', { name: 'Model and reasoning effort', exact: true })
+    .getByRole('combobox', { name: 'Choose model', exact: true })
+    .click();
+  await page
+    .getByRole('listbox', { name: 'Choose model', exact: true })
+    .getByRole('option', { name: 'GPT-6-Astra', exact: true })
+    .click();
   await button('Send message').click();
   await assertInputFocus('Pointer Send returns focus to the composer for a follow-up.');
   await page.keyboard.type('Immediate next draft');
@@ -769,13 +782,9 @@ try {
   await page.evaluate(() => window.complete(2));
   await button('Send message').waitFor({ state: 'visible' });
   assert.equal(
-    await chat
-      .locator('.message.assistant')
-      .last()
-      .locator('.message-actions')
-      .evaluate((actions) => getComputedStyle(actions).opacity),
-    '1',
-    'The latest reply keeps its copy action visible even with later accepted steering messages.',
+    await chat.locator('.message.assistant').last().locator('.message-actions').count(),
+    0,
+    'Accepted steering messages leave the assistant reply free of message actions.',
   );
   assert.deepEqual(
     await page.evaluate(() =>
@@ -835,15 +844,15 @@ try {
   await queue.locator('li').first().getByRole('button', { name: 'Steer', exact: true }).click();
   await chat.getByRole('alert').filter({ hasText: 'Steering delivery uncertain' }).waitFor();
   assert.equal(await queue.locator('li').count(), 3);
-  const reuseInitial = chat
+  const editInitial = chat
     .locator('.message.user')
     .first()
-    .getByRole('button', { name: 'Reuse message', exact: true });
+    .getByRole('button', { name: 'Edit', exact: true });
   assert.equal(await input.inputValue(), '');
   assert.equal(
-    await reuseInitial.isDisabled(),
+    await editInitial.isDisabled(),
     true,
-    'Uncertain native input delivery protects the empty draft from reuse.',
+    'Uncertain native input delivery disables editing an earlier message.',
   );
   await input.press('ArrowUp');
   assert.equal(await input.inputValue(), '');
@@ -885,18 +894,64 @@ try {
     true,
   );
   await page.evaluate(() => window.complete(4, 'failed'));
+  await button('Send message').waitFor({ state: 'visible' });
+  assert.equal(
+    await chat.getByRole('button', { name: 'Edit original prompt', exact: true }).count(),
+    0,
+  );
+  const openingPrompt = await page.evaluate(() => window.requests[4].body.prompt);
+  const failedTranscript = await page.evaluate(() => window.sessions[0].messages);
   const restoreOriginal = chat
-    .locator('.message.assistant')
-    .last()
-    .getByRole('button', { name: 'Edit original prompt', exact: true });
+    .locator('.message.user')
+    .filter({ has: page.getByText(openingPrompt, { exact: true }) })
+    .getByRole('button', { name: 'Edit', exact: true });
   await restoreOriginal.press('Enter');
-  assert.equal(await input.inputValue(), await page.evaluate(() => window.requests[4].body.prompt));
+  assert.equal(await input.inputValue(), openingPrompt);
+  await assertInputFocus('Editing the opening message returns focus to the composer.');
+  assert.deepEqual(await page.evaluate(() => window.sessions[0].messages), failedTranscript);
   assert.equal(await page.evaluate(() => window.requests.length), 5);
+
+  await input.fill('Start native session');
+  await input.press('Enter');
+  await waitRequests(6);
+  const initial = await page.evaluate(() => window.requests[5].body);
+  assert.ok(Array.isArray(initial.history));
+  assert.ok(initial.nativeSessionOwner);
+  await page.evaluate(() => window.complete(5, 'completed', 'a'.repeat(64)));
+  await button('Send message').waitFor({ state: 'visible' });
+
+  await input.fill('Resume native session');
+  await input.press('Enter');
+  await waitRequests(7);
+  const resumed = await page.evaluate(() => window.requests[6].body);
+  assert.equal(resumed.nativeSessionOwner, initial.nativeSessionOwner);
+  assert.equal(resumed.continuation, 'a'.repeat(64));
+  assert.equal(resumed.history, undefined);
+  await page.evaluate(() => window.complete(6, 'completed', 'b'.repeat(64)));
+  await button('Send message').waitFor({ state: 'visible' });
+
+  await page.evaluate(() => (window.rejectContinuation = true));
+  await input.fill('Replay expired session');
+  await input.press('Enter');
+  await waitRequests(9);
+  const [expired, replay] = await page.evaluate(() => window.requests.slice(7).map((r) => r.body));
+  assert.equal(expired.continuation, 'b'.repeat(64));
+  assert.equal(expired.history, undefined);
+  assert.equal(replay.continuation, undefined);
+  assert.equal(replay.nativeSessionOwner, initial.nativeSessionOwner);
+  assert.equal(replay.prompt, expired.prompt);
+  assert.deepEqual(
+    replay.history.slice(-4).map(({ text }) => text),
+    ['Start native session', 'Response 5', 'Resume native session', 'Response 6'],
+  );
+  await page.evaluate(() => window.complete(8));
+  await button('Send message').waitFor({ state: 'visible' });
+
   await page.setViewportSize({ width: 500, height: 900 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
   console.log(
-    'Agent follow-ups UI passed: queue order/promotion, settings, native rejection/retry, stop/failure, session isolation and IME.',
+    'Agent follow-ups UI passed: queue order/promotion, settings, native continuation/replay, steering rejection/retry, stop/failure, session isolation and IME.',
   );
 } finally {
   await browser.close();

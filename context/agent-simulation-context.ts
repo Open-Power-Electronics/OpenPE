@@ -55,7 +55,7 @@ function statistics(values: number[], start = 0, end = values.length - 1) {
   return { min, max, first: values[start], last: values[end] };
 }
 
-/** Read only at submission: never scan solver samples on pointer or conversation updates. */
+/** Reduce solver samples only for explicit observations and submissions without scoped tools. */
 export function agentSimulationContext(state: AgentSimulationState) {
   const { result, presentation, live, partial, ...context } = state;
   if (!result) return { ...context, presentation, result: null };

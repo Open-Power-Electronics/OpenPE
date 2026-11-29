@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { ChevronRight } from 'lucide-react';
 import type { ChatOutcome, ChatTimings } from '@/lib/chat-stream';
 import AgentToolIssues, { revealNewestToolIssue, type ToolIssues } from './AgentToolIssues';
 import { ChatLiveTiming, ChatTiming } from './ChatTiming';
@@ -33,9 +34,19 @@ export default function AgentProcess({
   outcome,
   ...props
 }: AgentProcessProps) {
-  const live = useRef<HTMLDivElement>(null);
+  const liveHeader = useRef<HTMLElement>(null);
+  const liveWork = useRef<HTMLDivElement>(null);
   const summary = useRef<HTMLElement>(null);
   const outcomeId = useId();
+  const liveWorkId = useId();
+  const [collapsed, setCollapsed] = useState(false);
+  const [previousRunning, setPreviousRunning] = useState(running);
+  const [exiting, setExiting] = useState(false);
+  if (previousRunning !== running) {
+    setPreviousRunning(running);
+    setExiting(!running && hasWork && visible);
+  }
+  const liveExpanded = running && !collapsed;
   const outcomeLabel =
     !running && (outcome === 'cancelled' ? 'Stopped' : outcome === 'failed' ? 'Failed' : undefined);
   const header = (
@@ -49,9 +60,14 @@ export default function AgentProcess({
     </>
   );
   const restoreFocus = useRef(false);
-  const retainLiveFocus = useCallback((element: HTMLDivElement | null) => {
-    if (!element) restoreFocus.current = !!live.current?.contains(document.activeElement);
-    live.current = element;
+  const retainLiveFocus = useCallback((element: HTMLElement | null) => {
+    if (!element) {
+      const focused = document.activeElement;
+      restoreFocus.current = !!(
+        liveHeader.current?.contains(focused) || liveWork.current?.contains(focused)
+      );
+    }
+    liveHeader.current = element;
   }, []);
   useLayoutEffect(() => {
     if (!restoreFocus.current) return;
@@ -60,36 +76,87 @@ export default function AgentProcess({
       !running &&
       hasWork &&
       visible &&
-      document.activeElement === document.body &&
+      (document.activeElement === document.body ||
+        liveWork.current?.contains(document.activeElement)) &&
       summary.current?.getClientRects().length
     )
       summary.current.focus({ preventScroll: true });
   }, [running, hasWork, visible]);
-  if (running || !hasWork)
-    return (
-      <div ref={retainLiveFocus} className="agent-process" data-running={running || undefined}>
-        <div className="message-author">
-          {header}
-          {running ? (
-            startedAt !== undefined && <ChatLiveTiming startedAt={startedAt} active={visible} />
-          ) : (
-            <ChatTiming timings={props.timings} />
-          )}
-        </div>
-        {hasWork && <div className="agent-process-body">{props.children}</div>}
-      </div>
-    );
-  // Mount a fresh disclosure on completion instead of resetting live UI in an effect.
+  useLayoutEffect(() => {
+    if (!exiting) return;
+    const motions = visible ? liveWork.current?.getAnimations() : undefined;
+    if (!motions?.length) {
+      setExiting(false);
+      return;
+    }
+    let current = true;
+    void Promise.allSettled(motions.map((motion) => motion.finished)).then(() => {
+      if (current) setExiting(false);
+    });
+    return () => {
+      current = false;
+    };
+  }, [exiting, visible]);
+
+  const liveTiming = startedAt !== undefined && (
+    <ChatLiveTiming startedAt={startedAt} active={visible} />
+  );
+  const hasCompletedWork = !running && hasWork;
   return (
-    <CompletedProcess
-      heading={header}
-      timings={props.timings}
-      issues={props.issues}
-      outcomeDescription={outcomeLabel ? outcomeId : undefined}
-      summaryRef={summary}
+    <div
+      className={hasCompletedWork ? 'agent-process-frame' : 'agent-process'}
+      data-running={running || undefined}
     >
-      {props.children}
-    </CompletedProcess>
+      {hasCompletedWork ? (
+        <CompletedProcess
+          heading={header}
+          timings={props.timings}
+          issues={props.issues}
+          outcomeDescription={outcomeLabel ? outcomeId : undefined}
+          summaryRef={summary}
+          onReveal={exiting ? () => setExiting(false) : undefined}
+        >
+          {props.children}
+        </CompletedProcess>
+      ) : running && hasWork ? (
+        <button
+          type="button"
+          ref={retainLiveFocus}
+          className="message-author agent-live-work-toggle"
+          aria-label="Thinking process"
+          aria-controls={liveWorkId}
+          aria-expanded={liveExpanded}
+          title={collapsed ? 'Expand thinking process' : 'Collapse thinking process'}
+          onClick={() => setCollapsed((current) => !current)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventDefault();
+          }}
+        >
+          {header}
+          <ChevronRight className="agent-process-chevron" size={13} aria-hidden="true" />
+          {liveTiming}
+        </button>
+      ) : (
+        <div ref={retainLiveFocus} className="message-author">
+          {header}
+          {running ? liveTiming : <ChatTiming timings={props.timings} />}
+        </div>
+      )}
+      {((running && hasWork) || (exiting && visible)) && (
+        <div
+          ref={liveWork}
+          id={liveWorkId}
+          className="agent-live-work"
+          data-expanded={liveExpanded || undefined}
+          aria-hidden={!liveExpanded || undefined}
+          inert={!liveExpanded || undefined}
+        >
+          <div className="agent-live-work-clip">
+            <div className="agent-process-body">{props.children}</div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -100,9 +167,11 @@ function CompletedProcess({
   outcomeDescription,
   children,
   summaryRef,
+  onReveal,
 }: Pick<AgentProcessProps, 'heading' | 'timings' | 'issues' | 'children'> & {
   summaryRef: Ref<HTMLElement>;
   outcomeDescription?: string;
+  onReveal?: () => void;
 }) {
   const [visited, setVisited] = useState(false);
   const [open, setOpen] = useState(false);
@@ -123,7 +192,10 @@ function CompletedProcess({
         if (event.target !== event.currentTarget) return;
         const expanded = event.currentTarget.open;
         setOpen(expanded);
-        if (expanded) setVisited(true);
+        if (expanded) {
+          setVisited(true);
+          onReveal?.();
+        }
       }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventDefault();
@@ -133,16 +205,21 @@ function CompletedProcess({
         ref={summaryRef}
         className="message-author"
         aria-label="Work details"
+        title={open ? 'Collapse thinking process' : 'Expand thinking process'}
         aria-describedby={
           [outcomeDescription, issues ? issueDescription : undefined].filter(Boolean).join(' ') ||
           undefined
         }
         onClick={(event) => {
-          if (!event.defaultPrevented) setVisited(true);
+          if (!event.defaultPrevented) {
+            setVisited(true);
+            onReveal?.();
+          }
         }}
       >
         {heading}
         {issues && <AgentToolIssues issues={issues} id={issueDescription} />}
+        <ChevronRight className="agent-process-chevron" size={13} aria-hidden="true" />
         <ChatTiming timings={timings} />
       </summary>
       {visited && (

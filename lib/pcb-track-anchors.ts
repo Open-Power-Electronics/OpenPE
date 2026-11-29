@@ -7,7 +7,7 @@ import { borrowPCBPadCopperContour, copyPCBPadCopperContour } from './pcb-pad-co
 import { isOwnedPCB, isOwnedProjectNode } from './immutable-project';
 import { pcbViaCopperLayers } from './pcb-native-via';
 
-export type PCBTrackAnchor = { id: string; netId: string; layers: string[]; polygon: Polygon };
+export type PCBTrackAnchor = { id: string; netId: string; layers: CopperLayer[]; polygon: Polygon };
 export type CenteredPCBTrackAnchor = PCBTrackAnchor & { center: Point };
 type Options = { limitMessage: string; netId?: string; layer?: CopperLayer };
 

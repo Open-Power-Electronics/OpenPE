@@ -11,7 +11,7 @@ const bundle = await build({
       import {NumberField} from './components/LayoutPropertyFields';
       import AnalysisComponents from './components/AnalysisComponents';
       import FieldProperties from './components/FieldProperties';
-      function App(){const [values,setValues]=useState({time:'0.000438592396388',temperature:'25',voltage:'12',power:'0.025',conductivity:'400'});const [length,setLength]=useState(25.4),[exact,setExact]=useState(25.41234567);
+      function App(){const [values,setValues]=useState({time:'0.000438592396388',temperature:'25',voltage:'12',power:'0.025',frequency:'10000000',conductivity:'400',heatTransfer:'140'});const [length,setLength]=useState(25.4),[exact,setExact]=useState(25.41234567);
       const [fieldText,setFieldText]=useState('R1'),[fieldPosition,setFieldPosition]=useState({x:0,y:0}),[showField,setShowField]=useState(false);
       window.exactLength=exact;window.exactCommits??=0;
       window.quantityValues=values;window.quantityLength=length;window.quantityCommits??=0;window.quantityChanges??=0;
@@ -19,7 +19,7 @@ const bundle = await build({
       window.fieldText=fieldText;window.fieldTextCommits??=0;window.fieldPosition=fieldPosition;window.fieldSaves??=0;
       window.showFieldProperties=()=>setShowField(true);
       window.setQuantityPower=value=>setValues(previous=>({...previous,power:value}));
-      return <main><h2>Engineering values</h2><form onSubmit={event=>{event.preventDefault();window.quantitySubmits++;}}>{[['time','Delay','s'],['voltage','Voltage','V'],['power','Power','W'],['temperature','Ambient','°C'],['conductivity','Conductivity','W/m·K']].map(([key,label,unit])=><label className="demo-field" key={key}><span>{label}</span><QuantityInput aria-label={label} unit={unit} value={values[key]} autoScale={key==='time'||key==='power'} onBlur={key==='voltage'?()=>window.voltageBlurCommits++:undefined} onValueChange={value=>{window.quantityChanges++;setValues(previous=>({...previous,[key]:value}));}}/></label>)}<button type="submit" hidden/></form>
+      return <main><h2>Engineering values</h2><form onSubmit={event=>{event.preventDefault();window.quantitySubmits++;}}>{[['time','Delay','s'],['voltage','Voltage','V'],['power','Power','W'],['temperature','Ambient','°C'],['frequency','Frequency','Hz'],['conductivity','Conductivity','W/m·K'],['heatTransfer','Heat transfer','W/m²·K']].map(([key,label,unit])=><label className="demo-field" key={key}><span>{label}</span><QuantityInput aria-label={label} unit={unit} value={values[key]} autoScale={key==='time'||key==='power'} onBlur={key==='voltage'?()=>window.voltageBlurCommits++:undefined} onValueChange={value=>{window.quantityChanges++;setValues(previous=>({...previous,[key]:value}));}}/></label>)}<button type="submit" hidden/></form>
       <NumberField label="Length (mm)" value={length} onCommit={value=>{window.quantityCommits++;setLength(value);return true;}}/>
       <NumberField label="Exact length (mm)" value={exact} onCommit={value=>{window.exactCommits++;setExact(value);return true;}}/>
       <NumberField label="Loaded limit (mm)" value={20000.12345} min={0} max={1000} onCommit={()=>{throw Error('Untouched loaded values cannot commit')}}/>
@@ -38,7 +38,7 @@ const browser = await chromium.launch({
   headless: true,
 });
 try {
-  const page = await browser.newPage({ viewport: { width: 540, height: 650 } });
+  const page = await browser.newPage({ viewport: { width: 540, height: 730 } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.setContent('<div id="root"></div>');
@@ -90,6 +90,72 @@ try {
   async function choose(label, unit) {
     await page.getByRole('combobox', { name: label + ' unit', exact: true }).click();
     await page.getByRole('option', { name: unit, exact: true }).click();
+  }
+  async function expectReadableUnits(labels, expected) {
+    const measurements = await labels.evaluateAll((elements) =>
+      elements.map((label) => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return {
+          unit: label.textContent,
+          lines: range.getClientRects().length,
+          available: label.getBoundingClientRect().width,
+          needed: range.getBoundingClientRect().width,
+          overflow: label.scrollWidth - label.clientWidth,
+        };
+      }),
+    );
+    assert.deepEqual(
+      measurements.map(({ unit }) => unit),
+      expected,
+    );
+    for (const { unit, lines, available, needed, overflow } of measurements)
+      assert.ok(
+        lines === 1 && needed <= available + 0.5 && overflow <= 1,
+        `${unit} fits on one line (${needed}px of ${available}px).`,
+      );
+  }
+  const prefixes = ['p', 'n', 'µ', 'm', '', 'k', 'M', 'G'];
+  const frequency = page.getByRole('textbox', { name: 'Frequency', exact: true });
+  const frequencyUnit = page.getByRole('combobox', { name: 'Frequency unit', exact: true });
+  const frequencyMenu = page.getByRole('listbox', { name: 'Frequency unit', exact: true });
+  assert.ok((await frequencyUnit.boundingBox()).width >= 36);
+  await frequencyUnit.press('ArrowDown');
+  await frequencyMenu.waitFor();
+  await expectReadableUnits(
+    frequencyMenu.locator('[role="option"] strong'),
+    prefixes.map((prefix) => `${prefix}Hz`),
+  );
+  await page.screenshot({
+    path: 'test-results/quantity-input-frequency-menu.png',
+    animations: 'disabled',
+  });
+  await frequencyUnit.press('End');
+  await frequencyUnit.press('Enter');
+  await expectReadableUnits(frequencyUnit.locator('.select-value'), ['GHz']);
+  assert.equal(await frequency.inputValue(), '0.01');
+  await frequencyUnit.press('ArrowDown');
+  await frequencyUnit.press('ArrowUp');
+  await frequencyUnit.press('Enter');
+  await expectReadableUnits(frequencyUnit.locator('.select-value'), ['MHz']);
+  assert.equal(await frequency.inputValue(), '10');
+  assert.equal(await page.evaluate(() => window.quantityValues.frequency), '10000000');
+  assert.equal(await page.evaluate(() => window.quantityChanges), 0);
+
+  for (const [name, base] of [
+    ['Conductivity', 'W/m·K'],
+    ['Heat transfer', 'W/m²·K'],
+  ]) {
+    const unit = page.getByRole('combobox', { name: `${name} unit`, exact: true });
+    const menu = page.getByRole('listbox', { name: `${name} unit`, exact: true });
+    await unit.click();
+    await menu.waitFor();
+    await expectReadableUnits(
+      menu.locator('[role="option"] strong'),
+      prefixes.map((prefix) => `${prefix}${base}`),
+    );
+    await menu.getByRole('option', { name: `k${base}`, exact: true }).click();
+    await expectReadableUnits(unit.locator('.select-value'), [`k${base}`]);
   }
   const power = page.getByRole('textbox', { name: 'Power', exact: true });
   const powerUnit = page.getByRole('combobox', { name: 'Power unit', exact: true });
@@ -274,7 +340,7 @@ try {
   assert.equal(await page.evaluate(() => window.fieldPosition.x), 2.54);
   assert.deepEqual(errors, []);
   console.log(
-    'Quantity input: compatible units, exact no-op display changes, temperature conversion, commit/Escape drafts, compact power fields, invalid input, keyboard and IME checks passed.',
+    'Quantity input: complete frequency, conductivity and heat-transfer labels, exact display-only changes, temperature conversion, commit/Escape drafts, compact power fields, invalid input, keyboard and IME checks passed.',
   );
 } finally {
   await browser.close();

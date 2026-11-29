@@ -68,9 +68,6 @@
   font: inherit;
   font-size: var(--font-control);
 }
-.field :global(.quantity-input) {
-  --quantity-unit-width: 34px;
-}
 .field > input[aria-invalid='true'],
 .field :global(.quantity-input):has(input[aria-invalid='true']) {
   border-color: var(--error-ink);

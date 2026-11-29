@@ -182,7 +182,6 @@
 }
 
 .agent-brand[data-provider='codex'],
-.agent-brand[data-provider='cursor'],
 .agent-brand[data-provider='deepseek'] {
   filter: var(--agent-logo-filter);
 }

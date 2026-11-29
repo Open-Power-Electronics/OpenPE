@@ -3,6 +3,7 @@ import { ProjectCore, coreCommandDefinitions, coreQueryDefinitions } from './pro
 import { parseProject, type Project } from '../lib/project';
 import type { ModelCadObject } from '../lib/model-cad';
 import { agentCoreResult, prepareAgentCoreInput } from '../lib/agent-project-access';
+import type { RuleSeveritySettings } from '../lib/design-rule-checks';
 
 /** Register the same document engine for human and Agent transports. */
 export function registerProjectCapabilities(
@@ -10,6 +11,7 @@ export function registerProjectCapabilities(
   core: ProjectCore,
   options: {
     prepareModelCad?: (objects: readonly ModelCadObject[], signal: AbortSignal) => Promise<void>;
+    ruleSeverities?: () => RuleSeveritySettings;
   } = {},
 ) {
   const dispose = [
@@ -39,7 +41,22 @@ export function registerProjectCapabilities(
           return true;
         },
         handler: async (input, context) => {
+          const kind =
+            definition.id === 'schematic.erc'
+              ? 'erc'
+              : definition.id === 'layout.drc'
+                ? 'drc'
+                : null;
+          const args = input as { settings?: { severities?: unknown } };
+          const appliedSeverities =
+            kind && args.settings?.severities === undefined
+              ? options.ruleSeverities?.()[kind]
+              : undefined;
+          if (appliedSeverities)
+            input = { ...args, settings: { ...args.settings, severities: appliedSeverities } };
           const result = await core.query(definition.id, input, { signal: context.signal });
+          if (kind && appliedSeverities && options.ruleSeverities?.()[kind] !== appliedSeverities)
+            throw new Error('Rule severities changed during checks. Run the checks again.');
           return context.actor === 'agent' ? agentCoreResult(result) : result;
         },
       }),

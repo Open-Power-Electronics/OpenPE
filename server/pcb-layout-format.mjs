@@ -7485,6 +7485,29 @@ function movePCBSelection(board, selection, delta) {
     )
   };
 }
+function pcbSelectionRotationPivot(board, selection) {
+  if (selection.length < 2) return;
+  const ids = new Set(selection.map(({ id }) => id));
+  const { minX, minY, maxX, maxY } = pcbBounds({
+    ...board,
+    footprints: board.footprints.filter(({ id }) => ids.has(id)),
+    tracks: board.tracks.filter(({ id }) => ids.has(id)),
+    arcTracks: void 0,
+    vias: board.vias.filter(({ id }) => ids.has(id)),
+    graphics: [
+      ...board.graphics.filter(({ id }) => ids.has(id)),
+      ...selection.flatMap(({ id, kind }) => {
+        if (kind !== "graphic") return [];
+        const hit = findPCBGraphic(board, id);
+        if (!hit?.owner || ids.has(hit.owner.id)) return [];
+        const at = footprintPoint(hit.owner, hit.graphic.start);
+        return [{ ...hit.graphic, start: at, end: at }];
+      })
+    ],
+    zones: board.zones.filter(({ id }) => ids.has(id))
+  });
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+}
 function rotatePCBSelection(board, selection, degrees = 90, pivot) {
   if (!Number.isFinite(degrees)) fail("Rotation must be finite.");
   const origin = pivot ? point(pivot) : void 0;
@@ -7684,6 +7707,7 @@ export {
   pcbBounds,
   pcbPadChamferEndpoints,
   pcbPadCorners,
+  pcbSelectionRotationPivot,
   pointSegmentDistance,
   previewPCBMove,
   projectPointToTrack,

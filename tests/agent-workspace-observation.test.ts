@@ -37,6 +37,7 @@ function fixture(active: boolean) {
     ready = () => resolve(null);
   });
   let captures = 0;
+  const resultReads: boolean[] = [];
   const contextActive = { current: active };
   const presentation = { text: 'Origin project controls', controls: [], drawings: [] };
   const read = new vm.Script(compiled, {
@@ -50,8 +51,27 @@ function fixture(active: boolean) {
     activeSchematicRef: { current: schematicId },
     findSchematic,
     readProjectDatasheet: () => datasheet,
-    spiceAvailable: false,
-    thermalAvailable: false,
+    prepareChatProject: () => agentProject(core.query('project.get')),
+    spiceAvailable: true,
+    simulationOpened: true,
+    simulationAgentContext: {
+      current: (includeResult: boolean) => {
+        resultReads.push(includeResult);
+        return {
+          status: 'completed',
+          circuitId: schematicId,
+          basis: circuitFingerprint(core.getSnapshot().project!.schematic),
+          result: includeResult ? { sampleCount: 20 } : null,
+        };
+      },
+    },
+    thermalAvailable: true,
+    thermalAgentContext: {
+      current: (includeResult: boolean) => {
+        resultReads.push(includeResult);
+        return { status: 'completed', result: includeResult ? { hottest: 45 } : null };
+      },
+    },
     sourceFileFrom: (files: { name: string }[]) => files[0],
     datasheetReader: null,
     screen: 'workspace',
@@ -82,10 +102,15 @@ function fixture(active: boolean) {
       return presentation;
     },
     circuitFingerprint,
-  }) as () => Promise<{
-    ui: { active: boolean; schematicSection: string; presentation: { text: string } };
+  }) as (
+    signal?: AbortSignal,
+    purpose?: 'query' | 'submission' | 'progressive',
+  ) => Promise<{
+    ui: { active: boolean; schematicSection: string; presentation?: { text: string } };
+    simulation: { status: string; result: { sampleCount: number } | null };
+    thermal: { status: string; result: { hottest: number } | null };
   }>;
-  return { core, read, ready, contextActive, captures: () => captures, presentation };
+  return { core, read, ready, contextActive, captures: () => captures, presentation, resultReads };
 }
 
 for (const active of [true, false]) {
@@ -113,8 +138,32 @@ test('stable active and inactive observations retain their presentation boundary
     assert.equal(context.ui.active, active);
     assert.equal(context.ui.schematicSection, 'hardware');
     assert.equal(state.captures(), active ? 1 : 0);
-    assert.equal(context.ui.presentation.text, active ? state.presentation.text : '');
+    assert.equal(context.ui.presentation?.text, active ? state.presentation.text : '');
   }
+});
+
+test('bridged Send leaves detailed presentation and solver reads to explicit observations', async () => {
+  const state = fixture(true);
+  const overview = await state.read(undefined, 'progressive');
+  assert.equal(overview.ui.active, true);
+  assert.equal(overview.ui.schematicSection, 'hardware');
+  assert.equal(overview.ui.presentation, undefined);
+  assert.equal(state.captures(), 0);
+  assert.equal(overview.simulation.status, 'completed');
+  assert.equal(overview.thermal.status, 'completed');
+  assert.equal(overview.simulation.result, null);
+  assert.equal(overview.thermal.result, null);
+  assert.deepEqual(state.resultReads, [false, false]);
+  const submission = await state.read(undefined, 'submission');
+  const query = state.read();
+  state.ready();
+  for (const context of [submission, await query]) {
+    assert.equal(context.ui.presentation?.text, state.presentation.text);
+    assert.equal(context.simulation.result?.sampleCount, 20);
+    assert.equal(context.thermal.result?.hottest, 45);
+  }
+  assert.equal(state.captures(), 2);
+  assert.deepEqual(state.resultReads, [false, false, true, true, true, true]);
 });
 
 test('workspace observation rejects a Source draft change while references load', async () => {

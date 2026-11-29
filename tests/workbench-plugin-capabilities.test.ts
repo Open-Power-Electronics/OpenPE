@@ -3,10 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCapabilityHost } from '../api/capabilities';
 import { createEmptyPCB } from '../lib/pcb-layout';
-import { createProject } from '../lib/project';
-import { createPart, emptyCircuit, pinPositions, uid } from '../lib/circuit';
-import { ProjectCore } from '../core/project-core';
-import { serializePCB } from '../lib/pcb';
+import { createProject, findSchematic, type Project } from '../lib/project';
+import { emptyCircuit, uid } from '../lib/circuit';
 import {
   LAYOUT_PARASITICS_PLUGIN_ID,
   SPICE_PLUGIN_ID,
@@ -46,7 +44,7 @@ test('workbench plugin UI/Agent operations share refresh, lifecycle confirmation
         name: 'Layout Parasitics',
         scope: 'application',
         marketplace: 'OpenPE Marketplace',
-        description: 'Bundled DC resistance estimate.',
+        description: 'Bundled copper network extraction.',
         version: '1',
         installed: true,
         enabled: true,
@@ -152,41 +150,32 @@ test('workbench plugin UI/Agent operations share refresh, lifecycle confirmation
     await host.query('pcbDesign.guide');
     assert.equal(documents.length, 3);
     const pcb = createEmptyPCB();
-    const netId = uid(),
-      startId = uid(),
-      endId = uid();
+    const netId = uid();
     pcb.nets.push({ id: netId, name: 'Signal' });
-    const schematic = emptyCircuit();
-    const terminals = [10.16, 40.64].map((x) => {
-      const part = createPart(schematic, 'R', x, 20.32);
-      schematic.parts.push(part);
-      return part;
-    });
-    const terminalPins = terminals.map(
-      (part) => pinPositions(part, schematic.libraries[part.libId])[0],
-    );
-    schematic.wires.push({ id: uid(), a: terminalPins[0], b: terminalPins[1] });
-    pcb.footprints = terminals.map((part, index) => ({
+    const terminalIds = [uid(), uid()];
+    pcb.footprints = terminalIds.map((id, index) => ({
       id: uid(),
-      symbolId: part.id,
-      libraryId: 'Test:Terminal',
+      libraryId: 'Test:Pad',
+      symbolId: null,
+      reference: `J${index + 1}`,
+      value: 'Terminal',
       x: index * 10,
       y: 0,
-      side: 'front',
       rotation: 0,
+      side: 'front',
       graphics: [],
       pads: [
         {
-          id: index ? endId : startId,
+          id,
           number: '1',
           x: 0,
           y: 0,
-          rotation: 0,
-          layers: ['F.Cu'],
           netId,
-          size: { x: 0.8, y: 0.8 },
+          layers: ['F.Cu'],
+          size: { x: 0.7, y: 0.7 },
           type: 'smd',
           shape: 'circle',
+          rotation: 0,
         },
       ],
     }));
@@ -198,190 +187,193 @@ test('workbench plugin UI/Agent operations share refresh, lifecycle confirmation
       layer: 'F.Cu',
       netId,
     });
-    const basis = structuredClone(pcb);
     const state = {
-      project: { ...createProject(schematic), pcb },
+      project: { ...createProject(emptyCircuit()), pcb } as Project,
       revision: 5,
       sourceDraft: null as string | null,
       editingBlocked: null as string | null,
     };
+    const basis = structuredClone(state);
+    let imports = 0;
     const removeParasitics = registerLayoutParasiticsCapability(
       host,
       () => state,
       (project) => {
-        state.project = project as typeof state.project;
+        imports++;
+        state.project = project;
         state.revision++;
         return true;
       },
     );
-    const measurement = host.catalog().find((entry) => entry.id === 'parasitics.measure');
-    assert.equal(measurement?.plugin, LAYOUT_PARASITICS_PLUGIN_ID);
-    assert.equal(measurement?.mutation, false);
-    const input = { boardId: pcb.id, startId, endId };
-    const human = await host.query('parasitics.measure', input, { expectedRevision: '5' });
-    assert.deepEqual(await host.query('parasitics.measure', input, { actor: 'agent' }), human);
-    assert.deepEqual(pcb, basis);
-    const studyInput = { ...input, schematicId: state.project.schematic.id };
-    await assert.rejects(
-      host.query('parasitics.measure', studyInput),
-      /Invalid input/,
-      'The read-only measurement schema does not gain a schematic target.',
+    const entries = host.catalog().filter((entry) => entry.plugin === LAYOUT_PARASITICS_PLUGIN_ID);
+    assert.deepEqual(
+      entries.map(({ id, kind, mutation }) => ({ id, kind, mutation })),
+      [
+        { id: 'parasitics.extractNetwork', kind: 'query', mutation: false },
+        { id: 'parasitics.measure', kind: 'query', mutation: false },
+        { id: 'parasitics.importSchematic', kind: 'command', mutation: 'document' },
+      ],
     );
-    const studyDefinition = host.catalog().find((entry) => entry.id === 'parasitics.createStudy');
-    assert.equal(studyDefinition?.owner, 'plugin');
-    assert.equal(studyDefinition?.plugin, LAYOUT_PARASITICS_PLUGIN_ID);
-    assert.equal(studyDefinition?.mutation, 'document');
-    assert.equal(studyDefinition?.review, 'optional');
-    assert.equal(studyDefinition?.level, 'operation');
-    const studies = [];
-    for (const actor of ['human', 'agent'] as const) {
-      const core = new ProjectCore(state.project);
-      const studyHost = createCapabilityHost({
-        revision: () => String(core.getSnapshot().revision),
-      });
-      const dispose = registerLayoutParasiticsCapability(studyHost, core.getSnapshot, (next) =>
-        core.commitProject(next),
-      );
-      try {
-        const before = core.getSnapshot();
-        const boardBytes = serializePCB(before.project!.pcb!, before.project!.schematic);
-        for (const invalid of [
-          input,
-          { ...studyInput, resistanceOhm: 123 },
-          { ...studyInput, shortestPartialInductanceNh: 999 },
-          { ...studyInput, boardId: 'another-board' },
-          { ...studyInput, schematicId: 'another-sheet' },
-        ])
-          await assert.rejects(studyHost.execute('parasitics.createStudy', invalid, { actor }));
-        await assert.rejects(
-          studyHost.execute('parasitics.createStudy', studyInput, {
-            actor,
-            expectedRevision: String(before.revision + 1),
-          }),
-          /project changed/,
-        );
-        const cancelled = new AbortController();
-        cancelled.abort();
-        await assert.rejects(
-          studyHost.execute('parasitics.createStudy', studyInput, {
-            actor,
-            signal: cancelled.signal,
-          }),
-        );
-        assert.equal(core.getSnapshot().source, before.source);
-        const result = (await studyHost.execute('parasitics.createStudy', studyInput, {
+    const extractionInput = { boardId: pcb.id, netId };
+    const network = (await host.query('parasitics.extractNetwork', extractionInput, {
+      expectedRevision: '5',
+    })) as {
+      frequencyHz: number;
+      branches: { resistanceOhm: number; selfPartialInductanceNh: number }[];
+    };
+    assert.equal(network.frequencyHz, 0);
+    assert.deepEqual(
+      await host.query('parasitics.extractNetwork', extractionInput, { actor: 'agent' }),
+      network,
+    );
+    assert.deepEqual(state, basis);
+    const measureInput = { boardId: pcb.id, startId: terminalIds[0], endId: terminalIds[1] };
+    const measured = (await host.query('parasitics.measure', measureInput, {
+      expectedRevision: '5',
+    })) as { revision: number; shortestLengthMm: number; equivalentResistanceOhm: number };
+    assert.equal(measured.revision, 5);
+    assert.equal(measured.shortestLengthMm, 10);
+    assert.ok(measured.equivalentResistanceOhm > 0);
+    assert.deepEqual(
+      await host.query('parasitics.measure', measureInput, { actor: 'agent' }),
+      measured,
+    );
+    const frequencyHz = 100_000_000;
+    const acInput = { ...extractionInput, frequencyHz };
+    const acTerminalInput = { ...measureInput, frequencyHz };
+    const acNetwork = (await host.query('parasitics.extractNetwork', acInput)) as typeof network;
+    const acMeasured = (await host.query(
+      'parasitics.measure',
+      acTerminalInput,
+    )) as typeof measured & {
+      frequencyHz: number;
+      routeSelfInductanceNh: number;
+    };
+    assert.equal(acNetwork.frequencyHz, frequencyHz);
+    assert.equal(acMeasured.frequencyHz, frequencyHz);
+    assert.ok(acMeasured.equivalentResistanceOhm > measured.equivalentResistanceOhm);
+    assert.equal(acMeasured.equivalentResistanceOhm, acNetwork.branches[0].resistanceOhm);
+    assert.equal(acMeasured.routeSelfInductanceNh, acNetwork.branches[0].selfPartialInductanceNh);
+    assert.deepEqual(state, basis);
+    await assert.rejects(
+      host.query('parasitics.measure', { ...measureInput, netId }),
+      /Invalid input/,
+    );
+    for (const input of [acInput, acTerminalInput]) {
+      for (const actor of ['human', 'agent'] as const) {
+        const result = (await host.execute('parasitics.importSchematic', input, {
           actor,
-        })) as {
-          schematicId: string;
-          labels: unknown;
-          references: unknown;
-          values: unknown;
-          omittedInductance: boolean;
-          blockIds: string[];
-          revision: string;
-        };
-        assert.equal(core.getSnapshot().undoDepth, 1);
-        assert.ok(result.blockIds.length > 0);
-        const after = core.getSnapshot().project!;
-        assert.equal(after.schematic.id, result.schematicId);
-        assert.equal(result.schematicId, before.project!.schematic.id);
-        assert.equal(after.schematic.title, before.project!.schematic.title);
-        assert.equal(after.additionalSchematics, before.project!.additionalSchematics);
-        assert.equal(after.schematic.parts.length, before.project!.schematic.parts.length + 2);
-        assert.equal(
-          serializePCB(core.getSnapshot().project!.pcb!, core.getSnapshot().project!.schematic),
-          boardBytes,
-        );
-        assert.equal(result.revision, String(core.getSnapshot().revision));
-        assert.ok(
-          !('project' in result),
-          'The plugin result must not expose native backing or model files.',
-        );
-        studies.push({
-          labels: result.labels,
-          references: result.references,
-          values: result.values,
-          omittedInductance: result.omittedInductance,
-        });
-        core.execute('history.undo');
-        assert.equal(core.getSnapshot().source, before.source);
-        core.execute('history.redo');
-        assert.equal(core.getSnapshot().project!.schematic.id, result.schematicId);
-        assert.equal(
-          core.getSnapshot().project!.schematic.parts.length,
-          after.schematic.parts.length,
-        );
-        core.execute('source.update', { draft: 'pending native edits' });
-        await assert.rejects(
-          studyHost.execute('parasitics.createStudy', studyInput, { actor }),
-          /Apply the Source edits/,
-        );
-        core.execute('source.discard');
-        core.setEditingBlocked('This project is closing.');
-        await assert.rejects(
-          studyHost.execute('parasitics.createStudy', studyInput, { actor }),
-          /project is closing/,
-        );
-      } finally {
-        dispose();
-        studyHost.dispose();
+          ...(actor === 'human' && { expectedRevision: '5' }),
+        })) as { branchCount: number; schematicId: string; revision: number; frequencyHz: number };
+        assert.equal(result.branchCount, 1);
+        assert.equal(result.frequencyHz, frequencyHz);
+        assert.equal(result.revision, 6);
+        assert.equal(findSchematic(state.project, result.schematicId)?.parts.length, 2);
+        assert.equal(state.project.pcb, pcb);
+        Object.assign(state, basis, { project: { ...basis.project, pcb } });
       }
     }
-    assert.deepEqual(
-      studies[0],
-      studies[1],
-      'Human and Agent studies share preparation, values and labels.',
+    assert.equal(imports, 4);
+    for (const invalid of [
+      { ...extractionInput, startId: uid() },
+      { ...extractionInput, path: 'board.kicad_pcb' },
+      { ...extractionInput, copperThicknessMm: 0 },
+      { ...extractionInput, frequencyHz: -1 },
+      { ...extractionInput, frequencyHz: 1_000_000_001 },
+    ]) {
+      await assert.rejects(host.query('parasitics.extractNetwork', invalid), /Invalid input/);
+      await assert.rejects(host.execute('parasitics.importSchematic', invalid), /Invalid input/);
+    }
+    for (const invalid of [
+      { ...acTerminalInput, netId },
+      { boardId: pcb.id, startId: terminalIds[0] },
+      { ...acTerminalInput, shortestResistanceOhm: 0.01 },
+    ])
+      await assert.rejects(host.execute('parasitics.importSchematic', invalid), /Invalid input/);
+    await assert.rejects(
+      host.execute('parasitics.importSchematic', { ...acTerminalInput, endId: terminalIds[0] }),
+      /Choose two distinct terminals/,
     );
     await assert.rejects(
-      host.query('parasitics.measure', { ...input, boardId: 'different-board' }),
+      host.query('parasitics.measure', { ...measureInput, frequencyHz: '100 MHz' }),
+      /Invalid input/,
+    );
+    await assert.rejects(
+      host.query('parasitics.extractNetwork', { ...extractionInput, boardId: 'different-board' }),
       /no longer in the project/,
     );
+    const cancelled = new AbortController();
+    cancelled.abort();
     await assert.rejects(
-      host.query('parasitics.measure', { ...input, path: 'board.kicad_pcb' }),
-      /Invalid input/,
-    );
-    await assert.rejects(
-      host.query('parasitics.measure', { ...input, copperThicknessMm: 0 }),
-      /Invalid input/,
+      host.query('parasitics.extractNetwork', extractionInput, { signal: cancelled.signal }),
     );
     state.revision++;
     await assert.rejects(
-      host.query('parasitics.measure', input, { expectedRevision: '5' }),
+      host.query('parasitics.extractNetwork', extractionInput, { expectedRevision: '5' }),
+      /project changed/,
+    );
+    await assert.rejects(
+      host.query('parasitics.measure', measureInput, { expectedRevision: '5' }),
+      /project changed/,
+    );
+    await assert.rejects(
+      host.execute('parasitics.importSchematic', extractionInput, { expectedRevision: '5' }),
+      /project changed/,
+    );
+    await assert.rejects(
+      host.execute('parasitics.importSchematic', acTerminalInput, { expectedRevision: '5' }),
       /project changed/,
     );
     state.sourceDraft = 'pending';
-    await assert.rejects(host.query('parasitics.measure', input), /Apply the Source edits/);
     await assert.rejects(
-      host.execute('parasitics.createStudy', studyInput),
-      /Apply the Source edits/,
+      host.query('parasitics.extractNetwork', extractionInput),
+      /Apply the Source/,
+    );
+    await assert.rejects(host.query('parasitics.measure', measureInput), /Apply the Source/);
+    await assert.rejects(
+      host.execute('parasitics.importSchematic', extractionInput),
+      /Apply the Source/,
     );
     state.sourceDraft = null;
     state.editingBlocked = 'This project is closing.';
-    await assert.rejects(host.query('parasitics.measure', input), /project is closing/);
-    await assert.rejects(host.execute('parasitics.createStudy', studyInput), /project is closing/);
+    await assert.rejects(
+      host.query('parasitics.extractNetwork', extractionInput),
+      /project is closing/,
+    );
+    await assert.rejects(host.query('parasitics.measure', measureInput), /project is closing/);
+    await assert.rejects(
+      host.execute('parasitics.importSchematic', extractionInput),
+      /project is closing/,
+    );
     state.editingBlocked = null;
     await host.execute('workbench.plugins.change', {
       id: LAYOUT_PARASITICS_PLUGIN_ID,
       action: 'uninstall',
     });
     await assert.rejects(
-      host.query('parasitics.measure', input),
+      host.query('parasitics.extractNetwork', extractionInput),
       /Install and enable Layout Parasitics/,
     );
     await assert.rejects(
-      host.execute('parasitics.createStudy', studyInput),
+      host.query('parasitics.measure', measureInput),
       /Install and enable Layout Parasitics/,
     );
+    await assert.rejects(
+      host.execute('parasitics.importSchematic', extractionInput),
+      /Install and enable Layout Parasitics/,
+    );
+    assert.equal(imports, 4, 'Rejected imports cannot publish a native sheet.');
     await host.execute('workbench.plugins.change', {
       id: LAYOUT_PARASITICS_PLUGIN_ID,
       action: 'install',
     });
     assert.equal(
-      host.catalog().find((entry) => entry.id === 'parasitics.measure')?.available,
+      host.catalog().find((entry) => entry.id === 'parasitics.extractNetwork')?.available,
       true,
     );
     removeParasitics();
-    await assert.rejects(host.query('parasitics.measure', input), /Unknown query/);
+    await assert.rejects(host.query('parasitics.extractNetwork', extractionInput), /Unknown query/);
+    await assert.rejects(host.query('parasitics.measure', measureInput), /Unknown query/);
     remove();
     await assert.rejects(host.query('workbench.plugins.list'), /Unknown query/);
     await assert.rejects(host.query('pcbDesign.guide'), /Unknown query/);

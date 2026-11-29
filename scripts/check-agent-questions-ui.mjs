@@ -502,7 +502,8 @@ try {
   await closedAnswer.fill(retainedAnswer);
   await form.getByRole('checkbox', { name: 'Filter', exact: true }).check();
   await page.getByRole('button', { name: 'Cancel question', exact: true }).click();
-  assert.equal(await page.getByRole('button', { name: 'Closed', exact: true }).isDisabled(), true);
+  await form.getByText('Question closed', { exact: true }).waitFor();
+  assert.equal(await form.locator('button[type="submit"]').count(), 0);
   await closedAnswer.focus();
   assert.equal(
     await closedAnswer.evaluate((element) => element === document.activeElement),

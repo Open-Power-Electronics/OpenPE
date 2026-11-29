@@ -28,13 +28,22 @@ export const SymbolIcon = createLucideIcon('Symbol', [
   ['path', { d: 'M2 12h4m12 0h4', key: 'terminals' }],
 ]);
 
+export const NumericalLimitsIcon = createLucideIcon('NumericalLimits', [
+  ['rect', { x: '2', y: '5', width: '20', height: '14', rx: '2', key: 'input' }],
+  ['path', { d: 'M6 10l2-2v8m-2 0h4', key: 'digit' }],
+  ['path', { d: 'm15 10 2-2 2 2m-4 4 2 2 2-2', key: 'arrows' }],
+]);
+
 // Original cross-view glyph: a component lead points into the destination view.
 // The solid node identifies the highlighted target without implying a design edit.
 export const ComponentHighlightIcon = createLucideIcon('ComponentHighlight', [
   ['rect', { x: '3', y: '9', width: '5', height: '6', rx: '1', key: 'component' }],
   ['path', { d: 'M1 12h2m5 0h6m-3-3 3 3-3 3', key: 'association' }],
   ['path', { d: 'M12 7V4h9v16h-9v-3', key: 'destination' }],
-  ['circle', { cx: '17.5', cy: '12', r: '1.5', fill: 'currentColor', stroke: 'none', key: 'target' }],
+  [
+    'circle',
+    { cx: '17.5', cy: '12', r: '1.5', fill: 'currentColor', stroke: 'none', key: 'target' },
+  ],
 ]);
 
 export const ModelIcon = createLucideIcon('Model', [

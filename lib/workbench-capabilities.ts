@@ -1,7 +1,13 @@
-import type { CapabilityContext, CapabilityHost, CapabilitySchema } from '../api/capabilities';
+import type {
+  CapabilityActor,
+  CapabilityContext,
+  CapabilityHost,
+  CapabilitySchema,
+} from '../api/capabilities';
 import { emptyCapabilityInput } from '../api/capabilities';
 import { projectExportFormats, type ProjectExportFormat } from './export-formats';
 import { agentProjectSource } from './agent-project-access';
+import { isAgentRestrictedFile } from './agent-file-policy';
 
 /** Native and presentation ports stay outside the document engine. Both clients
  * use these same ports; the host never accepts native paths or commands. */
@@ -16,18 +22,31 @@ export type WorkbenchCapabilityPorts = {
     signal?: AbortSignal,
   ) => boolean | Promise<boolean>;
   sheet: (id: string, signal?: AbortSignal) => void | Promise<void>;
+  sourceFile?: {
+    available: () => boolean | string;
+    select: (name: string) => void;
+  };
   schematicSection?: (section: 'hardware' | 'simulation' | 'all', signal: AbortSignal) => boolean;
   selection: (ids: string[]) => void;
   panel: (
     panel: 'parts' | 'layers' | 'history' | 'settings' | null,
     signal?: AbortSignal,
   ) => void | Promise<void>;
-  save: (saveAs: boolean, signal?: AbortSignal) => Promise<'saved' | 'cancelled' | Error>;
+  save: (
+    saveAs: boolean,
+    actor: CapabilityActor,
+    signal: AbortSignal,
+  ) => Promise<'saved' | 'cancelled' | Error>;
   export: (format: ProjectExportFormat, signal?: AbortSignal) => Promise<'exported' | 'cancelled'>;
   historyList: (offset: number) => Promise<unknown>;
   historyRead: (id: string) => Promise<string>;
   historyCreate: (message: string) => Promise<unknown>;
-  historyRestore?: (id: string, signal: AbortSignal, file?: string) => Promise<void>;
+  historyRestore?: (
+    id: string,
+    signal: AbortSignal,
+    file: string | undefined,
+    actor: CapabilityActor,
+  ) => Promise<void>;
   projectActions?: {
     available: (action?: 'new' | 'open' | 'close' | 'reveal' | 'example') => boolean | string;
     examples: (signal: AbortSignal) => unknown | Promise<unknown>;
@@ -175,6 +194,22 @@ export function registerWorkbenchCapabilities(
       return { id };
     },
   );
+  if (ports().sourceFile) {
+    command(
+      'workbench.sourceFile',
+      'Select a file in the active Source editor by its exact listed name. This keeps pending drafts.',
+      object({ name: { type: 'string', minLength: 1, maxLength: 1024 } }),
+      ({ name }, _, { actor }) => {
+        if (actor === 'agent' && isAgentRestrictedFile(name))
+          throw new Error('Agent access to model contents and logs is unavailable.');
+        ports().sourceFile!.select(name);
+        return { name };
+      },
+      false,
+      false,
+      () => ports().sourceFile!.available(),
+    );
+  }
   command(
     'workbench.selection',
     'Select visible schematic objects by stable IDs.',
@@ -205,8 +240,8 @@ export function registerWorkbenchCapabilities(
     'project.save',
     'Validate and save this project through its native file grant or Save dialog.',
     object({ saveAs: { type: 'boolean' } }, []),
-    async ({ saveAs = false }, signal) => {
-      const status = await ports().save(saveAs, signal);
+    async ({ saveAs = false }, signal, { actor }) => {
+      const status = await ports().save(saveAs, actor, signal);
       if (status instanceof Error) throw status;
       signal.throwIfAborted();
       return { status };
@@ -283,8 +318,10 @@ export function registerWorkbenchCapabilities(
         },
         ['id'],
       ),
-      async ({ id, file }, signal) => {
-        await ports().historyRestore!(id, signal, file);
+      async ({ id, file }, signal, { actor }) => {
+        if (actor === 'agent' && file && isAgentRestrictedFile(file))
+          throw new Error('Agent access to model contents and logs is unavailable.');
+        await ports().historyRestore!(id, signal, file, actor);
         signal.throwIfAborted();
         return { id, revision: ports().revision() };
       },

@@ -45,7 +45,6 @@
     "thermal:check-emc-flyback": "node --import tsx scripts/check-emc-flyback-thermal.ts",
     "thermal:check-emc-flyback-ui": "node scripts/check-emc-flyback-thermal-ui.mjs",
     "cad:check-model": "node --import tsx scripts/check-model-cad.ts",
-    "agent:check-cursor": "electron scripts/check-cursor-agent.cjs",
     "solvers:build-macos": "node scripts/build-macos-solvers.mjs",
     "solvers:build-linux": "node scripts/build-linux-solvers.mjs",
     "solvers:publish": "node scripts/publish-solver-releases.mjs"

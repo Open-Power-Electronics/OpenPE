@@ -79,7 +79,7 @@ test('native cancellation revokes a pending question without affecting another r
   bridge.close();
 });
 
-test('completed work shares the Agent header and elapsed time without an arrow or tool total', () => {
+test('completed work shares the Agent header with a disclosure chevron and elapsed time', () => {
   const html = renderToStaticMarkup(
     createElement(AgentProcess, {
       running: false,
@@ -91,10 +91,11 @@ test('completed work shares the Agent header and elapsed time without an arrow o
   );
   assert.match(html, /aria-label="Work details"/);
   assert.match(html, /<summary[^>]+class="message-author"/);
+  assert.match(html, /<svg\b[^>]*\bagent-process-chevron\b/);
   assert.match(html, /Codex/);
   assert.match(html, /aria-label="Elapsed time">1m 9s/);
   assert.doesNotMatch(html, /tool calls/);
-  assert.doesNotMatch(html, /<svg|open=""|>Work details</);
+  assert.doesNotMatch(html, /open=""|>Work details</);
   const plain = renderToStaticMarkup(
     createElement(AgentTurn, {
       text: 'A plain reply.',
@@ -106,15 +107,14 @@ test('completed work shares the Agent header and elapsed time without an arrow o
       timings: { clientTotalMs: 13_000 },
       renderText: (text) => text,
       renderTool: () => null,
-      onNavigateHeading: () => {},
     }),
   );
   assert.match(plain, /aria-label="Elapsed time">13s/);
-  assert.doesNotMatch(plain, /<details|Work details/);
+  assert.doesNotMatch(plain, /<details|Work details|agent-process-chevron/);
   assert.ok(plain.indexOf('13s') < plain.indexOf('A plain reply.'));
 });
 
-test('live work displays directly and completed work stays collapsed without an attention label', () => {
+test('live work starts expanded and completed work stays collapsed without an attention label', () => {
   const render = (running: boolean) =>
     renderToStaticMarkup(
       createElement(AgentProcess, {
@@ -126,7 +126,11 @@ test('live work displays directly and completed work stays collapsed without an 
     );
   assert.doesNotMatch(render(true), /open=""/);
   assert.doesNotMatch(render(true), /<summary|Working|tool calls/);
+  assert.match(render(true), /aria-label="Thinking process"/);
+  assert.match(render(true), /aria-expanded="true"/);
+  assert.match(render(true), /<svg\b[^>]*\bagent-process-chevron\b/);
   assert.match(render(true), /Progress/);
+  assert.doesNotMatch(render(false), /aria-label="Thinking process"/);
   assert.doesNotMatch(render(false), /tool calls/);
   assert.doesNotMatch(render(false), /open=""|Needs attention/);
   const html = renderToStaticMarkup(

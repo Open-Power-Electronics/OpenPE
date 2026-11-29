@@ -40,8 +40,19 @@ const catalogs = {
   deepseek: {
     defaultModel: '["deepseek-official","deepseek-v4-flash"]',
     models: [
-      { id: '["deepseek-official","deepseek-v4-flash"]', label: 'DeepSeek Flash' },
+      {
+        id: '["deepseek-official","deepseek-v4-flash"]',
+        label: 'DeepSeek Flash',
+        deepseekReasoning: {
+          currentValue: 'high',
+          options: [
+            { value: '', label: 'Provider default', description: 'Use the native default.' },
+            { value: 'high', label: 'High', description: 'Use more reasoning.' },
+          ],
+        },
+      },
       { id: '["configured-provider","vendor/model:v2"]', label: 'Configured model' },
+      { id: '["configured-provider","vendor/plain"]', label: 'Plain DeepSeek model' },
     ],
   },
   pi: {
@@ -50,71 +61,7 @@ const catalogs = {
       {
         id: 'fixture/pi',
         label: 'Pi reasoning',
-        efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-      },
-    ],
-  },
-  cursor: {
-    defaultModel: 'grok-4.7',
-    models: [
-      {
-        id: 'grok-4.7',
-        label: 'Grok 4.7',
-        efforts: ['low', 'medium', 'high', 'xhigh'],
-        effortParameter: 'reasoning_effort',
-        parameters: [
-          {
-            id: 'context',
-            label: 'Context',
-            values: [
-              { value: '256k', label: '256K' },
-              { value: '500k', label: '500K' },
-            ],
-            default: '500k',
-          },
-          {
-            id: 'reasoning_effort',
-            label: 'Effort',
-            values: [
-              { value: 'low', label: 'Low' },
-              { value: 'medium', label: 'Medium' },
-              { value: 'high', label: 'High' },
-              { value: 'xhigh', label: 'Extra High' },
-            ],
-            default: 'high',
-          },
-          {
-            id: 'fast',
-            label: 'Fast',
-            values: [
-              { value: 'false', label: 'false' },
-              { value: 'true', label: 'Fast' },
-            ],
-            default: 'true',
-          },
-        ],
-      },
-      {
-        id: 'plain-cursor',
-        label: 'Plain',
-        efforts: [],
-        parameters: [
-          {
-            id: 'fast',
-            label: 'Fast',
-            values: [
-              { value: 'false', label: 'false' },
-              { value: 'true', label: 'Fast' },
-            ],
-            default: 'false',
-          },
-        ],
-      },
-    ],
-    unavailable: [
-      {
-        id: 'claude-opus-5-5',
-        reason: 'Cursor model claude-opus-5-5 variant uses unknown parameter cyber.',
+        efforts: ['off', 'high', 'max'],
       },
     ],
   },
@@ -125,19 +72,22 @@ const bundle = await build({
       import {createRoot} from 'react-dom/client';
       import AgentComposer from './components/AgentComposer';
       import {resetAgentModelCatalogs} from './components/ModelSelect';
-      import {defaultAgentPreferences} from './lib/workspace-state';
+      import {defaultAgentPreferences,selectAgentProvider} from './lib/workspace-state';
       const submissions = [], settingsOpens = [];
       function Fixture() {
         const [state,setState] = useState({
-          provider:'codex', available:true, agentSupportsEffort:true,
-          effort:defaultAgentPreferences.effort, model:'', input:'', busy:false,
+          ...defaultAgentPreferences,
+          available:true, model:'', input:'', busy:false,
         });
-        const patch = next => setState(previous=>({...previous,...next}));
+        const patch = next => setState(previous=>({
+          ...(next.provider ? selectAgentProvider(previous,next.provider) : previous),...next,
+        }));
         window.effortFixture = {state,submissions,settingsOpens,patch,resetAgentModelCatalogs};
         return <main className="chat-panel"><AgentComposer key={state.composerKey} {...state}
           setEffort={effort=>patch({effort})} setModel={model=>patch({model})}
+          setDeepSeekReasoning={deepseekReasoning=>patch({deepseekReasoning})}
           setInput={input=>patch({input})} approvalMode="review" setApprovalMode={()=>{}}
-          onSubmit={(effort, parameters, model) => submissions.push({ model: model ?? '', effort: effort ?? null, parameters: parameters ?? null })} onStop={()=>{}}
+          onSubmit={(effort, model, deepseekReasoningEffort) => submissions.push({ model: model ?? '', effort: effort ?? null, deepseekReasoningEffort })} onStop={()=>{}}
           onAgentSettings={()=>settingsOpens.push(state.provider)}/>
         </main>;
       }
@@ -163,6 +113,9 @@ try {
   let releaseCodex;
   let initialCodex = true;
   let releasePi;
+  let releaseDeepSeekReasoning;
+  let deepseekReasoningRequests = 0;
+  let failDeepSeekReasoning = true;
   let failCodex = false;
   let updatedCodex = false;
   let holdCodexList = false;
@@ -175,6 +128,41 @@ try {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/models') {
       const provider = url.searchParams.get('provider');
+      const selectedModel = url.searchParams.get('model');
+      if (provider === 'deepseek' && selectedModel !== null) {
+        deepseekReasoningRequests++;
+        const [, configured, plain] = catalogs.deepseek.models;
+        assert.ok([configured.id, plain.id].includes(selectedModel));
+        if (selectedModel === configured.id) {
+          if (failDeepSeekReasoning) {
+            failDeepSeekReasoning = false;
+            return route.fulfill({
+              status: 502,
+              json: { error: 'Fixture reasoning unavailable.' },
+            });
+          }
+          await new Promise((resolve) => (releaseDeepSeekReasoning = resolve));
+        }
+        return route.fulfill({
+          json: {
+            ...catalogs.deepseek,
+            models: catalogs.deepseek.models.map((model) =>
+              model.id === selectedModel
+                ? {
+                    ...model,
+                    deepseekReasoning:
+                      model.id === plain.id
+                        ? null
+                        : {
+                            currentValue: 'native:maximum',
+                            options: [{ value: 'native:maximum', label: 'Maximum native' }],
+                          },
+                  }
+                : model,
+            ),
+          },
+        });
+      }
       if (provider === 'codex') codexRequests++;
       if (provider === 'codex' && initialCodex) {
         initialCodex = false;
@@ -209,8 +197,11 @@ try {
   await page.addStyleTag({ content: 'main{width:750px;margin:180px auto}' });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
 
-  const effort = page.getByRole('combobox', { name: 'Reasoning effort', exact: true });
-  const model = page.getByRole('combobox', { name: 'Choose model', exact: true });
+  const settings = page
+    .locator('.agent-settings-trigger')
+    .and(page.getByLabel('Model and reasoning effort', { exact: true }));
+  const modelLabel = settings.locator('.agent-settings-model');
+  const effortLabel = settings.locator('.agent-settings-effort');
   const input = page.getByRole('textbox', { name: 'Message your agent', exact: true });
   const send = page.getByRole('button', { name: 'Send message', exact: true });
   const main = page.locator('main');
@@ -218,7 +209,19 @@ try {
   const composerHeight = () =>
     composer.evaluate((element) => element.getBoundingClientRect().height);
   const availability = page.locator('.composer-availability');
-  const modelList = page.getByRole('listbox', { name: 'Choose model', exact: true });
+  const settingsList = page.getByRole('listbox', {
+    name: 'Model and reasoning effort',
+    exact: true,
+  });
+  const settingsPanel = page.getByRole('dialog', {
+    name: 'Model and reasoning effort',
+    exact: true,
+  });
+  const modelBranch = settingsPanel.getByRole('combobox', { name: 'Choose model', exact: true });
+  const modelSubmenu = page.getByRole('listbox', { name: 'Choose model', exact: true });
+  const modelList = modelSubmenu.or(settingsList);
+  const effortSlider = settingsPanel.getByRole('slider', { name: 'Reasoning effort', exact: true });
+  const effortTicks = settingsPanel.locator('.agent-effort-tick');
   const loadingOption = modelList.getByRole('option', { name: 'Loading models…', exact: true });
   const releaseModelList = async () => {
     const deadline = Date.now() + 10000;
@@ -245,35 +248,68 @@ try {
   const waitEffort = (label) =>
     waitForAsync(
       page,
-      (label) =>
-        document.querySelector('[aria-label="Reasoning effort"]')?.textContent.trim() === label,
+      (label) => document.querySelector('.agent-settings-effort')?.textContent.trim() === label,
       label,
     );
-  const choose = async (picker, label) => {
-    await picker.click();
-    await page.getByRole('option', { name: label, exact: true }).click();
+  const openModelList = async () => {
+    await settings.click();
+    if (await modelBranch.count()) await modelBranch.click();
+    await modelList.waitFor();
+  };
+  const chooseModel = async (label) => {
+    await openModelList();
+    await modelList.getByRole('option', { name: label, exact: true }).click();
+    if (await settingsPanel.count()) await closeSettings();
+  };
+  const closeSettings = async () => {
+    if (await modelSubmenu.count()) {
+      await modelBranch.press('Escape');
+      assert.equal(await modelSubmenu.count(), 0);
+      assert.equal(await settingsPanel.count(), 1);
+    }
+    if (await settingsPanel.count()) {
+      const control = (await effortSlider.isEnabled()) ? effortSlider : modelBranch;
+      await control.press('Escape');
+    } else await settings.press('Escape');
+    assert.equal(await settingsList.count(), 0);
+    assert.equal(await settingsPanel.count(), 0);
+  };
+  const chooseEffort = async (label) => {
+    await settings.click();
+    const tick = effortTicks.and(page.locator(`[title=${JSON.stringify(label)}]`));
+    const mark = await tick.boundingBox();
+    const slider = await effortSlider.boundingBox();
+    assert.ok(mark && slider, `The ${label} scale mark and slider are visible.`);
+    await page.mouse.click(mark.x + mark.width / 2, slider.y + slider.height / 2);
+    await waitEffort(label);
+    assert.equal(await effortSlider.getAttribute('aria-valuetext'), label);
+    await closeSettings();
+  };
+  const assertEffortChoices = async (labels, selectedModel, selectedEffort) => {
+    assert.equal((await modelBranch.textContent()).trim(), selectedModel);
+    assert.deepEqual(
+      await effortTicks.evaluateAll((ticks) => ticks.map((tick) => tick.title)),
+      labels,
+    );
+    assert.equal(await effortSlider.getAttribute('min'), '0');
+    assert.equal(await effortSlider.getAttribute('max'), String(labels.length - 1));
+    assert.equal(await effortSlider.getAttribute('step'), '1');
+    assert.equal(await effortSlider.inputValue(), String(labels.indexOf(selectedEffort)));
+    assert.equal(await effortSlider.getAttribute('aria-valuetext'), selectedEffort);
   };
   const checkCompactModelTrigger = async () => {
-    const size = await model.evaluate((field) => {
-      const label = field.querySelector('.select-value');
-      const text = document.createRange();
-      text.selectNodeContents(label);
+    const size = await settings.evaluate((field) => {
+      const model = field.querySelector('.agent-settings-model');
+      const effort = field.querySelector('.agent-settings-effort');
       return {
         field: field.getBoundingClientRect().width,
-        text: text.getBoundingClientRect().width,
-        wrapper: field.closest('.composer-model-picker').getBoundingClientRect().width,
-        clipped: label.scrollWidth > label.clientWidth + 1,
+        clipped: model.scrollWidth > model.clientWidth + 1,
+        order:
+          !effort || model.getBoundingClientRect().right <= effort.getBoundingClientRect().left,
       };
     });
     assert.equal(size.clipped, false, 'The selected model label fits its compact trigger.');
-    assert.ok(
-      size.field >= size.text && size.field - size.text <= 20,
-      'The model trigger reserves only its selected text and control padding.',
-    );
-    assert.ok(
-      size.wrapper - size.field <= 2,
-      'The model picker does not reserve unused width beside its trigger.',
-    );
+    assert.equal(size.order, true, 'Model and effort appear in order inside the same trigger.');
     return size.field;
   };
   const checkModelPopup = async () => {
@@ -296,10 +332,6 @@ try {
           .map((label) => label.textContent),
       };
     });
-    assert.ok(
-      geometry.width > (await model.boundingBox()).width,
-      'The model popup sizes to its options independently of the compact trigger.',
-    );
     assert.equal(geometry.bounded, true, 'The model popup stays inside the viewport margins.');
     assert.equal(geometry.horizontalOverflow, false, 'The model popup has no horizontal overflow.');
     assert.deepEqual(
@@ -313,19 +345,19 @@ try {
     await waitForAsync(
       page,
       (allowDisabled) => {
-        const picker = document.querySelector('[aria-label="Reasoning effort"][role="combobox"]');
-        return !picker || (allowDisabled && picker.disabled);
+        const picker = document.querySelector('.agent-settings-trigger');
+        return (
+          !picker?.querySelector('.agent-settings-effort') || (allowDisabled && picker.disabled)
+        );
       },
       allowDisabled,
     );
-    if (allowDisabled && (await effort.count())) assert.equal(await effort.isDisabled(), true);
-    else assert.equal(await effort.count(), 0);
+    if (allowDisabled && (await effortLabel.count()))
+      assert.equal(await settings.isDisabled(), true);
+    else assert.equal(await effortLabel.count(), 0);
     assert.equal(await page.getByText('Default effort', { exact: true }).count(), 0);
     assert.equal(await page.getByText('No reasoning effort', { exact: true }).count(), 0);
-    assert.equal(
-      await page.getByRole('listbox', { name: 'Reasoning effort', exact: true }).count(),
-      0,
-    );
+    assert.equal(await effortSlider.count(), 0);
   };
   const submitEffort = async (expected) => {
     const count = (await submissions()).length;
@@ -354,7 +386,7 @@ try {
     await composer.getByRole('status').getAttribute('id'),
   );
   await input.fill('Explain ripple');
-  assert.equal((await model.textContent()).trim(), 'Loading model…');
+  assert.equal((await modelLabel.textContent()).trim(), 'Loading model…');
   assert.equal(await composerHeight(), loadingHeight);
   assert.equal((await snapshot()).effort, 'medium', 'New preferences default to medium.');
   await assertNoEffortChoices();
@@ -367,59 +399,56 @@ try {
   releaseCodex();
   await page.getByPlaceholder('Work with Codex', { exact: true }).waitFor();
   assert.equal(await composerHeight(), loadingHeight, 'Model loading preserves composer height.');
-  assert.equal(await effort.locator('svg').count(), 0, 'The inline effort field is text-only.');
-  const checkEffortLabelGap = async () => {
-    const textRight = await effort.locator('.select-value').evaluate((label) => {
-      const text = document.createRange();
-      text.selectNodeContents(label);
-      return text.getBoundingClientRect().right;
-    });
-    const gap = (await send.boundingBox()).x - textRight;
-    assert.ok(gap >= 0 && gap <= 12, 'The visible effort label sits near the Send button.');
-  };
-  await checkEffortLabelGap();
-  await effort.click();
-  const effortMenu = page.getByRole('listbox', { name: 'Reasoning effort', exact: true });
-  assert.deepEqual(await effortMenu.getByRole('option').allTextContents(), [
-    'None',
-    'Minimal',
-    'Low',
+  assert.equal(await settings.count(), 1);
+  assert.equal(await page.getByRole('combobox', { name: 'Choose model', exact: true }).count(), 0);
+  assert.equal(
+    await page.getByRole('combobox', { name: 'Reasoning effort', exact: true }).count(),
+    0,
+  );
+  await checkCompactModelTrigger();
+  await settings.click();
+  await assertEffortChoices(
+    ['None', 'Minimal', 'Low', 'Medium', 'High', 'Extra high', 'Max', 'Ultra'],
+    'Full reasoning',
     'Medium',
-    'High',
-    'Extra high',
-    'Max',
-    'Ultra',
-  ]);
-  const checkEffortPlacement = async ({ clamped = false } = {}) => {
-    const menuBox = await effortMenu.boundingBox();
-    const fieldBox = await effort.boundingBox();
+  );
+  const checkEffortPlacement = async () => {
+    const menuBox = await settingsPanel.boundingBox();
+    const sliderBox = await effortSlider.boundingBox();
+    const fieldBox = await settings.boundingBox();
     const viewport = page.viewportSize();
-    assert.ok(menuBox.width > fieldBox.width, 'The menu can grow beyond the compact field.');
-    const expectedLeft = clamped
-      ? Math.max(8, Math.min(fieldBox.x, viewport.width - menuBox.width - 8))
-      : fieldBox.x;
+    const expectedLeft = Math.max(
+      8,
+      Math.min(fieldBox.x + fieldBox.width - menuBox.width, viewport.width - menuBox.width - 8),
+    );
     assert.ok(
       Math.abs(menuBox.x - expectedLeft) < 1,
-      'The effort popup aligns its left edge to the trigger within viewport bounds.',
+      'The settings popup aligns its right edge to the trigger within viewport bounds.',
     );
     assert.ok(Math.abs(fieldBox.y - menuBox.y - menuBox.height - 8) < 1);
     assert.ok(menuBox.x >= 7 && menuBox.x + menuBox.width <= viewport.width - 7);
     assert.ok(menuBox.y >= 7 && menuBox.y + menuBox.height <= viewport.height - 7);
-    const truncated = await effortMenu
-      .locator('strong')
-      .evaluateAll((labels) =>
-        labels
-          .filter((label) => label.scrollWidth > label.clientWidth)
-          .map((label) => label.textContent),
-      );
-    assert.deepEqual(truncated, [], 'All effort options show their full labels.');
+    assert.ok(
+      sliderBox.x >= menuBox.x && sliderBox.x + sliderBox.width <= menuBox.x + menuBox.width,
+    );
   };
   await checkEffortPlacement();
+  const strengthLabel = await settingsPanel.locator('.agent-effort-label').boundingBox();
+  const modelRow = await modelBranch.boundingBox();
+  const scaleTrack = await effortSlider.boundingBox();
+  assert.ok(strengthLabel.y + strengthLabel.height <= modelRow.y);
+  assert.ok(modelRow.y + modelRow.height <= scaleTrack.y);
+  assert.ok(
+    Math.abs(modelRow.x + modelRow.width / 2 - scaleTrack.x - scaleTrack.width / 2) < 1,
+    'The model and scale share the same center line.',
+  );
   await mkdir('test-results/agent-effort', { recursive: true });
   const effortScreenshot = await page.evaluate(() => {
     const boxes = [
       document.querySelector('.composer').getBoundingClientRect(),
-      document.querySelector('.composer-effort-menu').getBoundingClientRect(),
+      document
+        .querySelector('dialog[aria-label="Model and reasoning effort"]')
+        .getBoundingClientRect(),
     ];
     const x = Math.max(0, Math.floor(Math.min(...boxes.map((box) => box.left)) - 8));
     const y = Math.max(0, Math.floor(Math.min(...boxes.map((box) => box.top)) - 8));
@@ -431,52 +460,78 @@ try {
     };
   });
   await page.screenshot({
-    path: 'test-results/agent-effort/effort-left-aligned.png',
+    path: 'test-results/agent-effort/model-and-effort.png',
     clip: effortScreenshot,
   });
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+  await settingsPanel.screenshot({
+    path: 'test-results/agent-effort/model-and-effort-dark.png',
+    animations: 'disabled',
+  });
+  await page.evaluate(() => delete document.documentElement.dataset.theme);
   await page.keyboard.press('Escape');
   await page.evaluate(() => document.documentElement.style.setProperty('--font-step', '4px'));
-  await checkEffortLabelGap();
-  await effort.click();
+  await settings.click();
   await checkEffortPlacement();
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 360, height: 740 });
-  await effort.click();
-  await checkEffortPlacement({ clamped: true });
+  await settings.click();
+  await checkEffortPlacement();
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.evaluate(() => document.documentElement.style.removeProperty('--font-step'));
   await main.evaluate((element) => (element.style.width = ''));
   await submitEffort('medium');
   assert.equal((await submissions()).at(-1).model, 'fixture/full');
+  await chooseEffort('High');
   for (const [label, value] of [
     ['Max', 'max'],
     ['Ultra', 'ultra'],
   ]) {
-    await choose(effort, label);
-    await checkEffortLabelGap();
+    await chooseEffort(label);
     await submitEffort(value);
   }
 
-  // Navigation is a preview; composing Enter/Escape, including keyCode 229,
-  // cannot select or dismiss the menu or submit the composer.
-  await effort.focus();
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Home');
-  assert.equal((await snapshot()).effort, 'ultra');
-  for (const key of ['Enter', 'Escape']) {
-    await effort.dispatchEvent('keydown', { key, code: key, keyCode: 229 });
-    await effort.dispatchEvent('keydown', { key, code: key, isComposing: true });
-    assert.equal(await effort.getAttribute('aria-expanded'), 'true');
+  await settings.press('Enter');
+  await effortSlider.focus();
+  for (const key of ['Home', 'ArrowLeft', 'Escape']) {
+    await effortSlider.dispatchEvent('keydown', { key, code: key, keyCode: 229 });
+    await effortSlider.dispatchEvent('keydown', { key, code: key, isComposing: true });
+    assert.equal(await settings.getAttribute('aria-expanded'), 'true');
+    assert.equal(await modelSubmenu.count(), 0);
     assert.equal((await snapshot()).effort, 'ultra');
   }
-  await page.keyboard.press('Escape');
-  assert.equal((await snapshot()).effort, 'ultra');
-  await effort.press('ArrowDown');
-  await effort.press('Home');
-  await effort.press('Enter');
-  assert.equal((await snapshot()).effort, 'none');
-  await choose(effort, 'Medium');
+  await effortSlider.press('Home');
+  await waitEffort('None');
+  await effortSlider.press('ArrowRight');
+  await waitEffort('Minimal');
+  await effortSlider.press('End');
+  await waitEffort('Ultra');
+  await effortSlider.press('ArrowLeft');
+  await waitEffort('Max');
+
+  const track = await effortSlider.boundingBox();
+  const maxTick = await effortTicks.and(page.locator('[title="Max"]')).boundingBox();
+  const lowTick = await effortTicks.and(page.locator('[title="Low"]')).boundingBox();
+  const trackY = track.y + track.height / 2;
+  await page.mouse.move(maxTick.x + maxTick.width / 2, trackY);
+  await page.mouse.down();
+  await page.mouse.move(lowTick.x + lowTick.width / 2, trackY, { steps: 12 });
+  await page.mouse.up();
+  await waitEffort('Low');
+  assert.equal((await snapshot()).effort, 'low');
+  assert.equal(await effortSlider.getAttribute('aria-valuetext'), 'Low');
+  assert.equal(await settings.getAttribute('aria-expanded'), 'true');
+  await closeSettings();
+  assert.ok(await settings.evaluate((field) => document.activeElement === field));
+  await chooseEffort('Medium');
+  await settings.press('Enter');
+  await effortSlider.press('Tab');
+  assert.equal(await settingsPanel.count(), 0);
+  await openModelList();
+  await input.click();
+  assert.equal(await settingsPanel.count(), 0);
+  assert.equal(await modelSubmenu.count(), 0);
   await input.focus();
   const beforeIme = (await submissions()).length;
   await input.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 229 });
@@ -487,8 +542,14 @@ try {
   assert.equal((await submissions()).length, beforeIme + 1);
   assert.equal((await submissions()).at(-1).effort, 'medium');
 
-  await choose(effort, 'Ultra');
-  await choose(model, 'Three levels');
+  await chooseEffort('Ultra');
+  await openModelList();
+  const currentModel = modelSubmenu.getByRole('option', { name: 'Full reasoning', exact: true });
+  assert.equal(await currentModel.getAttribute('aria-selected'), 'true');
+  await modelBranch.press('Home');
+  await modelBranch.press('ArrowDown');
+  await modelBranch.press('Enter');
+  assert.equal((await snapshot()).model, 'fixture/three');
   await waitEffort('Medium');
   assert.equal(
     (await snapshot()).effort,
@@ -496,13 +557,22 @@ try {
     'An incompatible model does not overwrite the saved choice.',
   );
   await submitEffort('medium');
-  await choose(model, 'Full reasoning');
+  await chooseModel('Full reasoning');
   await waitEffort('Ultra');
-  await choose(model, 'No effort');
+  await chooseModel('No effort');
   await assertNoEffortChoices();
+  await openModelList();
+  assert.equal(await modelSubmenu.count(), 0);
+  assert.equal(
+    await settingsList
+      .getByRole('option', { name: 'No effort', exact: true })
+      .getAttribute('aria-selected'),
+    'true',
+  );
+  await closeSettings();
   await submitEffort(null);
 
-  await choose(model, 'Full reasoning');
+  await chooseModel('Full reasoning');
   await waitEffort('Ultra');
   await patch({ available: false, agentAvailabilityKnown: false });
   assert.equal(await availability.count(), 0);
@@ -514,7 +584,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.effortFixture.settingsOpens), ['codex']);
   assert.ok(await input.evaluate((field) => document.activeElement === field));
   await assertNoEffortChoices({ allowDisabled: true });
-  assert.equal(await model.isDisabled(), true);
+  assert.equal(await settings.isDisabled(), true);
   assert.equal(await send.isDisabled(), true);
   const beforeUnavailable = (await submissions()).length;
   await input.press('Enter');
@@ -528,14 +598,14 @@ try {
   await assertSendBlocked();
   await patch({ available: true, busy: true });
   await assertNoEffortChoices({ allowDisabled: true });
-  assert.equal(await model.isDisabled(), true);
+  assert.equal(await settings.isDisabled(), true);
   await input.press('Enter');
   assert.equal((await submissions()).length, beforeUnavailable + 1);
   await patch({ busy: false });
   await waitEffort('Ultra');
 
   // A delayed new-provider catalog must not expose the old provider's efforts.
-  await patch({ provider: 'pi', model: '', agentSupportsEffort: false });
+  await patch({ provider: 'pi', model: '' });
   await assertNoEffortChoices();
   await assertSendBlocked();
   const deadline = Date.now() + 10000;
@@ -544,25 +614,22 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   releasePi();
-  await waitEffort('Medium');
-  assert.equal((await snapshot()).agentSupportsEffort, false);
-  await effort.click();
-  assert.deepEqual(await page.getByRole('option').allTextContents(), [
-    'Off',
-    'Minimal',
-    'Low',
-    'Medium',
-    'High',
-    'Extra high',
-    'Max',
-  ]);
+  await waitEffort('High');
+  assert.equal((await snapshot()).effort, 'high');
+  await patch({ effort: 'medium' });
+  await waitEffort('High');
+  await submitEffort('high');
+  assert.equal((await snapshot()).effort, 'medium');
+  await settings.click();
+  await assertEffortChoices(['Off', 'High', 'Max'], 'Pi reasoning', 'High');
   await page.keyboard.press('Escape');
-  await choose(effort, 'Off');
+  await chooseModel('Pi reasoning');
+  await chooseEffort('Off');
   await submitEffort('off');
   assert.equal((await submissions()).at(-1).model, 'fixture/pi');
-  await patch({ provider: 'claude', model: '', agentSupportsEffort: true });
+  await patch({ provider: 'claude', model: '' });
   await assertSendBlocked();
-  await model.click();
+  await openModelList();
   const claudeSonnet = modelList.getByRole('option', { name: 'claude-sonnet-4-6', exact: true });
   await claudeSonnet.waitFor();
   assert.equal(await modelList.getByRole('option', { name: 'Default', exact: true }).count(), 0);
@@ -570,30 +637,80 @@ try {
     'claude-sonnet-4-6',
     'claude-haiku-4-5-20251001',
   ]);
-  const claudePopupWidth = await checkModelPopup();
+  await checkModelPopup();
   await claudeSonnet.click();
-  const sonnetTriggerWidth = await checkCompactModelTrigger();
-  await model.click();
-  assert.ok(Math.abs((await checkModelPopup()) - claudePopupWidth) <= 1);
-  await model.press('Escape');
+  await checkCompactModelTrigger();
+  await settings.click();
+  await assertEffortChoices(['Low', 'Medium', 'High'], 'claude-sonnet-4-6', 'Medium');
+  await closeSettings();
   await waitEffort('Medium');
   await submitEffort('medium');
   assert.equal((await submissions()).at(-1).model, 'claude-sonnet-4-6');
-  await choose(model, 'claude-haiku-4-5-20251001');
-  assert.ok(
-    (await checkCompactModelTrigger()) > sonnetTriggerWidth,
-    'The trigger grows with the selected concrete model name.',
-  );
+  await chooseEffort('Low');
+  await chooseModel('claude-haiku-4-5-20251001');
+  assert.equal((await modelLabel.textContent()).trim(), 'claude-haiku-4-5-20251001');
   await assertNoEffortChoices();
   await submitEffort(null);
   assert.equal((await submissions()).at(-1).model, 'claude-haiku-4-5-20251001');
-  await patch({ provider: 'deepseek', model: '', agentSupportsEffort: false });
-  await model.getByText('DeepSeek Flash', { exact: true }).waitFor();
+  await patch({ provider: 'pi', model: '' });
+  await waitEffort('Off');
+  await submitEffort('off');
+  await patch({ provider: 'claude', model: 'claude-sonnet-4-6' });
+  await waitEffort('Low');
+  await submitEffort('low');
+  await patch({ provider: 'deepseek', model: '' });
+  await waitForAsync(
+    page,
+    () => document.querySelector('.agent-settings-model')?.textContent === 'DeepSeek Flash',
+  );
+  await waitEffort('High');
+  await settings.click();
+  await assertEffortChoices(['Provider default', 'High'], 'DeepSeek Flash', 'High');
+  await checkEffortPlacement();
+  await closeSettings();
   await submitEffort(null);
   assert.equal((await submissions()).at(-1).model, catalogs.deepseek.defaultModel);
-  await choose(model, 'Configured model');
+  assert.equal((await submissions()).at(-1).deepseekReasoningEffort, undefined);
+  await chooseEffort('Provider default');
+  await waitEffort('Provider default');
+  await submitEffort(null);
+  assert.equal((await submissions()).at(-1).deepseekReasoningEffort, '');
+  assert.equal((await snapshot()).agentEfforts.pi, 'off');
+  await chooseModel('Configured model');
+  const retryReasoning = page.getByRole('button', { name: 'Retry reasoning options', exact: true });
+  await retryReasoning.waitFor();
+  await assertNoEffortChoices();
+  await assertSendBlocked();
+  await input.dispatchEvent('compositionstart');
+  await retryReasoning.dispatchEvent('click');
+  assert.equal(deepseekReasoningRequests, 1);
+  await input.dispatchEvent('compositionend');
+  await retryReasoning.click();
+  assert.equal(await input.evaluate((field) => document.activeElement === field), true);
+  await page.getByPlaceholder('Loading reasoning options…', { exact: true }).waitFor();
+  await assertSendBlocked();
+  const reasoningDeadline = Date.now() + 10000;
+  while (!releaseDeepSeekReasoning) {
+    assert.ok(Date.now() < reasoningDeadline, 'DeepSeek reasoning retry did not start.');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(deepseekReasoningRequests, 2);
+  releaseDeepSeekReasoning();
+  await waitEffort('Maximum native');
+  await settings.click();
+  await assertEffortChoices(['Maximum native'], 'Configured model', 'Maximum native');
+  await closeSettings();
   await submitEffort(null);
   assert.equal((await submissions()).at(-1).model, catalogs.deepseek.models[1].id);
+  assert.equal((await submissions()).at(-1).deepseekReasoningEffort, undefined);
+  await chooseModel('DeepSeek Flash');
+  await waitEffort('Provider default');
+  assert.equal(deepseekReasoningRequests, 2);
+  await chooseModel('Plain DeepSeek model');
+  await waitForAsync(page, () => !document.querySelector('[aria-label="Send message"]').disabled);
+  await assertNoEffortChoices();
+  await submitEffort(null);
+  assert.equal((await submissions()).at(-1).deepseekReasoningEffort, undefined);
   failCodex = true;
   await patch({ provider: 'codex', model: '' });
   await page.getByPlaceholder('Work with Codex', { exact: true }).waitFor();
@@ -615,7 +732,7 @@ try {
   });
   assert.equal(
     (await snapshot()).effort,
-    'off',
+    'ultra',
     'Discovery failure preserves the saved preference.',
   );
   await input.focus();
@@ -623,26 +740,27 @@ try {
   const beforeDraft = await input.inputValue();
   await input.evaluate((field) => field.setSelectionRange(2, 8, 'backward'));
   await input.dispatchEvent('compositionstart');
-  await model.click();
+  await settings.click();
   assert.equal(codexRequests, beforeRetry);
-  assert.equal(await modelList.count(), 0);
+  assert.equal(await settingsList.count(), 0);
+  assert.equal(await settingsPanel.count(), 0);
   assert.ok(await input.evaluate((field) => document.activeElement === field));
   await input.dispatchEvent('compositionend');
-  await model.dispatchEvent('keydown', { key: 'ArrowDown', keyCode: 229 });
+  await settings.dispatchEvent('keydown', { key: 'ArrowDown', keyCode: 229 });
   assert.equal(codexRequests, beforeRetry);
-  await model.press('ArrowDown');
+  await settings.press('ArrowDown');
   await modelList.getByRole('option', { name: 'Could not load models.', exact: true }).waitFor();
   assert.equal(codexRequests, beforeRetry);
-  await model.press('Escape');
+  await closeSettings();
   failCodex = false;
   holdCodexList = true;
   await redetect();
-  await model.press('ArrowDown');
+  await settings.press('ArrowDown');
   await loadingOption.waitFor();
   await page.getByPlaceholder('Loading models…', { exact: true }).waitFor();
   assert.equal(await loadingOption.getAttribute('aria-disabled'), 'true');
-  assert.equal(await model.getAttribute('aria-activedescendant'), null);
-  await model.press('Enter');
+  assert.equal(await settings.getAttribute('aria-activedescendant'), null);
+  await settings.press('Enter');
   assert.ok(await modelList.isVisible());
   assert.equal((await snapshot()).model, '');
   assert.equal(await input.inputValue(), beforeDraft);
@@ -661,13 +779,14 @@ try {
   });
   await releaseModelList();
   await page.getByPlaceholder('Work with Codex', { exact: true }).waitFor();
-  await waitEffort('Medium');
+  await waitEffort('Ultra');
   assert.equal(codexRequests, beforeRetry + 1);
   assert.equal(await availability.count(), 0);
-  assert.equal(await modelList.count(), 0);
+  assert.equal(await settingsList.count(), 0);
+  assert.equal(await settingsPanel.count(), 0);
   assert.ok(await page.locator('main').evaluate((element) => document.activeElement === element));
-  await submitEffort('medium');
-  assert.equal((await snapshot()).effort, 'off');
+  await submitEffort('ultra');
+  assert.equal((await snapshot()).effort, 'ultra');
   const filledHeight = await composerHeight();
   const draftBeforeChoice = await input.inputValue();
   await patch({ model: 'fixture/retired' });
@@ -679,9 +798,9 @@ try {
   assert.equal(await input.inputValue(), draftBeforeChoice);
   await assertSendBlocked();
   assert.equal((await snapshot()).model, 'fixture/retired');
-  assert.equal((await model.textContent()).trim(), 'Choose model');
+  assert.equal((await modelLabel.textContent()).trim(), 'Choose model');
   await assertNoEffortChoices();
-  await model.click();
+  await openModelList();
   assert.equal(await modelList.getByRole('option', { name: 'fixture/retired' }).count(), 0);
   assert.equal(
     await modelList.getByRole('option', { name: /^(GPT-Reserve|Codex Auto Review)$/ }).count(),
@@ -705,26 +824,16 @@ try {
     1,
     'A narrow composer still shows the model name on one line.',
   );
-  await model.press('Escape');
+  await closeSettings();
   await input.fill('');
   const emptyHeight = await composerHeight();
   assert.equal(await input.getAttribute('placeholder'), chooseModelPrompt);
-  await model.click();
+  await openModelList();
   await astra.click();
   await page.getByPlaceholder('Work with Codex', { exact: true }).waitFor();
   assert.equal(await composerHeight(), emptyHeight);
-  assert.equal((await model.textContent()).trim(), 'GPT-6-Astra');
+  assert.equal((await modelLabel.textContent()).trim(), 'GPT-6-Astra');
   await checkCompactModelTrigger();
-  const modelLabelGap = await model.evaluate((field) => {
-    const modelLabel = document.createRange();
-    modelLabel.selectNodeContents(field.querySelector('.select-value'));
-    const effortLabel = document.createRange();
-    effortLabel.selectNodeContents(
-      document.querySelector('[aria-label="Reasoning effort"] .select-value'),
-    );
-    return effortLabel.getBoundingClientRect().left - modelLabel.getBoundingClientRect().right;
-  });
-  assert.ok(modelLabelGap >= 0 && modelLabelGap <= 10, 'Model and effort labels sit together.');
   await input.fill(draftBeforeChoice);
   await submitEffort('medium');
   assert.equal((await submissions()).at(-1).model, 'fixture/gpt-6-astra');
@@ -732,31 +841,30 @@ try {
 
   const refreshRequests = codexRequests;
   updatedCodex = true;
-  await model.click();
+  await openModelList();
   await astra.waitFor();
   assert.equal(codexRequests, refreshRequests);
   assert.equal(
     await modelList.getByRole('option', { name: 'GPT-6.2 Astra', exact: true }).count(),
     0,
   );
-  await model.press('Escape');
+  await closeSettings();
   holdCodexList = true;
   await redetect();
-  await model.click();
+  await openModelList();
   await loadingOption.waitFor();
   assert.equal(await modelList.getByRole('option').count(), 1);
   assert.equal((await snapshot()).model, 'fixture/gpt-6-astra');
   assert.equal(await input.inputValue(), draftBeforeChoice);
   assert.equal(await send.isDisabled(), true);
   await releaseModelList();
+  await waitEffort('Medium');
+  await openModelList();
   await modelList.getByRole('option', { name: 'GPT-6.2 Astra', exact: true }).waitFor();
   assert.equal(codexRequests, refreshRequests + 1);
   assert.equal(await modelList.getByRole('option', { name: /refresh|retry/i }).count(), 0);
   const savedModelOption = modelList.getByRole('option', { name: 'GPT-6-Astra', exact: true });
-  assert.equal(
-    await model.getAttribute('aria-activedescendant'),
-    await savedModelOption.getAttribute('id'),
-  );
+  assert.equal(await savedModelOption.getAttribute('aria-selected'), 'true');
   assert.equal(
     await modelList.evaluate((menu) => {
       const viewportBottom = menu.getBoundingClientRect().top + menu.clientTop + menu.clientHeight;
@@ -772,20 +880,20 @@ try {
     'The model popup opens with room for five rows and scrolls to show the rest.',
   );
   await checkModelPopup();
-  await model.press('Escape');
+  await closeSettings();
   await main.evaluate((element) => (element.style.width = '328px'));
   await page.setViewportSize({ width: 360, height: 740 });
-  await model.click();
+  await openModelList();
   await checkModelPopup();
   await page.screenshot({ path: 'test-results/agent-effort/model-content-width-360.png' });
-  await model.press('Escape');
+  await closeSettings();
   await page.setViewportSize({ width: 1100, height: 800 });
   await main.evaluate((element) => (element.style.width = ''));
-  await model.click();
+  await openModelList();
   await modelList.hover();
   await page.mouse.wheel(0, 120);
   await waitForAsync(page, () => {
-    const menu = document.querySelector('.model-menu');
+    const menu = document.querySelector('[role="listbox"][aria-label="Choose model"]');
     return menu && menu.scrollTop > 0;
   });
   assert.equal(
@@ -799,7 +907,7 @@ try {
   await assertNoEffortChoices();
   await submitEffort(null);
   assert.equal((await submissions()).at(-1).model, 'gpt-6.2-astra');
-  await choose(model, 'GPT-6.2 Sol');
+  await chooseModel('GPT-6.2 Sol');
   assert.equal(codexRequests, refreshRequests + 1);
   await submitEffort(null);
   assert.equal((await submissions()).at(-1).model, 'gpt-6.2-sol');
@@ -807,109 +915,19 @@ try {
   // Explicit redetection replaces the previous catalog, while opening never requests it.
   failCodex = true;
   await redetect();
-  await model.click();
+  await openModelList();
   await modelList.getByRole('option', { name: 'Could not load models.', exact: true }).waitFor();
   assert.equal(await modelList.getByRole('option').count(), 1);
-  await model.press('Escape');
+  await closeSettings();
   await availability.getByText('Could not load models.', { exact: true }).waitFor();
   await assertNoEffortChoices();
   await assertSendBlocked();
   await patch({ requiresAgent: false });
   await page.getByRole('status', { name: 'Model list unavailable', exact: true }).waitFor();
   await submitEffort(null);
-  await patch({
-    provider: 'cursor',
-    model: '',
-    available: true,
-    requiresAgent: true,
-    effort: 'off',
-  });
-  const contextPicker = page.getByRole('combobox', { name: 'Context', exact: true });
-  const fastSwitch = page.getByRole('switch', { name: 'Fast', exact: true });
-  await contextPicker.waitFor();
-  const unavailableModels = page.getByRole('note');
-  await unavailableModels.waitFor();
-  assert.equal(
-    await unavailableModels.textContent(),
-    'Unavailable models: claude-opus-5-5 — Cursor model claude-opus-5-5 variant uses unknown parameter cyber.',
-  );
-  await model.click();
-  const excluded = page.getByRole('option', { name: /claude-opus-5-5/ });
-  assert.equal(await excluded.getAttribute('aria-disabled'), 'true');
-  await excluded.click({ force: true });
-  assert.equal((await snapshot()).model, '');
-  await page.keyboard.press('Escape');
-  await waitEffort('Medium');
-  assert.equal(await page.getByText('No reasoning effort', { exact: true }).count(), 0);
-  assert.equal((await contextPicker.textContent())?.trim(), '500K');
-  assert.equal(await fastSwitch.getAttribute('aria-checked'), 'true');
-  await effort.click();
-  await checkEffortPlacement();
-  assert.deepEqual(await page.getByRole('option').allTextContents(), [
-    'Low',
-    'Medium',
-    'High',
-    'Extra high',
-  ]);
-  await page.keyboard.press('Escape');
-  const beforeCursor = (await submissions()).length;
-  await send.click();
-  await waitForAsync(
-    page,
-    (count) => window.effortFixture.submissions.length === count + 1,
-    beforeCursor,
-  );
-  assert.deepEqual((await submissions()).at(-1), {
-    model: 'grok-4.7',
-    effort: 'medium',
-    parameters: [
-      { id: 'context', value: '500k' },
-      { id: 'fast', value: 'true' },
-    ],
-  });
-  assert.equal((await snapshot()).effort, 'off');
-  await choose(contextPicker, '256K');
-  await fastSwitch.click();
-  assert.equal(await fastSwitch.getAttribute('aria-checked'), 'false');
-  await choose(effort, 'High');
-  await send.click();
-  await waitForAsync(
-    page,
-    (count) => window.effortFixture.submissions.length === count + 1,
-    beforeCursor + 1,
-  );
-  assert.deepEqual((await submissions()).at(-1), {
-    model: 'grok-4.7',
-    effort: 'high',
-    parameters: [
-      { id: 'context', value: '256k' },
-      { id: 'fast', value: 'false' },
-    ],
-  });
-  await choose(model, 'Plain');
-  await assertNoEffortChoices();
-  assert.equal(
-    await page.getByRole('switch', { name: 'Fast', exact: true }).getAttribute('aria-checked'),
-    'false',
-  );
-  await send.click();
-  await waitForAsync(
-    page,
-    (count) => window.effortFixture.submissions.length === count + 1,
-    beforeCursor + 2,
-  );
-  assert.deepEqual((await submissions()).at(-1), {
-    model: 'plain-cursor',
-    effort: null,
-    parameters: [{ id: 'fast', value: 'false' }],
-  });
-  await choose(model, 'Grok 4.7');
-  await waitEffort('High');
-  assert.equal(await fastSwitch.getAttribute('aria-checked'), 'false');
-  assert.equal(await page.getByText('No reasoning effort', { exact: true }).count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: startup catalog sharing, request-free model selection, compact model triggers and content-sized bounded popups, exact submitted values, explicit redetection, offline Home submission and keyboard/IME behavior.',
+    'PASS: combined model picker and discrete effort scale, independent Agent preferences, shared catalogs, DeepSeek reasoning and retry, bounded menus, exact submitted values, offline Home and keyboard/IME behavior.',
   );
 } finally {
   await browser.close();

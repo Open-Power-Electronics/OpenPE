@@ -13,7 +13,7 @@ export default function WorkspaceModeSelect({
   onChange,
 }: {
   mode: 'workbench' | 'raw-kicad';
-  composing: RefObject<boolean>;
+  composing?: RefObject<boolean>;
   disabled: boolean;
   onChange: () => void | Promise<void>;
 }) {
@@ -23,9 +23,9 @@ export default function WorkspaceModeSelect({
       value={mode}
       options={options}
       disabled={disabled}
-      onBeforeOpen={() => !composing.current}
+      onBeforeOpen={() => !composing?.current}
       onChange={(value) => {
-        if (value !== mode && !composing.current) void onChange();
+        if (value !== mode && !composing?.current) void onChange();
       }}
     />
   );

@@ -3,13 +3,11 @@ import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
+import { piIsolationFlags, piToolAllowlistFlag } from '../../server/agent-provider-runtime.mjs';
 const provider = process.argv[2];
 const raw = process.argv.includes('raw-kicad');
 if (process.argv.includes('--help')) {
-  console.log(
-    process.argv.slice(3).join(' ') +
-      ' --no-tools --no-extensions --no-skills --no-prompt-templates --no-context-files --no-mcp --no-approve --offline --no-session',
-  );
+  console.log([...process.argv.slice(3), ...piIsolationFlags, piToolAllowlistFlag].join(' '));
   process.exit(0);
 }
 const send = (event) => process.stdout.write(JSON.stringify(event) + '\n');
@@ -39,15 +37,31 @@ const input = createInterface({ input: process.stdin });
 let questionTool;
 let deepseekAsk;
 if (provider === 'pi') {
+  assert.ok(process.argv.includes('--no-tools'));
+  const allowlistFlag = process.argv.indexOf(piToolAllowlistFlag);
+  assert.ok(allowlistFlag >= 0);
+  assert.equal(process.argv[allowlistFlag + 1], 'openpe_ask_user');
   const extension = process.argv[process.argv.indexOf('--extension') + 1];
-  assert.equal(path.basename(extension), 'pi-questions.mjs');
+  assert.equal(path.basename(extension), 'pi-tools.mjs');
+  assert.equal(process.env.OPENPE_AGENT_BRIDGE_URL, undefined);
+  assert.equal(process.env.OPENPE_AGENT_BRIDGE_TOKEN, undefined);
   const { default: install } = await import(pathToFileURL(extension));
+  const hooks = new Map();
+  let activeTools;
   install({
     registerTool: (tool) => {
+      assert.equal(tool.name, 'openpe_ask_user');
       questionTool = tool;
     },
-    on: () => {},
+    on: (name, handler) => hooks.set(name, handler),
+    setActiveTools: (names) => (activeTools = names),
+    getActiveTools: () => activeTools,
+    appendEntry: (customType, data) =>
+      send({ type: 'entry_appended', entry: { type: 'custom', customType, data } }),
   });
+  hooks.get('session_start')();
+  assert.deepEqual(activeTools, ['openpe_ask_user']);
+  assert.equal(hooks.get('tool_call')({ toolName: 'openpe_query' }).block, true);
 }
 if (provider === 'deepseek') {
   const { apply } = await import(pathToFileURL(path.join(process.cwd(), 'questions.mjs')));
@@ -59,15 +73,38 @@ if (provider === 'deepseek') {
     provide: () => {},
   });
   const { apply: guard } = await import(pathToFileURL(path.join(process.cwd(), 'boundary.mjs')));
+  const projectTools = new Map();
+  let toolGuard;
   guard({
+    on(name, handler) {
+      assert.equal(name, 'agent/created');
+      handler({
+        agent: {
+          ctx: {
+            tools: {
+              restrict: (filter) => assert.deepEqual(filter, { allow: ['ask_user_question'] }),
+            },
+          },
+        },
+      });
+    },
     tools: {
+      restrict: () => assert.fail('The global tool registry must not be restricted.'),
       guard: (handler) => {
         assert.equal(handler({ name: 'ask_user_question' }), undefined);
         assert.equal(typeof handler({ name: 'shell' }), 'string');
+        toolGuard = handler;
+      },
+      register: (definition) => projectTools.set(definition.name, definition),
+      executable: (name) => projectTools.get(name),
+      checkGuards: (execution) => {
+        const reason = toolGuard(execution);
+        if (reason !== undefined) return { reason };
       },
     },
     provide: () => {},
   });
+  if (raw) assert.equal(process.env.OPENPE_AGENT_BRIDGE_URL, undefined);
 }
 input.on('line', async (line) => {
   const e = JSON.parse(line);

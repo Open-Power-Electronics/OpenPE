@@ -10,6 +10,7 @@ import {
   FolderOpen,
   LockKeyhole,
   RefreshCw,
+  RotateCcw,
 } from 'lucide-react';
 import {
   memo,
@@ -174,6 +175,8 @@ function SourceEditor({
   onChange,
   onApply,
   applyLabel = 'Apply',
+  onDiscard,
+  draftActionsBlocked = false,
   onCopy,
   status,
   trailingAction,
@@ -194,6 +197,8 @@ function SourceEditor({
   onChange: (value: string) => void;
   onApply: () => void;
   applyLabel?: string;
+  onDiscard?: () => void;
+  draftActionsBlocked?: boolean;
   onCopy: () => void;
   status?: string;
   trailingAction?: ReactNode;
@@ -353,7 +358,17 @@ function SourceEditor({
         <span className="source-editor-title" aria-description={fileLabel || 'Project files'}>
           <Code2 size={17} aria-hidden="true" /> <span>{fileLabel || 'Project files'}</span>
         </span>
-        <div className="source-editor-actions">
+        <div
+          className="source-editor-actions"
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+              event.preventDefault();
+          }}
+          onKeyUp={(event) => {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+              event.preventDefault();
+          }}
+        >
           <button
             type="button"
             className="tool-button"
@@ -369,11 +384,33 @@ function SourceEditor({
             className="tool-button"
             aria-label={applyLabel}
             title={applyLabel}
-            disabled={!pending || readOnly}
-            onClick={onApply}
+            disabled={!pending || readOnly || draftActionsBlocked}
+            onPointerDown={(event) => {
+              if (editor.current?.compositionStarted) event.preventDefault();
+            }}
+            onClick={() => {
+              if (!editor.current?.compositionStarted) onApply();
+            }}
           >
             <Check size={17} aria-hidden="true" />
           </button>
+          {onDiscard && (
+            <button
+              type="button"
+              className="tool-button"
+              aria-label="Discard changes"
+              title="Discard changes"
+              disabled={!pending || draftActionsBlocked}
+              onPointerDown={(event) => {
+                if (editor.current?.compositionStarted) event.preventDefault();
+              }}
+              onClick={() => {
+                if (!editor.current?.compositionStarted) onDiscard();
+              }}
+            >
+              <RotateCcw size={17} aria-hidden="true" />
+            </button>
+          )}
           {trailingAction}
           {onRefreshFiles && (
             <button

@@ -89,13 +89,35 @@ try {
     page.evaluate(() => {
       const range = [...CSS.highlights.get('openpe-panel-find-current')][0];
       const hit = range.getBoundingClientRect();
-      const scroll = document.querySelector('.chat-scroll').getBoundingClientRect();
+      const scroller = document.querySelector('.chat-scroll');
+      const scroll = scroller.getBoundingClientRect();
+      const left = scroll.left + scroller.clientLeft;
+      const top = scroll.top + scroller.clientTop;
+      const viewport = {
+        left,
+        top,
+        right: left + scroller.clientWidth,
+        bottom: top + scroller.clientHeight,
+      };
       const bar = document.querySelector('[data-panel-find]').getBoundingClientRect();
       const text = range.startContainer.parentElement;
+      const clipped =
+        hit.left < viewport.left - 1 ||
+        hit.top < viewport.top - 1 ||
+        hit.right > viewport.right + 1 ||
+        hit.bottom > viewport.bottom + 1;
+      const covered =
+        hit.left < bar.right &&
+        hit.right > bar.left &&
+        hit.top < bar.bottom &&
+        hit.bottom > bar.top;
       return {
         text: range.toString(),
         distant: !!text.closest('[data-distant-match]'),
-        visible: hit.top >= Math.max(scroll.top, bar.bottom + 4) - 1 && hit.bottom <= scroll.bottom,
+        visible: !clipped && !covered,
+        hit: hit.toJSON(),
+        viewport,
+        findBar: bar.toJSON(),
         all: getComputedStyle(text, '::highlight(openpe-panel-find-all)').backgroundColor,
         current: getComputedStyle(text, '::highlight(openpe-panel-find-current)').backgroundColor,
       };
@@ -109,14 +131,16 @@ try {
   const distant = await highlightState();
   assert.equal(distant.text, 'needle');
   assert.equal(distant.distant, true);
-  assert.equal(distant.visible, true);
+  assert.ok(distant.visible, JSON.stringify(distant));
+  assert.ok(distant.hit.top >= distant.findBar.bottom + 3);
   assert.notEqual(distant.all, distant.current);
   await query.press('Enter');
   await waitForAsync(
     page,
     () => document.querySelector('[data-panel-find] [role=status]')?.textContent === '1/3',
   );
-  assert.equal((await highlightState()).visible, true);
+  const wrapped = await highlightState();
+  assert.ok(wrapped.visible, JSON.stringify(wrapped));
   await query.dispatchEvent('compositionstart');
   await query.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
   await agent.getByRole('button', { name: 'Next match', exact: true }).click();

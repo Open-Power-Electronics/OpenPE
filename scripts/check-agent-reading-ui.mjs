@@ -44,24 +44,8 @@ try {
     window.openpe = { connection: async () => ({ base: 'http://localhost', token: 'fixture' }) };
     window.emit = (index, value) =>
       window.runs[index].enqueue(encoder.encode('data: ' + JSON.stringify(value) + '\n\n'));
-    window.copies = [];
-    window.copyAttempts = [];
     window.answerRequests = [];
     window.answerResponses = [];
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: async (text) => {
-          window.copyAttempts.push(text);
-          if (window.holdResponseCopy)
-            await new Promise((resolve, reject) => {
-              window.settleResponseCopy = (success) =>
-                success ? resolve() : reject(new Error('Fixture clipboard denied'));
-            });
-          window.copies.push(text);
-        },
-      },
-    });
     const nativeFetch = fetch;
     window.fetch = async (url, options) => {
       const path = new URL(url, location.href).pathname;
@@ -119,7 +103,7 @@ try {
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   await page.addStyleTag({
     content:
-      'body{overflow:auto}#root{display:flex;gap:32px;padding:12px}main{width:448px;height:760px}main>.chat-panel{height:100%}#editor{height:760px;width:400px;overflow:auto}',
+      'body{overflow:auto}#root{display:flex;gap:32px;padding:12px}main{width:448px;height:760px}main>.chat-panel{height:100%}#editor{height:760px;width:400px;overflow:auto}#editor>div{flex-shrink:0}',
   });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const input = page.getByRole('textbox', { name: 'Message your agent', exact: true });
@@ -263,6 +247,11 @@ try {
   await emit(0, { type: 'done', outcome: 'completed' });
   await page.evaluate(() => window.runs[0].close());
   await button('Send message').waitFor();
+  await page
+    .locator('.message.assistant')
+    .last()
+    .locator('.agent-live-work')
+    .waitFor({ state: 'detached' });
   await send('Follow up on the feedback loop.', 2);
   await atBottom();
   const summary = page.locator('.agent-process > summary').last();
@@ -591,21 +580,15 @@ try {
     .first()
     .waitFor();
   assert.equal(await chat.evaluate((element) => element.scrollTop), codeTop);
-  await button('Copy code').focus();
-  await button('Copy code').press('Space');
-  assert.equal(
-    await button('Latest messages').count(),
-    1,
-    'Keyboard copying cannot release an existing reading pause.',
-  );
+  assert.equal(await button('Copy code').count(), 0);
 
   await button('Latest messages').click();
   await atBottom();
   await emit(1, {
     type: 'text-replace',
-    text: 'Feedback netlist for copying.\n\n```spice\n' + code + '```',
+    text: 'Feedback netlist for wheel scrolling.\n\n```spice\n' + code + '```',
   });
-  await page.getByText('Feedback netlist for copying.', { exact: true }).waitFor();
+  await page.getByText('Feedback netlist for wheel scrolling.', { exact: true }).waitFor();
   await atBottom();
   await codeArea.evaluate((element) => {
     element.scrollLeft = 0;
@@ -617,13 +600,7 @@ try {
   await waitForAsync(page, () => document.querySelector('.agent-code-block pre').scrollLeft > 0);
   await button('Latest messages').click();
   await atBottom();
-  await button('Copy code').click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), code);
-  assert.equal(
-    await button('Latest messages').count(),
-    0,
-    'Copying alone does not pause following.',
-  );
+  assert.equal(await button('Latest messages').count(), 0);
   await emit(1, { type: 'text-delta', delta: '\n\nFollowing continues.\n\n'.repeat(10) });
   await page
     .locator('.message.assistant')
@@ -769,74 +746,95 @@ try {
       {
         id: 'duration',
         header: 'Timing',
-        question: 'What duration should be used?',
-        options: [],
+        question: 'How long should the startup simulation run?',
+        options: [
+          { label: '10 ms', description: 'Check the initial startup transient.' },
+          { label: '20 ms', description: 'Include the settling interval.' },
+        ],
         multiSelect: false,
       },
     ],
   });
-  const answer = page.getByRole('textbox', { name: 'Your answer: Timing', exact: true });
+  const questionDock = page.locator('.composer-area > .agent-question-dock');
+  const timingQuestion = questionDock.getByRole('form', { name: 'Agent questions' });
+  const answer = timingQuestion.getByRole('textbox', { name: 'Your answer: Timing', exact: true });
+  const shortDuration = timingQuestion.getByRole('radio', { name: '10 ms' });
+  const longDuration = timingQuestion.getByRole('radio', { name: '20 ms' });
+  const continueTiming = timingQuestion.getByRole('button', { name: 'Continue', exact: true });
   await answer.waitFor();
-  const questionNav = page.getByRole('group', { name: 'Pending questions', exact: true });
-  const viewQuestion = questionNav.getByRole('button', {
-    name: 'Go to pending questions',
-    exact: true,
-  });
-  await questionNav.getByText('1 question pending', { exact: true }).waitFor();
+  assert.equal(await chat.locator('form[data-question-request="timing"]').count(), 0);
+  assert.equal(await shortDuration.isChecked(), false);
+  assert.equal(await longDuration.isChecked(), false);
+  assert.equal(await continueTiming.isDisabled(), true);
+  const dockAtLatest = await questionDock.boundingBox();
   await chat.evaluate((element) => {
     element.scrollTop = 0;
   });
-  const questionNavPose = await page.evaluate(() => [
-    scrollY,
-    document.querySelector('#editor').scrollTop,
-  ]);
-  await viewQuestion.press('Enter');
-  assert.ok(
-    await answer.evaluate((field) => {
-      const legend = field.closest('fieldset').querySelector('legend');
-      const bounds = legend.getBoundingClientRect();
-      const viewport = field.closest('.chat-scroll').getBoundingClientRect();
-      return (
-        document.activeElement === legend &&
-        bounds.top >= viewport.top - 1 &&
-        bounds.bottom <= viewport.bottom + 1
-      );
-    }),
-  );
+  await button('Latest messages').waitFor();
+  assert.deepEqual(await questionDock.boundingBox(), dockAtLatest);
   assert.deepEqual(
-    await page.evaluate(() => [scrollY, document.querySelector('#editor').scrollTop]),
-    questionNavPose,
+    await questionDock.evaluate((dock) => {
+      const panel = dock.closest('.chat-panel');
+      const transcript = panel.querySelector('.chat-scroll').getBoundingClientRect();
+      const composer = panel.querySelector('.composer').getBoundingClientRect();
+      const bounds = dock.getBoundingClientRect();
+      return [transcript.bottom <= bounds.top + 1, bounds.bottom <= composer.top + 1];
+    }),
+    [true, true],
+    'The question dock stays between the scrollable transcript and the unobscured composer.',
   );
-  assert.deepEqual(await page.evaluate(() => window.answerRequests), []);
-  await page.keyboard.press('Tab');
-  assert.ok(await answer.evaluate((field) => document.activeElement === field));
-  await page.locator('main').evaluate((element) => {
-    element.style.width = '328px';
-    element.style.setProperty('--chat-width', '328px');
-  });
-  await questionNav.screenshot({ path: 'test-results/agent-reading/question-navigation-328.png' });
-  await page.locator('main').evaluate((element) => {
-    element.style.width = '';
-    element.style.removeProperty('--chat-width');
-  });
   await button('Latest messages').click();
+  await atBottom();
+  await shortDuration.check();
+  await shortDuration.press('ArrowDown');
+  assert.equal(await longDuration.isChecked(), true);
+  await longDuration.press('ArrowUp');
+  assert.equal(await shortDuration.isChecked(), true);
+  assert.deepEqual(await page.evaluate(() => window.answerRequests), []);
+  const chatPanel = page.locator('.chat-panel');
+  await chatPanel.locator('.session-title').hover();
+  await chatPanel.screenshot({ path: 'test-results/agent-reading/question-dock-light.png' });
+  await answer.fill('15 ms');
+  assert.equal(await shortDuration.isChecked(), false);
+  assert.equal(await longDuration.isChecked(), false);
+  assert.equal(await continueTiming.isEnabled(), true);
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'dark';
+    const main = document.querySelector('main');
+    main.style.width = '328px';
+    main.style.setProperty('--chat-width', '328px');
+  });
+  assert.equal(
+    await questionDock.evaluate((element) => element.scrollWidth <= element.clientWidth),
+    true,
+  );
+  if (await button('Latest messages').count()) await button('Latest messages').click();
+  await atBottom();
+  await chatPanel.locator('.session-title').hover();
+  await chatPanel.screenshot({ path: 'test-results/agent-reading/question-dock-dark-328.png' });
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.theme;
+    const main = document.querySelector('main');
+    main.style.width = '';
+    main.style.removeProperty('--chat-width');
+  });
+  if (await button('Latest messages').count()) await button('Latest messages').click();
   await atBottom();
   await answer.click();
   await button('Latest messages').waitFor();
-  await answer.fill('20');
   await answer.press('Space');
-  assert.equal(await answer.inputValue(), '20 ');
+  assert.equal(await answer.inputValue(), '15 ms ');
   assert.equal(
     await button('Latest messages').count(),
     1,
     'Typing in a question field cannot be mistaken for outer conversation scrolling.',
   );
-  const longAnswer = 'Use this explicit timing requirement.\n'.repeat(80);
+  const longAnswer = 'Use 15 ms and record the complete settling interval.\n'.repeat(80);
   await answer.fill(longAnswer);
-  await viewQuestion.click();
-  assert.ok(await button('Continue').evaluate((control) => document.activeElement === control));
+  await answer.press('Tab');
+  assert.ok(await continueTiming.evaluate((control) => document.activeElement === control));
   assert.deepEqual(await page.evaluate(() => window.answerRequests), []);
-  await button('Continue').scrollIntoViewIfNeeded();
+  await continueTiming.scrollIntoViewIfNeeded();
   await answer.evaluate((element) => {
     element.focus({ preventScroll: true });
     element.setSelectionRange(4, 12);
@@ -851,8 +849,7 @@ try {
   await answer.dispatchEvent('compositionstart');
   await answer.dispatchEvent('keydown', { key: 'f', ctrlKey: true });
   assert.equal(await searchBar.count(), 0);
-  await viewQuestion.click();
-  await button('Continue').click();
+  await continueTiming.click();
   assert.deepEqual(await page.evaluate(() => window.answerRequests), []);
   assert.deepEqual(
     await answer.evaluate((element) => [
@@ -880,7 +877,9 @@ try {
   await answer.press('Control+Enter');
   const receipt = page.getByLabel('Answers sent', { exact: true });
   await receipt.waitFor();
-  await questionNav.waitFor({ state: 'detached' });
+  await questionDock.waitFor({ state: 'hidden' });
+  assert.equal(await chat.getByLabel('Answers sent', { exact: true }).count(), 1);
+  assert.equal(await input.evaluate((element) => element === document.activeElement), true);
   assert.deepEqual(await page.evaluate(() => window.answerRequests), [
     {
       body: {
@@ -903,8 +902,8 @@ try {
   await waitForAsync(page, () => document.querySelector('.agent-question-answers').scrollTop > 0);
   await button('Latest messages').click();
   await atBottom();
-  await page.getByRole('textbox', { name: 'Editor draft', exact: true }).focus();
   await page.locator('#editor').evaluate((element) => {
+    element.querySelector('textarea').focus({ preventScroll: true });
     element.scrollTop = 80;
   });
   await emit(1, {
@@ -1053,8 +1052,8 @@ try {
     scrollY,
     window.answerRequests.length,
   ]);
-  await frequency.press('Home');
-  await frequency.press('End');
+  await frequency.press('Control+Home');
+  await frequency.press('Control+End');
   await waitForAsync(page, () =>
     [...document.querySelectorAll('.agent-questions textarea')].some(
       (element) => element.readOnly && element.scrollTop > 0,
@@ -1107,10 +1106,10 @@ try {
   );
   await send('Verify startup.', 5);
   const failedPrompt = page.locator('.message.user').last();
-  const reuse = failedPrompt.getByRole('button', { name: 'Reuse message', exact: true });
+  const edit = failedPrompt.getByRole('button', { name: 'Edit', exact: true });
   for (const draft of ['Keep this next draft', '   ', 'First line\nSecond line']) {
     await input.fill(draft);
-    assert.equal(await reuse.isDisabled(), true);
+    assert.equal(await edit.isDisabled(), true);
     await input.press('ArrowUp');
     assert.equal(await input.inputValue(), draft);
   }
@@ -1118,18 +1117,18 @@ try {
   await input.fill('');
   await input.dispatchEvent('compositionstart');
   await input.press('ArrowUp');
-  await reuse.click();
-  assert.equal(await input.inputValue(), '', 'Reuse cannot replace an active composition.');
+  await edit.click();
+  assert.equal(await input.inputValue(), '', 'Edit cannot replace an active composition.');
   assert.equal(
     await input.evaluate((element) => element === document.activeElement),
     true,
-    'A reuse pointer action keeps an active composition focused.',
+    'An Edit pointer action keeps an active composition focused.',
   );
   await input.dispatchEvent('compositionend');
   await input.dispatchEvent('keydown', { key: 'ArrowUp', keyCode: 229 });
   assert.equal(await input.inputValue(), '');
-  await reuse.focus();
-  await reuse.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
+  await edit.focus();
+  await edit.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
   assert.equal(await input.inputValue(), '');
   await chat.evaluate((element) => {
     element.scrollTop = 0;
@@ -1156,7 +1155,7 @@ try {
   await page.getByRole('textbox', { name: 'Editor draft', exact: true }).focus();
   await emit(4, { type: 'text', text: 'Partial startup analysis.' });
   const startupDiagnostic =
-    'Provider disconnected. Your partial response was kept.\n\n' +
+    'Connection error.: read ECONNRESET\n\n' +
     'Detail: ' +
     'diagnostic_reference_'.repeat(60) +
     '\n' +
@@ -1179,17 +1178,48 @@ try {
     'Long literal diagnostics cannot widen the conversation or create an outer horizontal scroller.',
   );
   const failedStartup = page.locator('.message.assistant').last();
-  const editFailedPrompt = failedStartup.getByRole('button', {
-    name: 'Edit original prompt',
-    exact: true,
-  });
-  assert.ok(await editFailedPrompt.isDisabled());
+  assert.equal(
+    await failedStartup
+      .getByRole('button', { name: /^Edit (original )?prompt$/i, includeHidden: true })
+      .count(),
+    0,
+  );
   const failedHeader = failedStartup.locator('.message-author');
   await failedHeader.getByText('Failed', { exact: true }).waitFor();
+  const diagnosticDetails = failedStartup.locator('.agent-response-diagnostic');
+  const diagnosticSummary = diagnosticDetails.locator('summary');
+  await diagnosticSummary
+    .getByText('The connection to the model was interrupted.', { exact: true })
+    .waitFor();
   const diagnostic = failedStartup.getByRole('region', {
     name: 'Response diagnostic',
     exact: true,
   });
+  assert.equal(await diagnosticDetails.evaluate((details) => details.open), false);
+  assert.equal(await diagnostic.count(), 0);
+  await input.focus();
+  await input.dispatchEvent('compositionstart');
+  await diagnosticSummary.click();
+  assert.equal(await diagnosticDetails.evaluate((details) => details.open), false);
+  assert.ok(await input.evaluate((field) => field === document.activeElement));
+  await input.dispatchEvent('compositionend');
+  await diagnosticSummary.dispatchEvent('keydown', {
+    key: 'Enter',
+    keyCode: 229,
+    isComposing: true,
+  });
+  assert.equal(await diagnosticDetails.evaluate((details) => details.open), false);
+  await diagnosticSummary.press('Tab');
+  assert.equal(
+    await diagnosticDetails.evaluate((details) => details.contains(document.activeElement)),
+    false,
+  );
+  await diagnosticSummary.press('Enter');
+  await diagnostic.waitFor();
+  assert.equal(
+    await diagnosticSummary.evaluate((control) => control === document.activeElement),
+    true,
+  );
   assert.equal(await diagnostic.textContent(), startupDiagnostic);
   assert.equal(await diagnostic.locator('script, img').count(), 0);
   assert.equal(
@@ -1199,7 +1229,8 @@ try {
     true,
   );
   await failedStartup.scrollIntoViewIfNeeded();
-  await diagnostic.evaluate((element) => element.focus({ preventScroll: true }));
+  await diagnosticSummary.press('Tab');
+  assert.equal(await diagnostic.evaluate((element) => element === document.activeElement), true);
   const diagnosticPose = await page.evaluate(() => [
     document.querySelector('.chat-scroll').scrollTop,
     document.querySelector('#editor').scrollTop,
@@ -1224,18 +1255,11 @@ try {
     ]),
     diagnosticPose,
   );
-  const copyDiagnostic = failedStartup.getByRole('button', {
-    name: 'Copy response diagnostic',
-    exact: true,
-  });
-  const copiesBeforeDiagnostic = await page.evaluate(() => window.copies.length);
-  await copyDiagnostic.focus();
-  await copyDiagnostic.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
-  assert.equal(await page.evaluate(() => window.copies.length), copiesBeforeDiagnostic);
-  await copyDiagnostic.press('Enter');
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), startupDiagnostic);
-  await failedStartup.getByRole('button', { name: 'Copy response', exact: true }).press('Enter');
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), 'Partial startup analysis.');
+  assert.equal(
+    await failedStartup.getByRole('button', { name: /^Copy\b/, includeHidden: true }).count(),
+    0,
+  );
+  await failedStartup.getByText('Partial startup analysis.', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.runs.length), 5);
   await diagnostic.evaluate((element) => {
     element.scrollTop = 0;
@@ -1254,11 +1278,6 @@ try {
     await chat.evaluate((element) => {
       element.scrollTop = element.scrollHeight;
     });
-    const recoveryBounds = await editFailedPrompt.boundingBox();
-    const latestBounds = await button('Latest messages').boundingBox();
-    assert.ok(
-      recoveryBounds && latestBounds && recoveryBounds.y + recoveryBounds.height < latestBounds.y,
-    );
     assert.equal(
       await chat.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
       true,
@@ -1266,6 +1285,13 @@ try {
     await failedStartup.screenshot({
       path: `test-results/agent-reading/diagnostic-${theme}-328.png`,
     });
+    await diagnosticSummary.press('Enter');
+    await diagnostic.waitFor({ state: 'hidden' });
+    await failedStartup.screenshot({
+      path: `test-results/agent-reading/response-summary-${theme}-328.png`,
+    });
+    await diagnosticSummary.press('Enter');
+    await diagnostic.waitFor();
   }
   await page.evaluate(() => {
     delete document.documentElement.dataset.theme;
@@ -1273,23 +1299,13 @@ try {
     document.querySelector('main').style.width = '';
     document.querySelector('main').style.removeProperty('--chat-width');
   });
-  await input.fill('');
-  await input.dispatchEvent('compositionstart');
-  await editFailedPrompt.click();
-  assert.equal(await input.inputValue(), '');
-  assert.ok(await input.evaluate((field) => document.activeElement === field));
-  await input.dispatchEvent('compositionend');
-  await editFailedPrompt.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
-  assert.equal(await input.inputValue(), '');
-  await editFailedPrompt.press('Enter');
-  assert.equal(await input.inputValue(), 'Verify startup.');
-  assert.ok(await input.evaluate((field) => document.activeElement === field));
+  assert.equal(await input.inputValue(), 'Verify cold startup.');
   assert.equal(await page.evaluate(() => window.runs.length), 5);
   assert.equal(await page.evaluate(() => window.readingFixture.messages.length), historyCount);
   await input.fill('');
   const annotatedPrompt = page.locator('[data-message-id="reusable-source"]');
   const restoreAnnotated = annotatedPrompt.getByRole('button', {
-    name: 'Reuse message',
+    name: 'Edit',
     exact: true,
     includeHidden: true,
   });
@@ -1317,14 +1333,14 @@ try {
   assert.equal(await input.evaluate((element) => element.selectionStart), original.text.length);
   assert.ok(
     await input.evaluate((element) => element.scrollTop > 0),
-    'A long reused draft shows its editable tail.',
+    'A long restored draft shows its editable tail.',
   );
   assert.equal(await chat.evaluate((element) => element.scrollTop), readingPose);
   assert.equal(await page.locator('#editor').evaluate((element) => element.scrollTop), 80);
   await pendingAnnotations.getByText('Earlier capture', { exact: true }).waitFor();
   await input.fill('');
   assert.equal(
-    await reuse.isDisabled(),
+    await edit.isDisabled(),
     true,
     'Pending attachments also protect the current draft.',
   );
@@ -1337,13 +1353,13 @@ try {
     'Removing the final pending annotation returns to the surviving composer.',
   );
   assert.deepEqual(await page.evaluate(() => window.readingFixture.messages[0]), original);
-  assert.equal(await reuse.isEnabled(), true);
+  assert.equal(await edit.isEnabled(), true);
   const annotationOnly = page.locator('[data-message-id="annotation-only"]');
   assert.equal(
     await annotationOnly.getByRole('button', { name: 'Copy message', exact: true }).count(),
     0,
   );
-  await annotationOnly.getByRole('button', { name: 'Reuse message', exact: true }).click();
+  await annotationOnly.getByRole('button', { name: 'Edit', exact: true }).click();
   assert.equal(await input.inputValue(), '');
   assert.equal(await input.evaluate((element) => element === document.activeElement), true);
   assert.deepEqual(
@@ -1386,7 +1402,7 @@ try {
       document.documentElement.dataset.theme = theme;
     }, theme);
     await annotatedPrompt.hover();
-    await annotatedPrompt.screenshot({ path: `test-results/agent-reading/reuse-${theme}-328.png` });
+    await annotatedPrompt.screenshot({ path: `test-results/agent-reading/edit-${theme}-328.png` });
   }
   await page.evaluate(() =>
     window.setReadingMessages([
@@ -1580,14 +1596,10 @@ try {
   });
   await mkdir('test-results/agent-reading', { recursive: true });
   await page.screenshot({ path: 'test-results/agent-reading/success.png' });
-  const liveRun = await page.evaluate(() => {
-    window.copies = [];
-    window.copyAttempts = [];
-    return window.runs.length;
-  });
+  const liveRun = await page.evaluate(() => window.runs.length);
   await send('Inspect this live response.', liveRun + 1);
-  const liveCopy = button('Copy response so far');
-  assert.equal(await liveCopy.count(), 0);
+  const liveReply = chat.locator('.message.assistant').last();
+  assert.equal(await liveReply.locator('.message-actions').count(), 0);
   await emit(liveRun, {
     type: 'text',
     text: 'Converter overview.\n\nAdditional streamed overview.',
@@ -1599,6 +1611,7 @@ try {
       '\n\nKeep Ω and µH.\n```openpe_session\n{"title":"Private title payload"}\n```\n```openpe\n["Private proposal payload"',
   });
   await page.getByText('Keep Ω and µH.', { exact: true }).waitFor();
+  assert.equal(await liveReply.locator('.message-actions').count(), 0);
   await findConversation.click();
   await search.fill('Keep Ω and µH.');
   await waitForAsync(
@@ -1607,53 +1620,25 @@ try {
   );
   await search.press('Escape');
   await searchBar.waitFor({ state: 'detached' });
+  await button('Latest messages').click();
+  await atBottom();
   await input.fill('Draft stays here.');
   await input.evaluate((field) => field.setSelectionRange(1, 6));
-  await input.dispatchEvent('compositionstart');
-  await liveCopy.click();
-  assert.ok(await input.evaluate((field) => document.activeElement === field));
-  assert.equal(await page.evaluate(() => window.copyAttempts.length), 0);
-  await input.dispatchEvent('compositionend');
-  await page.evaluate(() => {
-    window.holdResponseCopy = true;
-  });
-  await liveCopy.press('Enter');
-  await liveCopy.locator('..').getByText('Copying…', { exact: true }).waitFor();
-  await liveCopy.press('Enter');
-  const firstSnapshot = 'Converter overview.\n\nAdditional streamed overview.\n\nKeep Ω and µH.';
-  assert.deepEqual(await page.evaluate(() => window.copyAttempts), [firstSnapshot]);
   await emit(liveRun, { type: 'text-delta', delta: ']\n```\n\nLatest visible paragraph.' });
-  await page.getByText('Latest visible paragraph.', { exact: true }).waitFor();
-  await page.evaluate(() => window.settleResponseCopy(false));
-  await liveCopy.locator('..').getByText('Could not copy. Try again.', { exact: true }).waitFor();
-  await liveCopy.press('Enter');
-  await waitForAsync(page, () => window.copyAttempts.length === 2);
-  const secondSnapshot = firstSnapshot + '\n\n\n\nLatest visible paragraph.';
-  assert.equal(await page.evaluate(() => window.copyAttempts.at(-1)), secondSnapshot);
-  await emit(liveRun, { type: 'text-delta', delta: '\n\nCompleted after copying.' });
+  await liveReply.getByText('Latest visible paragraph.', { exact: true }).waitFor();
+  assert.doesNotMatch((await liveReply.textContent()) || '', /Private title|Private proposal/);
+  await emit(liveRun, { type: 'text-delta', delta: '\n\nCompleted response.' });
   await emit(liveRun, { type: 'done', outcome: 'completed' });
   await page.evaluate((run) => window.runs[run].close(), liveRun);
   await button('Send message').waitFor();
-  const settledCopy = button('Copy response').last();
-  assert.ok(await settledCopy.evaluate((control) => document.activeElement === control));
-  assert.equal(await settledCopy.getAttribute('aria-busy'), 'true');
-  await page.evaluate(() => {
-    window.holdResponseCopy = false;
-    window.settleResponseCopy(true);
-  });
-  await settledCopy.locator('..').getByText('Copied snapshot', { exact: true }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.copies), [secondSnapshot]);
+  await liveReply.getByText('Completed response.', { exact: true }).waitFor();
+  assert.equal(await liveReply.locator('.message-actions').count(), 0);
+  assert.ok(await input.evaluate((field) => document.activeElement === field));
   assert.deepEqual(
     await input.evaluate((field) => [field.value, field.selectionStart, field.selectionEnd]),
     ['Draft stays here.', 1, 6],
   );
   await atBottom();
-  await settledCopy.press('Enter');
-  await settledCopy.locator('..').getByText('Copied', { exact: true }).waitFor();
-  assert.equal(
-    await page.evaluate(() => window.copies.at(-1)),
-    secondSnapshot + '\n\nCompleted after copying.',
-  );
   assert.equal(await button('Latest messages').count(), 0);
   const codeForSearch = (term, leftTerm = '') =>
     [
@@ -1727,13 +1712,7 @@ try {
       const reader = element.getBoundingClientRect();
       const viewport = element.closest('.chat-scroll').getBoundingClientRect();
       const header = element.querySelector('thead th')?.getBoundingClientRect();
-      const gutter = element
-        .querySelector(
-          element.hasAttribute('data-freeze-first')
-            ? 'thead th:first-child'
-            : '.agent-code-line-number',
-        )
-        ?.getBoundingClientRect();
+      const gutter = element.querySelector('.agent-code-line-number')?.getBoundingClientRect();
       const visible =
         !!document.activeElement.closest('[data-panel-find]') &&
         range.toString() === term &&
@@ -1767,10 +1746,6 @@ try {
   const codeHitPose = await scrollPosition(codeReaders.last());
   assert.ok(codeHitPose[1] < farCodePose[1]);
   assert.deepEqual(await scrollPosition(tableReaders.last()), [0, 0]);
-  await readerReply
-    .getByRole('button', { name: 'Freeze first column', exact: true })
-    .last()
-    .click();
   await revealReaderHit(tableReaders.last(), 'TABLE_NEEDLE_µH');
   const rightTablePose = await scrollPosition(tableReaders.last());
   await revealReaderHit(tableReaders.last(), 'TABLE_LEFT_µH');
@@ -1833,174 +1808,74 @@ try {
     window.setReadingMessages((messages) => [
       ...messages,
       {
-        id: 'quote-reply',
+        id: 'selection-reply',
         role: 'assistant',
-        text: 'Quoted **Ω feedback**.\n\nSecond paragraph, 20 µH.',
+        text:
+          'Select **Ω feedback** in this reply.\n\n' +
+          'Selected paragraph across the viewport.\n\n'.repeat(100),
       },
     ]),
   );
-  const quoteReply = page.locator('[data-message-id="quote-reply"] .agent-answer-part');
-  await quoteReply.locator('strong').waitFor();
-  const quote = button('Quote selected reply');
-  const selectQuote = () =>
-    quoteReply.evaluate((element) => {
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      window.getSelection().removeAllRanges();
-      window.getSelection().addRange(range);
-      return window.getSelection().toString();
-    });
-  const quoteReadingPosition = await quoteReply.evaluate((element) => {
-    const viewport = element.closest('.chat-scroll');
-    viewport.scrollTop +=
-      element.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 80;
-    return viewport.scrollTop;
-  });
-  const quoteScrollRange = await chat.evaluate((element) => [
+  const selectedReply = page.locator('[data-message-id="selection-reply"] .agent-answer-part');
+  const selectedParagraph = selectedReply.locator('p').first();
+  await selectedParagraph.locator('strong').waitFor();
+  await chat.evaluate((element) => (element.scrollTop = 0));
+  const latestForSelection = button('Latest messages');
+  await latestForSelection.waitFor();
+  const selectionScrollRange = await chat.evaluate((element) => [
     element.scrollHeight,
     element.clientHeight,
   ]);
-  const selectedNearReply = await selectQuote();
-  const floatingQuote = quote.and(page.locator('[data-floating]'));
-  await floatingQuote.waitFor();
-  const latestForQuote = button('Latest messages');
+  const selectionReadingPosition = await selectedParagraph.evaluate((element) => {
+    const viewport = element.closest('.chat-scroll');
+    const latest = viewport.querySelector('.chat-jump-latest').getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const selected = range.getBoundingClientRect();
+    viewport.scrollTop += selected.top - (latest.top + (latest.height - selected.height) / 2);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return viewport.scrollTop;
+  });
   await waitForAsync(
     page,
     () => parseFloat(document.querySelector('.chat-jump-latest')?.style.bottom) > 0,
   );
+  const selectedText = 'Select Ω feedback in this reply.';
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), selectedText);
+  assert.equal(await button('Quote selected reply').count(), 0);
+  assert.equal(await input.inputValue(), 'Draft stays here.');
   assert.ok(
-    await latestForQuote.evaluate((control) => {
+    await latestForSelection.evaluate((control) => {
       const bounds = control.getBoundingClientRect();
-      const quote = document
-        .querySelector('.chat-quote-selection[data-floating]')
-        .getBoundingClientRect();
       const selected = window.getSelection().getRangeAt(0).getBoundingClientRect();
       const viewport = control.closest('.chat-scroll').getBoundingClientRect();
-      const overlaps = (rect) =>
-        bounds.left < rect.right &&
-        bounds.right > rect.left &&
-        bounds.top < rect.bottom &&
-        bounds.bottom > rect.top;
-      return bounds.top >= viewport.top && !overlaps(quote) && !overlaps(selected);
+      return bounds.top >= viewport.top && bounds.bottom < selected.top;
     }),
   );
   assert.deepEqual(
     await chat.evaluate((element) => [element.scrollHeight, element.clientHeight]),
-    quoteScrollRange,
+    selectionScrollRange,
   );
-  assert.ok(
-    await quote.evaluate((control) => {
-      const selected = window.getSelection().getRangeAt(0).getBoundingClientRect();
-      const viewport = document.querySelector('.chat-scroll').getBoundingClientRect();
-      const button = control.getBoundingClientRect();
-      return (
-        button.left >= viewport.left &&
-        button.right <= viewport.right &&
-        button.top >= viewport.top &&
-        button.bottom <= viewport.bottom &&
-        (button.bottom < selected.top || button.top > selected.bottom)
-      );
-    }),
-  );
-  await quote.evaluate((control) => control.focus({ preventScroll: true }));
-  await chat.evaluate((element) => {
-    element.scrollTop = 0;
-  });
-  await floatingQuote.waitFor({ state: 'detached' });
-  assert.ok(await quote.evaluate((control) => document.activeElement === control));
-  assert.equal(await page.evaluate(() => window.getSelection().toString()), selectedNearReply);
-  await chat.evaluate((element, top) => {
-    element.scrollTop = top;
-  }, quoteReadingPosition);
-  await floatingQuote.waitFor();
-  await page
-    .locator('main')
-    .screenshot({ path: 'test-results/agent-reading/quote-selection-328.png' });
-  const quoteWheelPose = await page.evaluate(() => [
+  const selectionWheelPose = await page.evaluate(() => [
     scrollY,
     document.querySelector('#editor').scrollTop,
   ]);
-  await latestForQuote.hover();
+  await latestForSelection.hover();
   await settleWheel(-120);
   assert.ok(
-    await chat.evaluate((element, previous) => element.scrollTop < previous, quoteReadingPosition),
-  );
-  assert.deepEqual(
-    await page.evaluate(() => [scrollY, document.querySelector('#editor').scrollTop]),
-    quoteWheelPose,
-  );
-  assert.equal(await page.evaluate(() => window.getSelection().toString()), selectedNearReply);
-  await chat.evaluate((element, top) => {
-    element.scrollTop = top;
-  }, quoteReadingPosition);
-  await input.fill('x'.repeat(15990));
-  const selected = await selectQuote();
-  assert.equal(selected.trim(), 'Quoted Ω feedback.\n\nSecond paragraph, 20 µH.');
-  await quote.click();
-  await page
-    .getByRole('alert')
-    .getByText('The selected quote is too long for this draft.')
-    .waitFor();
-  assert.equal(await input.inputValue(), 'x'.repeat(15990));
-  assert.equal(await page.evaluate(() => window.getSelection().toString()), selected);
-  await input.fill('Keep this draft.');
-  await selectQuote();
-  await quote.waitFor();
-  await input.dispatchEvent('compositionstart');
-  await quote.click();
-  assert.equal(await input.inputValue(), 'Keep this draft.');
-  assert.ok(await input.evaluate((field) => field === document.activeElement));
-  await input.dispatchEvent('compositionend');
-  const quotePose = await page.evaluate(() => [
-    scrollY,
-    document.querySelector('#editor').scrollTop,
-    window.runs.length,
-    window.copies.length,
-  ]);
-  await quote.click();
-  const expectedQuote = selected
-    .split('\n')
-    .map((line) => (line ? `> ${line}` : '>'))
-    .join('\n');
-  assert.equal(await input.inputValue(), `Keep this draft.\n\n${expectedQuote}\n\n`);
-  assert.ok(
-    await input.evaluate(
-      (field) => field === document.activeElement && field.selectionStart === field.value.length,
+    await chat.evaluate(
+      (element, previous) => element.scrollTop < previous,
+      selectionReadingPosition,
     ),
   );
   assert.deepEqual(
-    await page.evaluate(() => [
-      scrollY,
-      document.querySelector('#editor').scrollTop,
-      window.runs.length,
-      window.copies.length,
-    ]),
-    quotePose,
+    await page.evaluate(() => [scrollY, document.querySelector('#editor').scrollTop]),
+    selectionWheelPose,
   );
-  await quote.waitFor({ state: 'detached' });
-  await selectQuote();
-  await quote.evaluate((control) => control.focus({ preventScroll: true }));
-  await page.keyboard.press('Enter');
-  assert.equal(
-    await input.inputValue(),
-    `Keep this draft.\n\n${expectedQuote}\n\n${expectedQuote}\n\n`,
-  );
-  await quote.waitFor({ state: 'detached' });
-  await page.evaluate(() =>
-    window.setReadingMessages((messages) => [
-      ...messages,
-      {
-        id: 'full-height-selection',
-        role: 'assistant',
-        text: 'Selected paragraph across the viewport.\n\n'.repeat(100),
-      },
-    ]),
-  );
-  const fullHeightReply = page.locator(
-    '[data-message-id="full-height-selection"] .agent-answer-part',
-  );
-  await fullHeightReply.locator('p').first().waitFor();
-  await fullHeightReply.evaluate((element) => {
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), selectedText);
+  await selectedReply.evaluate((element) => {
     const viewport = element.closest('.chat-scroll');
     viewport.scrollTop +=
       element.getBoundingClientRect().top - viewport.getBoundingClientRect().top + 300;
@@ -2011,15 +1886,15 @@ try {
     selection.addRange(range);
   });
   await page.locator('.chat-jump-latest[data-selection-occluded]').waitFor({ state: 'attached' });
-  await latestForQuote.waitFor({ state: 'hidden' });
+  await latestForSelection.waitFor({ state: 'hidden' });
   const fullySelectedPose = await chat.evaluate((element) => [
     element.scrollTop,
     element.scrollHeight,
     element.clientHeight,
   ]);
   await page.evaluate(() => window.getSelection().removeAllRanges());
-  await latestForQuote.waitFor();
-  assert.equal(await latestForQuote.evaluate((control) => control.style.bottom), '');
+  await latestForSelection.waitFor();
+  assert.equal(await latestForSelection.evaluate((control) => control.style.bottom), '');
   assert.deepEqual(
     await chat.evaluate((element) => [
       element.scrollTop,
@@ -2031,86 +1906,17 @@ try {
   await page.evaluate(() =>
     window.setReadingMessages((messages) => [
       ...messages,
-      { id: 'single-heading', role: 'assistant', text: '## Brief answer\n\nOne section.' },
       {
-        id: 'outlined-reply',
+        id: 'multi-heading-reply',
         role: 'assistant',
-        text:
-          '## Design overview\n\n```text\n## Code, not a heading\n```\n\n' +
-          'Operating conditions.\n\n'.repeat(28) +
-          '### Measured ripple Ω\n\n' +
-          'Ripple calculation.\n\n'.repeat(28) +
-          '## Result\n\n' +
-          'Result detail.\n\n'.repeat(30),
+        text: '## Design overview\n\nOperating conditions.\n\n## Result\n\nResult detail.',
       },
     ]),
   );
-  const outlinedReply = page.locator('[data-message-id="outlined-reply"]');
-  const contents = outlinedReply.getByRole('button', { name: 'Show reply contents', exact: true });
-  const outline = page.getByRole('dialog', { name: 'Reply contents', exact: true });
-  await contents.waitFor();
-  assert.equal(
-    await page
-      .locator('[data-message-id="single-heading"]')
-      .getByRole('button', { name: 'Show reply contents' })
-      .count(),
-    0,
-  );
-  await input.evaluate((field) => field.focus({ preventScroll: true }));
-  await input.dispatchEvent('compositionstart');
-  await contents.click();
-  assert.equal(await outline.count(), 0);
-  assert.ok(await input.evaluate((field) => document.activeElement === field));
-  await input.dispatchEvent('compositionend');
-  await contents.press('Enter');
-  const outlineEntries = outline
-    .getByRole('list', { name: 'Reply headings', exact: true })
-    .getByRole('button');
-  assert.deepEqual(await outlineEntries.allTextContents(), [
-    'Design overview',
-    'Measured ripple Ω',
-    'Result',
-  ]);
-  assert.ok(await outlineEntries.first().evaluate((entry) => document.activeElement === entry));
-  await page.setViewportSize({ width: 328, height: 560 });
-  await outline.screenshot({ path: 'test-results/agent-reading/reply-contents-328.png' });
-  await page.setViewportSize({ width: 1100, height: 900 });
-  await page.keyboard.press('Escape');
-  await outline.waitFor({ state: 'detached' });
-  assert.ok(await contents.evaluate((control) => document.activeElement === control));
-  const outlinePose = await page.evaluate(() => [
-    scrollY,
-    document.querySelector('#editor').scrollTop,
-  ]);
-  await contents.press('Enter');
-  await page.keyboard.press('Tab');
-  assert.ok(await outlineEntries.nth(1).evaluate((entry) => document.activeElement === entry));
-  await page.keyboard.press('Enter');
-  await outline.waitFor({ state: 'detached' });
-  const rippleHeading = outlinedReply.getByRole('heading', {
-    name: 'Measured ripple Ω',
-    exact: true,
-  });
-  assert.ok(
-    await rippleHeading.evaluate((heading) => {
-      const reader = heading.closest('.chat-scroll').getBoundingClientRect();
-      return (
-        heading === document.activeElement &&
-        Math.abs(heading.getBoundingClientRect().top - reader.top - 8) <= 1
-      );
-    }),
-  );
-  assert.deepEqual(
-    await page.evaluate(() => [scrollY, document.querySelector('#editor').scrollTop]),
-    outlinePose,
-  );
-  await contents.click();
-  await outline.waitFor();
-  await page.evaluate(() => window.setChatVisible(false));
-  await outline.waitFor({ state: 'detached' });
-  await page.evaluate(() => window.setChatVisible(true));
-  await contents.waitFor();
-  assert.equal(await outline.count(), 0);
+  const multiHeadingReply = page.locator('[data-message-id="multi-heading-reply"]');
+  await multiHeadingReply.getByRole('heading', { name: 'Design overview', exact: true }).waitFor();
+  await multiHeadingReply.getByRole('heading', { name: 'Result', exact: true }).waitFor();
+  assert.equal(await multiHeadingReply.getByRole('button', { name: /contents/i }).count(), 0);
   await input.fill('');
   const savedPrompt = 'Cold start\r\nCheck Ω at steady state.';
   await page.evaluate((text) => {
@@ -2125,9 +1931,51 @@ try {
   await input.press('ArrowDown');
   assert.equal(await input.inputValue(), '');
   assert.equal(await page.evaluate(() => window.readingFixture.messages.at(-1).text), savedPrompt);
+  await page.evaluate(() => {
+    const main = document.querySelector('main');
+    main.style.width = '328px';
+    main.style.setProperty('--chat-width', '328px');
+    window.setReadingMessages([
+      { id: 'pi-reset-prompt', role: 'user', text: '你好' },
+      {
+        id: 'pi-reset-reply',
+        role: 'assistant',
+        provider: 'pi',
+        text: '',
+        error: true,
+        outcome: 'failed',
+        timings: { clientTotalMs: 20000 },
+        errorText: 'Connection error.: read ECONNRESET',
+      },
+    ]);
+  });
+  const resetReply = page.locator('[data-message-id="pi-reset-reply"]');
+  await resetReply
+    .getByText('The connection to the model was interrupted.', { exact: true })
+    .waitFor();
+  assert.equal(await resetReply.locator(':scope > .message-actions').count(), 0);
+  await chat.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  const resetPrompt = page.locator('[data-message-id="pi-reset-prompt"]');
+  await resetPrompt.hover();
+  assert.equal(await resetPrompt.getByRole('button', { name: 'Edit', exact: true }).count(), 1);
+  assert.equal(await resetPrompt.getByRole('button').count(), 1);
+  const panelBounds = await page.locator('.chat-panel').boundingBox();
+  const replyBounds = await resetReply.boundingBox();
+  assert.ok(panelBounds && replyBounds);
+  await page.screenshot({
+    path: 'test-results/agent-reading/pi-connection-failure-328.png',
+    clip: {
+      x: panelBounds.x,
+      y: panelBounds.y,
+      width: panelBounds.width,
+      height: Math.ceil(replyBounds.y + replyBounds.height - panelBounds.y + 12),
+    },
+  });
   assert.deepEqual(errors, []);
   console.log(
-    'Agent reading passed: live response snapshots, inline rendered-pane Find, prompt history, exact reuse, citations, question delivery, reading positions and independent focus.',
+    'Agent reading passed: live responses, inline rendered-pane Find, prompt history, Edit, citations, question delivery, reading positions and independent focus.',
   );
 } finally {
   await browser.close();

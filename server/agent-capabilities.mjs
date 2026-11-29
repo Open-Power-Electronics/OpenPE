@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { Agent, request as httpRequest } from 'node:http';
 
 const namePattern = /^[a-zA-Z][a-zA-Z0-9_.:-]{0,127}$/;
 export const agentDiscoveryGuidance =
@@ -14,6 +15,9 @@ export const agentCapabilityLimits = Object.freeze({
   pending: 4,
   timeoutMs: 60000,
 });
+// A batch can contain four questions with up to nine 16,000-character answers
+// each. The JSON budget includes escaped characters and the response envelope.
+export const agentQuestionResultBytes = 4 * 1024 * 1024;
 
 export const agentCapabilityTools = [
   {
@@ -126,6 +130,135 @@ export function validateAgentCapabilityCall(tool, args) {
     throw new Error('Invalid capability name.');
   }
   return args;
+}
+
+/** @param {unknown} address */
+function agentLoopbackAddress(address) {
+  const url = typeof address === 'string' ? URL.parse(address) : null;
+  if (
+    url?.protocol === 'http:' &&
+    url.hostname === '127.0.0.1' &&
+    url.port &&
+    /^\/api\/agent-(?:tools|questions)\/[0-9a-f-]{36}$/.test(url.pathname) &&
+    !url.search &&
+    !url.hash &&
+    !url.username &&
+    !url.password
+  )
+    return url;
+  return null;
+}
+
+/** External adapters can contact only the endpoint issued for their turn.
+ * @param {unknown} address
+ * @param {unknown} token
+ * @param {'tools'|'questions'} kind
+ */
+function agentLoopbackConnection(address, token, kind) {
+  const url = agentLoopbackAddress(address);
+  if (
+    !url?.pathname.startsWith(`/api/agent-${kind}/`) ||
+    typeof token !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(token)
+  ) {
+    const label = kind === 'tools' ? 'capability' : 'question';
+    throw new Error(`OpenPE ${label} connection is unavailable.`);
+  }
+  return { url: url.href, token };
+}
+
+/** @param {unknown} address @param {unknown} token */
+export function agentCapabilityConnection(address, token) {
+  return agentLoopbackConnection(address, token, 'tools');
+}
+
+/** @param {unknown} address @param {unknown} token */
+export function agentQuestionConnection(address, token) {
+  return agentLoopbackConnection(address, token, 'questions');
+}
+
+const directAgent = new Agent({ keepAlive: true });
+
+/** Native Agent processes may replace global fetch with a proxy dispatcher. The
+ * private bridge uses a dedicated direct HTTP agent and rejects redirects.
+ * @param {string} address
+ * @param {{method:'POST', headers:Record<string,string>, body:string, redirect:'error', signal?:AbortSignal}} options
+ */
+export async function requestAgentLoopback(
+  address,
+  { method, headers, body, signal },
+  maxBytes = agentCapabilityLimits.resultBytes + 1024,
+) {
+  const url = agentLoopbackAddress(address);
+  if (!url) throw new Error('OpenPE local bridge connection is unavailable.');
+  /** @type {import('node:http').IncomingMessage} */
+  const response = await new Promise((resolve, reject) => {
+    const request = httpRequest(
+      url,
+      {
+        method,
+        agent: directAgent,
+        headers: { ...headers, 'Content-Length': Buffer.byteLength(body) },
+        signal,
+      },
+      resolve,
+    );
+    request.once('error', reject);
+    request.end(body);
+  });
+  const status = response.statusCode ?? 0;
+  if (status >= 300 && status < 400) {
+    response.destroy();
+    throw new Error('OpenPE local bridge does not accept redirects.');
+  }
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of response) {
+    if ((bytes += chunk.length) > maxBytes)
+      throw new Error('OpenPE bridge result exceeds the adapter budget.');
+    chunks.push(chunk);
+  }
+  const text = Buffer.concat(chunks, bytes).toString('utf8');
+  return {
+    ok: status >= 200 && status < 300,
+    text: async () => text,
+    json: async () => JSON.parse(text),
+  };
+}
+
+/** Share the same bounded request and result projection across external tool adapters.
+ * @param {{url?:string, token?:string}} connection
+ * @param {string} tool
+ * @param {unknown} args
+ * @param {{signal?:AbortSignal, request?:typeof fetch | typeof requestAgentLoopback}} [options]
+ */
+export async function requestAgentCapability(
+  connection,
+  tool,
+  args,
+  { signal, request = requestAgentLoopback } = {},
+) {
+  const { url, token } = agentCapabilityConnection(connection?.url, connection?.token);
+  validateAgentCapabilityCall(tool, args);
+  let deliverySignal = signal;
+  if (tool !== 'openpe_execute') {
+    const timeout = AbortSignal.timeout(agentCapabilityLimits.timeoutMs + 5000);
+    deliverySignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  }
+  const response = await request(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-OpenPE-Agent-Token': token },
+    body: JSON.stringify({ tool, arguments: args }),
+    signal: deliverySignal,
+    redirect: 'error',
+  });
+  const text = await response.text();
+  if (Buffer.byteLength(text) > agentCapabilityLimits.resultBytes + 1024)
+    throw new Error('Capability result exceeds the adapter budget.');
+  const body = JSON.parse(text);
+  if (!response.ok || body?.error)
+    throw new Error(typeof body?.error === 'string' ? body.error : 'OpenPE rejected the request.');
+  return agentCapabilityContent(tool, args, body?.result);
 }
 
 function sameSecret(value, expected) {

@@ -21,11 +21,6 @@ var agentProviders = [
     id: "pi",
     name: "Pi",
     settingsName: "Pi"
-  },
-  {
-    id: "cursor",
-    name: "Cursor",
-    settingsName: "Cursor"
   }
 ];
 var agentProviderIds = agentProviders.map(({ id }) => id);
@@ -40,13 +35,14 @@ var reasoningEfforts = [
   "max",
   "ultra"
 ];
-var defaultReasoningEffort = "medium";
+function defaultReasoningEffort(provider) {
+  return provider === "pi" ? "high" : "medium";
+}
 var providerReasoningEfforts = {
   codex: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
   claude: ["low", "medium", "high", "xhigh", "max"],
   deepseek: [],
-  pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
-  cursor: reasoningEfforts
+  pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 };
 function isReasoningEffort(value) {
   return typeof value === "string" && reasoningEfforts.some((effort) => effort === value);
@@ -65,6 +61,12 @@ function validAgentModelId(provider, value) {
     return typeof value === "string" && value.length <= 512 && Boolean(value.trim()) && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
   return validModelId(value);
 }
+function validDeepSeekReasoningEffort(value) {
+  return typeof value === "string" && value.length <= 128 && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
+}
+function validDeepSeekReasoningOverride(provider, model, value) {
+  return value === void 0 || provider === "deepseek" && validAgentModelId(provider, model) && validDeepSeekReasoningEffort(value);
+}
 function agentName(value) {
   return agentProviders.find(({ id }) => id === value)?.name ?? "Agent";
 }
@@ -79,5 +81,7 @@ export {
   providerReasoningEfforts,
   reasoningEfforts,
   validAgentModelId,
+  validDeepSeekReasoningEffort,
+  validDeepSeekReasoningOverride,
   validModelId
 };

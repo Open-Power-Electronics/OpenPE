@@ -176,31 +176,27 @@ export function revealPanelRange(root: Element, range: Range, findBarBottom: num
     const style = getComputedStyle(parent);
     const bounds = parent.getBoundingClientRect();
     const hit = range.getBoundingClientRect();
-    const inFrozenColumn =
-      parent.matches('.message-table[data-freeze-first]') &&
-      range.startContainer.parentElement?.closest<HTMLTableCellElement>('th, td')?.cellIndex === 0;
     const gutter = parent.matches('.agent-code-block > pre')
       ? parent.querySelector('.agent-code-line-number')
       : parent.matches('.cm-scroller')
         ? parent.querySelector('.cm-gutters')
-        : parent.matches('.message-table[data-freeze-first]') && !inFrozenColumn
-          ? parent.querySelector('thead th:first-child')
-          : null;
+        : null;
     const header =
       parent.matches('.message-table') && !range.startContainer.parentElement?.closest('thead')
         ? parent.querySelector('thead')
         : null;
     const left = bounds.left + parent.clientLeft + (gutter?.getBoundingClientRect().width ?? 0);
     const right = bounds.left + parent.clientLeft + parent.clientWidth;
-    const top = Math.min(
-      bounds.bottom - 1,
-      Math.max(
-        bounds.top + parent.clientTop + (header?.getBoundingClientRect().height ?? 0),
-        findBarBottom,
-      ),
-    );
     const bottom = bounds.top + parent.clientTop + parent.clientHeight;
-    if (!inFrozenColumn && /auto|scroll/.test(style.overflowX)) {
+    const contentTop =
+      bounds.top + parent.clientTop + (header?.getBoundingClientRect().height ?? 0);
+    // Nested readers scroll before the surrounding pane moves them below Find.
+    const paneScroller = parent === root || parent.matches('.cm-scroller');
+    const top = Math.min(
+      bottom - 1,
+      paneScroller ? Math.max(contentTop, findBarBottom) : contentTop,
+    );
+    if (/auto|scroll/.test(style.overflowX)) {
       if (hit.left < left) parent.scrollLeft += hit.left - left;
       else if (hit.right > right) parent.scrollLeft += hit.right - right;
     }

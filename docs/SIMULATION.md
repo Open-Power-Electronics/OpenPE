@@ -6,16 +6,6 @@ OpenPE supports bounded transient simulation of the ten native projects under `e
 [PLUGINS.md](PLUGINS.md) lifecycle, [FORMAT.md](FORMAT.md) native attributes
 and [CORE.md](CORE.md) shared validation/review.
 
-Layout Parasitics can insert editable [labelled R/L series components](LAYOUT.md#parasitic-study-schematics)
-between exactly mapped pad endpoints in an existing schematic. The native lead
-cut and connection labels place those elements in the actual simulated path,
-without an ideal bypass or floating study branch. Run reads that native geometry;
-hidden group fields are not solver rewiring instructions. Creation supplies no
-source, load, ground or unsupported model and does not expand the supported
-compiler profiles. Its optional open-route partial inductance is not a return-loop model.
-The terminal-side approximation leaves other schematic branches on the start
-side; it does not reconstruct distributed PCB current paths.
-
 ## Plugin lifecycle and design inputs
 
 Real / Virtual / All in the Schematic footer are
@@ -24,7 +14,7 @@ participation controls. Run continues to use the complete accepted circuit and
 its explicit `exclude_from_sim` settings. A component can belong to Real
 and participate in SPICE; belonging to Virtual because of a missing Footprint
 or Simulation-only board inclusion does not grant model support. Viewing retains
-existing example source flags. Layout Parasitics adds its study elements to Virtual.
+existing example source flags.
 
 **SPICE Simulation** (`spice-simulation@openpe`) is preinstalled/enabled.
 Disable/uninstall cancels owned work, removes resident controls/probes and gates
@@ -323,12 +313,13 @@ Settings, probes, waves, cursors, viewport history and diagnostics remain outsid
 
 With a probe selected, native samples grow the **Live · Running…** waveform against the requested-duration axis. The initially visible first cursor follows the latest available sample in the visible range; moving it preserves its time intent across packets and final resampling. The second cursor initially targets 0 s, remains fixed across live updates and retains its chosen time when hidden and shown. Appends do not reset view history. A new result resets that history. Native convergence failures identify startup or simulated failure time in ms. A curated profile that fails with nondefault timing offers **Use default timing**; this changes setup only and never silently shortens or reruns it. Duration inputs/errors use ms; step inputs/errors use µs with rounded numeric formatting.
 
-Agent submissions capture bounded resident settings, run identity/status,
-probes, trace extrema/endpoints, reduced curves and exact cursor observations.
-Live `simulation.status`/`workbench.state` reads refresh them; initial context may
-be stale. Units are seconds and V/A. Hidden completed/stopped state stays
-queryable while enabled; disabled plugins expose no result context. Logs,
-model bytes and full native waveforms stay outside context.
+The initial context for turns with scoped tools includes simulation status.
+Live `simulation.status` and `workbench.state` reads can return bounded resident
+settings, run identity, probes, trace extrema and endpoints, reduced curves and
+exact cursor observations. Turns without scoped tools capture those observations
+at Send. Units are seconds and V/A. Hidden completed or stopped state stays
+queryable while enabled. Disabled plugins expose no result context. Logs, model
+bytes and full native waveforms stay outside context.
 
 ## Verification commands
 

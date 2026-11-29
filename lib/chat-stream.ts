@@ -138,7 +138,7 @@ export type ChatEvent =
   | { type: 'timing'; timings: ChatTimings }
   | { type: 'agent-info'; model?: string; reasoningEffort?: string }
   | AgentCapabilityRequest
-  | { type: 'done'; outcome?: ChatOutcome };
+  | { type: 'done'; outcome?: ChatOutcome; continuation?: string };
 
 export type AgentQuestion = {
   id: string;

@@ -1,156 +1,189 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
-import { Eraser, FileInput, LoaderCircle, X } from 'lucide-react';
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
+import { Eraser, FileInput, LoaderCircle, RotateCcw, X } from 'lucide-react';
 import type { CapabilityHost } from '@/api/capabilities';
 import type { Circuit } from '@/lib/circuit';
 import {
   PARASITICS_DEFAULTS,
+  PARASITICS_FREQUENCY_RANGE,
   PARASITICS_THICKNESS_RANGE,
-  type LayoutParasiticsResult,
 } from '@/plugins/layout-parasitics/domain/analysis';
 import type { PCB } from '@/lib/pcb';
+import CopyButton from '../../../components/CopyButton';
 import QuantityInput from '../../../components/QuantityInput';
+import Select from '../../../components/Select';
 import { readQuantity } from '../../../components/quantity-units';
+import type { ParasiticsMeasurement } from '../domain/measurement';
+import type { LayoutParasiticsNetwork } from '../domain/network';
+import { PARASITICS_SCHEMATIC_BRANCH_LIMIT } from '../domain/schematic-import';
+import LayoutParasiticsConnections, {
+  prepareCopperConnections,
+  TerminalConnection,
+} from './LayoutParasiticsConnections';
+import { padLabel, viaLabel } from './terminal-labels';
 
 const { min, max } = PARASITICS_THICKNESS_RANGE;
-const numberFormat = new Intl.NumberFormat('en', {
-  minimumFractionDigits: 3,
-  maximumFractionDigits: 3,
-});
+const { min: minFrequencyHz, max: maxFrequencyHz } = PARASITICS_FREQUENCY_RANGE;
+const branchValueFormat = new Intl.NumberFormat('en', { maximumSignificantDigits: 4 });
+const analysisModes = [
+  ['net', 'Net'],
+  ['terminal', 'Terminal'],
+] as const;
 
-type Measurement = {
+export type LayoutParasiticsMode = (typeof analysisModes)[number][0];
+
+type AnalysisSelection =
+  | { mode: 'net'; target: { netId: string } }
+  | { mode: 'terminal'; target: { startId: string; endId: string } };
+type Analysis = {
   board: PCB;
   revision: number;
-  startId: string;
-  endId: string;
+  selection: AnalysisSelection;
   copperThicknessMm: number;
   viaPlatingMm: number;
+  frequencyHz: number;
 } & (
   | { status: 'pending' }
   | { status: 'error'; message: string }
-  | { status: 'complete'; result: LayoutParasiticsResult }
+  | { status: 'network'; network: LayoutParasiticsNetwork }
+  | { status: 'measurement'; measurement: ParasiticsMeasurement }
 );
-
-function describeTerminal(board: PCB, schematic: Circuit, id?: string) {
-  if (!id) return;
-  const via = board.vias.find((item) => item.id === id);
-  if (via)
-    return {
-      label: `Via · X ${numberFormat.format(via.x)}, Y ${numberFormat.format(via.y)} mm`,
-      netId: via.netId,
-    };
-  for (const footprint of board.footprints) {
-    const pad = footprint.pads.find((item) => item.id === id);
-    if (!pad) continue;
-    const reference =
-      schematic.parts.find((part) => part.id === footprint.symbolId)?.ref ??
-      footprint.reference ??
-      footprint.libraryId;
-    return { label: `${reference} · Pad ${pad.number || '—'}`, netId: pad.netId };
-  }
-}
+type CompletedAnalysis = Extract<Analysis, { status: 'network' | 'measurement' }>;
 
 export default function LayoutParasiticsPanel({
   board,
   schematic,
-  schematicId,
   host,
   revision,
-  startId,
-  endId,
+  mode,
+  onModeChange,
+  selectedNetId,
+  onSelectNet,
+  terminalIds,
+  onClearTerminals,
   composing,
-  onReset,
+  getImportBlock,
+  onImported,
   onClose,
-  onAdded,
 }: {
   board: PCB;
-  schematic: Circuit;
-  schematicId: string;
+  schematic: Pick<Circuit, 'parts'>;
   host: CapabilityHost;
   revision: number;
-  startId?: string;
-  endId?: string;
+  mode: LayoutParasiticsMode;
+  onModeChange: (mode: LayoutParasiticsMode) => void;
+  selectedNetId?: string;
+  onSelectNet: (selection: { boardId: string; netId: string }) => void;
+  terminalIds: readonly string[];
+  onClearTerminals: () => void;
   composing: RefObject<boolean>;
-  onReset: () => void;
+  getImportBlock?: () => string | undefined;
+  onImported: (schematicId: string) => void;
   onClose: () => void;
-  onAdded: (schematicId: string, blockIds: string[]) => void;
 }) {
   const [copper, setCopper] = useState(String(PARASITICS_DEFAULTS.copperThicknessMm));
   const [plating, setPlating] = useState(String(PARASITICS_DEFAULTS.viaPlatingMm));
-  const [measurement, setMeasurement] = useState<Measurement | null>(null);
+  const [frequency, setFrequency] = useState(String(PARASITICS_DEFAULTS.frequencyHz));
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [retry, setRetry] = useState(0);
   const [isComposing, setIsComposing] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [creationError, setCreationError] = useState('');
-  const creation = useRef<AbortController | null>(null);
-  const mounted = useRef(false);
-  const selectionBasis = useRef({ board, revision });
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
+  const [importing, setImporting] = useState(false);
+  const [importFailure, setImportFailure] = useState<{
+    analysis: CompletedAnalysis;
+    message: string;
+  } | null>(null);
+  const panelId = useId();
+  const tabList = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const importingRequest = useRef<AbortController | null>(null);
+  useLayoutEffect(
+    () => () => {
       composing.current = false;
-      creation.current?.abort();
-    };
-  }, [composing]);
+      importingRequest.current?.abort();
+    },
+    [composing],
+  );
+  useLayoutEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+  }, [mode]);
   const copperThicknessMm = readQuantity(copper, 'mm');
   const viaPlatingMm = readQuantity(plating, 'mm');
+  const frequencyHz = readQuantity(frequency, 'Hz');
   const copperValid = copperThicknessMm >= min && copperThicknessMm <= max;
   const platingValid = viaPlatingMm >= min && viaPlatingMm <= max;
+  const thicknessValid = copperValid && platingValid;
+  const frequencyValid = frequencyHz >= minFrequencyHz && frequencyHz <= maxFrequencyHz;
+  const parametersValid = thicknessValid && frequencyValid;
+  const netOptions = useMemo(
+    () =>
+      board.nets
+        .map(({ id, name }) => ({ value: id, label: name }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [board.nets],
+  );
+  const netId = mode === 'net' ? selectedNetId : undefined;
+  const [startId, endId] = mode === 'terminal' ? terminalIds : [];
+  const terminals = useMemo(
+    () => [describeTerminal(board, schematic, startId), describeTerminal(board, schematic, endId)],
+    [board, schematic, startId, endId],
+  );
+  const selection = useMemo<AnalysisSelection | undefined>(() => {
+    if (netId) return { mode: 'net', target: { netId } };
+    if (startId && endId && startId !== endId)
+      return { mode: 'terminal', target: { startId, endId } };
+  }, [netId, startId, endId]);
   const current =
     !isComposing &&
-    measurement?.board === board &&
-    measurement.revision === revision &&
-    measurement.startId === startId &&
-    measurement.endId === endId &&
-    measurement.copperThicknessMm === copperThicknessMm &&
-    measurement.viaPlatingMm === viaPlatingMm
-      ? measurement
+    analysis?.board === board &&
+    analysis.revision === revision &&
+    analysis.selection === selection &&
+    analysis.copperThicknessMm === copperThicknessMm &&
+    analysis.viaPlatingMm === viaPlatingMm &&
+    analysis.frequencyHz === frequencyHz
+      ? analysis
       : null;
-  const pending = current?.status === 'pending';
-  const start = describeTerminal(board, schematic, startId);
-  const end = describeTerminal(board, schematic, endId);
-  const netName = start && board.nets.find((net) => net.id === start.netId)?.name;
-  const ready =
-    !!start &&
-    !!end &&
-    startId !== endId &&
-    !!start.netId &&
-    start.netId === end.netId &&
-    copperValid &&
-    platingValid;
-  const completed = current?.status === 'complete' ? current.result : null;
-  const canCreate =
-    ready &&
-    !!completed &&
-    Number.isFinite(completed.equivalentResistanceOhm) &&
-    completed.equivalentResistanceOhm > 0 &&
-    (completed.shortestPartialInductanceNh === null ||
-      (Number.isFinite(completed.shortestPartialInductanceNh) &&
-        completed.shortestPartialInductanceNh > 0)) &&
-    !creating;
+  const network = current?.status === 'network' ? current.network : null;
+  const measurement = current?.status === 'measurement' ? current.measurement : null;
+  const importTooLarge = !!network && network.branches.length > PARASITICS_SCHEMATIC_BRANCH_LIMIT;
+  const importAnalysis =
+    !importTooLarge && (current?.status === 'network' || current?.status === 'measurement')
+      ? current
+      : null;
 
   useLayoutEffect(() => {
-    const changed =
-      selectionBasis.current.board !== board || selectionBasis.current.revision !== revision;
-    selectionBasis.current = { board, revision };
-    setMeasurement(null);
-    setCreationError('');
-    // Workbench clears picks after a revision changes. Do not measure that
-    // render's old terminal pair before the cleared selection reaches this dock.
-    if (changed || !ready || !startId || !endId || isComposing || composing.current) return;
+    setAnalysis(null);
+    if (!selection || !parametersValid || isComposing || composing.current) return;
     const controller = new AbortController();
-    const basis = { board, revision, startId, endId, copperThicknessMm, viaPlatingMm };
-    setMeasurement({ ...basis, status: 'pending' });
+    const { mode, target } = selection;
+    const basis = { board, revision, selection, copperThicknessMm, viaPlatingMm, frequencyHz };
+    setAnalysis({ ...basis, status: 'pending' });
     void (async () => {
       try {
-        const result = (await host.query(
-          'parasitics.measure',
-          { boardId: board.id, startId, endId, copperThicknessMm, viaPlatingMm },
+        const result = await host.query(
+          mode === 'net' ? 'parasitics.extractNetwork' : 'parasitics.measure',
+          { boardId: board.id, ...target, copperThicknessMm, viaPlatingMm, frequencyHz },
           { signal: controller.signal, expectedRevision: String(revision) },
-        )) as LayoutParasiticsResult;
-        if (!controller.signal.aborted) setMeasurement({ ...basis, status: 'complete', result });
+        );
+        if (!controller.signal.aborted)
+          setAnalysis(
+            mode === 'net'
+              ? { ...basis, status: 'network', network: result as LayoutParasiticsNetwork }
+              : { ...basis, status: 'measurement', measurement: result as ParasiticsMeasurement },
+          );
       } catch (error) {
         if (!controller.signal.aborted)
-          setMeasurement({ ...basis, status: 'error', message: (error as Error).message });
+          setAnalysis({
+            ...basis,
+            status: 'error',
+            message: error instanceof Error ? error.message : 'Could not calculate parasitics.',
+          });
       }
     })();
     return () => controller.abort();
@@ -158,39 +191,52 @@ export default function LayoutParasiticsPanel({
     host,
     board,
     revision,
-    startId,
-    endId,
+    selection,
     copperThicknessMm,
     viaPlatingMm,
-    ready,
+    frequencyHz,
+    parametersValid,
     isComposing,
     composing,
+    retry,
   ]);
 
-  async function createStudy() {
-    if (!canCreate || !startId || !endId || composing.current || creation.current) return;
+  async function importSchematic() {
+    if (!importAnalysis || composing.current || importingRequest.current) return;
+    const blocked = getImportBlock?.();
+    if (blocked) {
+      setImportFailure({ analysis: importAnalysis, message: blocked });
+      return;
+    }
+    const {
+      board,
+      revision,
+      selection: { target },
+      copperThicknessMm,
+      viaPlatingMm,
+      frequencyHz,
+    } = importAnalysis;
     const controller = new AbortController();
-    creation.current = controller;
-    setCreating(true);
-    setCreationError('');
+    importingRequest.current = controller;
+    setImporting(true);
+    setImportFailure(null);
     try {
       const result = (await host.execute(
-        'parasitics.createStudy',
-        { boardId: board.id, schematicId, startId, endId, copperThicknessMm, viaPlatingMm },
+        'parasitics.importSchematic',
+        { boardId: board.id, ...target, copperThicknessMm, viaPlatingMm, frequencyHz },
         { signal: controller.signal, expectedRevision: String(revision) },
-      )) as { schematicId: string; blockIds: string[] };
-      if (!mounted.current || controller.signal.aborted || creation.current !== controller) return;
-      onAdded(result.schematicId, result.blockIds);
+      )) as { schematicId: string };
+      if (!controller.signal.aborted) onImported(result.schematicId);
     } catch (error) {
-      if (mounted.current && !controller.signal.aborted)
-        setCreationError(
-          error instanceof Error ? error.message : 'Could not add parasitic components.',
-        );
+      if (!controller.signal.aborted)
+        setImportFailure({
+          analysis: importAnalysis,
+          message:
+            error instanceof Error ? error.message : 'Could not import the parasitics schematic.',
+        });
     } finally {
-      if (creation.current === controller) {
-        creation.current = null;
-        if (mounted.current) setCreating(false);
-      }
+      importingRequest.current = null;
+      if (!controller.signal.aborted) setImporting(false);
     }
   }
 
@@ -234,15 +280,82 @@ export default function LayoutParasiticsPanel({
           className="tool-button"
           aria-label="Close Layout Parasitics"
           title="Close"
-          disabled={creating}
+          disabled={importing}
           onClick={onClose}
         >
           <X size={17} />
         </button>
       </header>
-      <div className="layout-parasitics-body">
-        <div className="layout-property-section">
-          <h3>Geometry</h3>
+      <div
+        className="editor-dock-tabs"
+        role="tablist"
+        aria-label="Parasitics analysis"
+        ref={tabList}
+        onKeyDown={(event) => {
+          if (composing.current || importingRequest.current) return;
+          let next: number;
+          if (event.key === 'Home') next = 0;
+          else if (event.key === 'End') next = 1;
+          else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+            next = mode === 'net' ? 1 : 0;
+          else return;
+          event.preventDefault();
+          event.stopPropagation();
+          onModeChange(analysisModes[next][0]);
+          tabList.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+        }}
+      >
+        {analysisModes.map(([value, label]) => (
+          <button
+            className="editor-dock-tab"
+            type="button"
+            role="tab"
+            key={value}
+            id={`${panelId}-${value}-tab`}
+            aria-controls={`${panelId}-pane`}
+            aria-selected={mode === value}
+            tabIndex={mode === value ? 0 : -1}
+            disabled={importing}
+            onClick={() => {
+              if (!composing.current && !importingRequest.current) onModeChange(value);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div
+        className="layout-parasitics-body"
+        id={`${panelId}-pane`}
+        role="tabpanel"
+        aria-labelledby={`${panelId}-${mode}-tab`}
+        ref={body}
+      >
+        <section className="layout-property-section" aria-label="Selection">
+          <h3>Selection</h3>
+          {mode === 'net' ? (
+            <label className="layout-field">
+              <span>PCB net</span>
+              <Select
+                label="PCB net"
+                value={selectedNetId ?? ''}
+                options={netOptions}
+                placeholder={netOptions.length ? 'Select a net' : 'No nets'}
+                popupMatchWidth="content"
+                disabled={!netOptions.length || importing}
+                onBeforeOpen={() => !composing.current}
+                onChange={(netId) => {
+                  if (!composing.current && !importingRequest.current)
+                    onSelectNet({ boardId: board.id, netId });
+                }}
+              />
+            </label>
+          ) : (
+            <TerminalSelection start={terminals[0]} end={terminals[1]} />
+          )}
+        </section>
+        <section className="layout-property-section" aria-label="Parameters">
+          <h3>Parameters</h3>
           <div className="layout-property-grid layout-parasitics-settings">
             <label className="layout-field">
               <span>Copper thickness</span>
@@ -250,142 +363,239 @@ export default function LayoutParasiticsPanel({
                 unit="mm"
                 aria-label="Copper thickness"
                 aria-invalid={!copperValid}
-                disabled={creating}
+                disabled={importing}
                 value={copper}
-                onValueChange={(value) => {
-                  setCopper(value);
-                }}
+                onValueChange={setCopper}
               />
             </label>
             <label className="layout-field">
-              <span>Via plating thickness</span>
+              <span>Via plating</span>
               <QuantityInput
                 unit="mm"
                 aria-label="Via plating thickness"
                 aria-invalid={!platingValid}
-                disabled={creating}
+                disabled={importing}
                 value={plating}
-                onValueChange={(value) => {
-                  setPlating(value);
-                }}
+                onValueChange={setPlating}
               />
             </label>
           </div>
-          {(!copperValid || !platingValid) && (
+          <label className="layout-field">
+            <span>Frequency</span>
+            <QuantityInput
+              unit="Hz"
+              aria-label="Frequency"
+              aria-invalid={!frequencyValid}
+              disabled={importing}
+              value={frequency}
+              onValueChange={setFrequency}
+            />
+          </label>
+          {!thicknessValid && (
             <p className="dialog-error" role="alert">
               Enter thicknesses from {min} to {max} mm.
             </p>
           )}
-        </div>
-        <div className="layout-property-section">
-          <h3>Terminals</h3>
-          <dl className="layout-parasitics-readout layout-parasitics-terminals">
-            <div>
-              <dt>
-                Terminal{' '}
-                <span className="layout-parasitics-badge" data-picked={!!start}>
-                  1
-                </span>
-              </dt>
-              <dd>{start?.label ?? '—'}</dd>
+          {!frequencyValid && (
+            <p className="dialog-error" role="alert">
+              Enter a frequency from {minFrequencyHz} Hz to{' '}
+              {branchValueFormat.format(maxFrequencyHz / 1e9)} GHz.
+            </p>
+          )}
+        </section>
+        {current && (
+          <section
+            className="layout-property-section"
+            aria-busy={current.status === 'pending'}
+            aria-label="Results"
+          >
+            <div className="layout-property-section-title">
+              <h3>Results</h3>
+              {current.status === 'pending' && (
+                <LoaderCircle className="spin" size={14} role="img" aria-label="Calculating…" />
+              )}
             </div>
-            <div>
-              <dt>
-                Terminal{' '}
-                <span className="layout-parasitics-badge" data-picked={!!end}>
-                  2
-                </span>
-              </dt>
-              <dd>{end?.label ?? '—'}</dd>
-            </div>
-            <div>
-              <dt>Net</dt>
-              <dd>{netName ?? '—'}</dd>
-            </div>
-          </dl>
-        </div>
-        <ParasiticsResult
-          pending={pending}
-          result={current?.status === 'complete' ? current.result : undefined}
-        />
-        {current?.status === 'error' && (
-          <p className="dialog-error" role="alert">
-            {current.message}
-          </p>
-        )}
-        {creationError && (
-          <p className="dialog-error" role="alert">
-            {creationError}
-          </p>
+            {network && <CopperNetworkResult network={network} />}
+            {measurement && (
+              <TerminalResult measurement={measurement} start={terminals[0]} end={terminals[1]} />
+            )}
+            {current.status === 'error' && (
+              <p className="dialog-error" role="alert">
+                {current.message}
+              </p>
+            )}
+            {importFailure?.analysis === current && (
+              <p className="dialog-error" role="alert">
+                {importFailure.message}
+              </p>
+            )}
+            {importTooLarge && (
+              <p className="layout-parasitics-import-limit">
+                Schematic import is limited to{' '}
+                {PARASITICS_SCHEMATIC_BRANCH_LIMIT.toLocaleString('en')} branches. Use Copy SPICE
+                subcircuits.
+              </p>
+            )}
+          </section>
         )}
       </div>
       <footer className="layout-parasitics-actions">
+        {current?.status === 'error' && (
+          <button
+            type="button"
+            className="dialog-button quiet analysis-footer-button"
+            aria-label="Retry analysis"
+            title="Retry analysis"
+            disabled={importing}
+            onClick={() => {
+              if (!composing.current && !importingRequest.current) setRetry((value) => value + 1);
+            }}
+          >
+            <RotateCcw aria-hidden="true" />
+          </button>
+        )}
+        {mode === 'net' ? (
+          <CopyButton
+            text={importing ? '' : (network?.spice ?? '')}
+            label="Copy SPICE subcircuits"
+          />
+        ) : (
+          <button
+            type="button"
+            className="dialog-button quiet analysis-footer-button"
+            aria-label="Clear terminals"
+            title="Clear terminals"
+            disabled={!terminalIds.length || importing}
+            onClick={() => {
+              if (!composing.current && !importingRequest.current) onClearTerminals();
+            }}
+          >
+            <Eraser aria-hidden="true" />
+          </button>
+        )}
         <button
           type="button"
           className="dialog-button quiet analysis-footer-button"
-          aria-label="Add parasitic components"
-          title="Add parasitic components"
-          aria-busy={creating}
-          disabled={!canCreate}
-          onClick={() => void createStudy()}
+          aria-label="Import into Schematic"
+          title="Import into Schematic"
+          aria-busy={importing}
+          disabled={!importAnalysis || importing}
+          onClick={() => void importSchematic()}
         >
-          {creating ? (
+          {importing ? (
             <LoaderCircle className="spin" aria-hidden="true" />
           ) : (
             <FileInput aria-hidden="true" />
           )}
-        </button>
-        <button
-          type="button"
-          className="dialog-button quiet analysis-footer-button"
-          aria-label="Clear selected terminals"
-          title="Clear selected terminals"
-          disabled={!startId || creating}
-          onClick={onReset}
-        >
-          <Eraser aria-hidden="true" />
         </button>
       </footer>
     </section>
   );
 }
 
-function ParasiticsResult({
-  result,
-  pending,
-}: {
-  result?: LayoutParasiticsResult;
-  pending: boolean;
-}) {
-  const inductance = result?.shortestPartialInductanceNh;
+function describeTerminal(board: PCB, schematic: Pick<Circuit, 'parts'>, id: string | undefined) {
+  if (!id) return;
+  const via = board.vias.find((via) => via.id === id);
+  if (via) return viaLabel(via);
+  for (const footprint of board.footprints) {
+    const pad = footprint.pads.find((pad) => pad.id === id);
+    if (!pad) continue;
+    const reference =
+      schematic.parts.find((part) => part.id === footprint.symbolId)?.ref ??
+      footprint.reference ??
+      footprint.libraryId;
+    return padLabel(reference, pad.number);
+  }
+}
+
+function TerminalSelection({ start, end }: { start?: string; end?: string }) {
   return (
-    <div className="layout-property-section" role="status" aria-busy={pending}>
-      <div className="layout-property-section-title">
-        <h3>Results</h3>
-        {pending && <LoaderCircle className="spin" size={14} role="img" aria-label="Measuring…" />}
-      </div>
-      <dl className="layout-parasitics-readout layout-parasitics-results">
+    <>
+      <dl className="layout-parasitics-readout">
         <div>
-          <dt title="Shortest route length">Distance</dt>
-          <dd>{result ? `${numberFormat.format(result.shortestLengthMm)} mm` : '—'}</dd>
+          <dt>Terminal 1</dt>
+          <dd>{start ?? '—'}</dd>
         </div>
         <div>
-          <dt title="Equivalent DC resistance">Resistance</dt>
-          <dd>
-            {result ? `${numberFormat.format(result.equivalentResistanceOhm * 1000)} mΩ` : '—'}
-          </dd>
-        </div>
-        <div>
-          <dt title="Shortest-route estimate excluding the return path">Partial inductance</dt>
-          <dd>
-            {inductance === undefined
-              ? '—'
-              : inductance === null
-                ? 'Outside model'
-                : `${numberFormat.format(inductance)} nH`}
-          </dd>
+          <dt>Terminal 2</dt>
+          <dd>{end ?? '—'}</dd>
         </div>
       </dl>
-    </div>
+      {(!start || !end) && (
+        <p className="layout-parasitics-selection-hint">
+          {start
+            ? 'Select a second pad or via on the same net.'
+            : 'Select two pads or vias on the same net.'}
+        </p>
+      )}
+    </>
+  );
+}
+
+function TerminalResult({
+  measurement,
+  start,
+  end,
+}: {
+  measurement: ParasiticsMeasurement;
+  start?: string;
+  end?: string;
+}) {
+  return (
+    <>
+      <dl className="layout-parasitics-readout">
+        <div>
+          <dt>Equivalent resistance</dt>
+          <dd>{branchValueFormat.format(measurement.equivalentResistanceOhm * 1e3)} mΩ</dd>
+        </div>
+        <div>
+          <dt>Route length</dt>
+          <dd>{branchValueFormat.format(measurement.shortestLengthMm)} mm</dd>
+        </div>
+      </dl>
+      {start && end && (
+        <TerminalConnection
+          start={start}
+          end={end}
+          resistanceOhm={measurement.shortestResistanceOhm}
+          inductanceNh={measurement.routeSelfInductanceNh}
+        />
+      )}
+    </>
+  );
+}
+
+function CopperNetworkResult({ network }: { network: LayoutParasiticsNetwork }) {
+  const connections = useMemo(() => prepareCopperConnections(network), [network]);
+  return (
+    <>
+      <dl className="layout-parasitics-readout">
+        <div>
+          <dt>Islands</dt>
+          <dd>{network.islands.length}</dd>
+        </div>
+        <div>
+          <dt>
+            {connections.displayedBranchCount === 0
+              ? 'Model R/L segments'
+              : connections.showsAllIslands
+                ? 'Branches'
+                : 'Displayed branches'}
+          </dt>
+          <dd>{connections.displayedBranchCount || network.branches.length}</dd>
+        </div>
+        {network.meshLayers.map(({ layer, pitchMm }) => (
+          <div key={layer}>
+            <dt>{layer} mesh pitch</dt>
+            <dd>{branchValueFormat.format(pitchMm)} mm</dd>
+          </div>
+        ))}
+      </dl>
+      <LayoutParasiticsConnections
+        key={network.netId}
+        connections={connections}
+        islandCount={network.islands.length}
+      />
+    </>
   );
 }

@@ -95,7 +95,10 @@ export async function assertEditorViewControls(page, selectedView) {
   );
 }
 
-export async function assertToolbarSidebarPlacement(toolbar) {
+export async function assertToolbarSidebarPlacement(
+  toolbar,
+  expectedActions = ['Draw component', 'List', 'Git', 'Rules', 'Toggle right sidebar'],
+) {
   const editor = toolbar.locator(
     'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " editor ")][1]',
   );
@@ -106,7 +109,7 @@ export async function assertToolbarSidebarPlacement(toolbar) {
     await actions
       .getByRole('button')
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
-    ['List', 'Git', 'Toggle right sidebar'],
+    expectedActions,
   );
   const geometry = await actions.evaluate((group) => {
     const row = group.closest('.editor-mode-bar').getBoundingClientRect();

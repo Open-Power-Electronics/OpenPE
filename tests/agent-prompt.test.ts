@@ -280,10 +280,11 @@ test('assembled prompt limits include context, history and instructions and fail
     () => makePrompt({ ...request, context: { source: 'x'.repeat(1_048_576) } }),
     /assembled Agent request exceeds/,
   );
-  assert.throws(
-    () => makePrompt({ ...request, history: [{ role: 'assistant', text: 'x'.repeat(1_048_576) }] }),
-    /assembled Agent request exceeds/,
-  );
+  const history = [
+    { role: 'assistant', text: 'x'.repeat(1_048_576) },
+    ...Array.from({ length: 16 }, () => ({ role: 'user', text: 'Next message' })),
+  ];
+  assert.throws(() => makePrompt({ ...request, history }), /assembled Agent request exceeds/);
   assert.throws(
     () => makePrompt(request, 'x'.repeat(1_048_576)),
     /assembled Agent request exceeds/,
@@ -291,7 +292,7 @@ test('assembled prompt limits include context, history and instructions and fail
   await assert.rejects(
     runAgent(
       'codex',
-      { ...request, context: { source: 'x'.repeat(1_048_576) } },
+      { ...request, history },
       process.cwd(),
       () => {},
       new AbortController().signal,

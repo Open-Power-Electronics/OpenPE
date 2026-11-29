@@ -1,6 +1,6 @@
 import type { AgentWorkspaceContext } from './agent-workspace-context';
 import type { LayoutAnnotationContext } from '../lib/agent-annotations';
-import { parseProject, projectSchematics } from '../lib/project';
+import { parseProject, projectSchematics, type Project } from '../lib/project';
 import { pinPositions, type Circuit } from '../lib/circuit';
 import { projectNetGroups } from '../lib/project-net-groups';
 import { unitGraphics } from '../lib/library';
@@ -17,12 +17,16 @@ const bounded = <T>(items: T[]) => ({
 
 /** Semantic provider observations, never writable project documents. Complete
  * canonical/native data stays behind explicit queries on the originating host. */
-export function agentPromptContext(value: unknown, progressive = false): unknown {
+export function agentPromptContext(
+  value: unknown,
+  progressive = false,
+  validatedProject?: Project,
+): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const context = value as Record<string, unknown>;
   const workspace = context.workspace as AgentWorkspaceContext | undefined;
   if (!workspace) return value;
-  const project = parseProject(JSON.stringify(workspace.project));
+  const project = validatedProject ?? parseProject(JSON.stringify(workspace.project));
   const datasheet = projectDatasheetContext(project);
   const selected = new Set(
     Array.isArray(workspace.ui.selection) ? (workspace.ui.selection as string[]) : [],
@@ -227,6 +231,7 @@ export function agentPromptContext(value: unknown, progressive = false): unknown
             active: workspace.ui.active,
             view: workspace.ui.view,
             activeSchematicId: workspace.ui.activeSchematicId,
+            schematicSection: workspace.ui.schematicSection,
             selection: bounded([...selected]),
           }
         : observedUI,

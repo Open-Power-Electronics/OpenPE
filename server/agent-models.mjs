@@ -1,41 +1,36 @@
 import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import { resolveAgent } from './agents.mjs';
-import { isAgentProvider, isProviderReasoningEffort, validModelId } from './agent-provider-format.mjs';
-import { rawCodexIsolationArgs, verifyPiIsolation } from './agent-provider-runtime.mjs';
 import {
-  listCursorModels,
-  publishCursorListError,
-  readCursorApiKey,
-} from './agent-cursor.mjs';
-import { loadCursorSdk } from './agent-cursor-sdk.mjs';
+  isAgentProvider,
+  isProviderReasoningEffort,
+  validAgentModelId,
+  validModelId,
+} from './agent-provider-format.mjs';
+import { rawCodexIsolationArgs, verifyPiIsolation } from './agent-provider-runtime.mjs';
 import { listPiModels } from './agent-pi.mjs';
 import { stopOwnedProcess } from './owned-process.mjs';
 
 const claudeModelAlias = /^(?:default|best|opus|sonnet|haiku|fable|opusplan)(?:\[1m\])?$/;
 
-// Model discovery starts no inference. Cursor receives only the key returned by
-// the host reader; discovery never reads another tool's credential files.
-// Claude initializes its bounded control protocol; ACP creates an empty session.
-// Both close without submitting a prompt, returning only public model metadata.
+// Model discovery exchanges public catalog metadata with the installed runtime.
+// Each session closes without submitting a prompt.
 export async function listAgentModels(provider, cwd, signal, options = {}) {
   if (!isAgentProvider(provider)) throw new Error('Unknown agent.');
-  if (provider === 'cursor') {
-    let apiKey = '';
-    try {
-      apiKey = await readCursorApiKey(options.cursorCredential);
-      if (signal.aborted) throw new Error('Model loading cancelled.');
-      const sdk = options.sdk || (await (options.loadCursorSdk || loadCursorSdk)());
-      return await listCursorModels(apiKey, sdk, signal);
-    } catch (error) {
-      throw publishCursorListError(error, apiKey);
-    }
-  }
+  if (
+    options.model !== undefined &&
+    (provider !== 'deepseek' || !validAgentModelId(provider, options.model))
+  )
+    throw new Error('Invalid model discovery request.');
   if (provider === 'deepseek') {
     const launch = await (options.resolve || resolveAgent)(provider);
     if (signal.aborted) throw new Error('Model loading cancelled.');
     const { listACPModels } = await import('./agent-acp.mjs');
-    return listACPModels(provider, signal, { launch, timeoutMs: options.timeoutMs });
+    return listACPModels(provider, signal, {
+      launch,
+      timeoutMs: options.timeoutMs,
+      model: options.model,
+    });
   }
   const launch = await (options.resolve || resolveAgent)(provider);
   if (signal.aborted) throw new Error('Model loading cancelled.');

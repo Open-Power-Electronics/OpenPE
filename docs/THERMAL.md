@@ -81,7 +81,7 @@ On the first panel opening for a saved project, the renderer looks up the latest
 
 ## Interface
 
-Layout's thermometer opens the retained panel. The header omits the Completed label; completed values remain in the main-view result card. Human and Agent operations share `thermal.status`, `thermal.configure`, `thermal.importSpice`, `thermal.run`, `thermal.cancel`, `thermal.probe` and `thermal.exportImage`; host `thermal.show`/`thermal.hide` control visibility. Runtime discovery remains authoritative for registration and availability. Run requires active visible Layout, applied Source and a saved desktop destination. `thermal.run` declares an external mutation because it publishes completed analysis records; it does not save or edit native design data.
+Layout's thermometer opens the retained panel. The header omits the Completed label. Completed values remain in the main-view result card. Human and Agent settings, heat-input mode, runs, probes, result presentation and image export share the [Layout Thermal capabilities](API.md#layout-thermal-capabilities). Run requires active visible Layout, applied Source and a saved desktop destination. `thermal.run` publishes completed analysis records outside native design data.
 
 Layout Thermal owns the completed field and publishes a renderer-only view to
 Layout. The board retains its native geometry and no solver state.
@@ -104,8 +104,8 @@ temperature and PCB heat power. The result shows **Pad temperatures unavailable*
 when no source resolves. Values remain tied to the completed configuration
 while settings are edited. Activating a reference uses the same guarded Layout
 adapter as the settings list and reveals its board side. Removed heat and energy
-imbalance remain in the solver results. `thermal.exportImage` exports the
-temperature map.
+imbalance remain in the solver results. The panel footer exports the current
+temperature map through the shared desktop PNG action.
 
 A completed field appears in the existing Layout camera at its actual PCB coordinates in millimetres. The Front/Back selector changes the displayed surface while retaining the camera. Both surfaces use the same complete-result temperature range, with a colour scale and a marker for the hottest real node on the selected surface. The surface raster is reused while that result and surface remain unchanged; pan, zoom and probe markers do not rebuild the temperature field. Board holes and areas outside the surface triangles remain transparent.
 

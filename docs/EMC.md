@@ -41,10 +41,10 @@ Source/close, cancellation and expected-revision gates. Neither adds native
 writes, service routes, solvers, network access or document mutation.
 
 Settings, findings, decisions and exceptions remain in the panel session or
-Agent response. They never enter native designs, Core revisions, undo, dirty
-state, recovery or automatic Agent context. Closing discards the session. No
-project plugin directory is created. Disable/uninstall cancels work and closes
-the panel without deleting designs or user downloads.
+Agent response. A report download captures the supplied evidence separately
+from native design, undo, dirty state, recovery and automatic Agent context.
+Closing discards the panel session. Disable/uninstall cancels work and closes
+the panel while retaining designs and existing downloads.
 
 ## Geometric screening
 
@@ -99,14 +99,14 @@ report. It annotates that occurrence without removing it, reducing counts or
 hiding missing coverage. New report bases clear old exceptions and decisions.
 There is no silent approval or native-project persistence.
 
-Explicit HTML/JSON download creates an `openpe-emc-review` version-1 report with
-board/revision, intent/limits, coverage, retained findings, counts/truncation,
-manual states/notes and exception reasons. Reports are artifacts, not native
-designs or private snapshots. Fixed download filenames carry no project grant,
-destination, baseline or solver store. JSON is bounded to 2 MiB, HTML to 8 MiB.
-Export validates exact schemas and detached finite data, rejects unknown fields
-and duplicates, escapes dynamic HTML and includes no scripts/external assets.
-Notes remain plain text; downloading cannot dirty designs.
+The GUI and Agent use `emc.exportReport` to download an HTML or JSON
+`openpe-emc-review` version-1 report. The command checks current PCB evidence
+against the supplied intent and captures board/revision, limits, coverage,
+retained findings, counts/truncation, manual states/notes and exception reasons.
+The download uses a fixed filename and stays outside the project. JSON is
+bounded to 2 MiB and HTML to 8 MiB. Export validates exact schemas and detached
+finite data, rejects unknown fields and duplicates, and escapes dynamic HTML.
+Notes remain plain text. [Capability contract](API.md#emc-analysis-capabilities)
 
 ## Coverage and reference boundaries
 

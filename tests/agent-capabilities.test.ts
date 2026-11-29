@@ -1,13 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
   createAgentCapabilityBridge,
+  agentQuestionConnection,
   validateAgentCapabilityCall,
   boundedAgentJSON,
+  requestAgentCapability,
+  requestAgentLoopback,
 } from '../server/agent-capabilities.mjs';
 import { agentMCPConnection, startAgentMCP } from '../server/agent-mcp.mjs';
 import { startServer } from '../server/index.mjs';
@@ -72,6 +77,57 @@ test('capability tools reject unsupported names, invalid cursors, unsupported fi
   const recursive: any = {};
   recursive.self = recursive;
   assert.throws(() => boundedAgentJSON(recursive, 100));
+});
+
+test('native Agent bridges post directly with bounded responses and reject redirects', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => {
+    throw new Error('The native provider dispatcher must not handle loopback requests.');
+  });
+  const id = '12345678-1234-1234-1234-123456789abc';
+  const tools = `/api/agent-tools/${id}`;
+  const questions = `/api/agent-questions/${id}`;
+  const token = 'a'.repeat(64);
+  const received: { url?: string; method?: string; token?: string | string[] }[] = [];
+  const server = createServer((request, response) => {
+    received.push({
+      url: request.url,
+      method: request.method,
+      token: request.headers['x-openpe-agent-token'],
+    });
+    if (request.url === tools) return response.end(JSON.stringify({ result: { ok: true } }));
+    if (received.length === 2) return response.end(JSON.stringify({ answers: { topic: ['OK'] } }));
+    response.writeHead(302, { Location: tools }).end();
+  });
+  try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const base = `http://127.0.0.1:${address.port}`;
+    assert.deepEqual(
+      await requestAgentCapability({ url: base + tools, token }, 'openpe_query', {
+        name: 'core.state',
+      }),
+      { text: '{"ok":true}' },
+    );
+    const questionConnection = agentQuestionConnection(base + questions, token);
+    const input = {
+      method: 'POST',
+      headers: { 'X-OpenPE-Agent-Token': questionConnection.token },
+      body: '{}',
+      redirect: 'error',
+    } as const;
+    await assert.rejects(requestAgentLoopback(questionConnection.url, input, 8), /adapter budget/);
+    await assert.rejects(requestAgentLoopback(questionConnection.url, input), /redirects/);
+    await assert.rejects(requestAgentLoopback('http://example.test' + tools, input), /connection/);
+    assert.deepEqual(
+      received,
+      [tools, questions, questions].map((url) => ({ url, method: 'POST', token })),
+    );
+    assert.throws(() => agentQuestionConnection(base + tools, token), /question connection/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('a tool response is bound to the live originating session, run, origin and one-time token', async () => {
@@ -483,24 +539,30 @@ test('Claude MCP adapter has a fixed ephemeral loopback target and exposes only 
   }
 });
 
-test('authenticated HTTP relays capability results once and revokes CLI and renderer tokens at turn completion', async () => {
+test('authenticated HTTP relays Pi capability results once and revokes CLI and renderer tokens at turn completion', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-tools-http-'));
   let endpoint = '',
     cliToken = '';
   const server = await startServer({
     dataDir,
     agentRunner: async (
-      _provider: string,
+      provider: string,
       _request: unknown,
       _cwd: string,
       emit: (event: unknown) => void,
-      _signal: AbortSignal,
+      signal: AbortSignal,
       options: any,
     ) => {
       endpoint = options.capabilities.url;
       cliToken = options.capabilities.token;
-      const result = await options.capabilities.call('openpe_query', { name: 'project.snapshot' });
-      emit({ type: 'text', text: JSON.stringify(result) });
+      assert.equal(provider, 'pi');
+      const result = await requestAgentCapability(
+        options.capabilities,
+        'openpe_query',
+        { name: 'project.snapshot' },
+        { signal },
+      );
+      emit({ type: 'text', text: result.text });
       return { outcome: 'completed' };
     },
   });
@@ -510,7 +572,7 @@ test('authenticated HTTP relays capability results once and revokes CLI and rend
       method: 'POST',
       headers,
       body: JSON.stringify({
-        provider: 'codex',
+        provider: 'pi',
         prompt: 'Inspect',
         history: [],
         context: {},

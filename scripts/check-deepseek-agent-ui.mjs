@@ -136,23 +136,45 @@ try {
   assert.ok(selected, 'The installed Harness must advertise an official DeepSeek Flash model.');
   console.log(`DeepSeek UI: discovered ${report.models.length} real models.`);
 
-  const picker = page.getByRole('combobox', { name: 'Choose model', exact: true });
-  const menu = page.getByRole('listbox', { name: 'Choose model', exact: true });
-  const composer = page.locator('.chat-panel:visible .composer');
-  async function chooseModel(model) {
+  const chatPanel = page.locator('.chat-panel:visible');
+  const picker = chatPanel.locator('.agent-settings-trigger');
+  const modelLabel = picker.locator('.agent-settings-model');
+  const choices = page.getByRole('listbox', { name: 'Model and reasoning effort', exact: true });
+  const modelMenu = page.getByRole('listbox', { name: 'Choose model', exact: true });
+  const modelField = page
+    .getByRole('dialog', { name: 'Model and reasoning effort', exact: true })
+    .getByRole('combobox', { name: 'Choose model', exact: true });
+  const composer = chatPanel.locator('.composer');
+  async function openModels(model) {
+    await composer.getByPlaceholder('Loading reasoning options…', { exact: true }).waitFor({
+      state: 'hidden',
+    });
     await picker.click();
+    await modelField
+      .or(choices.getByRole('option', { name: model.label, exact: true }))
+      .first()
+      .waitFor();
+    if (await modelField.isVisible()) {
+      await modelField.click();
+      return modelMenu;
+    }
+    return choices;
+  }
+  async function chooseModel(model) {
+    const menu = await openModels(model);
     await menu.getByRole('option', { name: model.label, exact: true }).click();
-    assert.equal((await picker.innerText()).trim(), model.label);
+    assert.equal((await modelLabel.innerText()).trim(), model.label);
   }
   for (const model of officialModels) await chooseModel(model);
   await chooseModel(selected);
   report.selectedModel = selected;
   assert.equal(await page.getByText('Could not load models.', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Default effort', { exact: true }).count(), 0);
-  assert.equal(await page.getByRole('combobox', { name: 'Reasoning effort', exact: true }).count(), 0);
-  await picker.click();
+  assert.equal(await composer.locator('.agent-settings-trigger').count(), 1);
+  const menu = await openModels(selected);
   await capture('models.png', [composer, menu]);
-  await picker.press('Escape');
+  if (menu === modelMenu) await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
 
   const input = page.getByRole('textbox', { name: 'Message your agent', exact: true });
   const send = page.getByRole('button', { name: 'Send message', exact: true });
@@ -164,11 +186,15 @@ try {
   const completed = await waitForAsync(
     page,
     () => {
-      const assistant = document.querySelector('.message.assistant[data-latest-response]');
+      const panel = Array.from(document.querySelectorAll('.chat-panel:not([hidden])')).find(
+        (element) => element.getClientRects().length > 0,
+      );
+      if (!panel) return false;
+      const assistant = Array.from(panel.querySelectorAll('.message.assistant')).at(-1);
       if (
         !assistant ||
         assistant.querySelector('[data-running]') ||
-        document.querySelector('button[aria-label="Stop generation"]')
+        panel.querySelector('button[aria-label="Stop generation"]')
       )
         return false;
       const text = assistant.querySelector('.agent-answer-part')?.textContent?.trim() ?? '';
@@ -188,15 +214,15 @@ try {
     'The completed reply did not match the check marker.',
   );
   assert.deepEqual(requests, [{ provider: 'deepseek', model: selected.id, prompt }]);
-  assert.equal(await page.locator('.message.assistant.error').count(), 0);
+  assert.equal(await chatPanel.locator('.message.assistant.error').count(), 0);
   assert.equal(await page.getByText('Could not load models.', { exact: true }).count(), 0);
   // An empty draft disables Send normally; verify readiness with an unsent draft.
   await input.fill('Connection check complete.');
   assert.equal(await send.isEnabled(), true, 'Send must be usable after the response completes.');
   await capture('response.png');
   await capture('reply.png', [
-    page.locator('.message.user').last(),
-    page.locator('.message.assistant[data-latest-response]'),
+    chatPanel.locator('.message.user').last(),
+    chatPanel.locator('.message.assistant').last(),
   ]);
   await capture('composer.png', [composer]);
   await input.fill('');

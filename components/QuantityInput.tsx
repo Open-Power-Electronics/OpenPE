@@ -182,6 +182,8 @@ export default function QuantityInput({
       <Select
         compact
         showChevron={false}
+        popupMatchWidth="content"
+        popupClassName="quantity-unit-popup"
         label={`${label} unit`}
         value={selected.label}
         disabled={props.disabled || props.readOnly || options.length === 1}

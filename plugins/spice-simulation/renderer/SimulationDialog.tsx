@@ -86,7 +86,7 @@ export default function SimulationDialog({
   onWaveformVisibilityChange: (open: boolean) => void;
   onStoreModels?: (models: SimulationModelReference[], expectedSource: string) => boolean;
   fileId?: string;
-  agentContextRef?: RefObject<(() => AgentSimulationContext) | null>;
+  agentContextRef?: RefObject<((includeResult?: boolean) => AgentSimulationContext) | null>;
   capabilityHost?: CapabilityHost;
   onParticipationChange?: (partId: string, included: boolean) => boolean;
   onLocatePart?: (partId: string) => boolean;
@@ -565,7 +565,7 @@ export default function SimulationDialog({
     setError('');
     setConvergenceFailure(false);
   };
-  const readSimulationContext = () =>
+  const readSimulationContext = (includeResult = true) =>
     agentSimulationContext({
       circuitId: project.schematic.id,
       basis,
@@ -603,10 +603,10 @@ export default function SimulationDialog({
       ].filter((value): value is string => !!value),
       probe: requestedProbe?.source === source ? requestedProbe.target : null,
       selected,
-      result: sourcePending ? null : result,
+      result: includeResult && !sourcePending ? result : null,
       live: !!liveResult,
       partial: stopped,
-      presentation: waveformPresentation.current,
+      presentation: includeResult ? waveformPresentation.current : null,
     });
   function afterRender(signal: AbortSignal) {
     return new Promise<unknown>((resolve, reject) => {

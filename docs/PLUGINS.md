@@ -16,7 +16,7 @@ Each built-in plugin has an independent root:
 | `plugins/spice-simulation/`  | SPICE compiler, waveforms, UI and native solver adapters     |
 | `plugins/layout-thermal/`    | Thermal model, field UI, mesh and solver adapters            |
 | `plugins/pe-layout-skill/`   | Guidance capability, verified upstream resources and service |
-| `plugins/layout-parasitics/` | Pure network analysis, labelled study preparation and panel capabilities |
+| `plugins/layout-parasitics/` | Pure copper network analysis, SPICE serialization and panel query |
 | `plugins/emc-analysis/` | Pure PCB review/check geometry, manual review/report contracts and panel queries |
 
 Each root owns `manifest.json` and its `domain/`, `renderer/`, `host/`,
@@ -42,7 +42,7 @@ named by its built-in manifest's `projectDirectory`:
 | SPICE Simulation  | `spice-simulation/<native-stem>.*` for completed results               |
 | Layout Thermal    | `layout-thermal/<native-stem>.*` for completed results                 |
 | PE Layout Skill   | `pe-layout-skill/` when project-owned data is needed; currently none   |
-| Layout Parasitics | No private project data; explicit study creation adds components to an existing native schematic |
+| Layout Parasitics | Session-local R/L results and copyable SPICE subcircuits. An explicit import adds a native schematic. |
 | EMC Analysis | No project data; intent, review, checklist and exceptions stay in the panel session; explicit report downloads are separate artifacts |
 
 The shared `plugins/runtime/project-data.mjs` maps plugin identities to these
@@ -107,7 +107,7 @@ uses a native picker, never a renderer-supplied path/source or Agent tool.
 | [SPICE Simulation](SIMULATION.md)                | `spice-simulation@openpe`  | Schematic Plugins toolbar group and component SPICE Properties | Transient waveforms and probe readouts                                             |
 | [Layout Thermal](THERMAL.md)                     | `pcb-thermal@openpe`       | Layout Plugins toolbar group                                   | Board temperature map, probes and image export                                     |
 | [PE Layout Skill](#pe-layout-skill)              | `ai-pcb-layout@openpe`     | Plugin details and scoped Agent guidance                       | Verified bundled workflow and references                                           |
-| [Layout Parasitics](LAYOUT.md#layout-parasitics) | `layout-parasitics@openpe` | Layout Plugins toolbar group                                   | Two-terminal DC resistance, shortest-path partial inductance and labelled schematic studies |
+| [Layout Parasitics](LAYOUT.md#layout-parasitics) | `layout-parasitics@openpe` | Layout Plugins toolbar group                                   | Copper R/L extraction, two-terminal measurement and native schematic import |
 | [EMC Analysis](EMC.md) | `emc-analysis@openpe` | Layout Plugins toolbar group | Explicit intent, geometric findings, locating, manual review/exceptions and HTML/JSON reports |
 
 Toolbar groups appear when an installed and enabled plugin contributes an
@@ -177,26 +177,28 @@ Footer actions use 14 px icons in square targets matching the adjacent Grid
 button's height at each text size. Keep resting backgrounds transparent and
 retain hover and keyboard-focus feedback, accessible action names and hover
 titles. Use Play for Run, Square for Stop and a circular arrow for Reset.
-Parasitics automatically measures a valid terminal pair, with a pending spinner
-beside Results. Its footer offers Add parasitic components and Clear selected
-terminals, using a document with an inward arrow and an eraser respectively.
-Canvas interaction follows [Layout Parasitics](../DESIGN.md#layout-parasitics).
+Parasitics automatically extracts the selected net or measures a selected
+terminal pair in the shared results presentation. Both tabs offer Import into
+Schematic. Net also offers Copy SPICE subcircuits. Terminal offers Clear
+terminals.
+[Layout Parasitics interaction](../DESIGN.md#layout-parasitics)
 
 ## Shared capability interface
 
-Human controls and scoped Codex, Claude Code and Cursor tools use the same
-per-project host. DeepSeek/Pi use context/proposals. See [Agent tools](API.md#agent-tools)
-for provider transports.
+Human controls and scoped Workbench Agent tools use the same per-project host.
+See [Agent tools](API.md#agent-tools) for provider transports.
 
 | Capability                           | Contract                                                                                                                             |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `workbench.plugins.list` / `.change` | Read the confirmed catalog; change a discovered ID using install/uninstall/enable/disable. Local installation uses the native picker |
 | `provider.plugins.list` / `.change`  | Read one provider's installed entries; mutate an explicit qualified ID after service policy/scope checks                             |
 | `pcbDesign.guide`                    | Read a fixed, verified workflow/reference when enabled                                                                               |
-| `parasitics.measure`                 | [Two-terminal PCB DC resistance, route length and partial inductance](LAYOUT.md#layout-parasitics)                                   |
-| `parasitics.createStudy`             | Append labelled R/L components to an explicitly identified existing schematic through shared current-board preparation and a Core transaction |
+| `parasitics.extractNetwork`          | [Selected-net copper nodes, R/L branches, pad ports and SPICE subcircuits](LAYOUT.md#copper-rl-networks) |
+| `parasitics.measure`                 | [Measure equivalent resistance and shortest-route quantities between two copper terminals at the selected frequency](LAYOUT.md#two-terminal-measurement) |
+| `parasitics.importSchematic`         | [Import the selected net or the two-terminal route into a native schematic with one undo](LAYOUT.md#importing-a-copper-network-into-schematic) |
 | `emc.inspectLayout` | Read-only selected-net routing evidence against a user segment-length budget; no regulatory assessment |
 | `emc.reviewLayout` | Read-only intent-driven geometric review with explicit evidence, confidence, remediation and per-check coverage; no regulatory assessment |
+| `emc.exportReport` | [Current PCB review with explicit checklist evidence and exceptions, downloaded as HTML or JSON](EMC.md#manual-review-exceptions-and-reports) |
 | `simulation.*`                       | [SPICE settings, runs, probes and waveforms](SIMULATION.md#shared-simulation-capabilities)                                           |
 | `thermal.*`                          | [Layout Thermal settings, runs, probes and images](THERMAL.md#interface)                                                             |
 
@@ -252,9 +254,7 @@ service-owned lifecycle state; stale responses cannot restore disabled UI.
 SPICE and Layout Thermal cancellation remain independent. Their run/restore and panel
 retention rules belong in [Simulation](SIMULATION.md) and [Layout Thermal](THERMAL.md).
 Disabling or uninstalling Layout Parasitics removes its Layout action, closes
-its dock and makes its measurement query and study-creation command unavailable.
-Previously added study components remain native project content. See the
-[measurement scope](LAYOUT.md#layout-parasitics).
+its dock and cancels scoped extraction. [Copper R/L networks](LAYOUT.md#copper-rl-networks)
 
 Disabling or uninstalling EMC Analysis closes its dock and cancels its scoped
 queries. It has no project files or solver resources to remove.
@@ -272,9 +272,9 @@ Agent configuration change.
 The enabled plugin's details offer an icon-only Read workflow action. It opens
 the verified workflow in a read-only dialog through the shared guidance path.
 
-Enabled Codex/Claude/Cursor turns receive service-owned instructions to read
-`pcbDesign.guide` and relevant references. DeepSeek/Pi receive the workflow as
-context only. The service overrides renderer-supplied instructions and rejects unknown IDs,
+Enabled Workbench Agent turns with live tools receive service-owned instructions
+to read `pcbDesign.guide` and relevant references. The service overrides
+renderer-supplied instructions and rejects unknown IDs,
 extra keys and paths/URLs; each document is verified and limited to 64 KiB.
 Missing/corrupt resources require repair. Disable/uninstall revokes reads and
 cancels turns carrying this guidance; conversation history remains data.
@@ -289,18 +289,7 @@ evidence.
 
 ## Provider discovery and management
 
-OpenPE detects all five externally supplied Agent runtimes. **Detect agents**
-refreshes their status in Agent connections. Cursor requires the local
-`@cursor/sdk` 1.3.1 package and its same-version platform package. The service
-checks the SDK entry and platform files without evaluating code during
-detection. It loads the verified entry for model discovery and execution.
-
-Cursor detection reads the standard npm module directories for the host:
-`%APPDATA%/npm/node_modules` on Windows, `/opt/homebrew/lib/node_modules` and
-`/usr/local/lib/node_modules` on macOS, and `/usr/local/lib/node_modules` and
-`/usr/lib/node_modules` on Linux. The host process environment can set
-`OPENPE_CURSOR_SDK_MODULES` to one absolute local module directory instead.
-Restart OpenPE after changing that environment or replacing the SDK.
+OpenPE detects externally supplied Codex, Claude Code, DeepSeek Harness and Pi runtimes. **Detect agents** refreshes their status in Agent connections.
 
 Provider plugin actions follow discovered CLI support:
 
@@ -317,17 +306,10 @@ Provider-managed/non-user-scope entries stay managed by their provider.
 Codex switches write only `plugins."ID".enabled` through `config/value/write`,
 rechecking policy and effective state. Renderer-selected keys/paths are rejected.
 OpenPE never reads other tools' credential files, edits provider configuration
-files directly, or approves interactive CLI requests. A Cursor API key is the
-documented exception: Settings stores it through Electron `safeStorage` as
-`cursor-credential.bin` in the OpenPE data directory, and the service alone
-passes it to `@cursor/sdk`. POSIX creation uses mode 0600. Linux requires a Secret Service or KWallet keyring; the `basic_text` backend is rejected before encrypting or decrypting credentials. On Windows the file
-remains in the per-user OpenPE data directory under `%APPDATA%`, which inherits
-that profile's user-only ACL; OpenPE does not call `icacls`. Windows ACL
-inheritance is unverified. A failed rename surfaces a non-ENOENT error from
-removing the temporary file. Cancellation cannot reverse completed CLI
+files directly, or approves interactive CLI requests. Cancellation cannot reverse completed CLI
 writes. Installed state proves neither authentication nor restricted-thread
 compatibility. Provider plugins do not add tools or permissions to OpenPE's
-catalog: Codex receives its dynamic tools, and Claude and Cursor use the
+catalog: Codex receives its dynamic tools, and Claude uses the
 application-owned stdio MCP bridge, with unrelated shell/web/tool access restricted.
 
 ## Receipts, caches and restart boundaries
@@ -375,18 +357,16 @@ render as images.
 
 | Check                                                                                                                  | Scope                                                                                                                            |
 | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/workbench-plugins.test.ts`, `tests/workbench-plugin-capabilities.test.ts`                                       | Persistence, shared lifecycle, service cancellation and Layout Parasitics query/creation gates                                   |
-| `tests/layout-parasitics-study.test.ts`                                                                              | Same-schematic labelled study preparation, two-decimal native Values, full-precision measurement results, model limits, preservation and whole-project undo |
+| `tests/workbench-plugins.test.ts`, `tests/workbench-plugin-capabilities.test.ts`                                       | Persistence, shared lifecycle, service cancellation and Layout Parasitics extraction and import gates |
 | `tests/runtime-plugins.test.ts`, `tests/runtime-plugin-integration.test.ts`                                            | Local package validation, native approval, QuickJS isolation/limits, JSON transport, scoped discovery and lifecycle cancellation |
 | `tests/pcb-design-plugin.test.ts`                                                                                      | Bundled hashes, trusted instructions, incomplete catalogs and turn cancellation                                                  |
 | `tests/plugins.test.ts`                                                                                                | Installed lists, receipts, provider/scope/policy isolation, bounds and concurrency                                               |
 | `tests/browser-previews.test.ts`, `tests/browser-previews-bridge.test.ts`                                              | Browser authentication, fixed plugin endpoints and desktop-only project grants                                                   |
-| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock`                                                        | Endpoints, automatic measurement, clear selection and dock switching                                                             |
-| `node scripts/check-thermal-workbench-ui.mjs --parasitics-study`                                                       | Actual Workbench/Core compact additions, added-object selection, PCB/other native-file preservation and one GUI undo with mocked services |
-| `node scripts/check-layout-parasitics-panel-ui.mjs`                                                                    | Automatic measurement and study creation, delayed-response cancellation, invalid inputs, retry, duplicate prevention and IME guards |
-| `tests/chat.test.ts`, `tests/agent-cursor.test.ts`, `tests/cursor-credential.test.ts`                                  | Model discovery, Cursor SDK isolation, credential ciphertext, and cancellation                                                   |
+| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock`                                                        | Net-only picking, pad connectivity, native file preservation and dock switching in the Workbench with mocked host services |
+| `node scripts/check-layout-parasitics-panel-ui.mjs`                                                                    | Net and Terminal tabs, pad connectivity, geometry validation, request cancellation, SPICE copy, retryable measurement and import, and IME guards |
+| `tests/chat.test.ts`, `tests/agent-acp.test.ts`, `tests/agent-provider-runtime.test.ts` | Model discovery, native protocol transport, streaming and cancellation |
 | `tests/capabilities.test.ts`, `tests/agent-capabilities.test.ts`                                                       | Schemas, review/revisions, cancellation and synthetic scoped transports                                                          |
-| `node scripts/check-plugins-ui.mjs`, `node scripts/check-agent-tools-ui.mjs`, `node scripts/check-agent-effort-ui.mjs` | Isolated mocked lists, controls, Agent commands, model-specific effort selection and Cursor catalog parameters                   |
+| `node scripts/check-plugins-ui.mjs`, `node scripts/check-agent-tools-ui.mjs`, `node scripts/check-agent-effort-ui.mjs` | Isolated mocked lists, controls, Agent commands and model-specific effort selection                   |
 | `node scripts/e2e-plugins.mjs`                                                                                         | Opt-in desktop checks with fixtures; no real installs                                                                            |
 | `node scripts/check-deepseek-agent-ui.mjs --run` | Opt-in real desktop and installed DeepSeek check: isolated OpenPE data, model discovery/selection and one fixed chat request; uses the harness's existing authentication |
 

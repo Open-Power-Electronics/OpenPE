@@ -8,7 +8,7 @@ in-memory undo. [FORMAT.md](FORMAT.md) defines snapshot content;
 
 ## Creating, comparing and restoring versions
 
-Click Git immediately to the right of List in the editor toolbar to open the history window while retaining the current editor mode:
+Click **Git** between **List** and **Rule** in the editor toolbar to open the history window while retaining the current editor mode.
 
 1. Establish a native destination with Save; Home examples already have
    one and an initial version.
@@ -47,6 +47,10 @@ Click Git immediately to the right of List in the editor toolbar to open the his
    candidate must validate and retain the exact native contents of sibling files
    and the saved board artwork.
    One undo reverses the edit. Save explicitly to write it.
+5. Use **Restore version** next to the comparison controls to restore the entire
+   target, either the selected version or the comparison revision when browsing
+   Worktree. The exact native files and saved copper are restored in one undo
+   edit. Save explicitly to write the version to disk.
 
 Opening Git uses the shared Source validation/apply gate; invalid drafts remain
 in Source. Pending Source blocks creation/restore. Reads accept only current-format
@@ -54,8 +58,7 @@ validated snapshots. Browsing/creation never changes dirty state; restore uses
 normal baseline comparison. Version lists page by 50. Native file lists include
 all changed filenames in the validated file sets. Text panes show excerpts around
 the first changed region, capped at 12,000 characters and 160 lines per side, with
-explicit notices. Binary files show a read-only byte count. The capability can
-also restore a complete snapshot when it is called without a file name.
+explicit notices. Binary files show a read-only byte count.
 
 File comparisons use complete native exports. File-list order and private PCB
 net UUIDs are not file changes when native bytes remain identical. Electrical
@@ -77,7 +80,9 @@ Panel styling belongs in
 
 The Git window and Agent use the same version operations. Restore reads the
 selected ID again from the live destination and rechecks origin and revision
-before committing. Revision, review, Source and close gates follow
+before committing. Agent restores preserve protected model and log bytes, and
+their native comparison excerpts are private to the Git window. Revision,
+review, Source and close gates follow
 [Core](CORE.md). Tools operate through the originating project's grant.
 
 ## Destinations, grants and storage

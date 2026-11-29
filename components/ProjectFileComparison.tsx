@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { FileCode2 } from 'lucide-react';
 import type { HistoryFileChange } from '@/lib/project-history';
+import { isAgentRestrictedFile } from '@/lib/agent-file-policy';
 
 const maxCharacters = 12000;
 const maxLines = 160;
@@ -69,7 +70,10 @@ export default function ProjectFileComparison({
           {change.kind === 'added' ? 'Added' : change.kind === 'removed' ? 'Deleted' : 'Modified'}
         </span>
       </header>
-      <div className="history-file-panes">
+      <div
+        className="history-file-panes"
+        data-agent-private={isAgentRestrictedFile(change.name) || undefined}
+      >
         {(['before', 'after'] as const).map((side) => {
           const file = change[side];
           const binary = file && /[\u0000-\u0008\u000e-\u001f]/.test(file.source.slice(0, 4096));

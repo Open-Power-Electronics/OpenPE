@@ -1,10 +1,9 @@
 'use client';
-import { type ReactNode, useRef } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { AgentProcessEntry } from '@/lib/agent-process';
 import type { AgentToolActivity } from '@/lib/agent-tool-activity';
 import type { ChatOutcome, ChatTimings } from '@/lib/chat-stream';
 import AgentProcess from './AgentProcess';
-import AgentAnswerOutline from './AgentAnswerOutline';
 import { summarizeToolIssues } from './AgentToolIssues';
 import AgentToolList from './AgentToolList';
 import { agentTurnSections, agentTurnTimeline, type ActivityAnchor } from './agent-turn-timeline';
@@ -22,7 +21,6 @@ export default function AgentTurn({
   outcome,
   renderText,
   renderTool,
-  onNavigateHeading,
 }: {
   text: string;
   anchors: ActivityAnchor[];
@@ -36,12 +34,31 @@ export default function AgentTurn({
   outcome?: ChatOutcome;
   renderText: (text: string) => ReactNode;
   renderTool: (tool: AgentToolActivity) => ReactNode;
-  onNavigateHeading: (heading: HTMLElement) => void;
 }) {
-  const answerRef = useRef<HTMLDivElement>(null);
   const { work, answer, reviews } = agentTurnSections(
     agentTurnTimeline(text, anchors, progress, tools),
   );
+  const answerElement = useRef<HTMLDivElement>(null);
+  const previous = useRef({ hasAnswer: false, running: false });
+  const answerMotion = useRef<Animation | undefined>(undefined);
+  const hasAnswer = Boolean(answer);
+  useLayoutEffect(() => {
+    const appearing =
+      hasAnswer && !previous.current.hasAnswer && (running || previous.current.running);
+    previous.current = { hasAnswer, running };
+    if (!visible || !hasAnswer) {
+      answerMotion.current?.cancel();
+      answerMotion.current = undefined;
+    } else if (appearing && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      answerMotion.current = answerElement.current?.animate(
+        [
+          { opacity: 0, translate: '0 4px' },
+          { opacity: 1, translate: 'none' },
+        ],
+        { id: 'agent-answer-entry', duration: 180, easing: 'ease-out' },
+      );
+    }
+  }, [hasAnswer, running, visible]);
   const latestTools = work.findLast((part) => part.kind === 'tools');
   const latestCallId = latestTools?.kind === 'tools' ? latestTools.entries.at(-1)?.id : undefined;
   return (
@@ -86,18 +103,9 @@ export default function AgentTurn({
         )}
       </AgentProcess>
       {answer && (
-        <>
-          {!running && (
-            <AgentAnswerOutline
-              answer={answerRef}
-              active={visible}
-              onNavigate={onNavigateHeading}
-            />
-          )}
-          <div ref={answerRef} className="agent-answer-part">
-            {renderText(answer.text)}
-          </div>
-        </>
+        <div ref={answerElement} className="agent-answer-part">
+          {renderText(answer.text)}
+        </div>
       )}
       {reviews.map(renderTool)}
     </>

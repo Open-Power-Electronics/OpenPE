@@ -74,7 +74,7 @@ Run one development server at a time. Save work and restart the app after Electr
 
 ## Linux prerequisites
 
-Use X11 or Wayland and the runtime libraries declared in `package.json` under `build.deb.depends`; keep the Chromium sandbox enabled. 3D previews require WebGL 2. Cursor key storage needs Secret Service or KWallet.
+Use X11 or Wayland and the runtime libraries declared in `package.json` under `build.deb.depends`; keep the Chromium sandbox enabled. 3D previews require WebGL 2.
 
 For a blocklisted virtual Mesa renderer, use `npm start -- --ignore-gpu-blocklist`; desktop checks use `OPENPE_E2E_MESA=1 npm run test:e2e`. This explicit compatibility option retains the sandbox. Proxy-based environments can use `NODE_USE_ENV_PROXY=1` and writable npm/Electron caches.
 
@@ -114,7 +114,7 @@ On Windows, the atomic-write, host-path and local-archive tests use directory ju
 
 ## Packaging
 
-`npm run package` prepares libraries, regenerates brand assets, builds the renderer and invokes electron-builder for local output. It then checks the packaged service's runtime modules and confirms that the Cursor SDK is external.
+`npm run package` prepares libraries, regenerates brand assets, builds the renderer and invokes electron-builder for local output. It then checks the packaged service's runtime modules.
 
 | Host        | Output                                                                                                        |
 | ----------- | ------------------------------------------------------------------------------------------------------------- |

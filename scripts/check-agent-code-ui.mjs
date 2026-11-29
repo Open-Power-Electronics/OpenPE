@@ -1,5 +1,4 @@
-// Actual deferred AgentResponse and message actions; clipboard writes are controlled.
-// No Electron, provider, service, native clipboard reads or design files.
+// Actual deferred AgentResponse without Electron, provider, service or design files.
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -11,9 +10,9 @@ const bundle = await build({
     resolveDir: process.cwd(),
     loader: 'tsx',
     contents: `import React,{useState} from 'react';import{createRoot}from'react-dom/client';
-      import Response from './components/AgentResponse';import Actions from './components/AgentMessageActions';
+      import Response from './components/AgentResponse';
       function Fixture(){const[text,setText]=useState('Ready.'),[active,setActive]=useState(true);window.setReply=setText;window.setVisible=setActive;window.reply=text;
-        return <article className="message assistant" data-latest-response hidden={!active}><Response text={text} active={active}/><Actions text={text} role="assistant"/></article>}
+        return <article className="message assistant" hidden={!active}><Response text={text} active={active}/></article>}
       createRoot(document.getElementById('root')).render(<React.StrictMode><Fixture/></React.StrictMode>);`,
   },
   bundle: true,
@@ -36,25 +35,7 @@ try {
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   await page.addStyleTag({
     content:
-      'html,body{height:auto;overflow:auto}.chat-panel{width:100%;max-width:640px;padding:16px;margin:auto}',
-  });
-  await page.evaluate(() => {
-    window.copyWrites = [];
-    window.copyCalls = 0;
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: async (text) => {
-          window.copyCalls++;
-          if (window.holdCopy)
-            await new Promise((resolve) => {
-              window.releaseCopy = resolve;
-            });
-          if (window.failCopy) throw new Error('Controlled clipboard failure');
-          window.copyWrites.push(text);
-        },
-      },
-    });
+      'html,body{height:auto;overflow:auto}.chat-panel{width:100%;max-width:640px;padding:16px;margin:auto}.message.assistant[hidden]{display:none}',
   });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const setReply = (text) => page.evaluate((text) => window.setReply(text), text);
@@ -65,14 +46,7 @@ try {
   await setReply(reply);
   const first = page.getByRole('group', { name: 'spice block', exact: true });
   await first.waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Copy code', exact: true }).count(), 1);
-  const copy = first.getByRole('button', { name: 'Copy code', exact: true });
-  await copy.focus();
-  await copy.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
-  assert.equal(await page.evaluate(() => window.copyCalls), 0);
-  await copy.press('Enter');
-  await first.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.copyWrites.at(-1)), code);
+  assert.equal(await first.getByRole('button', { name: 'Copy code', exact: true }).count(), 0);
   assert.equal(await first.locator('script').count(), 0);
   assert.equal(await first.locator('.katex').count(), 0);
   const numberedLines = first.locator('.agent-code-line-number');
@@ -106,7 +80,6 @@ try {
   const secondCode = 'const voltage = 8;\n';
   await setReply(reply + '\n\n```js\n' + secondCode + '```');
   const second = page.getByRole('group', { name: 'js block', exact: true });
-  const copySecond = second.getByRole('button', { name: 'Copy code', exact: true });
   const wrap = first.getByRole('button', { name: 'Wrap code', exact: true });
   const secondWrap = second.getByRole('button', { name: 'Wrap code', exact: true });
   await wrap.focus();
@@ -117,111 +90,12 @@ try {
   assert.equal(await secondWrap.getAttribute('aria-pressed'), 'false');
   await wrap.press('Space');
   assert.equal(await wrap.getAttribute('aria-pressed'), 'false');
-  await page.evaluate(() => {
-    window.failCopy = true;
-  });
-  await copySecond.click();
-  await second.getByText('Could not copy. Try again.', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.copyWrites.length), 1);
-  await page.evaluate(() => {
-    window.failCopy = false;
-  });
-  await copySecond.click();
-  await second.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.copyWrites.at(-1)), secondCode);
-
-  // A write captures the text at the click; streaming updates cannot claim that new text was copied.
-  await page.evaluate(() => {
-    window.holdCopy = true;
-  });
-  await copy.click();
-  await first.locator('.copy-action[data-state="copying"]').waitFor();
-  assert.equal(
-    await copy.evaluate((element) => element === document.activeElement),
-    true,
-    'A pending clipboard write must retain its activated keyboard target.',
-  );
-  await first.getByText('Copying…', { exact: true }).waitFor();
-  assert.equal(await copy.getAttribute('aria-busy'), 'true');
+  assert.equal(await second.locator('pre').textContent(), secondCode);
   await mkdir('test-results/agent-code', { recursive: true });
-  await page.setViewportSize({ width: 328, height: 900 });
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate((theme) => {
-      document.documentElement.dataset.theme = theme;
-    }, theme);
-    await waitForAsync(page, () => {
-      const button = document.querySelector('.agent-code-block .copy-action > button');
-      return getComputedStyle(button).color === getComputedStyle(button.parentElement).color;
-    });
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-      true,
-    );
-    await first.screenshot({ path: `test-results/agent-code/copying-${theme}-328.png` });
-  }
-  await page.setViewportSize({ width: 760, height: 900 });
-  await page.evaluate(() => {
-    document.documentElement.dataset.theme = 'light';
-  });
-  const pendingCalls = await page.evaluate(() => window.copyCalls);
-  await copy.press('Enter');
-  await copy.press('Space');
-  assert.equal(
-    await page.evaluate(() => window.copyCalls),
-    pendingCalls,
-    'A focused busy copy control ignores repeated keyboard activations.',
-  );
-  const changed = code + 'C1 out 0 10u\n';
-  await setReply(codeReply(changed));
-  assert.equal(await copy.isDisabled(), true);
-  await copy.evaluate((button) => {
-    button.click();
-    button.click();
-  });
-  await wrap.focus();
-  await page.evaluate(() => {
-    window.holdCopy = false;
-    window.releaseCopy();
-  });
-  await first.locator('.copy-action[data-state="idle"]').waitFor();
-  assert.equal(
-    await wrap.evaluate((element) => element === document.activeElement),
-    true,
-    'A completed clipboard write cannot reclaim focus after the user moves elsewhere.',
-  );
-  assert.equal(await first.getByText('Copied', { exact: true }).count(), 0);
-  assert.equal(await page.evaluate(() => window.copyWrites.at(-1)), code);
-  await copy.click();
-  await first.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.copyWrites.at(-1)), changed);
-
-  // Delayed clipboard rejection keeps the same keyboard target ready for an explicit retry.
-  await page.evaluate(() => {
-    window.holdCopy = true;
-    window.failCopy = true;
-  });
-  await copy.click();
-  await first.getByText('Copying…', { exact: true }).waitFor();
-  await page.evaluate(() => {
-    window.holdCopy = false;
-    window.releaseCopy();
-  });
-  await first.getByText('Could not copy. Try again.', { exact: true }).waitFor();
-  assert.equal(await copy.evaluate((element) => element === document.activeElement), true);
-  assert.equal(await copy.getAttribute('aria-busy'), null);
-  await page.evaluate(() => {
-    window.failCopy = false;
-  });
-  await copy.press('Enter');
-  await first.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.copyWrites.at(-1)), changed);
 
   const longCode = 'R1 ' + 'node_'.repeat(200) + ' 0 1k\n' + 'C1 out 0 10u\n'.repeat(100);
   await setReply(codeReply(longCode));
   await wrap.click();
-  await copy.click();
-  await first.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.copyWrites.at(-1)), longCode);
   assert.equal(await first.locator('pre').textContent(), longCode);
   await wrap.click();
   await first.locator('pre').focus();
@@ -291,6 +165,7 @@ try {
   await first.getByRole('button', { name: 'Go to line', exact: true }).click();
   await lineInput.waitFor();
   await page.evaluate(() => window.setVisible(false));
+  await codeViewport.waitFor({ state: 'hidden' });
   await goDialog.waitFor({ state: 'detached' });
   await page.evaluate(() => window.setVisible(true));
   await codeViewport.waitFor();
@@ -312,8 +187,7 @@ try {
   assert.equal(await expand.getAttribute('aria-expanded'), 'false');
   assert.ok(await wrap.isDisabled());
   assert.ok(await first.getByRole('button', { name: 'Go to line', exact: true }).isDisabled());
-  await copy.click();
-  assert.equal(await page.evaluate(() => window.copyWrites.at(-1)), longCode);
+  assert.equal(await first.getByRole('button', { name: 'Copy code', exact: true }).count(), 0);
   await page.evaluate(() => window.setVisible(false));
   await page.locator('.agent-code-disclosure').evaluate((element) => element.click());
   await page.evaluate(() => window.setVisible(true));
@@ -499,77 +373,20 @@ try {
   );
   await wrap.click();
 
-  // Feedback grows away from the toolbar's fixed pointer/keyboard targets.
-  await setReply(codeReply(wrappedLatest + '* Copy layout checkpoint.\n'));
-  await page.setViewportSize({ width: 328, height: 900 });
-  await page.evaluate(() => {
-    document.documentElement.style.setProperty('--font-step', '4px');
-    window.holdCopy = true;
-  });
-  const idleActionX = [(await wrap.boundingBox()).x, (await copy.boundingBox()).x];
-  await copy.click();
-  await first.getByText('Copying…', { exact: true }).waitFor();
-  assert.deepEqual(
-    [(await wrap.boundingBox()).x, (await copy.boundingBox()).x],
-    idleActionX,
-    'Pending copy feedback cannot displace either code toolbar target.',
-  );
-  await page.evaluate(() => {
-    window.holdCopy = false;
-    window.failCopy = true;
-    window.releaseCopy();
-  });
-  await first.getByText('Could not copy. Try again.', { exact: true }).waitFor();
-  assert.deepEqual(
-    [(await wrap.boundingBox()).x, (await copy.boundingBox()).x],
-    idleActionX,
-    'Retry feedback cannot displace the code toolbar targets at narrow large type.',
-  );
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate((theme) => {
-      document.documentElement.dataset.theme = theme;
-    }, theme);
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-      true,
-    );
-    await first.screenshot({ path: `test-results/agent-code/retry-${theme}-328.png` });
-  }
-  await page.evaluate(() => {
-    window.failCopy = false;
-  });
-  await copy.press('Enter');
-  await first.getByText('Copied', { exact: true }).waitFor();
-  assert.deepEqual([(await wrap.boundingBox()).x, (await copy.boundingBox()).x], idleActionX);
   await page.evaluate(() => document.documentElement.style.removeProperty('--font-step'));
 
-  // Removing a block while the browser write is pending must not leave a late success state.
-  await page.evaluate(() => {
-    window.holdCopy = true;
-  });
-  await copy.click();
-  await first.locator('.copy-action[data-state="copying"]').waitFor();
   await setReply('No code remains.');
   await page.getByText('No code remains.', { exact: true }).waitFor();
   await first.waitFor({ state: 'detached' });
-  await page.evaluate(() => {
-    window.holdCopy = false;
-    window.releaseCopy();
-  });
-  assert.equal(await page.getByRole('button', { name: 'Copy code', exact: true }).count(), 0);
-  assert.equal(await page.getByRole('button', { name: 'Copy response', exact: true }).count(), 1);
   const unnumberedCode = 'R1 out 0 1k\n'.repeat(2001);
   await setReply(codeReply(unnumberedCode));
   await first.waitFor();
   assert.equal(await numberedLines.count(), 0);
   assert.equal(await first.getByRole('button', { name: 'Go to line', exact: true }).count(), 0);
   assert.equal(await first.locator('pre').textContent(), unnumberedCode);
-  await copy.click();
-  await first.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.copyWrites.at(-1)), unnumberedCode);
   assert.deepEqual(errors, []);
   console.log(
-    'Agent code UI passed: logical line numbers, native selection, per-block wrapping, literal copies, keyboard/IME, retry, streaming identity and bounded scrolling.',
+    'Agent code UI passed: logical line numbers, native selection, per-block wrapping, line navigation, keyboard/IME, streaming identity and bounded scrolling.',
   );
 } finally {
   await browser.close();

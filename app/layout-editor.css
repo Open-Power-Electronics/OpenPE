@@ -64,7 +64,10 @@
 }
 .layout-main {
   --layout-sidebar-min-width: min(224px, var(--editor-dock-available-width));
-  --layout-sidebar-max-width: min(var(--editor-sidebar-max-width), var(--editor-dock-available-width));
+  --layout-sidebar-max-width: min(
+    var(--editor-sidebar-max-width),
+    var(--editor-dock-available-width)
+  );
   display: flex;
   flex: 1;
   min-width: 0;
@@ -959,17 +962,9 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: 4px;
 }
-.geometry-fields.component-geometry .quantity-input {
-  --quantity-unit-width: max(30px, calc(var(--font-small) * 2.2));
-}
 .geometry-fields.component-geometry .quantity-input > input,
 .layout-property-grid .quantity-input > input {
   padding: 4px 2px;
-}
-.geometry-fields.component-geometry .quantity-input > .select-trigger {
-  min-width: 30px;
-  padding: 3px 1px;
-  gap: 1px;
 }
 .layout-inspector .quantity-input > input {
   font-size: var(--font-control);
@@ -979,7 +974,7 @@
   > input {
   font-size: var(--font-small);
 }
-@container properties (max-width: 17em) {
+@container properties (max-width: 21em) {
   :is(.geometry-fields.component-geometry, .layout-property-grid[data-columns='3'])
     .quantity-input {
     flex-direction: column;
@@ -1280,25 +1275,182 @@
   font-variant-numeric: tabular-nums;
 }
 
-.layout-parasitics-results dd {
-  font-family: var(--code-font);
+.layout-parasitics-actions .copy-action > button {
+  width: var(--editor-footer-control-height);
+  height: var(--editor-footer-control-height);
 }
 
-.layout-parasitics-badge {
-  display: inline-grid;
-  place-items: center;
-  min-width: 16px;
-  min-height: 16px;
-  margin-inline-start: 2px;
-  border: 1px solid var(--field-border);
-  border-radius: 50%;
+.layout-parasitics-import-limit {
+  margin: 0;
+  color: var(--muted);
   font-size: var(--font-caption);
-  line-height: 1;
-  font-weight: 600;
 }
 
-.layout-parasitics-badge[data-picked='true'] {
-  border-color: var(--text-strong);
-  background: var(--text-strong);
-  color: var(--surface);
+.layout-parasitics-selection-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-control);
+}
+
+.layout-parasitics-connections {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.layout-parasitics-topology {
+  display: block;
+  width: 100%;
+  max-height: 228px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--field-surface);
+}
+
+.layout-parasitics-topology path {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.layout-parasitics-topology path[data-active='true'] {
+  stroke: var(--interface-green);
+  stroke-width: 2;
+}
+
+.layout-parasitics-topology :is(circle, rect) {
+  fill: var(--surface);
+  stroke: var(--text);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.layout-parasitics-topology circle {
+  fill: var(--text);
+}
+
+.layout-parasitics-topology text {
+  fill: var(--text);
+  font: 13px var(--code-font);
+}
+
+.layout-parasitics-pad-group {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.layout-parasitics-pad-group > h4,
+.layout-parasitics-padless,
+.layout-parasitics-parallel-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+
+.layout-parasitics-branch-values {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-control);
+}
+
+.layout-parasitics-branch-values :is(th, td) {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+  font-weight: 400;
+}
+
+.layout-parasitics-branch-values thead {
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+
+.layout-parasitics-branch-values th:first-child {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.layout-parasitics-branch-values :is(th:not(:first-child), td) {
+  width: 1%;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.layout-parasitics-branch-path,
+.layout-parasitics-branch-values td {
+  font-family: var(--code-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.layout-parasitics-branch-values td {
+  color: var(--text-strong);
+}
+
+.layout-parasitics-branch-values small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+
+.layout-parasitics-branch-values tr:focus {
+  outline: none;
+}
+
+.layout-parasitics-branch-values tr[data-active='true'] {
+  background: var(--surface-hover);
+}
+
+.layout-parasitics-pad-list {
+  margin: 0;
+  padding: 4px 8px;
+  list-style: none;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--field-surface);
+  color: var(--text);
+  font: var(--font-control) var(--code-font);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.layout-parasitics-pad-list > li {
+  position: relative;
+  padding-block: 2px;
+}
+
+.layout-parasitics-pad-list[data-connected='true'] > li {
+  padding-inline-start: 16px;
+}
+
+.layout-parasitics-pad-list[data-connected='true'] > li::before,
+.layout-parasitics-pad-list[data-connected='true'] > li::after {
+  position: absolute;
+  content: '';
+}
+
+.layout-parasitics-pad-list[data-connected='true'] > li::before {
+  z-index: 1;
+  inset-block-start: calc(0.75em - 1px);
+  inset-inline-start: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.layout-parasitics-pad-list[data-connected='true'] > li::after {
+  inset-block: 0;
+  inset-inline-start: 3.5px;
+  border-inline-start: 1px solid var(--muted);
+}
+
+.layout-parasitics-pad-list[data-connected='true'] > li:first-child::after {
+  inset-block-start: calc(0.75em + 2px);
+}
+
+.layout-parasitics-pad-list[data-connected='true'] > li:last-child::after {
+  inset-block-end: auto;
+  height: calc(0.75em + 2px);
 }

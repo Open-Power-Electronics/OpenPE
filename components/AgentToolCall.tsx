@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import type { AgentToolActivity, ToolPreview, ToolStatus } from '@/lib/agent-tool-activity';
 import type { AgentCommandReview } from '@/lib/chat-stream';
-import CopyButton from './CopyButton';
 import AgentDiagnostic from './AgentDiagnostic';
 
 const labels: Record<ToolStatus, string> = {
@@ -31,22 +30,17 @@ const labels: Record<ToolStatus, string> = {
 function Preview({
   label,
   heading,
-  copyLabel,
   preview,
 }: {
   label: string;
   heading: string;
-  copyLabel: string;
   preview: ToolPreview;
 }) {
   return (
     <section className="tool-preview" role="group" aria-label={`${label} details`}>
-      <div className="tool-preview-heading">
-        <div className="tool-preview-title">
-          <span>{heading}</span>
-          {preview.truncated && <span>Preview truncated</span>}
-        </div>
-        <CopyButton text={preview.text} label={copyLabel} />
+      <div className="tool-preview-title">
+        <span>{heading}</span>
+        {preview.truncated && <span>Preview truncated</span>}
       </div>
       <pre tabIndex={0} aria-label={label}>
         {preview.text}
@@ -119,12 +113,7 @@ export default memo(function AgentToolCall({
           <ChevronRight size={14} className="tool-chevron" aria-hidden="true" />
         </summary>
         <div className="tool-details">
-          <Preview
-            label={`${name} arguments`}
-            heading="Arguments"
-            copyLabel="Copy arguments preview"
-            preview={activity.arguments}
-          />
+          <Preview label={`${name} arguments`} heading="Arguments" preview={activity.arguments} />
           {reviewCommand && activity.arguments.truncated && (
             <details
               className="tool-full-arguments"
@@ -141,7 +130,6 @@ export default memo(function AgentToolCall({
                 <Preview
                   label={`${name} full command`}
                   heading="Captured command"
-                  copyLabel="Copy full command"
                   preview={{
                     text: JSON.stringify(
                       {
@@ -158,12 +146,7 @@ export default memo(function AgentToolCall({
             </details>
           )}
           {activity.result && (
-            <Preview
-              label={`${name} result`}
-              heading="Result"
-              copyLabel="Copy result preview"
-              preview={activity.result}
-            />
+            <Preview label={`${name} result`} heading="Result" preview={activity.result} />
           )}
         </div>
       </details>

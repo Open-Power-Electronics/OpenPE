@@ -6,23 +6,55 @@ import {
   agentProviderIds,
   defaultReasoningEffort,
   isAgentProvider,
+  isProviderReasoningEffort,
   isReasoningEffort,
   validAgentModelId,
+  validDeepSeekReasoningEffort,
 } from './agent-providers';
 
 export const maxOpenProjects = 12;
+export type DeepSeekReasoningPreference = { model: string; value: string };
+type AgentEffortPreferences = Partial<
+  Record<Exclude<(typeof agentProviderIds)[number], 'deepseek'>, ReasoningEffort>
+>;
 export type AgentPreferences = {
   provider: string;
   effort: ReasoningEffort;
+  agentEfforts?: AgentEffortPreferences;
+  deepseekReasoning?: DeepSeekReasoningPreference;
   approvalMode: 'review' | 'auto';
   models: Record<string, string>;
 };
 export const defaultAgentPreferences: AgentPreferences = {
   provider: 'codex',
-  effort: defaultReasoningEffort,
+  effort: defaultReasoningEffort('codex'),
   approvalMode: 'review',
   models: Object.fromEntries(agentProviderIds.map((id) => [id, ''])),
 };
+
+export function selectAgentProvider(
+  preferences: AgentPreferences,
+  provider: string,
+): AgentPreferences {
+  if (!isAgentProvider(provider) || preferences.provider === provider) return preferences;
+  const { agentEfforts, ...current } = preferences;
+  const remembered = { ...agentEfforts };
+  if (
+    isAgentProvider(current.provider) &&
+    current.provider !== 'deepseek' &&
+    isProviderReasoningEffort(current.provider, current.effort)
+  )
+    remembered[current.provider] = current.effort;
+  const saved = provider === 'deepseek' ? undefined : remembered[provider];
+  if (provider !== 'deepseek') delete remembered[provider];
+  return {
+    ...current,
+    provider,
+    effort: saved ?? defaultReasoningEffort(provider),
+    ...(Object.keys(remembered).length > 0 && { agentEfforts: remembered }),
+  };
+}
+
 export type DocumentState = {
   id: string;
   pinned?: true;
@@ -48,6 +80,8 @@ const workspaceFields = new Set<keyof WorkspaceState>([
   'activeDocumentId',
   'provider',
   'effort',
+  'agentEfforts',
+  'deepseekReasoning',
   'approvalMode',
   'models',
 ]);
@@ -200,6 +234,31 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     throw new Error('The active project is missing from the workspace.');
   if (!isAgentProvider(state.provider)) throw new Error('Invalid saved Agent provider.');
   if (!isReasoningEffort(state.effort)) throw new Error('Invalid saved Agent reasoning effort.');
+  let agentEfforts: AgentEffortPreferences | undefined;
+  if (state.agentEfforts !== undefined) {
+    agentEfforts = {};
+    for (const [provider, effort] of Object.entries(object(state.agentEfforts))) {
+      if (
+        !isAgentProvider(provider) ||
+        provider === 'deepseek' ||
+        provider === state.provider ||
+        !isProviderReasoningEffort(provider, effort)
+      )
+        throw new Error('Invalid saved per-Agent reasoning effort.');
+      agentEfforts[provider] = effort;
+    }
+  }
+  let deepseekReasoning: DeepSeekReasoningPreference | undefined;
+  if (state.deepseekReasoning !== undefined) {
+    const choice = object(state.deepseekReasoning);
+    if (
+      Object.keys(choice).length !== 2 ||
+      !validAgentModelId('deepseek', choice.model) ||
+      !validDeepSeekReasoningEffort(choice.value)
+    )
+      throw new Error('Invalid saved DeepSeek reasoning effort.');
+    deepseekReasoning = { model: choice.model, value: choice.value };
+  }
   if (state.approvalMode !== 'review' && state.approvalMode !== 'auto')
     throw new Error('Invalid saved Agent approval mode.');
   const models = object(state.models);
@@ -217,6 +276,8 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     activeDocumentId: state.activeDocumentId as string | null,
     provider: state.provider,
     effort: state.effort as ReasoningEffort,
+    ...(agentEfforts && { agentEfforts }),
+    ...(deepseekReasoning && { deepseekReasoning }),
     approvalMode: state.approvalMode,
     models: Object.fromEntries(agentProviderIds.map((id) => [id, models[id] as string])),
   };

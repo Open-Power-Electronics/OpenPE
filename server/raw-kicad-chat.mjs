@@ -98,7 +98,6 @@ export function createRawKiCadSession() {
         throw new Error('Choose KiCad files before sending.');
       if (
         !Array.isArray(history) ||
-        history.length > 16 ||
         history.some(
           (entry) =>
             !entry ||
@@ -106,13 +105,17 @@ export function createRawKiCadSession() {
             Object.keys(entry).length !== 2 ||
             (entry.role !== 'user' && entry.role !== 'assistant') ||
             typeof entry.text !== 'string',
-        ) ||
-        Buffer.byteLength(JSON.stringify(history)) > historyBudget
+        )
       )
-        throw new Error('Invalid or oversized Raw KiCad conversation history.');
+        throw new Error('Invalid Raw KiCad conversation history.');
+      const encodedHistory = JSON.stringify(history);
+      if (Buffer.byteLength(encodedHistory) > historyBudget)
+        throw new Error(
+          'Raw KiCad conversation history exceeds 128 KiB. Choose KiCad files to start a new conversation.',
+        );
       return [
         text,
-        ...(history.length ? [`Conversation history:\n${JSON.stringify(history)}`] : []),
+        ...(history.length ? [`Conversation history:\n${encodedHistory}`] : []),
         ...selection.files.map(
           ({ name, bytes, source }) =>
             `KiCad file ${JSON.stringify(name)} (${bytes} UTF-8 bytes):\n${source}`,

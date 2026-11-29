@@ -7,7 +7,6 @@ const {
   shell,
   nativeImage,
   net,
-  safeStorage,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
@@ -28,10 +27,6 @@ const { registerComponentModelPicker } = require('./component-model-picker.cjs')
 const {
   registerSpiceModelPicker,
 } = require('../plugins/spice-simulation/electron/spice-model-picker.cjs');
-const {
-  createCursorCredentialStore,
-  registerCursorCredential,
-} = require('./cursor-credential.cjs');
 const { registerPluginInstaller } = require('./plugin-installer.cjs');
 const fileGrants = new FileGrants();
 let win,
@@ -156,10 +151,6 @@ app.whenReady().then(async () => {
       `${defaultRecentProject.file}.kicad_pro`,
     ),
   });
-  const cursorCredentials = createCursorCredentialStore({
-    directory: app.getPath('userData'),
-    safeStorage,
-  });
   let examplePreparation;
   // Example opens join one bounded preparation before granting a file.
   // Home performs no example Git/model checks.
@@ -199,7 +190,6 @@ app.whenReady().then(async () => {
       forProject: (fileId) =>
         fileGrants.get(fileId) ? createProjectThermalStore(() => fileGrants.get(fileId)) : null,
     },
-    cursorCredential: { read: () => cursorCredentials.read() },
   });
   win = new BrowserWindow({
     width: 1480,
@@ -305,7 +295,6 @@ app.whenReady().then(async () => {
     getWindow: () => win,
     service,
   });
-  registerCursorCredential({ ipcMain: workbenchIpc, authorize: trusted, store: cursorCredentials });
   registerWorkspaceRecovery({
     ipcMain: workbenchIpc,
     authorize: trusted,
@@ -632,6 +621,7 @@ app.whenReady().then(async () => {
     // Revoke grants only when the renderer document itself is being replaced.
     if (!details.isMainFrame || details.isSameDocument) return;
     ++updateOrigin;
+    service.resetAgentSessions();
     if (rawMode) {
       service.setRawKiCadMode(false);
       rawMode = false;
@@ -685,8 +675,22 @@ app.whenReady().then(async () => {
 // Command+Q both reach this window's close review; the last window then quits
 // so a windowless process is not left running.
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => {
+let shuttingDown = false;
+let shutdownComplete = false;
+app.on('will-quit', (event) => {
+  if (shutdownComplete) return;
+  if (shuttingDown) {
+    event.preventDefault();
+    return;
+  }
   updates?.close();
   history?.close();
-  service?.close();
+  const cleanup = service?.close();
+  if (!cleanup) return;
+  event.preventDefault();
+  shuttingDown = true;
+  void cleanup.then(() => {
+    shutdownComplete = true;
+    app.quit();
+  });
 });

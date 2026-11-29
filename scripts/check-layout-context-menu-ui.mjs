@@ -310,6 +310,26 @@ try {
   );
   await unchanged();
 
+  await canvas.dispatchEvent('keydown', { key: 'd', ctrlKey: true, keyCode: 229 });
+  await unchanged();
+  await open({ x: 24, y: 25 });
+  await menu.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await waitForAsync(page, () => window.readState().undoDepth === 1);
+  const duplicated = await state();
+  const originalTrack = initial.board.tracks.find(({ id }) => id === ids.track);
+  const copy = duplicated.board.tracks.at(-1);
+  assert.notEqual(copy.id, ids.track);
+  assert.deepEqual(copy.start, { x: originalTrack.start.x + 5, y: originalTrack.start.y + 5 });
+  assert.deepEqual(copy.end, { x: originalTrack.end.x + 5, y: originalTrack.end.y + 5 });
+  await waitForAsync(
+    page,
+    () => window.layoutContext().selection[0]?.id === window.readState().board.tracks.at(-1).id,
+  );
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await waitForAsync(page, () => window.readState().undoDepth === 0);
+  await unchanged();
+  await point({ x: 24, y: 25 }, 'left');
+
   // Keyboard opening and menu ownership include legacy IME key code 229.
   for (const key of ['ContextMenu', 'Shift+F10']) {
     await canvas.dispatchEvent('keydown', {

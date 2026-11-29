@@ -22,13 +22,6 @@ contextBridge.exposeInMainWorld('openpe', {
   setRawKiCadMode: (value) => ipcRenderer.invoke('openpe:set-raw-kicad-mode', value),
   chooseRawKiCadFiles: () => ipcRenderer.invoke('openpe:choose-raw-kicad-files'),
   openLibraryHomepage: (site) => ipcRenderer.invoke('openpe:open-library-homepage', site),
-  cursorCredentialStatus: () => ipcRenderer.invoke('openpe:cursor-credential-status'),
-  cursorCredentialStore: (key) => {
-    if (typeof key !== 'string' || key.length > 512)
-      return Promise.reject(new Error('Invalid Cursor API key.'));
-    return ipcRenderer.invoke('openpe:cursor-credential-store', key);
-  },
-  cursorCredentialRemove: () => ipcRenderer.invoke('openpe:cursor-credential-remove'),
   writeWorkspaceRecovery: (content) => {
     if (content !== null && (typeof content !== 'string' || content.length > maxRecoveryCharacters))
       return Promise.reject(new Error('Invalid encoded recovery data.'));

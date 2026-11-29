@@ -56,17 +56,3 @@ Original source SHA-256:
 pi.svg retains the exact three official multicolour paths. Only empty viewBox
 space was cropped from 0 0 800 800 to 165.29 165.29 469.43 469.43 for compact UI.
 MIT license: LICENSE-pi, from https://github.com/earendil-works/pi/blob/main/LICENSE
-
-Cursor
-Transparent cube mark extracted from the official Cursor website's light icon
-(downloaded 2026-10-20):
-https://cursor.com/marketing-static/favicon-light.svg
-  Original source SHA-256:
-  78f169abca311d70e18ada789ccf1a55b4ca0306822f21a9ab0c2658ed88dbe0
-cursor.svg retains the exact official cube path and charcoal colour. Only the
-rounded-square app background/border and their empty margin were removed; the
-square viewBox is 66.7565 67 378.45 378.45. Cube geometry is unchanged.
-  cursor.svg SHA-256:
-  c33440f69d71c6fcd8b70245c36caf280d5edef0869a660a306620fb9f0172d2
-Brand guidelines and assets: https://cursor.com/brand
-Copyright Anysphere, Inc. No open-source license is asserted for Cursor marks.

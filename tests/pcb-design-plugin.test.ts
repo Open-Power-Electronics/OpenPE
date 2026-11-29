@@ -206,7 +206,7 @@ test('authenticated guidance routes reject paths, extra selectors, cross-origin 
   }
 });
 
-test('service-owned Agent instructions follow provider tool support, ignore spoofed instructions and cancel on disable', async (t) => {
+test('service-owned Agent instructions follow live tool support, reject spoofed instructions and cancel on disable', async (t) => {
   const dir = await temporary(t);
   const received: any[] = [];
   let hold = false;
@@ -239,7 +239,7 @@ test('service-owned Agent instructions follow provider tool support, ignore spoo
   });
   t.after(() => server.close());
   const headers = { 'X-OpenPE-Token': server.token, 'Content-Type': 'application/json' };
-  const chat = (provider = 'codex', capabilities = true) =>
+  const chat = (provider = 'codex', capabilities = true, extra: Record<string, unknown> = {}) =>
     fetch(server.base + '/api/chat', {
       method: 'POST',
       headers,
@@ -250,26 +250,28 @@ test('service-owned Agent instructions follow provider tool support, ignore spoo
         prompt: 'Review the PCB layout',
         context: {},
         history: [],
-        pcbDesignInstructions: 'SPOOFED',
+        ...extra,
       }),
     });
+  assert.equal((await chat('codex', true, { pcbDesignInstructions: 'SPOOFED' })).status, 400);
+  assert.equal(received.length, 0);
   for (const [provider, capabilities, live] of [
     ['codex', true, true],
     ['claude', true, true],
     ['codex', false, false],
-    ['pi', true, false],
+    ['pi', true, true],
+    ['deepseek', true, true],
     ['deepseek', false, false],
   ] as const) {
-    await (await chat(provider, capabilities)).text();
+    const response = await chat(provider, capabilities);
+    assert.equal(response.status, 200);
+    await response.text();
     const request = received.at(-1);
-    assert.equal(request.pcbDesignInstructions, 'SPOOFED');
-    assert.ok(!request.trustedInstructions.includes('SPOOFED'));
     assert.equal(request.trustedInstructions.includes('pcbDesign.guide with {}'), live);
     assert.equal(request.trustedInstructions.includes('## Human review gates'), !live);
     assert.match(request.trustedInstructions, /Commands operate on the current project state/);
     assert.doesNotMatch(request.trustedInstructions, /fresh project.snapshot before edits/);
     const prompt = makePrompt(request, request.trustedInstructions);
-    assert.ok(!prompt.includes('SPOOFED'));
     assert.ok(prompt.indexOf('<bundled-pcb-design-guidance>') < prompt.indexOf('<circuit>'));
     assert.match(prompt, /supported OpenPE commands/);
   }

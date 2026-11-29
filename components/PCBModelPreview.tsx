@@ -408,9 +408,9 @@ function PCBModelPreview({
   const [retry, setRetry] = useState(0);
   const modelCheckIssues = useMemo(() => {
     const issues = [...warnings];
-    if (failed) issues.push({ message: status, severity: 'error' });
+    if (failed) issues.push({ code: 'board-preview', message: status, severity: 'error' });
     for (const message of [cadGeometryErrors.document, cadGeometryErrors.preview])
-      if (message) issues.push({ message, severity: 'error' });
+      if (message) issues.push({ code: 'cad-geometry', message, severity: 'error' });
     return issues;
   }, [warnings, failed, status, cadGeometryErrors.document, cadGeometryErrors.preview]);
   const modelErrorCount = modelCheckIssues.filter((issue) => issue.severity === 'error').length;
@@ -1152,30 +1152,35 @@ function PCBModelPreview({
       const issues: ModelCheckIssue[] = [];
       if (hasPCBTrackMask(board))
         issues.push({
+          code: 'track-mask',
           message:
             'Model omits native track mask openings. Layout shows openings from explicit margins.',
           severity: 'warning',
         });
       if (hasPCBGraphicMask(board))
         issues.push({
+          code: 'graphic-mask',
           message:
             'Model omits native copper graphic mask openings. Source retains these openings.',
           severity: 'warning',
         });
       if (hasNativePCBPadMachining(board))
         issues.push({
+          code: 'pad-machining',
           message:
             'Model shows the primary drill geometry for pads with machining or press-fit settings. Open the native board in KiCad for depth cuts.',
           severity: 'warning',
         });
       if (board.vias.some((via) => via.span || via.backdrills || pcbViaHasTreatment(via.treatment)))
         issues.push({
+          code: 'via-treatment',
           message:
             'Model shows via rings on their native copper layers. It omits partial-depth bores and via treatments from the substrate.',
           severity: 'warning',
         });
       if (board.vias.some((via) => via.removeUnusedLayers))
         issues.push({
+          code: 'via-rings',
           message:
             'Model shows retained end and saved zone rings on vias with unused-layer removal. Verify additional connected rings in KiCad.',
           severity: 'warning',
@@ -1184,7 +1189,7 @@ function PCBModelPreview({
       try {
         fills = filledCopperPolygons(board);
       } catch (e) {
-        issues.push({ message: (e as Error).message, severity: 'error' });
+        issues.push({ code: 'copper-preview', message: (e as Error).message, severity: 'error' });
       }
       await yieldBuild();
       const silkGraphics = pcbSilkscreen(board, schematicRef.current);
@@ -1246,6 +1251,7 @@ function PCBModelPreview({
         const mask = solderMaskOpenings(board, side);
         if (mask.omittedText)
           issues.push({
+            code: 'solder-mask-artwork',
             message: `${side === 'front' ? 'Front' : 'Back'} solder mask text and dimensions are not shown in 3D. Check the native export in KiCad.`,
             severity: 'warning',
           });
@@ -2511,6 +2517,7 @@ function PCBModelPreview({
           }
           if (!assigned.length) {
             issues.push({
+              code: 'model-unassigned',
               message: `${name}: No 3D model`,
               footprintId: f.id,
               severity: 'warning',
@@ -2525,6 +2532,7 @@ function PCBModelPreview({
             if (index < 0 && !projectSource) {
               componentImportFailed = true;
               issues.push({
+                code: 'model-unavailable',
                 message: `${name}: 3D model unavailable`,
                 footprintId: f.id,
                 severity: 'warning',
@@ -2587,6 +2595,7 @@ function PCBModelPreview({
           if (!control.signal.aborted) {
             componentImportFailed = true;
             issues.push({
+              code: 'model-load',
               message: `${name}: ${(e as Error).message}`,
               footprintId: f.id,
               severity: 'error',

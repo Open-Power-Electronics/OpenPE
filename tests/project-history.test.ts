@@ -255,7 +255,7 @@ test('file comparison lists each actual native filename once and ignores packet 
   }
 });
 
-test('restoring one history file keeps sibling bytes and is one native undo edit', () => {
+test('one-file and whole-version restores preserve exact native bytes in one undo edit', () => {
   const fixture = exampleProject();
   for (const footprint of fixture.pcb!.footprints) {
     const part = fixture.schematic.parts.find((part) => part.id === footprint.symbolId)!;
@@ -283,7 +283,7 @@ test('restoring one history file keeps sibling bytes and is one native undo edit
   const before = projectNativeFiles(live);
   const restore = (name: string) => restoreHistoryFile(core.getSnapshot().project!, saved, name);
   assert.throws(() => restore('../design.kicad_sch'), /not present/);
-  core.commitHistoryFile(restore('design.kicad_sch'));
+  core.commitHistoryRestore(restore('design.kicad_sch'));
   const after = projectNativeFiles(core.getSnapshot().project!);
   assert.deepEqual(
     compareProjectFiles(before, after).map(({ name }) => name),
@@ -295,7 +295,7 @@ test('restoring one history file keeps sibling bytes and is one native undo edit
   assert.ok(core.undo());
   assert.deepEqual(projectNativeFiles(core.getSnapshot().project!), before);
 
-  core.commitHistoryFile(restore('device.dcm'));
+  core.commitHistoryRestore(restore('device.dcm'));
   const restored = projectNativeFiles(core.getSnapshot().project!);
   assert.deepEqual(
     compareProjectFiles(before, restored).map(({ name }) => name),
@@ -303,6 +303,16 @@ test('restoring one history file keeps sibling bytes and is one native undo edit
   );
   assert.equal(restored.files.find(({ name }) => name === 'device.dcm')?.encoding, 'latin1');
   assert.equal(restore('device.dcm'), core.getSnapshot().project);
+  assert.ok(core.undo());
+
+  core.commitHistoryRestore(saved);
+  assert.deepEqual(projectNativeFiles(core.getSnapshot().project!), projectNativeFiles(saved));
+  assert.equal(prepareCount, 0, 'A whole restore also bypasses schematic prepare/refill.');
+  assert.equal(core.getSnapshot().undoDepth, 1);
+  assert.ok(core.undo());
+  assert.deepEqual(projectNativeFiles(core.getSnapshot().project!), before);
+  assert.ok(core.redo());
+  assert.deepEqual(projectNativeFiles(core.getSnapshot().project!), projectNativeFiles(saved));
 });
 
 test('file comparison retains supporting bytes, encodings, empty additions and removals', () => {

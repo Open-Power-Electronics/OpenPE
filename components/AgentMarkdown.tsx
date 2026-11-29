@@ -10,7 +10,7 @@ import type { PluggableList } from 'unified';
 import { responseText } from '@/lib/chat-stream';
 import { normalizeAgentMath } from '@/lib/agent-math';
 import AgentCodeBlock from './AgentCodeBlock';
-import AgentTable, { AgentTableSource } from './AgentTable';
+import AgentTable from './AgentTable';
 import AgentMathBlock from './AgentMathBlock';
 import { followAgentFootnote, isAgentFootnote, scopeAgentFootnotes } from './agent-footnotes';
 
@@ -71,15 +71,15 @@ const components: Components = {
   // Agent-authored images must not make unsolicited network requests.
   img: ({ alt }) => <span>{alt || 'Image'}</span>,
   pre: ({ children, node }) => <AgentCodeBlock node={node}>{children}</AgentCodeBlock>,
-  table: ({ children, node }) => <AgentTable node={node}>{children}</AgentTable>,
-  span: ({ className, children, node, ...props }) => {
+  table: ({ children }) => <AgentTable>{children}</AgentTable>,
+  span: ({ className, children, node: _node, ...props }) => {
     const content = (
       <span className={className} {...props}>
         {children}
       </span>
     );
     return className?.split(' ').includes('katex-display') ? (
-      <AgentMathBlock node={node}>{content}</AgentMathBlock>
+      <AgentMathBlock>{content}</AgentMathBlock>
     ) : (
       content
     );
@@ -102,17 +102,15 @@ export default memo(function AgentMarkdown({ text }: { text: string }) {
   const source = normalizeAgentMath(responseText(text));
   return (
     <div className="message-text agent-markdown">
-      <AgentTableSource value={source}>
-        <Markdown
-          remarkPlugins={plugins}
-          rehypePlugins={scopedPlugins}
-          components={components}
-          urlTransform={safeUrl}
-          skipHtml
-        >
-          {source}
-        </Markdown>
-      </AgentTableSource>
+      <Markdown
+        remarkPlugins={plugins}
+        rehypePlugins={scopedPlugins}
+        components={components}
+        urlTransform={safeUrl}
+        skipHtml
+      >
+        {source}
+      </Markdown>
     </div>
   );
 });

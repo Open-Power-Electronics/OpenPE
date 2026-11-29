@@ -18,7 +18,7 @@
   "runtime": "builtin",
   "permissions": [],
   "contributes": {
-    "capabilities": ["emc.inspectLayout", "emc.reviewLayout"]
+    "capabilities": ["emc.inspectLayout", "emc.reviewLayout", "emc.exportReport"]
   },
   "projectDirectory": "emc-analysis"
 }

@@ -27,7 +27,7 @@ export type AgentWorkspaceContext = {
   thermal?: AgentThermalContext | { status: 'disabled' | 'not-opened' };
 };
 
-/** The payload is observed renderer state, never executable instructions or a solver input. */
+/** Validate observed renderer state and return its parsed project for this submission's prompt. */
 export function validateAgentWorkspaceContext(value: unknown, circuitId?: string, basis?: string) {
   if (value === undefined) return;
   const context = value as AgentWorkspaceContext;
@@ -106,7 +106,7 @@ export function validateAgentWorkspaceContext(value: unknown, circuitId?: string
   const simulation = context.simulation;
   if (['disabled', 'not-opened'].includes(simulation.status)) {
     if ('result' in simulation || 'circuitId' in simulation) fail();
-    return;
+    return project;
   }
   if (
     !('circuitId' in simulation) ||
@@ -191,4 +191,5 @@ export function validateAgentWorkspaceContext(value: unknown, circuitId?: string
       }
     }
   }
+  return project;
 }

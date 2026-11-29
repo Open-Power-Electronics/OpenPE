@@ -440,13 +440,35 @@ try {
   await button('Source').click();
   assert.equal(await readSource(page), nativeSchematic(source));
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
+  await button('Git').click();
+  await versions.getByRole('button').filter({ hasText: 'Tune resistor' }).click();
+  await button('Restore version').press('Enter');
+  await history.getByText('Version restored. Save to write it to disk.', { exact: true }).waitFor();
+  await closeGit();
+  assert.equal(await readSource(page), nativeSchematic(changedSource));
+  await projectFiles.getByRole('button', { name: 'rc.kicad_pcb', exact: true }).click();
+  const changedBoard = projectNativeFiles(changedProject, 'rc.kicad_pro').files.find(
+    (file) => file.name === 'rc.kicad_pcb',
+  );
+  assert.equal(await readSource(page), changedBoard.source);
+  await projectFiles.getByRole('button', { name: 'rc.kicad_sch', exact: true }).click();
+  await button('Schematic').click();
+  await button('Undo').click();
+  await button('Source').click();
+  assert.equal(await readSource(page), nativeSchematic(source));
+  assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   await fillSource(page, '(kicad_sch (unfinished');
   await button('Git').click();
   assert.equal(await button('Source').getAttribute('aria-pressed'), 'true');
   assert.equal(await history.isVisible(), false, 'Invalid Source blocks entering Git.');
   assert.equal(await readSource(page), '(kicad_sch (unfinished');
-  await fillSource(page, nativeSchematic(source));
-  if (await button('Apply').isEnabled()) await button('Apply').click();
+  await button('Discard changes').click();
+  const discard = page.getByRole('dialog', { name: 'Discard Source changes?', exact: true });
+  await discard.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(await readSource(page), '(kicad_sch (unfinished');
+  await button('Discard changes').click();
+  await discard.getByRole('button', { name: 'Discard', exact: true }).click();
+  assert.equal(await readSource(page), nativeSchematic(source));
   await button('Git').click();
   await history.getByLabel(changedNames.length + ' changed files', { exact: true }).waitFor();
   await versions.getByRole('button', { name: 'Worktree', exact: true }).click();

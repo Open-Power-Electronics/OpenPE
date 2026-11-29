@@ -82,7 +82,7 @@ read-only observations do not change native bytes, Source, undo or dirty state.
 
 ### Submission and on-demand context
 
-The service derives the reviewed reference from the validated submitted project. With scoped tools, the initial prompt includes binding status and the pinned document identity. Use `project.datasheet` for reviewed parameter values and `project.datasheet.page` for relevant pages. Request `image:false` when only the text is needed. Context-only Agents receive reviewed parameters, conditions and source locators in their initial snapshot. The prompt carries native image content only for explicit user annotation attachments. Page access runs separately from submission and its failure is reported on the requesting tool.
+The service derives the reviewed reference from the validated submitted project. With scoped tools, the initial prompt includes binding status and the pinned document identity. Use `project.datasheet` for reviewed parameter values and `project.datasheet.page` for relevant pages. Request `image:false` when only the text is needed. A Workbench turn without a capability bridge receives reviewed parameters, conditions and source locators in its initial snapshot. The prompt carries native image content only for explicit user annotation attachments. Page access runs separately from submission and its failure is reported on the requesting tool.
 
 ## Coverage
 

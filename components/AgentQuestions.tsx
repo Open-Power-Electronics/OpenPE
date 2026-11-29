@@ -1,6 +1,7 @@
 'use client';
-import { useLayoutEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronRight, MessageCircleQuestion } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronRight } from 'lucide-react';
 import type { AgentQuestion } from '@/lib/chat-stream';
 import { isCommandModifier } from '@/lib/command-modifier';
 
@@ -9,11 +10,15 @@ export default function AgentQuestions({
   onAnswer,
   disabled,
   requestId,
+  dock,
+  composerInput,
 }: {
   questions: AgentQuestion[];
   onAnswer: (answers: Record<string, string[]>) => Promise<void>;
   disabled: boolean;
   requestId?: string;
+  dock?: HTMLDivElement | null;
+  composerInput?: RefObject<HTMLTextAreaElement | null>;
 }) {
   const [selected, setSelected] = useState<Record<string, string[]>>(() =>
     Object.fromEntries(questions.map((q) => [q.id, []])),
@@ -44,10 +49,14 @@ export default function AgentQuestions({
     restoreFocus.current = false;
     const active = document.activeElement;
     if (active && active !== document.body && !form.current?.contains(active)) return;
-    const target = sent ? receiptSummary.current : submitButton.current;
+    const target = sent
+      ? dock
+        ? composerInput?.current
+        : receiptSummary.current
+      : submitButton.current;
     if (target?.getClientRects().length && !target.matches(':disabled'))
       target.focus({ preventScroll: true });
-  }, [busy, sent, error]);
+  }, [busy, sent, error, dock, composerInput]);
   const answers = Object.fromEntries(
     questions.map((q) => [
       q.id,
@@ -92,11 +101,13 @@ export default function AgentQuestions({
         </div>
       </details>
     );
-  return (
+  const docked = disabled ? null : dock;
+  const questionForm = (
     <form
       ref={form}
       className="agent-questions"
       data-question-request={requestId}
+      data-docked={docked ? '' : undefined}
       data-state={disabled ? 'closed' : busy ? 'sending' : 'pending'}
       aria-label="Agent questions"
       onSubmit={async (event) => {
@@ -143,117 +154,100 @@ export default function AgentQuestions({
         }
       }}
     >
-      <div className="agent-questions-header">
-        <MessageCircleQuestion size={16} aria-hidden="true" />
-        <span>{disabled ? 'Question closed' : 'Your input'}</span>
-        <span className="agent-questions-count">
-          {questions.length === 1 ? '1 question' : `${questions.length} questions`}
-        </span>
+      <div className="agent-question-body">
+        {disabled && <p className="agent-question-closed">Question closed</p>}
+        {questions.map((q, index) => (
+          <fieldset key={q.id} disabled={!disabled && (busy || sent)}>
+            <legend>
+              {questions.length > 1 && <span className="agent-question-number">{index + 1}</span>}
+              {q.header}
+            </legend>
+            <p className="agent-question-prompt">{q.question}</p>
+            {q.detail && <p className="agent-question-detail">{q.detail}</p>}
+            {q.options.length > 0 && (
+              <div className="agent-question-options">
+                {q.options.map((option) => (
+                  <label className="agent-question-option" key={option.label}>
+                    <input
+                      type={q.multiSelect ? 'checkbox' : 'radio'}
+                      name={q.id}
+                      disabled={disabled}
+                      checked={(selected[q.id] || []).includes(option.label)}
+                      onChange={() => {
+                        if (disabled || busy || sent) return;
+                        setSelected((values) => ({
+                          ...values,
+                          [q.id]: q.multiSelect
+                            ? (values[q.id] || []).includes(option.label)
+                              ? values[q.id].filter((v) => v !== option.label)
+                              : [...(values[q.id] || []), option.label]
+                            : [option.label],
+                        }));
+                        if (!q.multiSelect) setCustom((values) => ({ ...values, [q.id]: '' }));
+                      }}
+                    />
+                    <span>
+                      <span className="agent-question-option-label">{option.label}</span>
+                      {option.description && <small>{option.description}</small>}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+            {(!disabled || custom[q.id]) && (
+              <textarea
+                className="agent-question-custom"
+                rows={1}
+                aria-label={`Your answer: ${q.header}`}
+                placeholder={
+                  disabled ? undefined : q.options.length ? 'Custom answer…' : 'Your answer…'
+                }
+                readOnly={disabled}
+                value={custom[q.id] || ''}
+                maxLength={16000}
+                onChange={(event) => {
+                  if (disabled || busy || sent) return;
+                  const value = event.target.value;
+                  setCustom((values) => ({ ...values, [q.id]: value }));
+                  if (!q.multiSelect && value.trim())
+                    setSelected((values) => ({ ...values, [q.id]: [] }));
+                }}
+              />
+            )}
+          </fieldset>
+        ))}
       </div>
-      {questions.map((q, index) => (
-        <fieldset
-          key={q.id}
-          disabled={!disabled && (busy || sent)}
-          data-awaiting-answer={!answers[q.id].length || undefined}
-        >
-          <legend tabIndex={!disabled && !busy ? -1 : undefined}>
-            {questions.length > 1 && <span className="agent-question-number">{index + 1}</span>}
-            {q.header}
-          </legend>
-          <p className="agent-question-prompt">{q.question}</p>
-          {q.detail && <p className="agent-question-detail">{q.detail}</p>}
-          {!!q.options.length && (
-            <p className="agent-question-hint">
-              {q.multiSelect ? 'Select all that apply' : 'Choose one'}
+      {!disabled && (
+        <div className="agent-questions-footer">
+          {error && (
+            <p className="message-error" role="alert">
+              {error}
             </p>
           )}
-          <div className="agent-question-options">
-            {q.options.map((option) => (
-              <label className="agent-question-option" key={option.label}>
-                <input
-                  type={q.multiSelect ? 'checkbox' : 'radio'}
-                  name={q.id}
-                  disabled={disabled}
-                  checked={(selected[q.id] || []).includes(option.label)}
-                  onChange={() => {
-                    if (disabled || busy || sent) return;
-                    setSelected((values) => ({
-                      ...values,
-                      [q.id]: q.multiSelect
-                        ? (values[q.id] || []).includes(option.label)
-                          ? values[q.id].filter((v) => v !== option.label)
-                          : [...(values[q.id] || []), option.label]
-                        : [option.label],
-                    }));
-                    if (!q.multiSelect) setCustom((values) => ({ ...values, [q.id]: '' }));
-                  }}
-                />
-                <span>
-                  <span className="agent-question-option-label">{option.label}</span>
-                  {option.description && <small>{option.description}</small>}
-                </span>
-              </label>
-            ))}
-          </div>
-          <label className="agent-question-custom">
-            <span>
-              {disabled ? 'Retained answer' : q.options.length ? 'Your own answer' : 'Your answer'}
+          {questions.length > 1 && (
+            <span className="agent-questions-progress" role="status">
+              {answered} of {questions.length} answered
             </span>
-            <textarea
-              rows={1}
-              aria-label={`Your answer: ${q.header}`}
-              placeholder={
-                disabled
-                  ? q.options.length
-                    ? 'No custom answer'
-                    : 'No answer entered'
-                  : q.options.length
-                    ? 'Type an alternative…'
-                    : 'Type your answer…'
-              }
-              readOnly={disabled}
-              value={custom[q.id] || ''}
-              maxLength={16000}
-              onChange={(event) => {
-                if (disabled || busy || sent) return;
-                const value = event.target.value;
-                setCustom((values) => ({ ...values, [q.id]: value }));
-                if (!q.multiSelect && value.trim())
-                  setSelected((values) => ({ ...values, [q.id]: [] }));
-              }}
-            />
-          </label>
-        </fieldset>
-      ))}
-      {error && (
-        <p className="message-error" role="alert">
-          {error}
-        </p>
+          )}
+          <button
+            ref={submitButton}
+            type="submit"
+            className="dialog-button primary"
+            disabled={!canSubmit}
+            aria-keyshortcuts={canSubmit ? 'Control+Enter Meta+Enter' : undefined}
+            title={canSubmit ? 'Continue (Ctrl+Enter / ⌘Enter)' : undefined}
+            onPointerDown={(event) => {
+              if (composing.current) event.preventDefault();
+            }}
+            onClick={(event) => {
+              if (composing.current) event.preventDefault();
+            }}
+          >
+            {busy ? 'Sending…' : 'Continue'}
+          </button>
+        </div>
       )}
-      <div className="agent-questions-footer">
-        <span className="agent-questions-progress" role="status">
-          {disabled
-            ? 'This request is no longer active'
-            : `${answered} of ${questions.length} answered`}
-        </span>
-        <button
-          ref={submitButton}
-          type="submit"
-          className="dialog-button primary"
-          disabled={!canSubmit}
-          aria-keyshortcuts={canSubmit ? 'Control+Enter Meta+Enter' : undefined}
-          title={canSubmit ? 'Continue (Ctrl+Enter / ⌘Enter)' : undefined}
-          onPointerDown={(event) => {
-            if (composing.current) event.preventDefault();
-          }}
-          onClick={(event) => {
-            if (composing.current) event.preventDefault();
-          }}
-        >
-          {busy ? 'Sending…' : disabled ? 'Closed' : 'Continue'}
-          {!busy && !disabled && <ArrowRight size={14} aria-hidden="true" />}
-        </button>
-      </div>
     </form>
   );
+  return docked ? createPortal(questionForm, docked) : questionForm;
 }

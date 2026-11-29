@@ -12,6 +12,7 @@ const { agentProviders, agentProviderIds } = await tsImport(
   import.meta.url,
 );
 const { createProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
+const { defaultLayoutPreferences } = await tsImport('../lib/appearance.ts', import.meta.url);
 const source = serializeProject(createProject());
 const documentId = '00000000-0000-4000-8000-000000000001';
 const originalModels = Object.fromEntries(agentProviderIds.map((id) => [id, `fixture/${id}`]));
@@ -92,7 +93,6 @@ try {
       newFile: async () => crypto.randomUUID(),
       listExamples: async () => ({ entries: [], warnings: [] }),
       listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
-      cursorCredentialStatus: async () => ({ configured: false }),
       onRecentChanged: () => () => {},
       releaseFile: async () => {},
       setDirty: async () => {},
@@ -108,6 +108,8 @@ try {
     if (url.pathname === '/api/agent-settings')
       return route.fulfill({ json: { followUpMode: 'queue' } });
     if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
+    if (url.pathname === '/api/layout-preferences')
+      return route.fulfill({ json: defaultLayoutPreferences });
     if (url.pathname === '/api/agents') {
       detections++;
       if (detections === 1) await initialDetection.promise;
@@ -126,9 +128,9 @@ try {
               }
             : {
                 id,
-                installed: id === 'cursor',
+                installed: false,
                 available: false,
-                error: id === 'cursor' ? 'API key not configured' : `${id} CLI was not detected.`,
+                error: `${id} CLI was not detected.`,
                 auth: 'unknown',
               },
         ),
@@ -178,7 +180,8 @@ try {
   };
   const button = (name) => page.getByRole('button', { name, exact: true });
   const picker = page.getByRole('combobox', { name: 'Choose agent', exact: true });
-  const modelPicker = page.getByRole('combobox', { name: 'Choose model', exact: true });
+  const modelPicker = page.locator('.agent-settings-trigger:visible');
+  const modelLabel = modelPicker.locator('.agent-settings-model');
   const composer = page.getByRole('textbox', { name: 'Message your agent', exact: true });
   const selectProvider = async (provider) => {
     await picker.click();
@@ -186,12 +189,9 @@ try {
       .getByRole('option')
       .filter({ has: page.getByText(provider.name, { exact: true }) });
     assert.equal(await option.getAttribute('aria-disabled'), null);
-    if (['deepseek', 'pi', 'cursor'].includes(provider.id)) {
+    if (['deepseek', 'pi'].includes(provider.id)) {
       assert.match(await option.getAttribute('class'), /muted/);
-      assert.match(
-        await option.innerText(),
-        provider.id === 'cursor' ? /CLI detected · unavailable/ : /CLI not detected/,
-      );
+      assert.match(await option.innerText(), /CLI not detected/);
     }
     await option.click();
     await page.waitForFunction(
@@ -212,7 +212,7 @@ try {
   });
   assert.equal(await picker.getAttribute('aria-description'), 'DeepSeek Harness');
   assert.equal(await composer.getAttribute('placeholder'), 'Work with DeepSeek Harness');
-  assert.equal(await modelPicker.innerText(), 'Choose model');
+  assert.equal(await modelLabel.innerText(), 'Choose model');
   await waitUntil(() => detections === 1, 'Initial Agent detection did not start.');
   for (const [session, draft] of [
     ['second-session', 'Second draft'],
@@ -233,7 +233,7 @@ try {
   await button('Settings').click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Agents', exact: true }).click();
-  assert.equal(await settings.locator('.connection-item').count(), 5);
+  assert.equal(await settings.locator('.connection-item').count(), agentProviderIds.length);
   for (const provider of agentProviders) {
     const row = settings
       .locator('.connection-item')
@@ -248,10 +248,8 @@ try {
           .count(),
         1,
       );
-    } else if (provider.id === 'cursor') {
-      await row.getByText('API key not configured', { exact: true }).waitFor();
     } else {
-      await row.getByText('Not installed', { exact: true }).waitFor();
+      await row.getByText('Not detected', { exact: true }).waitFor();
     }
   }
   const beforeDetect = detections;
@@ -260,7 +258,7 @@ try {
   await waitUntil(() => detections > beforeDetect, 'Detect agents did not refresh local status.');
   assert.equal(detections, 2);
   await settings.getByRole('button', { name: 'Detect agents', exact: true }).waitFor();
-  assert.equal(await settings.locator('.connection-item').count(), 5);
+  assert.equal(await settings.locator('.connection-item').count(), agentProviderIds.length);
   await page.waitForFunction(() =>
     [...document.images].every((image) => image.complete && image.naturalWidth > 0),
   );
@@ -269,7 +267,7 @@ try {
   await settings.getByRole('button', { name: 'Done', exact: true }).click();
 
   await picker.click();
-  assert.equal(await page.getByRole('option').count(), 5);
+  assert.equal(await page.getByRole('option').count(), agentProviderIds.length);
   assert.doesNotMatch(
     await page.getByRole('listbox', { name: 'Choose agent' }).innerText(),
     /Install CLI to use/,
@@ -282,15 +280,25 @@ try {
   await page.keyboard.press('Escape');
 
   for (const provider of agentProviders.filter((provider) =>
-    ['deepseek', 'pi', 'cursor'].includes(provider.id),
+    ['deepseek', 'pi'].includes(provider.id),
   )) {
     await selectProvider(provider);
-    assert.equal(await modelPicker.innerText(), 'Choose model');
+    assert.equal(await modelLabel.innerText(), 'Choose model');
     assert.deepEqual(state.models, originalModels);
   }
   await selectProvider(agentProviders.find((provider) => provider.id === 'codex'));
-  await waitUntil(() => modelRequests.length === 1, 'First Codex selection should load its catalog.');
+  await waitUntil(
+    () => modelRequests.length === 1,
+    'First Codex selection should load its catalog.',
+  );
   await modelPicker.click();
+  const choices = page.getByRole('listbox', { name: 'Model and reasoning effort', exact: true });
+  const models = page
+    .getByRole('dialog', { name: 'Model and reasoning effort', exact: true })
+    .getByRole('combobox', { name: 'Choose model', exact: true });
+  const alternate = choices.getByRole('option', { name: 'Codex alternate', exact: true });
+  await models.or(alternate).first().waitFor();
+  if (await models.isVisible()) await models.click();
   await page.getByRole('option', { name: 'Codex alternate', exact: true }).click();
   await waitUntil(
     () => state.models.codex === 'fixture/codex-other',
@@ -298,18 +306,18 @@ try {
   );
   const expectedModels = { ...originalModels, codex: 'fixture/codex-other' };
   await selectProvider(agentProviders.find((provider) => provider.id === 'pi'));
-  assert.equal(await modelPicker.innerText(), 'Choose model');
+  assert.equal(await modelLabel.innerText(), 'Choose model');
   assert.deepEqual(state.models, expectedModels);
   assert.deepEqual(modelRequests, ['codex']);
 
   // Reload through actual workspace recovery, then return to another provider.
   await mount();
   assert.equal(await picker.getAttribute('aria-description'), 'Pi');
-  assert.equal(await modelPicker.innerText(), 'Choose model');
+  assert.equal(await modelLabel.innerText(), 'Choose model');
   await selectProvider(agentProviders.find((provider) => provider.id === 'codex'));
-  await modelPicker.getByText('Codex alternate', { exact: true }).waitFor();
+  await modelLabel.filter({ hasText: /^Codex alternate$/ }).waitFor();
   assert.deepEqual(state.models, expectedModels);
-  await selectProvider(agentProviders.find((provider) => provider.id === 'cursor'));
+  await selectProvider(agentProviders.find((provider) => provider.id === 'pi'));
   await composer.fill('Retain this draft while the CLI is missing');
   assert.equal(await button('Send message').isDisabled(), true);
   await composer.press('Enter');
@@ -360,21 +368,24 @@ try {
       const suffix = `${theme.toLowerCase()}-${size}`;
       await picker.click();
       const menu = page.getByRole('listbox', { name: 'Choose agent', exact: true });
-      assert.equal(await menu.getByRole('option').count(), 5);
+      assert.equal(await menu.getByRole('option').count(), agentProviderIds.length);
       assert.doesNotMatch(await menu.innerText(), /Install CLI to use/);
-      await page.waitForFunction(() => {
+      await page.waitForFunction((count) => {
         const logos = [...document.querySelectorAll('[role="listbox"] .agent-brand')];
-        return logos.length === 5 && logos.every((logo) => logo.complete && logo.naturalWidth > 0);
-      });
+        return (
+          logos.length === count && logos.every((logo) => logo.complete && logo.naturalWidth > 0)
+        );
+      }, agentProviderIds.length);
       assert.ok(
         await menu
           .locator('.agent-brand')
           .evaluateAll(
-            (logos) =>
-              logos.length === 5 &&
+            (logos, count) =>
+              logos.length === count &&
               logos.every(
                 (logo) => logo.tagName === 'IMG' && logo.complete && logo.naturalWidth > 0,
               ),
+            agentProviderIds.length,
           ),
       );
       await assertPopupBounds(menu);
@@ -418,7 +429,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    'Five Agent identities, truthful missing status, preference recovery, draft retention and light/dark normal/short rail menus passed.',
+    'Agent identities, unavailable status, preference recovery, draft retention and light/dark normal/short rail menus passed.',
   );
 } finally {
   await browser.close();

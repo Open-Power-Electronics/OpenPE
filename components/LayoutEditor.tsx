@@ -24,6 +24,7 @@ import {
 import {
   CircleDot,
   CircuitBoard,
+  CopyPlus,
   Cpu,
   ImageDown,
   FlipHorizontal2,
@@ -111,6 +112,7 @@ import {
 } from '@/lib/pcb';
 import { padCopperLayers, type Airwire } from '@/lib/pcb-connectivity';
 import { createPCBRouter } from '@/lib/pcb-routing';
+import { pcbRouteIssue, preparePCBRoute } from '@/lib/pcb-route-edit';
 import { createPCBViaValidator } from '@/lib/pcb-via-routing';
 import { pcbViaCopperLayers } from '@/lib/pcb-native-via';
 import { insidePolygon } from '@/lib/pcb-collision';
@@ -180,6 +182,7 @@ import {
   movePCBSelection,
   padPosition,
   pcbBounds,
+  pcbSelectionRotationPivot,
   type PCBSelection,
   projectPointToTrack,
   rotatePCBSelection,
@@ -196,6 +199,7 @@ import Select from './Select';
 import { NumberField } from './LayoutPropertyFields';
 import LayoutProperties from './LayoutProperties';
 import EditorStatusBar from './EditorStatusBar';
+import { padLabel, viaLabel } from '../plugins/layout-parasitics/renderer/terminal-labels';
 import ThermalComponentOutlines from '../plugins/layout-thermal/renderer/ThermalComponentOutlines';
 import CanvasCoordinates, { createCanvasCoordinates } from './CanvasCoordinates';
 import {
@@ -251,14 +255,95 @@ const RetainedLayoutProperties = memo(
 );
 
 type Selection = PCBSelection;
-type SelectionCandidate = { id: string; directFootprintText?: boolean } & (
-  { selection: Selection; padId?: never } | { padId: string; selection?: never }
+type SelectionCandidate = {
+  id: string;
+  directFootprintText?: boolean;
+  fillNetIds?: string[];
+} & ({ selection: Selection; padId?: never } | { padId: string; selection?: never });
+type AnalysisNetSelection = { board: PCB; netId: string };
+export type LayoutAnalysisTerminal = {
+  id: string;
+  netId: string;
+  label: string;
+  kind: 'pad' | 'via';
+  point: Point;
+  layers: readonly CopperLayer[];
+};
+type AnalysisPickChoice = { basis: PCB; position: Point } & (
+  { mode: 'net'; ids: string[] } | { mode: 'terminal'; terminals: LayoutAnalysisTerminal[] }
 );
+function analysisTerminalMarker(terminal: LayoutAnalysisTerminal, index: number, scale: number) {
+  const { x, y } = terminal.point;
+  const markerX = x + 14 * scale;
+  const markerY = y - 14 * scale;
+  return (
+    <g
+      key={terminal.id}
+      data-layout-terminal-marker={index + 1}
+      data-layout-terminal-id={terminal.id}
+      data-annotation-overlay
+      aria-hidden="true"
+      pointerEvents="none"
+    >
+      <line
+        x1={x}
+        y1={y}
+        x2={markerX}
+        y2={markerY}
+        stroke="var(--selection-edge)"
+        strokeWidth={1.5}
+        vectorEffect="non-scaling-stroke"
+      />
+      <circle
+        cx={markerX}
+        cy={markerY}
+        r={8 * scale}
+        fill="var(--canvas)"
+        stroke="var(--selection-edge)"
+        strokeWidth={1.5}
+        vectorEffect="non-scaling-stroke"
+      />
+      <text
+        x={markerX}
+        y={markerY}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={10 * scale}
+        fontWeight={600}
+        fill="var(--text-strong)"
+      >
+        {index + 1}
+      </text>
+    </g>
+  );
+}
 type LayoutSelectionChoice = {
   candidates: SelectionCandidate[];
-  mode: PCBSelectionMode | 'parasitics';
+  mode: PCBSelectionMode;
   basis: PCB;
 };
+function selectedCopperNet(
+  board: PCB,
+  selection: readonly Selection[],
+  inspectedNet?: string | null,
+) {
+  const nets = new Set<string>();
+  if (inspectedNet) nets.add(inspectedNet);
+  for (const { kind, id } of selection) {
+    const netId =
+      kind === 'track'
+        ? board.tracks.find((track) => track.id === id)?.netId
+        : kind === 'via'
+          ? board.vias.find((via) => via.id === id)?.netId
+          : kind === 'zone'
+            ? board.zones.find((zone) => zone.id === id && !zone.keepout)?.netId
+            : undefined;
+    if (netId) nets.add(netId);
+    if (nets.size > 1) return;
+  }
+  const [netId] = nets;
+  return board.nets.some((net) => net.id === netId) ? netId : undefined;
+}
 function mergeSelectionMode(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) {
   return isCommandModifier(e)
     ? e.shiftKey
@@ -317,12 +402,16 @@ type Props = {
   analysisPanel?: ReactNode;
   analysisPanelVisible?: boolean;
   onAnalysisProbe?: (point: Point | null) => void;
-  parasiticsProbe?: {
-    terminals: readonly { id: string; netId: string }[];
-    composing: RefObject<boolean>;
-    onPick: (terminal: { id: string; netId: string } | null) => void;
-    onExit: () => void;
-  };
+  analysisComposing?: RefObject<boolean>;
+  analysisNetId?: string;
+  analysisNetSelectionRef?: RefObject<(() => AnalysisNetSelection | null) | null>;
+  onAnalysisNetSelection?: (selection: { board: PCB; netId?: string }) => void;
+  analysisTerminals?: readonly LayoutAnalysisTerminal[];
+  onAnalysisTerminalSelection?: (selection: {
+    board: PCB;
+    terminal?: LayoutAnalysisTerminal;
+  }) => void;
+  analysisImportBlockRef?: RefObject<(() => string | undefined) | null>;
   undoAction?: ReactNode;
   grid?: boolean;
   gridSpacing?: number;
@@ -394,7 +483,13 @@ function LayoutEditor({
   analysisPanel,
   analysisPanelVisible = false,
   onAnalysisProbe,
-  parasiticsProbe,
+  analysisComposing,
+  analysisNetId,
+  analysisNetSelectionRef,
+  onAnalysisNetSelection,
+  analysisTerminals,
+  onAnalysisTerminalSelection,
+  analysisImportBlockRef,
   undoAction,
   grid = true,
   gridSpacing = defaultLayoutGridSpacing,
@@ -414,6 +509,12 @@ function LayoutEditor({
     performance.mark('openpe-layout-render-start');
   const empty = useMemo(() => createEmptyPCB(), [schematic.id]);
   const pcb = board ?? empty;
+  const analysisPickMode = onAnalysisTerminalSelection
+    ? 'terminal'
+    : onAnalysisNetSelection
+      ? 'net'
+      : undefined;
+  const analysisPicking = Boolean(analysisPickMode);
   const copperLayers: readonly CopperLayer[] = pcb.layers;
   const svg = useRef<SVGSVGElement>(null);
   const focusCanvas = useCallback(() => svg.current?.focus({ preventScroll: true }), []);
@@ -519,7 +620,7 @@ function LayoutEditor({
   );
   const nativeTables = useMemo(() => pcbTableDrawings(pcb.nativeTables), [pcb.nativeTables]);
   const barcodes = useMemo(() => pcbBarcodes(pcb.barcodes), [pcb.barcodes]);
-  const analysisProbing = Boolean(onAnalysisProbe || parasiticsProbe);
+  const analysisProbing = Boolean(onAnalysisProbe);
   const [appearanceTab, setAppearanceTab] = useState<LayoutAppearanceTab>('layers');
   const [visualizationExpanded, setVisualizationExpanded] = useState(true);
   const [selectionFiltersOpen, setSelectionFiltersOpen] = useState(true);
@@ -528,7 +629,14 @@ function LayoutEditor({
   const analysisDock = useRef<HTMLDivElement>(null);
   const appearancePanel = useRef<HTMLElement>(null);
   const [hiddenNets, setHiddenNets] = useState<Set<string>>(new Set());
-  const [highlightNets, writeHighlightNets] = useState<Set<string>>(new Set());
+  const [manualHighlightNets, writeHighlightNets] = useState<Set<string>>(new Set());
+  const analysisFocusNet =
+    analysisPickMode === 'terminal' ? analysisTerminals?.[0]?.netId : analysisNetId;
+  const highlightNets = useMemo(
+    () =>
+      analysisPicking ? new Set(analysisFocusNet ? [analysisFocusNet] : []) : manualHighlightNets,
+    [analysisPicking, analysisFocusNet, manualHighlightNets],
+  );
   const setHighlightNets = useCallback((input: SetStateAction<Set<string>>) => {
     writeHighlightNets((previous) => {
       const next = typeof input === 'function' ? input(previous) : input;
@@ -569,6 +677,7 @@ function LayoutEditor({
     [active && visible && tool === 'annotate', pcb, selectionLayers, filters, footprintTextValues],
   );
   const [inspectedPadId, setInspectedPadId] = useState('');
+  const paintedPadId = analysisPicking ? '' : inspectedPadId;
   const [exporting, setExporting] = useState(false);
   const [imageStatus, setImageStatus] = useState('');
   const [inspector, writeInspector] = useState(false);
@@ -634,6 +743,7 @@ function LayoutEditor({
     if (
       !active ||
       !visible ||
+      analysisPicking ||
       annotationDisabled ||
       hasOpenOverlay() ||
       syncStatus?.pending ||
@@ -801,6 +911,7 @@ function LayoutEditor({
   const [selectionChoice, setSelectionChoice] = useState<
     (LayoutSelectionChoice & { position: { x: number; y: number } }) | null
   >(null);
+  const [analysisChoice, setAnalysisChoice] = useState<AnalysisPickChoice | null>(null);
   const [gesture, setGesture] = useState<{
     start: Point;
     end: Point;
@@ -1239,9 +1350,8 @@ function LayoutEditor({
   );
   const lockedViaValidators = useMemo(
     () =>
-      route?.legs.map((leg) => ({
-        via: leg.via,
-        validator: createPCBViaValidator(
+      route?.legs.map((leg) =>
+        createPCBViaValidator(
           {
             ...pcb,
             vias: [
@@ -1256,8 +1366,24 @@ function LayoutEditor({
             clearance: routeClearance,
           },
         ),
-      })) ?? [],
+      ) ?? [],
     [pcb, route?.legs, route?.netId, routeClearance],
+  );
+  const routeValidators = useMemo(
+    () => ({
+      track(copperLayer: CopperLayer, points: Point[], spend: () => void) {
+        const entry = routers.get(copperLayer);
+        return (
+          entry?.error ||
+          entry?.engine?.validate(points, spend) ||
+          (entry?.engine ? '' : 'Routing geometry is unavailable. Restart the route.')
+        );
+      },
+      via(index: number, at: Point, spend: () => void) {
+        return lockedViaValidators[index].validate(at, spend);
+      },
+    }),
+    [routers, lockedViaValidators],
   );
   const netNames = useMemo(() => new Map(pcb.nets.map((n) => [n.id, n.name])), [pcb.nets]);
   const nativeZones = useMemo(() => worldZones(pcb), [pcb.footprints, pcb.zones]);
@@ -1469,18 +1595,28 @@ function LayoutEditor({
     coordinates.update(tool === 'route' && !viaTarget ? routeHead : cursorPosition.current);
   }, [coordinates, tool, viaTarget, routeHead]);
   const selectedIds = useMemo(
-    () => new Set(tool === 'annotate' ? annotationIds : selection.map((item) => item.id)),
-    [tool === 'annotate', tool === 'annotate' ? annotationIds : selection],
+    () =>
+      new Set(
+        analysisPicking ? [] : tool === 'annotate' ? annotationIds : selection.map(({ id }) => id),
+      ),
+    [analysisPicking, tool === 'annotate', tool === 'annotate' ? annotationIds : selection],
   );
   // Publish only committed selection state. Abandoned/concurrent renders cannot
   // change the retained drawing, and layout effects update paint before display.
   useLayoutEffect(() => {
-    const terminals = parasiticsProbe?.terminals;
-    selectionPaint.update(
-      terminals?.length ? new Set([...selectedIds, ...terminals.map(({ id }) => id)]) : selectedIds,
-      trackDragChangedIds,
-    );
-  }, [selectionPaint, selectedIds, trackDragChangedIds, parasiticsProbe?.terminals]);
+    selectionPaint.update(selectedIds, trackDragChangedIds);
+  }, [selectionPaint, selectedIds, trackDragChangedIds]);
+  useLayoutEffect(() => {
+    if (!analysisNetSelectionRef) return;
+    const readSelection = () => {
+      const netId = visible ? selectedCopperNet(pcb, selection, inspectedPad?.netId) : undefined;
+      return netId ? { board: pcb, netId } : null;
+    };
+    analysisNetSelectionRef.current = readSelection;
+    return () => {
+      if (analysisNetSelectionRef.current === readSelection) analysisNetSelectionRef.current = null;
+    };
+  }, [analysisNetSelectionRef, pcb, selection, inspectedPad?.netId, visible]);
   useLayoutEffect(() => {
     if (!agentContextRef) return;
     if (!visible) {
@@ -1490,7 +1626,7 @@ function LayoutEditor({
     const context = {
       boardId: pcb.id,
       tool,
-      selection,
+      selection: analysisPicking ? [] : selection,
       annotationIds,
       annotationMode,
       viewport: { ...view, height: view.width / ratio },
@@ -1501,7 +1637,7 @@ function LayoutEditor({
       layer,
       priorityLayer,
       net: validNet,
-      inspectedPadId,
+      inspectedPadId: paintedPadId,
       inspector,
       visualizationOpen: sidebarVisible && visualizationExpanded,
       appearanceTab,
@@ -1723,7 +1859,7 @@ function LayoutEditor({
   useLayoutEffect(() => {
     setSelectionChoice(null);
     if (analysisProbing) activate('select', true);
-  }, [Boolean(onAnalysisProbe), Boolean(parasiticsProbe)]);
+  }, [analysisProbing]);
   useEffect(() => {
     if (visible) return;
     setSelectionChoice(null);
@@ -1839,7 +1975,12 @@ function LayoutEditor({
   }, []);
 
   function commit(next: PCB, knownChanged = false, edit?: 'footprint-position') {
-    if (!active || next === pcb || (!knownChanged && JSON.stringify(next) === JSON.stringify(pcb)))
+    if (
+      !active ||
+      analysisPicking ||
+      next === pcb ||
+      (!knownChanged && JSON.stringify(next) === JSON.stringify(pcb))
+    )
       return false;
     try {
       const prepared = placementSource.current;
@@ -1878,11 +2019,9 @@ function LayoutEditor({
     }
   }
   function activate(next: Tool, retainAnalysisProbe = false) {
+    if (analysisPicking && next !== 'select') return;
     measurement.clear();
-    if (!retainAnalysisProbe) {
-      onAnalysisProbe?.(null);
-      parasiticsProbe?.onExit();
-    }
+    if (!retainAnalysisProbe) onAnalysisProbe?.(null);
     cancelGesture();
     setTool(next);
     setCursor(cursorPosition.current);
@@ -1902,6 +2041,13 @@ function LayoutEditor({
     if (next !== 'annotate') setAnnotationIds((current) => (current.length ? [] : current));
     svg.current?.focus({ preventScroll: true });
   }
+  useLayoutEffect(() => {
+    if (analysisPicking) activate('select');
+  }, [analysisPicking]);
+  useLayoutEffect(() => {
+    releasePointer();
+    setAnalysisChoice(null);
+  }, [analysisPickMode]);
   useLayoutEffect(() => {
     if (!analysisLocateRef) return;
     const locate = (id: string) => {
@@ -1938,6 +2084,31 @@ function LayoutEditor({
     analysisLocateRef.current = locate;
     return () => {
       if (analysisLocateRef.current === locate) analysisLocateRef.current = null;
+    };
+  });
+  useLayoutEffect(() => {
+    if (!analysisImportBlockRef) return;
+    const getBlock = () => {
+      if (!active || !visible || latestBoard.current !== pcb || annotationDisabled)
+        return 'Return to the current Layout before importing.';
+      if (
+        tool !== 'select' ||
+        outlineResize ||
+        drag ||
+        trackDrag ||
+        marquee ||
+        pointer.current !== null
+      )
+        return 'Finish the current Layout tool or gesture before importing.';
+      if (hasOpenOverlay()) return 'Close the current Layout menu or dialog before importing.';
+      if (fillBusy || syncStatus?.pending || syncStatus?.error)
+        return 'Resolve the pending Layout operation before importing.';
+      if (propertiesPanel.current?.querySelector('[data-pending-edit="true"]'))
+        return 'Apply or discard the Layout Properties edits before importing.';
+    };
+    analysisImportBlockRef.current = getBlock;
+    return () => {
+      if (analysisImportBlockRef.current === getBlock) analysisImportBlockRef.current = null;
     };
   });
   useLayoutEffect(() => {
@@ -2045,11 +2216,20 @@ function LayoutEditor({
     setMarquee(null);
     setPlacementSuggestion(null);
     setSelectionChoice(null);
+    setAnalysisChoice(null);
     setGesture(null);
     setOutlineResize(null);
   }
   function beginOutlineResize(e: React.PointerEvent<SVGRectElement>, handle: PCBRectangleHandle) {
-    if (!active || tool !== 'select' || !selectedRectangle || drag || trackDrag || hasOpenOverlay())
+    if (
+      !active ||
+      analysisPicking ||
+      tool !== 'select' ||
+      !selectedRectangle ||
+      drag ||
+      trackDrag ||
+      hasOpenOverlay()
+    )
       return;
     e.preventDefault();
     e.stopPropagation();
@@ -2443,6 +2623,7 @@ function LayoutEditor({
     setCanvasFocusRequest((value) => value + 1);
   }
   function selectCandidate(candidate: SelectionCandidate, mode: PCBSelectionMode) {
+    if (analysisPicking) return;
     if (candidate.selection && !pcbSelectionEligible(pcb, candidate.selection, filters)) return;
     if (!candidate.selection && !filters.pad) return;
     expandedSelection.current = null;
@@ -2504,21 +2685,7 @@ function LayoutEditor({
       id: candidate.id,
       label,
       icon,
-      run: () => {
-        if (mode !== 'parasitics') {
-          selectCandidate(candidate, mode);
-          return;
-        }
-        const terminal = parasiticsTerminal(candidate);
-        if (
-          terminal &&
-          parasiticsProbe &&
-          !parasiticsProbe.composing.current &&
-          !annotationDisabled &&
-          latestBoard.current === pcb
-        )
-          parasiticsProbe.onPick(terminal);
-      },
+      run: () => selectCandidate(candidate, mode),
     };
   }
   function selectionCandidates(
@@ -2539,6 +2706,7 @@ function LayoutEditor({
       );
     const objects: Selection[] = [];
     const directText = new Set<string>();
+    const directFillNets = new Map<string, Set<string>>();
     for (const element of document.elementsFromPoint(e.clientX, e.clientY)) {
       if (!svg.current?.contains(element)) continue;
       const hitLayer = element.closest('[data-layout-layer]')?.getAttribute('data-layout-layer');
@@ -2555,6 +2723,22 @@ function LayoutEditor({
         objects.push(object);
         if (object.kind === 'graphic' && element.closest('[data-footprint-text]'))
           directText.add(object.id);
+        if (analysisPickMode === 'net' && object.kind === 'footprint' && placed === pcb) {
+          const zoneId = element.closest('[data-copper-fill]')?.getAttribute('data-copper-fill');
+          const zone = zoneId ? selectionZones.get(zoneId) : undefined;
+          if (
+            zone?.netId &&
+            !zone.keepout &&
+            filters.zone &&
+            (!zone.locked || filters.locked !== false) &&
+            zone.fillEnabled !== false &&
+            zone.filledPolygons?.length
+          ) {
+            const nets = directFillNets.get(object.id) ?? new Set<string>();
+            nets.add(zone.netId);
+            directFillNets.set(object.id, nets);
+          }
+        }
       }
     }
     const candidates: SelectionCandidate[] = selectPCBPadPoint(
@@ -2570,26 +2754,28 @@ function LayoutEditor({
     const uniqueObjects = selectPCBPoint(pcb, selectionLayers, filters, raw, margin, {
       preparedFills: placed === pcb && !exceedsFillAnalysis ? copper.fills : undefined,
       includeFills,
-      includeRegionInteriors: tool === 'select',
+      includeRegionInteriors: tool === 'select' && !analysisPicking,
       excludeOutlineInteriors,
       preciseCandidates: objects,
       footprintTextValues,
       hasPrecisePad: candidates.length > 0,
     });
     for (const object of uniqueObjects) {
+      const directNets = directFillNets.get(object.id);
       candidates.push({
         id: `${object.kind}:${object.id}`,
         selection: object,
         ...(directText.has(object.id) ? { directFootprintText: true } : {}),
+        ...(directNets?.size ? { fillNetIds: [...directNets] } : {}),
       });
     }
     return candidates;
   }
-  function pointCandidate(
+  function pointCandidate<T extends SelectionCandidate>(
     at: { clientX: number; clientY: number },
-    candidates = selectionCandidates(at),
+    candidates: T[],
     trackPickup = false,
-    onAmbiguous?: (candidates: SelectionCandidate[]) => void,
+    onAmbiguous?: (candidates: T[]) => void,
   ) {
     return choosePCBPointCandidate(pcb, selectionLayers, candidates, canvasPoint(at, false), {
       tolerance: (view.width / size.width) * 3,
@@ -2601,9 +2787,113 @@ function LayoutEditor({
       layerOrder: paintLayerOrder,
       filters,
       preparedFills: placed === pcb && !exceedsFillAnalysis ? copper.fills : undefined,
-      includeRegionInteriors: tool === 'select',
+      includeRegionInteriors: tool === 'select' && !analysisPicking,
       footprintTextValues,
     });
+  }
+  function analysisPickCurrent() {
+    return (
+      active &&
+      visible &&
+      !annotationDisabled &&
+      !analysisComposing?.current &&
+      latestBoard.current === pcb
+    );
+  }
+  function chooseAnalysisNet(netId?: string) {
+    if (!analysisPickCurrent()) return;
+    onAnalysisNetSelection?.({ board: pcb, netId });
+    setError('');
+  }
+  function chooseAnalysisTerminal(terminal?: LayoutAnalysisTerminal) {
+    if (!analysisPickCurrent()) return;
+    onAnalysisTerminalSelection?.({ board: pcb, terminal });
+    setError('');
+  }
+  function pickAnalysisNet(e: React.PointerEvent<SVGSVGElement>) {
+    const candidates = selectionCandidates(e, { includeFills: true }).flatMap((candidate) => {
+      const padNet = candidate.padId
+        ? pcb.footprints
+            .find(({ pads }) => pads.some(({ id }) => id === candidate.padId))
+            ?.pads.find(({ id }) => id === candidate.padId)?.netId
+        : undefined;
+      const netId = selectedCopperNet(
+        pcb,
+        candidate.selection ? [candidate.selection] : [],
+        padNet,
+      );
+      const netIds = (candidate.fillNetIds ?? (netId ? [netId] : [])).filter(
+        (id) => netNames.has(id) && !hiddenNets.has(id),
+      );
+      return netIds.length ? [{ ...candidate, netIds }] : [];
+    });
+    let tied: typeof candidates | undefined;
+    const candidate = pointCandidate(e, candidates, false, (items) => {
+      tied = items;
+    });
+    const ids = [
+      ...new Set((tied ?? (candidate ? [candidate] : [])).flatMap(({ netIds }) => netIds)),
+    ];
+    if (ids.length === 1) chooseAnalysisNet(ids[0]);
+    else if (ids.length > 1)
+      setAnalysisChoice({ mode: 'net', ids, basis: pcb, position: { x: e.clientX, y: e.clientY } });
+  }
+  function resolveAnalysisTerminal(
+    candidate: SelectionCandidate,
+  ): LayoutAnalysisTerminal | undefined {
+    const assigned = (netId: string | null | undefined): netId is string =>
+      !!netId && netNames.has(netId) && !hiddenNets.has(netId);
+    if (candidate.padId) {
+      const owner = pcb.footprints.find(({ pads }) =>
+        pads.some(({ id }) => id === candidate.padId),
+      );
+      const pad = owner?.pads.find(({ id }) => id === candidate.padId);
+      if (!owner || !pad || !assigned(pad.netId)) return;
+      const layers = padCopperLayers(pcb, owner, pad);
+      if (!layers.some((layer) => selectionLayers[layer])) return;
+      const reference =
+        partsById.get(owner.symbolId ?? '')?.ref ?? owner.reference ?? owner.libraryId;
+      return {
+        id: pad.id,
+        netId: pad.netId,
+        label: padLabel(reference, pad.number),
+        kind: 'pad',
+        point: padPosition(owner, pad),
+        layers,
+      };
+    }
+    if (candidate.selection?.kind === 'via') {
+      const via = pcb.vias.find(({ id }) => id === candidate.selection?.id);
+      if (!via || !assigned(via.netId)) return;
+      const layers = pcbViaCopperLayers(pcb.layers, via);
+      if (!layers.some((layer) => selectionLayers[layer])) return;
+      return {
+        id: via.id,
+        netId: via.netId,
+        label: viaLabel(via),
+        kind: 'via',
+        point: { x: via.x, y: via.y },
+        layers,
+      };
+    }
+  }
+  function pickAnalysisTerminal(e: React.PointerEvent<SVGSVGElement>) {
+    const candidates = selectionCandidates(e).flatMap((candidate) => {
+      const terminal = resolveAnalysisTerminal(candidate);
+      return terminal ? [{ ...candidate, terminal }] : [];
+    });
+    let tied: typeof candidates | undefined;
+    const candidate = pointCandidate(e, candidates, false, (items) => {
+      tied = items;
+    });
+    if (tied)
+      setAnalysisChoice({
+        mode: 'terminal',
+        terminals: tied.map(({ terminal }) => terminal),
+        basis: pcb,
+        position: { x: e.clientX, y: e.clientY },
+      });
+    else if (candidate) chooseAnalysisTerminal(candidate.terminal);
   }
   function beginMove(targets?: Selection[], pickup?: Point, padId?: string) {
     if (tool !== 'select' || drag || trackDrag || marquee || pointer.current !== null) return;
@@ -2832,6 +3122,24 @@ function LayoutEditor({
     if (ids?.length && editableSelection(ids) && commit(deletePCBSelection(pcb, ids)))
       setSelection([]);
   }
+  async function duplicate() {
+    if (!capabilityHost || !contextIdle || contextEditingBlocked || !canDuplicateSelection)
+      return;
+    if (!editableSelection(selection) || latestBoard.current !== pcb) return;
+    const revision = getRevision?.();
+    try {
+      const result = (await capabilityHost.execute(
+        'layout.duplicate',
+        { boardId: pcb.id, selection, delta: { x: 5, y: 5 } },
+        revision === undefined ? undefined : { expectedRevision: String(revision) },
+      )) as { revision: string; selection: Selection[] };
+      if (getRevision && result.revision !== String(getRevision())) return;
+      if (result.selection.length) setSelection(result.selection);
+      setError('');
+    } catch (error) {
+      setError((error as Error).message);
+    }
+  }
   function rotate(degrees = 90, targets?: Selection[]) {
     if (trackDrag) return;
     if (tool !== 'select' && !placement) return;
@@ -2848,30 +3156,7 @@ function LayoutEditor({
     }
     const ids = targets ?? actionSelection((candidate) => rotate(degrees, [candidate.selection!]));
     if (!ids?.length || !editableSelection(ids)) return;
-    const has = (id: string) => ids.some((s) => s.id === id);
-    const bounds =
-      ids.length > 1
-        ? pcbBounds({
-            ...pcb,
-            footprints: pcb.footprints.filter((f) => has(f.id)),
-            tracks: pcb.tracks.filter((t) => has(t.id)),
-            vias: pcb.vias.filter((v) => has(v.id)),
-            graphics: [
-              ...pcb.graphics.filter((g) => has(g.id)),
-              ...ids.flatMap((item) => {
-                if (item.kind !== 'graphic') return [];
-                const hit = findPCBGraphic(pcb, item.id);
-                if (!hit?.owner || has(hit.owner.id)) return [];
-                const at = footprintPoint(hit.owner, hit.graphic.start);
-                return [{ ...hit.graphic, start: at, end: at }];
-              }),
-            ],
-            zones: pcb.zones.filter((z) => has(z.id)),
-          })
-        : null;
-    const pivot = bounds
-      ? { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 }
-      : undefined;
+    const pivot = pcbSelectionRotationPivot(pcb, ids);
     if (ids.length && commit(rotatePCBSelection(pcb, ids, degrees, pivot))) setSelection(ids);
   }
   function flip(targets?: Selection[]) {
@@ -2986,62 +3271,25 @@ function LayoutEditor({
       setViaTarget(null);
       return;
     }
-    const issue = validateRoute(points);
-    if (issue) {
-      setError(issue || 'Routing geometry is unavailable. Restart the route.');
-      return;
-    }
-    const tracks = [...route.legs, { points, layer: route.layer }].flatMap((leg) =>
-      leg.points.slice(1).flatMap((end, i) =>
-        same(leg.points[i], end)
-          ? []
-          : [
-              {
-                id: uid(),
-                start: leg.points[i],
-                end,
-                width,
-                layer: leg.layer,
-                netId: route.netId,
-              },
-            ],
-      ),
-    );
-    const vias = route.legs.map((leg) => leg.via);
-    if (
-      (!tracks.length && !vias.length) ||
-      commit({
-        ...pcb,
-        tracks: [...pcb.tracks, ...tracks],
-        vias: [...pcb.vias, ...vias],
-      })
-    ) {
-      setRoute(null);
-      setViaTarget(null);
+    try {
+      const proposal = preparePCBRoute(
+        pcb,
+        { netId: route.netId, width, clearance: routeClearance },
+        [...route.legs, { points, layer: route.layer }],
+        routeValidators,
+      );
+      if (proposal.board === pcb || commit(proposal.board)) {
+        setRoute(null);
+        setViaTarget(null);
+      }
+    } catch (error) {
+      setError((error as Error).message);
     }
   }
   function validateRoute(points: Point[]) {
     if (!route || route.basis !== latestBoard.current)
       return 'The board changed. Restart the route.';
-    const legs = [...route.legs, { points, layer: route.layer }];
-    const limitMessage =
-      'Routing exceeds the geometry limit. Finish a shorter route before continuing.';
-    if (legs.reduce((count, leg) => count + leg.points.length, 0) > 15000) return limitMessage;
-    let work = 0;
-    const spend = () => {
-      if (++work > 2_000_000) throw new Error(limitMessage);
-    };
-    for (const leg of legs) {
-      const engine = routers.get(leg.layer);
-      const issue = engine?.error || engine?.engine?.validate(leg.points, spend);
-      if (!engine?.engine || issue)
-        return issue || 'Routing geometry is unavailable. Restart the route.';
-    }
-    for (const { via, validator } of lockedViaValidators) {
-      const issue = validator.validate(via, spend);
-      if (issue) return issue;
-    }
-    return '';
+    return pcbRouteIssue([...route.legs, { points, layer: route.layer }], routeValidators);
   }
   function requestVia(target?: CopperLayer) {
     if (!route || tool !== 'route') return;
@@ -3238,7 +3486,7 @@ function LayoutEditor({
   }
   function start(e: React.PointerEvent<SVGSVGElement>) {
     if (!active || hasOpenOverlay() || ![0, 1, 2].includes(e.button)) return;
-    if (e.button === 0 && parasiticsProbe?.composing.current) {
+    if (e.button === 0 && analysisComposing?.current) {
       e.preventDefault();
       return;
     }
@@ -3270,6 +3518,7 @@ function LayoutEditor({
       host.current?.classList.add('is-panning');
       return;
     }
+    if (analysisPicking) return;
     setPlacementSuggestion(null);
     if (tool === 'measure') return;
     if (analysisProbing || (analysisComponentDetail && tool === 'select' && !annotationDisabled))
@@ -3574,7 +3823,11 @@ function LayoutEditor({
     // Idle pointer motion only updates the coordinate subscriber. Tools keep
     // their live cursor preview without rebuilding the entire board on hover.
     updateCursor(p, !overlayOpen && tool !== 'select' && tool !== 'hand' && tool !== 'annotate');
-    if (analysisProbing || (analysisComponentDetail && tool === 'select' && !annotationDisabled)) {
+    if (
+      analysisPicking ||
+      analysisProbing ||
+      (analysisComponentDetail && tool === 'select' && !annotationDisabled)
+    ) {
       if (pointer.current === e.pointerId && pointerStart.current)
         pointerMoved.current ||=
           Math.hypot(e.clientX - pointerStart.current.x, e.clientY - pointerStart.current.y) > 4;
@@ -3678,49 +3931,6 @@ function LayoutEditor({
     setInspectedPadId('');
     setInspector(false);
   }
-  function parasiticsTerminal(candidate: SelectionCandidate) {
-    if (candidate.padId) {
-      for (const footprint of pcb.footprints) {
-        const pad = footprint.pads.find(({ id }) => id === candidate.padId);
-        if (pad?.netId && pad.type !== 'np_thru_hole') return { id: pad.id, netId: pad.netId };
-      }
-    } else if (candidate.selection?.kind === 'via') {
-      const { id } = candidate.selection;
-      const via = pcb.vias.find((item) => item.id === id);
-      if (via?.netId) return { id: via.id, netId: via.netId };
-    }
-  }
-  function pickParasiticsTerminal(e: React.PointerEvent<SVGSVGElement>) {
-    if (
-      !parasiticsProbe ||
-      parasiticsProbe.composing.current ||
-      annotationDisabled ||
-      latestBoard.current !== pcb
-    )
-      return;
-    try {
-      const candidates = selectionCandidates(e).filter((candidate) =>
-        parasiticsTerminal(candidate),
-      );
-      let choices: SelectionCandidate[] | undefined;
-      const candidate = pointCandidate(e, candidates, false, (items) => {
-        choices = items;
-      });
-      if (choices) {
-        setSelectionChoice({
-          candidates: choices,
-          mode: 'parasitics',
-          basis: pcb,
-          position: { x: e.clientX, y: e.clientY },
-        });
-      } else {
-        const terminal = candidate && parasiticsTerminal(candidate);
-        if (terminal) parasiticsProbe.onPick(terminal);
-      }
-    } catch (error) {
-      setError((error as Error).message);
-    }
-  }
   function end(e: React.PointerEvent<SVGSVGElement>) {
     if (pointer.current !== e.pointerId) return;
     const moved =
@@ -3744,8 +3954,25 @@ function LayoutEditor({
       setGesture(null);
       return;
     }
-    if (parasiticsProbe) {
-      if (!moved && e.button === 0) pickParasiticsTerminal(e);
+    if (analysisPicking) {
+      if (
+        !moved &&
+        e.button === 0 &&
+        !e.shiftKey &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !annotationDisabled &&
+        !analysisComposing?.current &&
+        latestBoard.current === pcb
+      ) {
+        try {
+          if (analysisPickMode === 'terminal') pickAnalysisTerminal(e);
+          else pickAnalysisNet(e);
+        } catch (error) {
+          setError((error as Error).message);
+        }
+      }
       return;
     }
     if (tool === 'measure') {
@@ -3933,7 +4160,7 @@ function LayoutEditor({
     if (
       !active ||
       hasOpenOverlay() ||
-      parasiticsProbe?.composing.current ||
+      analysisComposing?.current ||
       e.nativeEvent.isComposing ||
       e.nativeEvent.keyCode === 229 ||
       e.repeat ||
@@ -3942,6 +4169,43 @@ function LayoutEditor({
       return;
     flushLayoutCamera(svg.current);
     const key = e.key.toLowerCase();
+    const layerKey = ['pageup', 'pagedown', '+', '-'].includes(key);
+    const layerFromKey = (current: CopperLayer) =>
+      key === 'pageup'
+        ? 'F.Cu'
+        : key === 'pagedown'
+          ? 'B.Cu'
+          : copperLayers[
+              (copperLayers.indexOf(current) + (key === '+' ? 1 : copperLayers.length - 1)) %
+                copperLayers.length
+            ];
+    if (analysisPicking) {
+      const command = isCommandModifier(e);
+      if (
+        (key === 'escape' && !command) ||
+        key === 'home' ||
+        (key === ' ' && !command) ||
+        (layerKey && !command) ||
+        (key === 'h' && command && !e.shiftKey)
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (key === 'escape') {
+          if (analysisPickMode === 'terminal') chooseAnalysisTerminal();
+          else chooseAnalysisNet();
+        } else if (layerKey) changePriorityLayer(layerFromKey(layer));
+        else if (key === 'h') {
+          const index = pcbInactiveLayerModes.indexOf(inactiveLayerMode);
+          changeInactiveLayerMode(
+            pcbInactiveLayerModes[(index + 1) % pcbInactiveLayerModes.length],
+          );
+        } else fit(command ? 'all' : 'board');
+      } else if (command && key === 'a') {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
     if (
       key === 'tab' &&
       suggestion &&
@@ -3959,7 +4223,6 @@ function LayoutEditor({
       if (commit(suggestion.board, true)) setPlacementSuggestion(null);
       return;
     }
-    const layerKey = ['pageup', 'pagedown', '+', '-'].includes(key);
     if (tool === 'measure' && key !== ' ' && key !== 'home') {
       if (key === 'escape') {
         e.preventDefault();
@@ -3981,27 +4244,16 @@ function LayoutEditor({
         setError('');
       }
       if (layerKey) {
-        const target =
-          key === 'pageup'
-            ? 'F.Cu'
-            : key === 'pagedown'
-              ? 'B.Cu'
-              : copperLayers[
-                  (copperLayers.indexOf(layer) + (key === '+' ? 1 : copperLayers.length - 1)) %
-                    copperLayers.length
-                ];
-        changePriorityLayer(target);
+        changePriorityLayer(layerFromKey(layer));
       }
       return;
     }
-    if (analysisProbing && !(parasiticsProbe && layerKey && !e.ctrlKey && !e.metaKey)) {
+    if (analysisProbing) {
       if (key === 'escape' || key === 'home' || key === ' ') {
         e.preventDefault();
         e.stopPropagation();
-        if (key === 'escape') {
-          if (parasiticsProbe) parasiticsProbe.onPick(null);
-          else onAnalysisProbe?.(null);
-        } else if (key === 'home') fit(isCommandModifier(e) ? 'all' : 'board');
+        if (key === 'escape') onAnalysisProbe?.(null);
+        else if (key === 'home') fit(isCommandModifier(e) ? 'all' : 'board');
         else if (!e.ctrlKey && !e.metaKey) fit('board');
       }
       return;
@@ -4018,6 +4270,12 @@ function LayoutEditor({
         e.preventDefault();
         e.stopPropagation();
         selectAll();
+        return;
+      }
+      if (key === 'd' && !e.shiftKey && contextIdle && capabilityHost) {
+        e.preventDefault();
+        e.stopPropagation();
+        void duplicate();
         return;
       }
       if (key === 'home') {
@@ -4101,15 +4359,7 @@ function LayoutEditor({
     e.stopPropagation();
     if (layerKey) {
       const current = viaTarget ?? route?.layer ?? layer;
-      const target =
-        key === 'pageup'
-          ? 'F.Cu'
-          : key === 'pagedown'
-            ? 'B.Cu'
-            : copperLayers[
-                (copperLayers.indexOf(current) + (key === '+' ? 1 : copperLayers.length - 1)) %
-                  copperLayers.length
-              ];
+      const target = layerFromKey(current);
       if (route) requestVia(target);
       else changePriorityLayer(target);
       return;
@@ -4218,7 +4468,7 @@ function LayoutEditor({
   }
   const fixedRouteIssue = useMemo(
     () => (route ? validateRoute(route.points) : ''),
-    [route?.points, route?.legs, route?.basis, routers, pcb, routeClearance, lockedViaValidators],
+    [route?.points, route?.legs, route?.basis, routeValidators, pcb],
   );
   const liveRouteHead = viaTarget ? cursor : routeHead;
   const routePreview = useMemo(
@@ -4307,17 +4557,6 @@ function LayoutEditor({
   }, [airwirePresentation]);
   const airwires = airwirePresentation.wires;
   const visibleLayer = (layer: string) => Boolean(layers[layer as BoardLayer]);
-  const parasiticsMarkers = parasiticsProbe?.terminals.map(({ id }) => {
-    const via = pcb.vias.find((via) => via.id === id);
-    if (via) return copperLayers.some(visibleLayer) ? via : null;
-    if (!layers.footprints) return null;
-    for (const footprint of pcb.footprints) {
-      const pad = footprint.pads.find((pad) => pad.id === id);
-      if (pad && padCopperLayers(pcb, footprint, pad).some(visibleLayer))
-        return padPosition(footprint, pad);
-    }
-    return null;
-  });
   function footprintBody(f: Footprint) {
     const bounds = footprintBounds.get(f.id);
     if (!bounds) return null;
@@ -4387,17 +4626,6 @@ function LayoutEditor({
     () => layoutFootprintLayerPasses(displayBoard, layers, paintLayerOrder),
     [displayBoard.footprints, pcb.layers, layers, paintLayerOrder],
   );
-  const terminalPads = useMemo(() => {
-    const byOwner = new Map<string, Set<string>>();
-    for (const { id } of parasiticsProbe?.terminals ?? []) {
-      const owner = pcb.footprints.find((footprint) => footprint.pads.some((pad) => pad.id === id));
-      if (!owner) continue;
-      const pads = byOwner.get(owner.id) ?? new Set<string>();
-      pads.add(id);
-      byOwner.set(owner.id, pads);
-    }
-    return byOwner;
-  }, [pcb.footprints, parasiticsProbe?.terminals]);
   const footprintInputs = [
     copperLayers,
     footprintPasses.graphics,
@@ -4407,8 +4635,7 @@ function LayoutEditor({
     placement?.id,
     layer,
     paintLayerOrder,
-    inspectedPadId,
-    terminalPads,
+    paintedPadId,
     netNames,
     highlightNets,
   ];
@@ -4440,8 +4667,7 @@ function LayoutEditor({
     layers,
     selectionPaint,
     placement?.id,
-    inspectedPadId,
-    terminalPads,
+    paintedPadId,
     highlightNets,
   ];
   const retainTrack = useRetainedElements(motionBoard.tracks, copperInputs);
@@ -4589,10 +4815,9 @@ function LayoutEditor({
           padLayerOrder: paintLayerOrder,
           deferDrills: true,
           inspectedPadId:
-            inspectedPadId && footprint.pads.some((pad) => pad.id === inspectedPadId)
-              ? inspectedPadId
+            paintedPadId && footprint.pads.some((pad) => pad.id === paintedPadId)
+              ? paintedPadId
               : '',
-          terminalPads: terminalPads.get(footprint.id),
           netNames,
           highlightNets,
         },
@@ -4645,10 +4870,9 @@ function LayoutEditor({
             selection: selectionPaint,
             placement: footprint.id === placement?.id,
             inspectedPadId:
-              inspectedPadId && footprint.pads.some((pad) => pad.id === inspectedPadId)
-                ? inspectedPadId
+              paintedPadId && footprint.pads.some((pad) => pad.id === paintedPadId)
+                ? paintedPadId
                 : '',
-            terminalPads: terminalPads.get(footprint.id),
             highlightNets,
           },
           ({ key, ...props }) => <LayoutFootprintDrills key={key} {...props} />,
@@ -4768,7 +4992,7 @@ function LayoutEditor({
   const hasCameraOverlays = Boolean(
     lockMarkers.length ||
     analysisMarkers ||
-    parasiticsMarkers?.some(Boolean) ||
+    (analysisPickMode === 'terminal' && analysisTerminals?.length) ||
     tool === 'measure' ||
     (analysisComponentDetail && selectedFootprint) ||
     selectedRectangle ||
@@ -4864,7 +5088,6 @@ function LayoutEditor({
                     padLayerOrder={paintLayerOrder}
                     deferDrills
                     inspectedPadId=""
-                    terminalPads={terminalPads.get(pass.footprint.id)}
                     netNames={netNames}
                     highlightNets={highlightNets}
                   />
@@ -4906,7 +5129,6 @@ function LayoutEditor({
                   selection={selectionPaint}
                   placement={false}
                   inspectedPadId=""
-                  terminalPads={terminalPads.get(footprint.id)}
                   highlightNets={highlightNets}
                 />
               </g>
@@ -4958,7 +5180,6 @@ function LayoutEditor({
     layers,
     selectionPaint,
     layer,
-    terminalPads,
     netNames,
     highlightNets,
     baselineConnectivity.edges,
@@ -5073,11 +5294,20 @@ function LayoutEditor({
       connectivity.error,
     ],
   );
-  const contextIdle = tool === 'select' && !drag && !trackDrag && !marquee && !outlineResize;
+  const contextIdle =
+    !analysisPicking && tool === 'select' && !drag && !trackDrag && !marquee && !outlineResize;
   const contextEditingBlocked = Boolean(
     analysisProbing || fillBusy || syncStatus?.pending || syncStatus?.error,
   );
   const contextLocked = selection.some((item) => pcbLockObject(pcb, item)?.locked);
+  const canDuplicateSelection =
+    selection.length > 0 &&
+    !selection.some(
+      ({ kind, id }) =>
+        kind === 'footprint' &&
+        pcb.footprints.some((item) => item.id === id && item.symbolId),
+    ) &&
+    (selection.length !== 1 || !selectedGraphic?.text?.property);
   const contextLockTargets = inspectedPad
     ? [{ kind: 'pad' as const, id: inspectedPad.id }]
     : selection;
@@ -5186,6 +5416,15 @@ function LayoutEditor({
           run: () => flip(selection),
         });
       }
+      if (capabilityHost && canDuplicateSelection) {
+        contextObjectActions.push({
+          id: 'duplicate',
+          label: 'Duplicate',
+          icon: CopyPlus,
+          disabled: contextEditingBlocked || contextLocked,
+          run: () => void duplicate(),
+        });
+      }
       if (regionTarget) {
         contextObjectActions.push({
           id: 'fillet',
@@ -5280,6 +5519,7 @@ function LayoutEditor({
             aria-pressed={tool === value}
             aria-label={label}
             title={label}
+            disabled={analysisPicking}
             onClick={() => toolbarActions.current.activate(value)}
           >
             <Icon size={17} />
@@ -5287,7 +5527,7 @@ function LayoutEditor({
         ))}
       </div>
     ),
-    [tool],
+    [tool, analysisPicking],
   );
   const connectToolButtons = useMemo(
     () => (
@@ -5296,6 +5536,7 @@ function LayoutEditor({
           className={`tool-button${tool === 'place' ? ' active' : ''}`}
           aria-label="Place footprint"
           title="Place footprint"
+          disabled={analysisPicking}
           aria-pressed={tool === 'place'}
           aria-haspopup="dialog"
           aria-expanded={choosing}
@@ -5317,6 +5558,7 @@ function LayoutEditor({
             aria-pressed={tool === value || (value === 'via' && Boolean(viaTarget))}
             aria-label={label}
             title={label}
+            disabled={analysisPicking}
             aria-expanded={
               value === 'route' || value === 'via' || value === 'outline' || value === 'zone'
                 ? tool === value
@@ -5330,7 +5572,7 @@ function LayoutEditor({
         ))}
       </>
     ),
-    [tool, viaTarget, connectionSettingsVisible, toolSettingsId, choosing],
+    [tool, viaTarget, connectionSettingsVisible, toolSettingsId, choosing, analysisPicking],
   );
   const moving = Boolean(
     outlineResize ||
@@ -5409,6 +5651,7 @@ function LayoutEditor({
                 aria-label="Measure distance"
                 title="Measure distance"
                 aria-pressed={tool === 'measure'}
+                disabled={analysisPicking}
                 onClick={() => activate(tool === 'measure' ? 'select' : 'measure')}
               >
                 <Ruler size={17} />
@@ -5478,12 +5721,20 @@ function LayoutEditor({
               aria-label="PCB layout editor"
               data-testid="layout-canvas"
               data-layout-active={active ? 'true' : 'false'}
+              data-layout-net-pick={analysisPickMode === 'net' ? 'true' : undefined}
+              data-layout-selected-net={analysisPickMode === 'net' ? analysisNetId : undefined}
+              data-layout-terminal-pick={analysisPickMode === 'terminal' ? 'true' : undefined}
               data-layout-edit={
-                tool === 'select' && !analysisProbing && !drag && !trackDrag && !marquee
+                tool === 'select' &&
+                !analysisPicking &&
+                !analysisProbing &&
+                !drag &&
+                !trackDrag &&
+                !marquee
                   ? 'select'
                   : undefined
               }
-              data-layout-selection-count={selection.length}
+              data-layout-selection-count={analysisPicking ? 0 : selection.length}
               onPointerDown={start}
               onPointerMove={move}
               onPointerUp={end}
@@ -5518,7 +5769,7 @@ function LayoutEditor({
               onDoubleClick={(e) => {
                 if (!active || hasOpenOverlay()) return;
                 e.preventDefault();
-                if (analysisProbing) return;
+                if (analysisPicking || analysisProbing) return;
                 if (trackDrag || drag?.mode === 'move') return;
                 if (route) finishRoute();
                 else if (drawing) finishShape();
@@ -5527,6 +5778,7 @@ function LayoutEditor({
               onWheel={(e) => {
                 if (!active || hasOpenOverlay() || e.deltaY === 0) return;
                 setSelectionChoice(null);
+                setAnalysisChoice(null);
                 const factor = e.deltaY > 0 ? 1.12 : 1 / 1.12;
                 const width = camera.getSnapshot().width;
                 if (layoutZoomWidth(width, factor) === width) zoom(factor);
@@ -5708,35 +5960,13 @@ function LayoutEditor({
                       </g>
                     ))}
                     {analysisMarkers?.(view.width / size.width)}
-                    {parasiticsMarkers?.map(
-                      (point, index) =>
-                        point && (
-                          <g
-                            key={index}
-                            data-parasitics-terminal={index + 1}
-                            data-annotation-overlay
-                            pointerEvents="none"
-                            aria-hidden="true"
-                            transform={`translate(${point.x} ${point.y}) scale(${view.width / size.width}) translate(12 -12)`}
-                          >
-                            <circle
-                              r={9}
-                              fill="var(--text-strong)"
-                              stroke="var(--canvas)"
-                              strokeWidth={2}
-                            />
-                            <text
-                              textAnchor="middle"
-                              dominantBaseline="central"
-                              fill="var(--canvas)"
-                              fontSize={11}
-                              fontWeight={600}
-                            >
-                              {index + 1}
-                            </text>
-                          </g>
-                        ),
-                    )}
+                    {analysisPickMode === 'terminal' &&
+                      analysisTerminals?.map((terminal, index) =>
+                        !hiddenNets.has(terminal.netId) &&
+                        terminal.layers.some((layer) => layers[layer])
+                          ? analysisTerminalMarker(terminal, index, view.width / size.width)
+                          : null,
+                      )}
                     {tool === 'measure' && (
                       <MeasurementDrawing
                         measurement={measurement}
@@ -5755,6 +5985,7 @@ function LayoutEditor({
                     {active &&
                       tool === 'select' &&
                       !analysisProbing &&
+                      !analysisPicking &&
                       selectedRectangle &&
                       (selectedRectangle.zoneId
                         ? selectedZone &&
@@ -6281,9 +6512,38 @@ function LayoutEditor({
                 )}
               />
             )}
+            {analysisChoice &&
+              analysisChoice.basis === pcb &&
+              analysisChoice.mode === analysisPickMode &&
+              visible && (
+                <CanvasContextMenu
+                  target={svg}
+                  active={active}
+                  identity={contextIdentity}
+                  label={analysisChoice.mode === 'net' ? 'Choose PCB net' : 'Choose terminal'}
+                  initialPosition={analysisChoice.position}
+                  onDismiss={() => setAnalysisChoice(null)}
+                  onError={setError}
+                  actions={
+                    analysisChoice.mode === 'net'
+                      ? analysisChoice.ids.map((id) => ({
+                          id,
+                          label: netNames.get(id) ?? id,
+                          icon: CircuitBoard,
+                          run: () => chooseAnalysisNet(id),
+                        }))
+                      : analysisChoice.terminals.map((terminal) => ({
+                          id: terminal.id,
+                          label: terminal.label,
+                          icon: terminal.kind === 'pad' ? Square : CircleDot,
+                          run: () => chooseAnalysisTerminal(terminal),
+                        }))
+                  }
+                />
+              )}
             <CanvasContextMenu
               target={svg}
-              active={active && !selectionChoice}
+              active={active && !selectionChoice && !analysisPicking}
               identity={contextIdentity}
               onError={setError}
               onOpen={(_target, position) => {
@@ -6395,9 +6655,7 @@ function LayoutEditor({
             centerCoordinates
             mode={
               analysisProbing
-                ? parasiticsProbe
-                  ? 'Parasitics'
-                  : 'Analysis probe'
+                ? 'Analysis probe'
                 : trackDrag
                   ? trackDrag.mode === 'corner'
                     ? 'Dragging track corner'

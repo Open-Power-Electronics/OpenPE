@@ -5,7 +5,6 @@ import { Crosshair, FileCode2, FileJson, Plus, RotateCw, ScanLine, Trash2, X } f
 import type { CapabilityHost } from '../../../api/capabilities';
 import { compileCapabilitySchema } from '../../../api/capability-schema';
 import type { CopperLayer, PCB } from '../../../lib/pcb';
-import { downloadText } from '../../../lib/download';
 import QuantityInput from '../../../components/QuantityInput';
 import Select from '../../../components/Select';
 import { readQuantity } from '../../../components/quantity-units';
@@ -21,9 +20,6 @@ import {
 } from '../domain/review';
 import {
   EMC_MANUAL_CHECKS,
-  createEmcReport,
-  serializeEmcReportJson,
-  renderEmcReportHtml,
   type EmcManualReview,
   type EmcException,
 } from '../domain/report';
@@ -331,20 +327,13 @@ export default function EmcAnalysisPanel({
       { findingId: selectedFinding.id, reason: exceptionDraft.trim() },
     ]);
   }
-  function exportReport(format: 'html' | 'json') {
+  async function exportReport(format: 'html' | 'json') {
     if (!result || composing.current || pending) return;
     try {
-      const report = createEmcReport({
-        boardId: board.id,
-        revision,
-        result,
-        manualReviews,
-        exceptions,
-      });
-      downloadText(
-        format === 'html' ? renderEmcReportHtml(report) : serializeEmcReportJson(report),
-        'emc-review.' + format,
-        format === 'html' ? 'text/html;charset=utf-8' : 'application/json;charset=utf-8',
+      await host.execute(
+        'emc.exportReport',
+        { review: result.input, manualReviews, exceptions, format },
+        { actor: 'human', expectedRevision: String(revision) },
       );
       setActionError('');
     } catch (error) {

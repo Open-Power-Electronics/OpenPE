@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { detectAgents, resolveAgent, runAgent } from '../server/agents.mjs';
 import { listAgentModels } from '../server/agent-models.mjs';
 import { createEventNormalizer } from '../server/agent-events.mjs';
-import { piIsolationFlags, windowsDeepSeekNpmLaunch } from '../server/agent-provider-runtime.mjs';
+import {
+  piIsolationFlags,
+  piToolAllowlistFlag,
+  windowsDeepSeekNpmLaunch,
+} from '../server/agent-provider-runtime.mjs';
 import { annotationFixture } from './fixtures/annotation';
 import { waitForProcessStopped } from '../scripts/process-test-helpers.mjs';
 
@@ -28,38 +34,30 @@ test('Agent detection retains all supported identities when no runtime is detect
     exec: async () => {
       throw new Error('Missing agents must not execute');
     },
-    findCursorSdk: async () => {
-      throw new Error('Fixture missing Cursor SDK');
-    },
   });
   assert.deepEqual(calls, ['codex', 'claude', 'deepseek', 'pi']);
   assert.deepEqual(
-    agents.map((agent: any) => agent.id),
-    ['codex', 'claude', 'deepseek', 'pi', 'cursor'],
+    agents.map((agent) => agent.id),
+    calls,
   );
-  for (const agent of agents.filter((item: any) => item.id !== 'cursor')) {
+  for (const agent of agents) {
     assert.equal(agent.available, false);
     assert.equal(agent.installed, false);
     assert.equal(agent.auth, 'unknown');
     assert.ok('error' in agent);
     assert.match(agent.error, /missing CLI/);
   }
-  const missingCursor: any = agents.find((agent: any) => agent.id === 'cursor');
-  assert.equal(missingCursor?.installed, false);
-  assert.equal(missingCursor?.available, false);
-  assert.match(missingCursor?.error, /missing Cursor SDK/);
 });
 
 test('Detection distinguishes missing, incompatible and safely runnable agents without inference', async () => {
   const operations: string[] = [];
   const agents = await detectAgents({
     resolve: async (id: string) => ({ file: id, args: [], env: {} }),
-    findCursorSdk: async () => ({ version: 'fixture' }),
     exec: async (file: string, args: string[]) => {
       operations.push(`${file} ${args.join(' ')}`);
       return {
         stdout: args.includes('--help')
-          ? `${piIsolationFlags.join(' ')} --effort --patch --profile`
+          ? `${piIsolationFlags.join(' ')} ${piToolAllowlistFlag} --effort --patch --profile`
           : `${file} fixture version`,
       };
     },
@@ -69,25 +67,19 @@ test('Detection distinguishes missing, incompatible and safely runnable agents w
     assert.equal(agent?.available, true);
     assert.equal(agent?.installed, true);
     assert.equal(agent?.supportsEffort, true);
-    assert.equal(agent?.supportsCapabilities, id !== 'pi');
+    assert.equal(agent?.supportsCapabilities, true);
   }
   for (const id of ['deepseek']) {
     const agent = agents.find((item: any) => item.id === id);
     assert.equal(agent?.available, true);
     assert.equal(agent?.installed, true);
-    assert.equal(agent?.supportsCapabilities, false);
-    assert.equal(agent?.supportsEffort, false);
+    assert.equal(agent?.supportsCapabilities, true);
+    assert.equal(agent?.supportsEffort, undefined);
   }
-  const cursor = agents.find((item: any) => item.id === 'cursor');
-  assert.equal(cursor?.installed, true);
-  assert.equal(cursor?.available, false);
-  assert.ok(cursor && 'error' in cursor);
-  assert.match(cursor.error, /API key/);
-  assert.equal(cursor?.supportsCapabilities, undefined);
   assert.ok(operations.every((operation) => / --(?:help|version)$/.test(operation)));
   const incompatible = await detectAgents({
     resolve: async () => launch('incompatible'),
-    exec: async () => ({ stdout: '--mode --no-tools' }),
+    exec: async () => ({ stdout: piIsolationFlags.join(' ') }),
   });
   const incompatiblePi = incompatible.find((item: any) => item.id === 'pi');
   assert.ok(incompatiblePi && 'error' in incompatiblePi);
@@ -128,12 +120,6 @@ test('Pi uses isolated RPC with context-only instructions, reconciles snapshots 
     new AbortController().signal,
     {
       resolve: async () => launch(),
-      capabilities: {
-        call: async () => {
-          throw new Error('Pi cannot invoke OpenPE tools');
-        },
-        token: 'private-bridge-token',
-      },
     },
   );
   assert.equal(result.outcome, 'completed');
@@ -148,6 +134,144 @@ test('Pi uses isolated RPC with context-only instructions, reconciles snapshots 
   assert.equal(
     events.some((event) => event.type === 'agent-info' && event.model === 'fixture/fixture-model'),
     true,
+  );
+});
+
+test('Pi reopens the exact private native session only while automatic compaction is enabled', async (t) => {
+  type NativeSession = NonNullable<NonNullable<Parameters<typeof runAgent>[5]>['nativeSession']>;
+  const first: NativeSession = { continuing: false };
+  const run = (prompt: string, mode: string, nativeSession: NativeSession, events: any[] = []) =>
+    runAgent(
+      'pi',
+      { prompt, context: {} },
+      cwd,
+      (event) => events.push(event),
+      new AbortController().signal,
+      {
+        resolve: async () => launch(mode),
+        nativeSession,
+      },
+    );
+  assert.equal((await run('First private turn', 'native-session', first)).outcome, 'completed');
+  const session = first.session;
+  assert.ok(session);
+  t.after(() => session.close());
+  const continued = { continuing: true, session };
+  assert.equal(
+    (await run('Second private turn', 'native-session', continued)).outcome,
+    'completed',
+  );
+  for (const [mode, error] of [
+    ['native-session-auto-off', /automatic compaction is disabled/],
+    ['native-session-wrong', /verify the private OpenPE session/],
+  ] as const) {
+    const events: any[] = [];
+    assert.equal((await run('Second private turn', mode, continued, events)).outcome, 'failed');
+    assert.match(events.find((event) => event.type === 'error').text, error);
+    assert.equal(
+      events.some((event) => event.type === 'text-delta'),
+      false,
+    );
+  }
+  const noCompaction: NativeSession = { continuing: false };
+  assert.equal(
+    (await run('First private turn', 'native-session-auto-off', noCompaction)).outcome,
+    'completed',
+  );
+  assert.equal(noCompaction.session, undefined);
+  assert.equal(
+    (await run('First private turn', 'native-session-no-metadata', noCompaction)).outcome,
+    'completed',
+  );
+  assert.equal(noCompaction.session, undefined);
+});
+
+test('Pi initializes only the scoped tools and refuses an unproved or extra active tool', async (t) => {
+  const base = launch();
+  const bridgePath = '/api/agent-tools/12345678-1234-1234-1234-123456789abc';
+  const bridgeCalls: unknown[] = [];
+  const bridge = createServer(async (request, response) => {
+    const body = [];
+    for await (const part of request) body.push(part);
+    bridgeCalls.push({
+      method: request.method,
+      path: request.url,
+      token: request.headers['x-openpe-agent-token'],
+      call: JSON.parse(Buffer.concat(body).toString()),
+    });
+    response.end(
+      JSON.stringify({
+        result: {
+          accepted: true,
+          ...(bridgeCalls.length === 1 && { largeText: 'x'.repeat(2_050_000) }),
+        },
+      }),
+    );
+  });
+  bridge.listen(0, '127.0.0.1');
+  await once(bridge, 'listening');
+  t.after(() => new Promise((resolve) => bridge.close(resolve)));
+  const address = bridge.address();
+  assert.ok(address && typeof address !== 'string');
+  const capabilities = {
+    url: `http://127.0.0.1:${address.port}${bridgePath}`,
+    token: 'a'.repeat(64),
+    call: async () => {
+      throw new Error('Pi uses its local HTTP tool bridge.');
+    },
+  };
+  const run = async (mode: string, connection = capabilities) => {
+    const events: Array<{ type: string; text?: string }> = [];
+    const result = await runAgent(
+      'pi',
+      { prompt: 'Read and update the fixture', context: {} },
+      cwd,
+      (event: { type: string; text?: string }) => events.push(event),
+      new AbortController().signal,
+      {
+        resolve: async () => ({
+          ...launch(mode),
+          env: {
+            ...base.env,
+            OPENPE_AGENT_BRIDGE_TOKEN: 'inherited-capability-token',
+            OPENPE_QUESTIONS_URL: 'inherited-question-url',
+            OPENPE_QUESTIONS_TOKEN: 'inherited-question-token',
+          },
+        }),
+        capabilities: connection,
+      },
+    );
+    return { result, events };
+  };
+  const accepted = await run('scoped-normal');
+  assert.equal(accepted.result.outcome, 'completed', JSON.stringify(accepted.events));
+  for (const [mode, error] of [
+    ['scoped-unproved', /did not prove the scoped OpenPE tools before prompting/],
+    ['scoped-unexpected-tool', /did not activate exactly the scoped OpenPE tools/],
+    ['scoped-oversized-unknown', /Pi event exceeds the 2 MB limit/],
+    ['scoped-endless-echo', /Pi transcript echo exceeds the adapter limit/],
+  ] as const) {
+    const { result, events } = await run(mode);
+    assert.equal(result.outcome, 'failed');
+    assert.match(events.find((event) => event.type === 'error')?.text ?? '', error);
+    assert.equal(
+      events.some((event) => event.type === 'text-delta'),
+      false,
+    );
+  }
+  const invalid = await run('scoped-normal', { ...capabilities, url: 'https://example.test/' });
+  assert.equal(invalid.result.outcome, 'failed');
+  assert.match(
+    invalid.events.find((event) => event.type === 'error')?.text ?? '',
+    /OpenPE capability connection is unavailable/,
+  );
+  assert.deepEqual(
+    bridgeCalls,
+    [
+      { tool: 'openpe_query', arguments: { name: 'core.state' } },
+      { tool: 'openpe_execute', arguments: { name: 'schematic.remove', input: { id: 'fixture' } } },
+      { tool: 'openpe_observe', arguments: {} },
+    ].map((call) => ({ method: 'POST', path: bridgePath, token: capabilities.token, call })),
   );
 });
 
@@ -192,7 +316,10 @@ test('Pi refuses to prompt when the selected provider-qualified model was not ap
     { resolve: async () => launch() },
   );
   assert.equal(result.outcome, 'failed');
-  assert.match(events.find((event) => event.type === 'error')?.text || '', /did not apply the selected model/);
+  assert.match(
+    events.find((event) => event.type === 'error')?.text || '',
+    /did not apply the selected model/,
+  );
 });
 
 test('Pi sends every native thinking level unchanged and rejects silent clamping before prompting', async () => {
@@ -262,6 +389,51 @@ test('Pi receives validated annotation images directly in its prompt without tem
   assert.equal(result.outcome, 'completed');
 });
 
+test('Pi leaves its native retry in control until settlement and replaces abandoned text', async () => {
+  for (const { mode, text, error } of [
+    { mode: 'retry-recovered', text: '电感 ripple.' },
+    {
+      mode: 'retry-exhausted',
+      text: 'Last partial.',
+      error:
+        'Pi could not connect during the model turn. Check the provider endpoint and network access in Pi.',
+    },
+    {
+      mode: 'retry-empty',
+      text: '',
+      error: 'No content returned. Check your Pi model and sign-in.',
+    },
+  ]) {
+    const events: any[] = [];
+    const result = await runAgent(
+      'pi',
+      { prompt: 'Explain ripple', context: {} },
+      cwd,
+      (event: any) => events.push(event),
+      new AbortController().signal,
+      { resolve: async () => launch(mode) },
+    );
+    assert.equal(result.outcome, error ? 'failed' : 'completed');
+    assert.deepEqual(
+      events.filter((event) => event.type === 'error').map((event) => event.text),
+      error ? [error] : [],
+    );
+    assert.equal(events.filter((event) => event.stage === 'retrying').length, 1);
+    const changes = events.filter((event) => ['text-delta', 'text-replace'].includes(event.type));
+    assert.deepEqual(changes.slice(0, 2), [
+      { type: 'text-delta', delta: 'Abandoned partial' },
+      { type: 'text-replace', text: '' },
+    ]);
+    assert.equal(
+      changes.reduce(
+        (reply, event) => (event.type === 'text-replace' ? event.text : reply + event.delta),
+        '',
+      ),
+      text,
+    );
+  }
+});
+
 test('Pi fails clearly on incompatible versions, forbidden actions, model failure, cancellation and timeout', async () => {
   const request = { prompt: 'Explain ripple', context: {} };
   await assert.rejects(
@@ -272,7 +444,9 @@ test('Pi fails clearly on incompatible versions, forbidden actions, model failur
   );
   for (const [mode, expected] of [
     ['tool', /attempted a tool/],
-    ['error', /Fixture model failure/],
+    ['error', /Pi failed during the model turn/],
+    ['error-auth', /Pi authentication failed during the model turn/],
+    ['reject-rate', /The Pi model provider rate limit was reached during the model turn/],
     ['handshake-hang', /timed out/],
   ] as const) {
     const events: any[] = [];
@@ -289,6 +463,7 @@ test('Pi fails clearly on incompatible versions, forbidden actions, model failur
     );
     assert.equal(result.outcome, 'failed');
     assert.match(events.find((event) => event.type === 'error')?.text || '', expected);
+    assert.doesNotMatch(JSON.stringify(events), /private-fixture-token|fixture\.invalid/);
   }
   const control = new AbortController();
   const pending = runAgent(
@@ -407,7 +582,13 @@ test(
   async () => {
     const npmBin = 'C:\\Incomplete Claude npm';
     const shim = path.join(npmBin, 'claude.cmd');
-    const retiredEntry = path.join(npmBin, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
+    const retiredEntry = path.join(
+      npmBin,
+      'node_modules',
+      '@anthropic-ai',
+      'claude-code',
+      'cli.js',
+    );
     await assert.rejects(
       resolveAgent('claude', {
         exec: async () => ({ stdout: `${shim}\r\n` }),
@@ -587,66 +768,73 @@ test(
   },
 );
 
-test('POSIX CLI lookup uses fixed user and system bins', { skip: process.platform === 'win32' }, async () => {
-  const home = '/fixture-home';
-  const codex = path.join(home, '.local', 'bin', 'codex');
-  const launch = await resolveAgent('codex', {
-    home,
-    exec: async () => {
-      throw new Error('not on PATH');
-    },
-    exists: (file: string) => file === codex,
-  });
-  assert.equal(launch.file, codex);
-  const pi = path.join(home, '.pi', 'agent', 'bin', 'pi');
-  const piLaunch = await resolveAgent('pi', {
-    home,
-    exec: async () => {
-      throw new Error('not on PATH');
-    },
-    exists: (file: string) => file === pi,
-  });
-  assert.equal(piLaunch.file, pi);
-  await assert.rejects(resolveAgent('cursor', { home }), /no CLI launcher/);
-});
-
-test('POSIX cleanup signals the detached process group', { skip: process.platform === 'win32' }, async () => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-group-'));
-  const script = path.join(cwd, 'group.mjs');
-  await writeFile(
-    script,
-    [
-      "import { spawn } from 'node:child_process';",
-      "import { writeFileSync } from 'node:fs';",
-      "const grand = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
-      "writeFileSync('grandchild.pid', String(grand.pid));",
-      'setInterval(() => {}, 1000);',
-    ].join('\n'),
-  );
-  let pid = 0;
-  try {
-    const result = await runAgent(
-      'codex',
-      { prompt: 'group', context: {} },
-      cwd,
-      () => {},
-      new AbortController().signal,
-      {
-        resolve: async () => ({ file: process.execPath, args: [script], env: process.env }),
-        timeoutMs: 1500,
+test(
+  'POSIX CLI lookup uses fixed user and system bins',
+  { skip: process.platform === 'win32' },
+  async () => {
+    const home = '/fixture-home';
+    const codex = path.join(home, '.local', 'bin', 'codex');
+    const launch = await resolveAgent('codex', {
+      home,
+      exec: async () => {
+        throw new Error('not on PATH');
       },
+      exists: (file: string) => file === codex,
+    });
+    assert.equal(launch.file, codex);
+    const pi = path.join(home, '.pi', 'agent', 'bin', 'pi');
+    const piLaunch = await resolveAgent('pi', {
+      home,
+      exec: async () => {
+        throw new Error('not on PATH');
+      },
+      exists: (file: string) => file === pi,
+    });
+    assert.equal(piLaunch.file, pi);
+  },
+);
+
+test(
+  'POSIX cleanup signals the detached process group',
+  { skip: process.platform === 'win32' },
+  async () => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'openpe-group-'));
+    const script = path.join(cwd, 'group.mjs');
+    await writeFile(
+      script,
+      [
+        "import { spawn } from 'node:child_process';",
+        "import { writeFileSync } from 'node:fs';",
+        "const grand = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+        "writeFileSync('grandchild.pid', String(grand.pid));",
+        'setInterval(() => {}, 1000);',
+      ].join('\n'),
     );
-    assert.equal(result.outcome, 'failed');
-    pid = Number(await readFile(path.join(cwd, 'grandchild.pid'), 'utf8'));
-    await waitForProcessStopped(pid);
-  } finally {
-    if (pid) {
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch {
-        // The group signal already stopped it.
+    let pid = 0;
+    try {
+      const result = await runAgent(
+        'codex',
+        { prompt: 'group', context: {} },
+        cwd,
+        () => {},
+        new AbortController().signal,
+        {
+          resolve: async () => ({ file: process.execPath, args: [script], env: process.env }),
+          timeoutMs: 1500,
+        },
+      );
+      assert.equal(result.outcome, 'failed');
+      pid = Number(await readFile(path.join(cwd, 'grandchild.pid'), 'utf8'));
+      await waitForProcessStopped(pid);
+    } finally {
+      if (pid) {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // The group signal already stopped it.
+        }
       }
+      await rm(cwd, { recursive: true, force: true });
     }
-    await rm(cwd, { recursive: true, force: true });
-  }
-});
+  },
+);

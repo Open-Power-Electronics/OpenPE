@@ -18,6 +18,7 @@ type StartupOptions = {
   loadGate?: Promise<void>;
   fetchResponse?: (url: string) => Promise<Response>;
   installUpdate?: (file: string) => Promise<void>;
+  closeService?: () => void | Promise<void>;
 };
 
 function desktopStartup({
@@ -26,6 +27,7 @@ function desktopStartup({
   loadGate,
   fetchResponse = async () => Response.json({}),
   installUpdate = async () => {},
+  closeService = () => {},
 }: StartupOptions = {}) {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const opened: unknown[] = [];
@@ -36,6 +38,7 @@ function desktopStartup({
   const changed: string[] = [];
   const external: string[] = [];
   const lifecycle: string[] = [];
+  const quitAttempts: boolean[] = [];
   const vendorRequests: { url: string; options: RequestInit }[] = [];
   const immediates: (() => void | Promise<void>)[] = [];
   let unrefCount = 0;
@@ -88,7 +91,7 @@ function desktopStartup({
     '../server/index.mjs': {
       startServer: async (options: { jlcpcbFetcher: typeof fetch }) => {
         jlcpcbFetcher = options.jlcpcbFetcher;
-        return { base: 'http://127.0.0.1:12345', close() {} };
+        return { base: 'http://127.0.0.1:12345', close: closeService };
       },
     },
     '../server/atomic-write.mjs': {},
@@ -138,7 +141,11 @@ function desktopStartup({
           then: (callback: () => Promise<void>) => (bootstrap = callback()),
         }),
         on: appEvents.on.bind(appEvents),
-        quit: () => appEvents.emit('will-quit'),
+        quit: () => {
+          let prevented = false;
+          appEvents.emit('will-quit', { preventDefault: () => (prevented = true) });
+          quitAttempts.push(prevented);
+        },
       },
       BrowserWindow: TestWindow,
       ipcMain: {
@@ -211,14 +218,6 @@ function desktopStartup({
       updateModuleLoads++;
       return requireFromTest('../electron/desktop-update.cjs');
     },
-    './cursor-credential.cjs': {
-      createCursorCredentialStore: () => ({
-        read: async () => {
-          throw new Error('Cursor API key is not configured.');
-        },
-      }),
-      registerCursorCredential: () => {},
-    },
   };
   // Redirect the bootstrap's module loading to isolated host adapters. Execute
   // its real window events and IPC handlers without Electron or network I/O.
@@ -254,6 +253,7 @@ function desktopStartup({
     vendorRequests,
     external,
     lifecycle,
+    quitAttempts,
     exampleRoots,
     saveRoots,
     recent,
@@ -477,6 +477,25 @@ test(
     await assert.rejects(stat(path.dirname(file)), { code: 'ENOENT' });
   },
 );
+
+test('desktop quit waits for the local service to finish closing native Agent sessions', async () => {
+  const cleanup = Promise.withResolvers<void>();
+  let closes = 0;
+  const startup = desktopStartup({
+    closeService() {
+      closes++;
+      return cleanup.promise;
+    },
+  });
+  await startup.bootstrap;
+  startup.window.close();
+  assert.deepEqual(startup.quitAttempts, [true]);
+  assert.equal(closes, 1);
+  cleanup.resolve();
+  await cleanup.promise;
+  assert.deepEqual(startup.quitAttempts, [true, false]);
+  assert.equal(closes, 1);
+});
 
 test('development and test desktops leave the release check idle', async () => {
   const variants: StartupOptions[] = [

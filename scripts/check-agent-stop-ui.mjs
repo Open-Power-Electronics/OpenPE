@@ -118,22 +118,6 @@ try {
       window.liveClockIntervals.delete(id);
       nativeClearInterval(id);
     };
-    window.copiedMessages = [];
-    window.copyAttempts = 0;
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: async (text) => {
-          window.copyAttempts++;
-          if (window.holdCopy)
-            await new Promise((resolve) => {
-              window.releaseCopy = resolve;
-            });
-          if (window.failCopy) throw new Error('Controlled clipboard rejection');
-          window.copiedMessages.push(text);
-        },
-      },
-    });
   }, base);
   await page.route(`${base}/**`, async (route) => {
     const pathname = new URL(route.request().url()).pathname;
@@ -268,40 +252,15 @@ try {
     .getByText('Stopped', { exact: true })
     .waitFor();
   const firstUser = visibleChat.locator('.message.user').first();
-  const copyMessage = firstUser.getByRole('button', { name: 'Copy message', exact: true });
-  await copyMessage.focus();
-  await copyMessage.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
-  assert.equal(await page.evaluate(() => window.copyAttempts), 0);
-  await copyMessage.press('Enter');
-  await firstUser.getByText('Copied', { exact: true }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.copiedMessages), [literalPrompt]);
-  await page.evaluate(() => {
-    window.failCopy = true;
-  });
-  await copyMessage.click();
-  await firstUser.getByText('Could not copy. Try again.', { exact: true }).waitFor();
-  await page.evaluate(() => {
-    window.failCopy = false;
-    window.holdCopy = true;
-  });
-  await copyMessage.click();
-  await page.waitForFunction(() => typeof window.releaseCopy === 'function');
-  await copyMessage.evaluate((element) => {
-    element.click();
-    element.click();
-  });
-  assert.equal(await page.evaluate(() => window.copyAttempts), 3);
-  assert.equal(await copyMessage.isDisabled(), true);
-  await page.evaluate(() => {
-    window.holdCopy = false;
-    window.releaseCopy();
-  });
-  await firstUser.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.copiedMessages.length), 2);
-  const restorePrompt = visibleChat
-    .locator('.message.assistant')
-    .last()
-    .getByRole('button', { name: 'Edit original prompt', exact: true });
+  assert.equal(
+    await visibleChat.getByRole('button', { name: 'Edit original prompt', exact: true }).count(),
+    0,
+  );
+  assert.equal(
+    await visibleChat.getByRole('button', { name: /^Copy\b/, includeHidden: true }).count(),
+    0,
+  );
+  const restorePrompt = firstUser.getByRole('button', { name: 'Edit', exact: true });
   assert.ok(await restorePrompt.isDisabled());
   const stoppedTranscript = await messages();
   await input.fill('');
@@ -329,11 +288,7 @@ try {
   emit(partial, { type: 'text-delta', delta: partialText });
   await visibleChat.getByText(partialText, { exact: true }).waitFor();
   assert.equal(
-    await visibleChat
-      .locator('.message.assistant')
-      .last()
-      .getByRole('button', { name: 'Copy response', exact: true })
-      .count(),
+    await visibleChat.locator('.message.assistant').last().locator('.message-actions').count(),
     0,
   );
   assert.ok(
@@ -376,9 +331,7 @@ try {
   assert.equal(assistant.text, partialText);
   const partialReply = visibleChat.locator('.message.assistant').last();
   await partialReply.locator('.message-author').getByText('Stopped', { exact: true }).waitFor();
-  await partialReply.getByRole('button', { name: 'Copy response', exact: true }).click();
-  await partialReply.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.copiedMessages.at(-1)), partialText);
+  assert.equal(await partialReply.locator('.message-actions').count(), 0);
   assert.ok(
     await visibleChat
       .locator('.message.assistant')
@@ -423,15 +376,13 @@ try {
   assert.equal(await markdownMessage.locator('.agent-response-outcome').count(), 0);
   assert.equal(
     await markdownMessage
-      .getByRole('button', { name: 'Edit original prompt', exact: true })
+      .getByRole('button', { name: /^(?:Copy\b|Edit\b)/, includeHidden: true })
       .count(),
     0,
   );
-  await markdownMessage.getByRole('button', { name: 'Copy response', exact: true }).click();
-  await markdownMessage.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.copiedMessages.at(-1)), markdownReply);
-  await markdownMessage.locator('.message-actions .copy-action[data-state="idle"]').waitFor();
-  assert.equal(await markdownMessage.getByText('Copied', { exact: true }).count(), 0);
+  await markdownMessage.getByText('Feedback', { exact: true }).waitFor();
+  await markdownMessage.getByText('R1 out fb 55.3k', { exact: true }).waitFor();
+  assert.doesNotMatch((await markdownMessage.textContent()) || '', /openpe_session|Hidden title/);
 
   // A complete fenced proposal in an unfinished response cannot reach Auto or manual Apply.
   const proposal = await send('Prepare a value change');
@@ -444,12 +395,8 @@ try {
   assert.equal(await page.evaluate(() => window.chatStopFixture.applied), 0);
   assert.equal(await visibleChat.getByRole('button', { name: 'Apply to schematic' }).count(), 0);
   const proposalReply = visibleChat.locator('.message.assistant').last();
-  await proposalReply.getByRole('button', { name: 'Copy response', exact: true }).click();
-  await proposalReply.getByText('Copied', { exact: true }).waitFor();
-  assert.equal(
-    await page.evaluate(() => window.copiedMessages.at(-1)),
-    'An unfinished value suggestion.',
-  );
+  await proposalReply.getByText('An unfinished value suggestion.', { exact: true }).waitFor();
+  assert.doesNotMatch((await proposalReply.textContent()) || '', /openpe|setValue/);
 
   const completedProposal = await send('Complete a value change');
   finish(completedProposal, proposalText);
@@ -528,6 +475,7 @@ try {
 
   // A folded group shows running activity; Stop seals the card in its originating history.
   const toolRun = await send('Observe a slow OpenPE query');
+  emit(toolRun, { type: 'process', id: 'query-progress', text: 'Preparing the query' });
   emit(toolRun, {
     type: 'capability-request',
     tool: 'openpe_query',
@@ -539,6 +487,36 @@ try {
   });
   const toolReply = visibleChat.locator('.message.assistant').last();
   await toolReply.getByRole('status', { name: 'Running tool calls', exact: true }).waitFor();
+  const thinking = toolReply.getByRole('button', { name: 'Thinking process', exact: true });
+  const liveWork = toolReply.locator('.agent-live-work');
+  assert.equal(await thinking.getAttribute('aria-expanded'), 'true');
+  assert.equal(await liveWork.getAttribute('id'), await thinking.getAttribute('aria-controls'));
+  await input.focus();
+  await input.dispatchEvent('compositionstart');
+  await thinking.click();
+  assert.equal(await thinking.getAttribute('aria-expanded'), 'true');
+  assert.ok(await input.evaluate((field) => document.activeElement === field));
+  await input.dispatchEvent('compositionend');
+  await thinking.dispatchEvent('keydown', { key: 'Enter', isComposing: true, keyCode: 229 });
+  await thinking.dispatchEvent('keyup', { key: 'Enter', isComposing: true, keyCode: 229 });
+  assert.equal(await thinking.getAttribute('aria-expanded'), 'true');
+  await thinking.press('Enter');
+  assert.equal(await thinking.getAttribute('aria-expanded'), 'false');
+  assert.equal(await liveWork.getAttribute('aria-hidden'), 'true');
+  assert.notEqual(await liveWork.getAttribute('inert'), null);
+  await liveWork.evaluate(async (element) => {
+    await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
+  });
+  assert.ok(await liveWork.evaluate((element) => element.getBoundingClientRect().height < 1));
+  emit(toolRun, { type: 'process', id: 'query-progress', text: ' while folded.', append: true });
+  const foldedUpdate = liveWork.getByText('Preparing the query while folded.', { exact: true });
+  await foldedUpdate.waitFor({ state: 'attached' });
+  assert.equal(await thinking.getAttribute('aria-expanded'), 'false');
+  await thinking.press('Space');
+  assert.equal(await thinking.getAttribute('aria-expanded'), 'true');
+  assert.equal(await liveWork.getAttribute('inert'), null);
+  await foldedUpdate.waitFor();
+  assert.ok(await thinking.evaluate((element) => document.activeElement === element));
   assert.equal(await toolReply.locator('.agent-tool-call').count(), 0);
   assert.equal(await toolReply.locator('.agent-tool-history > summary').innerText(), '1 tool call');
   await visibleChat
@@ -604,6 +582,7 @@ try {
   assert.equal(await visibleChat.locator('.agent-tool-call').count(), 0);
   await button('Show session 1').click();
   await stop(toolRun);
+  await toolReply.locator('.agent-live-work').waitFor({ state: 'detached' });
   assert.equal(
     await visibleChat.getByRole('status', { name: 'Running tool calls', exact: true }).count(),
     0,
@@ -632,7 +611,7 @@ try {
   assert.doesNotMatch(await toolCard.innerText(), /late-revision/);
 
   // Automatic completion folds focused work into an accessible header without stealing drafts.
-  for (const mode of ['work', 'code', 'draft', 'other-session', 'hidden-panel']) {
+  for (const mode of ['control', 'work', 'code', 'draft', 'other-session', 'hidden-panel']) {
     const completionRun = await send(`Complete while focused on ${mode}`);
     if (mode === 'code')
       emit(completionRun, { type: 'text-delta', delta: '```spice\nR1 out 0 10k\n```\n\n' });
@@ -661,7 +640,9 @@ try {
     );
     await completionReply.locator('.agent-tool-history > summary').click();
     await completionReply.locator('.agent-tool-call > details > summary').focus();
-    if (mode === 'code')
+    if (mode === 'control')
+      await completionReply.getByRole('button', { name: 'Thinking process', exact: true }).focus();
+    else if (mode === 'code')
       await completionReply
         .locator('.agent-process-body')
         .getByLabel('spice code', { exact: true })
@@ -679,10 +660,11 @@ try {
         window.chatStopFixture.sessions['first-session'].messages.at(-1)?.outcome === 'completed',
     );
     const completedHeader = completionReply.locator('.agent-process > summary');
+    const restoreWorkFocus = mode === 'control' || mode === 'work' || mode === 'code';
     assert.equal(await completionReply.locator('.agent-process[open]').count(), 0);
     assert.equal(
       await completedHeader.evaluate((element) => document.activeElement === element),
-      mode === 'work' || mode === 'code',
+      restoreWorkFocus,
       `${mode}: completion restores only focus from the disappearing visible work.`,
     );
     if (mode === 'draft' || mode === 'other-session') {
@@ -698,7 +680,7 @@ try {
     }
     if (mode === 'other-session') await button('Show session 1').click();
     if (mode === 'hidden-panel') await button('Toggle conversation panel').click();
-    if (mode !== 'work' && mode !== 'code')
+    if (!restoreWorkFocus)
       assert.equal(
         await completedHeader.evaluate((element) => document.activeElement === element),
         false,

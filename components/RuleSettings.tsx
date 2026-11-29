@@ -1,29 +1,39 @@
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { AlertCircle, AlertTriangle, ClipboardCheck, ListChecks, RotateCcw } from 'lucide-react';
 import {
-  useId,
-  useImperativeHandle,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type Ref,
-  type RefObject,
-} from 'react';
-import { RotateCcw } from 'lucide-react';
-import {
+  defaultPCBRuleSeverity,
+  pcbDesignRuleLimitChecks,
+  pcbDesignRuleLimits,
   schematicRuleDefinitions,
   workbenchPCBDesignRules,
+  type DesignRuleSeverity,
   type PCBDesignRuleConfig,
+  type PCBDesignRuleId,
+  type PCBDesignRuleLimit,
   type SchematicRuleId,
   type SchematicRuleSeverities,
 } from '@/lib/design-rule-checks';
 import Dialog from './Dialog';
-import DRCSettings, { drcSettingsTabs, RuleSeveritySelect } from './DRCSettings';
-import { parseRuleLimitDrafts, ruleLimitDrafts, type RuleLimitDrafts } from './RuleLimits';
-import RuleTabs from './RuleTabs';
+import { NumericalLimitsIcon } from './EditorIcons';
+import {
+  parseRuleLimitDrafts,
+  ruleLimitCaptions,
+  ruleLimitDrafts,
+  RuleValue,
+  validRuleLimitDraft,
+  type RuleLimitDrafts,
+} from './RuleLimits';
+import Select from './Select';
 import styles from './RuleCheckPanel.module.css';
 
-const tabs = ['Schematic', ...drcSettingsTabs] as const;
-const schematicGroups = {
-  Connectivity: [
+const tabs = [
+  ['schematic', 'Schematic'],
+  ['layout', 'Layout'],
+] as const;
+type RuleTab = (typeof tabs)[number][0];
+
+const schematicCheckGroups = {
+  'Pin & net checks': [
     'erc.pin-unconnected',
     'erc.input-undriven',
     'erc.power-undriven',
@@ -31,15 +41,126 @@ const schematicGroups = {
     'erc.pin-conflict',
     'erc.net-name-conflict',
   ],
-  'Wires & markers': [
+  'Wiring & markers': [
     'erc.wire-dangling',
     'erc.wire-zero-length',
     'erc.label-dangling',
     'erc.no-connect-misplaced',
     'erc.no-connect-connected',
   ],
-  Symbols: ['erc.reference-conflict', 'erc.pin-type-unsupported', 'erc.pin-type-inconsistent'],
+  'Symbols & pins': [
+    'erc.reference-conflict',
+    'erc.pin-type-unsupported',
+    'erc.pin-type-inconsistent',
+  ],
 } as const satisfies Record<string, readonly SchematicRuleId[]>;
+
+const schematicCheckCaptions: Partial<Record<SchematicRuleId, string>> = {
+  'erc.no-connect-misplaced': 'Misplaced no-connect',
+  'erc.no-connect-connected': 'Connected no-connect',
+};
+
+const boardCheckGroups = {
+  'Copper connectivity': [
+    ['pcb.short', 'Copper shorts'],
+    ['pcb.unrouted', 'Unrouted connections'],
+  ],
+  'Outline & keepouts': [
+    ['pcb.outline', 'Board outline'],
+    ['pcb.keepout', 'Keepout violations'],
+  ],
+  'Footprint courtyards': [
+    ['pcb.courtyard-malformed', 'Malformed courtyards'],
+    ['pcb.courtyard-overlap', 'Courtyard overlap'],
+  ],
+} as const satisfies Record<string, readonly (readonly [PCBDesignRuleId, string])[]>;
+
+const boardLimitGroups = {
+  'Copper & tracks': ['clearance', 'minTrackWidth'],
+  'Holes & vias': [
+    'minThroughHole',
+    'copperToHole',
+    'holeToHole',
+    'minViaDiameter',
+    'minAnnularRing',
+  ],
+  'Board edge': ['copperToEdge'],
+  Silkscreen: ['minSilkClearance', 'minTextHeight', 'minTextThickness'],
+} as const satisfies Record<string, readonly PCBDesignRuleLimit[]>;
+
+const settingsLimitCaptions = {
+  ...ruleLimitCaptions,
+  clearance: 'Copper clearance',
+  minThroughHole: 'Drill diameter',
+  copperToEdge: 'Copper to edge',
+  minSilkClearance: 'Clearance',
+  minTextHeight: 'Text height',
+  minTextThickness: 'Text thickness',
+};
+
+const severityOptions = [
+  {
+    value: 'error',
+    label: 'Error',
+    icon: <AlertCircle className={styles.severityError} size={15} aria-hidden="true" />,
+  },
+  {
+    value: 'warning',
+    label: 'Warning',
+    icon: <AlertTriangle className={styles.severityWarning} size={15} aria-hidden="true" />,
+  },
+  { value: 'ignore', label: 'Off' },
+];
+
+const severityOrder: Record<DesignRuleSeverity, number> = { error: 0, warning: 1, ignore: 2 };
+
+function sortBySeverity<Row>(rows: readonly Row[], severity: (row: Row) => DesignRuleSeverity) {
+  return [...rows].sort(
+    (left, right) => severityOrder[severity(left)] - severityOrder[severity(right)],
+  );
+}
+
+function RuleSeveritySelect({
+  label,
+  value,
+  baseline,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value?: DesignRuleSeverity;
+  baseline: Exclude<DesignRuleSeverity, 'ignore'>;
+  disabled: boolean;
+  onChange: (value?: DesignRuleSeverity) => void;
+}) {
+  const current = value ?? baseline;
+  return (
+    <div className={styles.severitySelect}>
+      <Select
+        label={`${label} severity`}
+        value={current}
+        icon={severityOptions.find((option) => option.value === current)?.icon}
+        options={severityOptions}
+        popupMatchWidth="content"
+        popupClassName={styles.severityMenu}
+        disabled={disabled}
+        onChange={(next) => onChange(next === baseline ? undefined : (next as DesignRuleSeverity))}
+      />
+    </div>
+  );
+}
+
+function RuleSettingGroup({ heading, children }: { heading: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id}>
+      <h3 className={styles.settingsGroupHeading} id={id}>
+        {heading}
+      </h3>
+      <div className={styles.limitGrid}>{children}</div>
+    </div>
+  );
+}
 
 export type RuleSettingsDraft = {
   erc: SchematicRuleSeverities;
@@ -48,32 +169,29 @@ export type RuleSettingsDraft = {
   resetToDefault?: boolean;
 };
 
-export type RuleSettingsProps = {
+type RuleSettingsProps = {
   erc: SchematicRuleSeverities;
   drc: PCBDesignRuleConfig;
   retainedDraft: RefObject<RuleSettingsDraft | null>;
-  initialTab?: 'Schematic' | 'Copper & Routing';
+  initialTab?: RuleTab;
   blockedReason: string;
   onApply: (erc: SchematicRuleSeverities, drc: PCBDesignRuleConfig) => boolean;
-};
-
-export type RuleSettingsActions = {
-  isComposing: () => boolean;
-  apply: () => boolean;
+  onClose: () => void;
 };
 
 export default function RuleSettings({
-  ref,
   erc,
   drc,
   retainedDraft,
-  initialTab = 'Schematic',
+  initialTab = 'schematic',
   blockedReason,
   onApply,
-}: RuleSettingsProps & { ref?: Ref<RuleSettingsActions> }) {
+  onClose,
+}: RuleSettingsProps) {
   const id = useId();
   const composing = useRef(false);
-  const [active, setActive] = useState<(typeof tabs)[number]>(initialTab);
+  const layoutTab = useRef<HTMLButtonElement>(null);
+  const [active, setActive] = useState(initialTab);
   const [confirmReset, setConfirmReset] = useState(false);
   const [draft, setDraft] = useState<RuleSettingsDraft>(
     () =>
@@ -97,21 +215,46 @@ export default function RuleSettings({
     JSON.stringify(erc) !== JSON.stringify(draft.erc) ||
     (nextDRC !== null && JSON.stringify(drc) !== JSON.stringify(nextDRC));
 
-  useImperativeHandle(ref, () => ({
-    isComposing: () => composing.current,
-    apply: () => {
-      if (composing.current || confirmReset || !nextDRC) return false;
-      if (changed && (blockedReason || !onApply(draft.erc, nextDRC))) return false;
-      retainedDraft.current = null;
-      return true;
-    },
-  }));
+  function done() {
+    if (composing.current || confirmReset) return;
+    if (!nextDRC) {
+      setActive('layout');
+      layoutTab.current?.focus();
+      return;
+    }
+    if (changed && (blockedReason || !onApply(draft.erc, nextDRC))) return;
+    retainedDraft.current = null;
+    onClose();
+  }
 
   function update(next: RuleSettingsDraft) {
     if (composing.current || blockedReason) return false;
     retainedDraft.current = next;
     setDraft(next);
     return true;
+  }
+
+  function boardSeverity(rule: PCBDesignRuleId) {
+    return draft.severities[rule] ?? defaultPCBRuleSeverity;
+  }
+
+  function boardSeverityControl(rules: readonly PCBDesignRuleId[], label: string) {
+    return (
+      <RuleSeveritySelect
+        label={label}
+        value={boardSeverity(rules[0])}
+        baseline={defaultPCBRuleSeverity}
+        disabled={!!blockedReason}
+        onChange={(severity) => {
+          const severities = { ...draft.severities };
+          for (const rule of rules) {
+            if (severity) severities[rule] = severity;
+            else delete severities[rule];
+          }
+          update({ ...draft, severities });
+        }}
+      />
+    );
   }
 
   function guardKey(event: KeyboardEvent<HTMLElement>) {
@@ -121,73 +264,130 @@ export default function RuleSettings({
     }
   }
 
+  function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    guardKey(event);
+    if (event.defaultPrevented) return;
+    let next: number;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') next = 1 - index;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    setActive(tabs[next][0]);
+    event.currentTarget.parentElement
+      ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+      [next]?.focus();
+  }
+
   return (
-    <div
-      className={styles.ruleSettings}
-      onCompositionStartCapture={() => {
-        composing.current = true;
-      }}
-      onCompositionEndCapture={() => {
-        composing.current = false;
-      }}
-      onClickCapture={(event) => {
-        if (
-          composing.current &&
-          event.target instanceof Element &&
-          event.target.closest('button')
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      }}
+    <Dialog
+      title="Rules"
+      icon={<ClipboardCheck size={20} />}
+      onClose={onClose}
+      footer={
+        <div className="dialog-footer-toolbar">
+          <button
+            type="button"
+            className="icon-button dialog-footer-icon"
+            aria-label="Reset to default"
+            title="Reset to default"
+            disabled={!!blockedReason}
+            onPointerDown={(event) => {
+              if (composing.current) event.preventDefault();
+            }}
+            onKeyDown={guardKey}
+            onKeyUp={guardKey}
+            onClick={() => {
+              if (!composing.current && !blockedReason) setConfirmReset(true);
+            }}
+          >
+            <RotateCcw size={18} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="dialog-button primary"
+            onPointerDown={(event) => {
+              if (composing.current) event.preventDefault();
+            }}
+            onKeyDown={guardKey}
+            onKeyUp={guardKey}
+            onClick={done}
+          >
+            Done
+          </button>
+        </div>
+      }
     >
-      <div className="settings-section-header">
-        <h3 className="settings-section-heading">Rule</h3>
-        <button
-          type="button"
-          className={`icon-button ${styles.resetRules}`}
-          aria-label="Reset to default"
-          title="Reset to default"
-          disabled={!!blockedReason}
-          onPointerDown={(event) => {
-            if (composing.current) event.preventDefault();
-          }}
-          onKeyDown={guardKey}
-          onKeyUp={guardKey}
-          onClick={() => {
-            if (!composing.current && !blockedReason) setConfirmReset(true);
-          }}
-        >
-          <RotateCcw size={17} aria-hidden="true" />
-        </button>
-      </div>
-      <RuleTabs
-        id={id}
-        label="Rule settings"
-        tabs={tabs}
-        active={active}
-        onSelect={setActive}
-        guardKey={guardKey}
-      />
-      {tabs.map((tab, index) => (
+      <div
+        className={styles.ruleSettings}
+        onCompositionStartCapture={() => {
+          composing.current = true;
+        }}
+        onCompositionEndCapture={() => {
+          composing.current = false;
+        }}
+        onClickCapture={(event) => {
+          if (
+            composing.current &&
+            event.target instanceof Element &&
+            event.target.closest('button')
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
         <div
-          key={tab}
-          role="tabpanel"
-          id={`${id}-panel-${index}`}
-          aria-labelledby={`${id}-tab-${index}`}
-          hidden={active !== tab}
+          className={`editor-dock-tabs editor-visualization-tabs ${styles.settingsTabs}`}
+          role="tablist"
+          aria-label="Rule categories"
         >
-          {tab === 'Schematic' ? (
-            <div className={styles.limits}>
-              {Object.entries(schematicGroups).map(([label, rules]) => (
-                <section key={label}>
-                  <h3 className={styles.sourceHeading}>{label}</h3>
-                  <div className={styles.limitGrid} role="group" aria-label={label}>
-                    {rules.map((rule) => {
+          {tabs.map(([key, label], index) => (
+            <button
+              key={key}
+              ref={key === 'layout' ? layoutTab : undefined}
+              type="button"
+              className="editor-dock-tab"
+              role="tab"
+              id={`${id}-${key}-tab`}
+              aria-selected={active === key}
+              aria-controls={`${id}-${key}-panel`}
+              tabIndex={active === key ? 0 : -1}
+              data-autofocus={active === key || undefined}
+              onPointerDown={(event) => {
+                if (composing.current) event.preventDefault();
+              }}
+              onClick={() => setActive(key)}
+              onKeyDown={(event) => navigateTabs(event, index)}
+              onKeyUp={guardKey}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div
+          role="tabpanel"
+          id={`${id}-schematic-panel`}
+          aria-labelledby={`${id}-schematic-tab`}
+          hidden={active !== 'schematic'}
+        >
+          <div className={styles.settingsColumns}>
+            <section className={styles.settingsColumn} aria-labelledby={`${id}-schematic-checks`}>
+              <h2 className={styles.settingsColumnHeading} id={`${id}-schematic-checks`}>
+                <ListChecks size={17} aria-hidden="true" />
+                Severity levels
+              </h2>
+              <div className={styles.settingsGroups}>
+                {Object.entries(schematicCheckGroups).map(([heading, rules]) => (
+                  <RuleSettingGroup key={heading} heading={heading}>
+                    {sortBySeverity(
+                      rules,
+                      (rule) => draft.erc[rule] ?? schematicRuleDefinitions[rule][1],
+                    ).map((rule) => {
                       const [name, baseline] = schematicRuleDefinitions[rule];
                       return (
                         <div className={styles.limitField} key={rule}>
-                          <span>{name}</span>
+                          <span>{schematicCheckCaptions[rule] ?? name}</span>
                           <RuleSeveritySelect
                             label={name}
                             value={draft.erc[rule]}
@@ -203,74 +403,125 @@ export default function RuleSettings({
                         </div>
                       );
                     })}
-                  </div>
-                </section>
-              ))}
-            </div>
-          ) : (
-            <DRCSettings
-              tab={tab}
-              drafts={draft.limits}
-              severities={draft.severities}
-              busy={!!blockedReason}
-              onThreshold={(key, value) =>
-                update({ ...draft, limits: { ...draft.limits, [key]: value } })
-              }
-              onSeverity={(rules, severity) => {
-                const severities = { ...draft.severities };
-                for (const rule of rules) {
-                  if (severity) severities[rule] = severity;
-                  else delete severities[rule];
-                }
-                update({ ...draft, severities });
-              }}
-            />
-          )}
+                  </RuleSettingGroup>
+                ))}
+              </div>
+            </section>
+            <section className={styles.settingsColumn} aria-labelledby={`${id}-schematic-limits`}>
+              <h2 className={styles.settingsColumnHeading} id={`${id}-schematic-limits`}>
+                <NumericalLimitsIcon size={17} aria-hidden="true" />
+                Numerical limits
+              </h2>
+              <p className={styles.settingsNote}>No settings available.</p>
+            </section>
+          </div>
         </div>
-      ))}
-      {(blockedReason || error) && (
-        <p className={styles.ruleSettingsError} role="alert">
-          {blockedReason || error}
-        </p>
-      )}
-      {confirmReset && (
-        <Dialog
-          compact
-          maximizable={false}
-          title="Reset rule settings?"
-          onClose={() => setConfirmReset(false)}
-          footer={
-            <>
-              <button
-                type="button"
-                className="dialog-button secondary"
-                data-autofocus
-                onClick={() => setConfirmReset(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="dialog-button primary"
-                disabled={!!blockedReason}
-                onClick={() => {
-                  if (
-                    update({
-                      erc: {},
-                      limits: ruleLimitDrafts(workbenchPCBDesignRules),
-                      severities: workbenchPCBDesignRules.severities,
-                      resetToDefault: true,
-                    })
-                  )
-                    setConfirmReset(false);
-                }}
-              >
-                Reset
-              </button>
-            </>
-          }
-        />
-      )}
-    </div>
+        <div
+          role="tabpanel"
+          id={`${id}-layout-panel`}
+          aria-labelledby={`${id}-layout-tab`}
+          hidden={active !== 'layout'}
+        >
+          <div className={styles.settingsColumns}>
+            <section className={styles.settingsColumn} aria-labelledby={`${id}-layout-checks`}>
+              <h2 className={styles.settingsColumnHeading} id={`${id}-layout-checks`}>
+                <ListChecks size={17} aria-hidden="true" />
+                Severity levels
+              </h2>
+              <div className={styles.settingsGroups}>
+                {Object.entries(boardCheckGroups).map(([heading, rules]) => (
+                  <RuleSettingGroup key={heading} heading={heading}>
+                    {sortBySeverity<readonly [PCBDesignRuleId, string]>(rules, ([rule]) =>
+                      boardSeverity(rule),
+                    ).map(([rule, name]) => (
+                      <div className={styles.limitField} key={rule}>
+                        <span>{name}</span>
+                        {boardSeverityControl([rule], name)}
+                      </div>
+                    ))}
+                  </RuleSettingGroup>
+                ))}
+              </div>
+            </section>
+            <section className={styles.settingsColumn} aria-labelledby={`${id}-limits`}>
+              <h2 className={styles.settingsColumnHeading} id={`${id}-limits`}>
+                <NumericalLimitsIcon size={17} aria-hidden="true" />
+                Numerical limits
+              </h2>
+              <fieldset className={styles.settingsGroups} disabled={!!blockedReason}>
+                {Object.entries(boardLimitGroups).map(([heading, limits]) => (
+                  <RuleSettingGroup key={heading} heading={heading}>
+                    {sortBySeverity(limits, (limit) =>
+                      boardSeverity(pcbDesignRuleLimitChecks(limit)[0]),
+                    ).map((limit) => {
+                      const [, , , name] = pcbDesignRuleLimits[limit];
+                      const rules = pcbDesignRuleLimitChecks(limit);
+                      return (
+                        <RuleValue
+                          key={limit}
+                          id={`${id}-${limit}`}
+                          label={name}
+                          caption={settingsLimitCaptions[limit]}
+                          value={draft.limits[limit]}
+                          enabled={rules.some((rule) => draft.severities[rule] !== 'ignore')}
+                          valid={validRuleLimitDraft(draft.limits[limit])}
+                          action={boardSeverityControl(rules, name)}
+                          onChange={(value) =>
+                            update({ ...draft, limits: { ...draft.limits, [limit]: value } })
+                          }
+                        />
+                      );
+                    })}
+                  </RuleSettingGroup>
+                ))}
+              </fieldset>
+            </section>
+          </div>
+        </div>
+        {(blockedReason || error) && (
+          <p className={styles.ruleSettingsError} role="alert">
+            {blockedReason || error}
+          </p>
+        )}
+        {confirmReset && (
+          <Dialog
+            compact
+            maximizable={false}
+            title="Reset rule settings?"
+            onClose={() => setConfirmReset(false)}
+            footer={
+              <>
+                <button
+                  type="button"
+                  className="dialog-button secondary"
+                  data-autofocus
+                  onClick={() => setConfirmReset(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="dialog-button primary"
+                  disabled={!!blockedReason}
+                  onClick={() => {
+                    if (
+                      update({
+                        erc: {},
+                        limits: ruleLimitDrafts(workbenchPCBDesignRules),
+                        severities: workbenchPCBDesignRules.severities,
+                        resetToDefault: true,
+                      })
+                    )
+                      setConfirmReset(false);
+                  }}
+                >
+                  Reset
+                </button>
+              </>
+            }
+          />
+        )}
+      </div>
+    </Dialog>
   );
 }

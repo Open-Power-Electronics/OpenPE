@@ -305,6 +305,16 @@ test('layout chat context is a strictly bounded summary without geometry or exec
 
 test('bounded annotation snapshots survive session recovery and reject paths, URLs, malformed PNGs and unknown fields', () => {
   const annotation = annotationFixture();
+  const oversizedChunk = Buffer.from(annotation.image.dataUrl.split(',')[1], 'base64');
+  // The first chunk after the PNG signature and IHDR is IDAT. Its length is unsigned.
+  oversizedChunk.writeUInt32BE(0x80000000, 33);
+  const invalidChunkLength = {
+    ...annotation,
+    image: {
+      ...annotation.image,
+      dataUrl: `data:image/png;base64,${oversizedChunk.toString('base64')}`,
+    },
+  };
   const session = { ...createSession('Unsent draft'), annotations: [annotation] };
   session.messages.push({
     id: 'sent',
@@ -317,6 +327,7 @@ test('bounded annotation snapshots survive session recovery and reject paths, UR
   assert.equal('image' in annotationContext([annotation])[0], false);
   for (const validate of [validateAnnotations, validateServiceAnnotations]) {
     assert.doesNotThrow(() => validate([annotation]));
+    assert.throws(() => validate([invalidChunkLength]), /Unsupported annotation PNG data/);
     const circuit = createReferenceExample('reference-lm2598-to220-7-buck').schematic;
     const source = circuit.parts.find((part) => part.ref === 'V1')!;
     const captured = captureAnnotationSelection(circuit, [fieldId(source.id, 'Sim.Params')]);

@@ -51,6 +51,10 @@
   overflow: auto;
 }
 
+.shell:has(:global(.agent-questions) textarea:focus) .transcript {
+  overflow-anchor: none;
+}
+
 .messages,
 .composer {
   width: min(100%, 860px);

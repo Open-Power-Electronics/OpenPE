@@ -35,6 +35,19 @@ function selectionPath(options: SelectOption[], value: string): number[] | null 
 const samePath = (a: number[], b: number[]) =>
   a.length === b.length && a.every((index, depth) => index === b[depth]);
 
+function optionsHeight(menu: HTMLDivElement, maxOptions?: number) {
+  const last =
+    maxOptions !== undefined && menu.children.length > maxOptions
+      ? menu.children.item(maxOptions - 1)
+      : null;
+  return last
+    ? last.getBoundingClientRect().bottom -
+        menu.getBoundingClientRect().top +
+        menu.scrollTop +
+        menu.clientTop
+    : Infinity;
+}
+
 export default function Select({
   label,
   hint = label,
@@ -53,6 +66,7 @@ export default function Select({
   showChevron = true,
   placeholder = 'Choose an option',
   selectedLabel,
+  displayValue,
   fitLabels,
   triggerClassName = '',
   popupStatus,
@@ -81,6 +95,7 @@ export default function Select({
   showChevron?: boolean;
   placeholder?: string;
   selectedLabel?: string;
+  displayValue?: ReactNode;
   fitLabels?: readonly string[];
   triggerClassName?: string;
   popupStatus?: string;
@@ -227,18 +242,9 @@ export default function Select({
           : undefined;
       const measuredWidth = matchedWidth ?? menu.getBoundingClientRect().width;
       const width = Math.min(measuredWidth, maxWidth ?? Infinity);
-      const lastVisibleOption =
-        popupMaxOptions !== undefined && menu.children.length > popupMaxOptions
-          ? menu.children.item(popupMaxOptions - 1)
-          : null;
       const heightLimit = Math.min(
         popupMaxHeight ?? Infinity,
-        lastVisibleOption
-          ? lastVisibleOption.getBoundingClientRect().bottom -
-              menu.getBoundingClientRect().top +
-              menu.scrollTop +
-              menu.clientTop
-          : Infinity,
+        optionsHeight(menu, popupMaxOptions),
       );
       const height = Math.min(
         menu.scrollHeight + menu.offsetHeight - menu.clientHeight,
@@ -248,10 +254,7 @@ export default function Select({
       const above = Math.max(0, rect.top - topEdge - gap);
       const flip = aboveAnchor || (below < height && above > below);
       const right = popupPlacement === 'right';
-      const maxHeight = Math.min(
-        right ? bottomEdge - topEdge : flip ? above : below,
-        heightLimit,
-      );
+      const maxHeight = Math.min(right ? bottomEdge - topEdge : flip ? above : below, heightLimit);
       const top = right
         ? Math.max(topEdge, Math.min(rect.bottom - height, bottomEdge - height))
         : flip
@@ -521,20 +524,21 @@ export default function Select({
       >
         {icon}
         {!iconOnly &&
-          (fitLabels ? (
-            <span className="select-sized-value">
+          (displayValue ??
+            (fitLabels ? (
+              <span className="select-sized-value">
+                <span className="select-value">{selectionLabel}</span>
+                {fitLabels.length > 0 && (
+                  <span className="select-size-samples" aria-hidden="true">
+                    {fitLabels.map((label, index) => (
+                      <span key={index} data-label={label} />
+                    ))}
+                  </span>
+                )}
+              </span>
+            ) : (
               <span className="select-value">{selectionLabel}</span>
-              {fitLabels.length > 0 && (
-                <span className="select-size-samples" aria-hidden="true">
-                  {fitLabels.map((label, index) => (
-                    <span key={index} data-label={label} />
-                  ))}
-                </span>
-              )}
-            </span>
-          ) : (
-            <span className="select-value">{selectionLabel}</span>
-          ))}
+            )))}
         {suffix}
         {showChevron && <ChevronDown size={14} />}
       </button>
@@ -552,7 +556,9 @@ export default function Select({
               className={`select-popup ${level ? 'select-submenu ' : ''}${popupClassName}`}
               data-match-width={level === 0 && position.width !== undefined ? true : undefined}
               data-narrow-field={
-                level === 0 && position.width !== undefined && position.width < 72 ? true : undefined
+                level === 0 && position.width !== undefined && position.width < 72
+                  ? true
+                  : undefined
               }
               style={
                 (level

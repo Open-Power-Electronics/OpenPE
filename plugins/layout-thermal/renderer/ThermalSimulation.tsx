@@ -11,7 +11,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { Crosshair, Eye, Layers2, Play, RefreshCw, Square, X } from 'lucide-react';
+import { Crosshair, Download, Eye, Layers2, Play, RefreshCw, Square, X } from 'lucide-react';
 import { createCapabilityHost, type CapabilityHost } from '@/api/capabilities';
 import { api } from '@/lib/bridge';
 import { saveDrawingPNG } from '@/lib/drawing-export';
@@ -29,6 +29,8 @@ import {
   registerThermalCapabilities,
   type ThermalCapabilityAdapter,
   type ThermalConfigurationInput,
+  type ThermalHeatInput,
+  type ThermalPresentation,
 } from '@/plugins/layout-thermal/renderer/thermal-capabilities';
 import {
   closestThermalNode,
@@ -36,7 +38,6 @@ import {
   thermalColor,
   thermalSurface,
   type ThermalProbe,
-  type ThermalSurface,
 } from '@/plugins/layout-thermal/domain/thermal-view';
 import { THERMAL_PLUGIN_ID } from '../../catalog.mjs';
 import { usesBrowserWorkbenchPlugins, workbenchPluginAvailability } from '@/lib/workbench-plugins';
@@ -62,7 +63,7 @@ type Session = {
   result: ThermalResult | null;
   resultSource: string;
   probe: ThermalProbe | null;
-  surface: ThermalSurface;
+  presentation: ThermalPresentation;
   status: AgentThermalState['status'];
   solver: SolverStatus | null;
   error: string;
@@ -122,7 +123,7 @@ export default function ThermalSimulation({
   sourcePending: boolean;
   capabilityHost?: CapabilityHost;
   onClose?: () => void;
-  agentContextRef?: RefObject<(() => AgentThermalContext) | null>;
+  agentContextRef?: RefObject<((includeResult?: boolean) => AgentThermalContext) | null>;
   docked?: boolean;
   onPresentationChange?: (presentation: ThermalLayoutPresentation | null) => void;
   onLocateFootprint?: (footprintId: string) => boolean;
@@ -162,7 +163,7 @@ export default function ThermalSimulation({
     result: null,
     resultSource: '',
     probe: null,
-    surface: 'front',
+    presentation: { surface: 'front', shown: true, outlinesShown: true, probing: false },
     status: 'idle',
     solver: null,
     error: '',
@@ -170,12 +171,15 @@ export default function ThermalSimulation({
   const current = useRef(session);
   const [drafts, setDrafts] = useState(() => draftsFor(initial));
   const browserPlugins = usesBrowserWorkbenchPlugins();
-  const [heatInput, setHeatInput] = useState<'manual' | 'spice'>(() =>
+  const [heatInput, setHeatInput] = useState<ThermalHeatInput>(() =>
     spiceAvailable && !browserPlugins ? 'spice' : 'manual',
   );
-  const [layoutShown, setLayoutShown] = useState(true);
-  const [outlinesShown, setOutlinesShown] = useState(true);
-  const [layoutProbing, setLayoutProbing] = useState(false);
+  const {
+    surface,
+    shown: layoutShown,
+    outlinesShown,
+    probing: layoutProbing,
+  } = session.presentation;
   const heatInputRef = useRef(heatInput);
   heatInputRef.current = heatInput;
   const [importingSpice, setImportingSpice] = useState(false);
@@ -192,15 +196,16 @@ export default function ThermalSimulation({
   const configurationEdited = useRef(false);
   const adapterRef = useRef<ThermalCapabilityAdapter | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const renderedMapResult = useRef<ThermalResult | null>(null);
   const gradientId = useId().replaceAll(':', '');
-  function update(change: Partial<Session>) {
+  const update = useCallback((change: Partial<Session>) => {
     current.current = { ...current.current, ...change };
     setSession(current.current);
-  }
-  function read() {
+  }, []);
+  function readContext(includeResult = true) {
     const state = current.current;
     const active = origin.current;
-    const fresh = !active.sourcePending && state.resultSource === active.source;
+    const fresh = includeResult && !active.sourcePending && state.resultSource === active.source;
     return agentThermalContext({
       boardId: active.project.pcb?.id ?? null,
       visible: active.visible,
@@ -208,12 +213,28 @@ export default function ThermalSimulation({
       status: state.status,
       settings: state.config,
       resultSettings: fresh ? state.resultConfig : null,
-      surface: state.surface,
+      surface: state.presentation.surface,
       probe: fresh ? state.probe : null,
       error: state.error,
       solver: state.solver,
       result: fresh ? state.result : null,
     });
+  }
+  function read() {
+    const active = origin.current;
+    const state = current.current;
+    return {
+      ...readContext(),
+      heatInput: heatInputRef.current,
+      presentation: {
+        ...state.presentation,
+        probing:
+          active.visible &&
+          !active.sourcePending &&
+          state.resultSource === active.source &&
+          state.presentation.probing,
+      },
+    };
   }
   function parsedDrafts() {
     const board = origin.current.project.pcb;
@@ -272,18 +293,40 @@ export default function ThermalSimulation({
       setHeatInput('manual');
     }
   }
+  function canConfigure(): true | string {
+    const active = origin.current;
+    if (!active.visible || active.sourcePending || !active.project.pcb)
+      return 'Open Layout Thermal and apply Source edits before changing its settings.';
+    return runControl.current ? 'Stop the thermal run before changing its settings.' : true;
+  }
   async function configure(input: ThermalConfigurationInput, signal: AbortSignal) {
-    if (signal.aborted) throw new Error('Thermal settings update cancelled.');
-    if (runControl.current) throw new Error('Stop the thermal run before changing its settings.');
-    cancelSpiceImport();
+    signal.throwIfAborted();
+    const allowed = canConfigure();
+    if (allowed !== true) throw new Error(allowed);
+    const active = origin.current;
+    if (input.heatInput === 'spice' && (browserPlugins || !active.spiceAvailable))
+      throw new Error('SPICE heat input requires enabled desktop SPICE Simulation.');
+    const suppliedSources = input.config?.heatSources !== undefined;
+    const suppliedProvenance = input.config?.spiceSource !== undefined;
+    if (input.heatInput === 'manual' && suppliedProvenance)
+      throw new Error('Manual heat input cannot include SPICE provenance.');
+    if (input.heatInput === 'spice' && suppliedSources && !suppliedProvenance)
+      throw new Error('Use SPICE import to load SPICE heat sources.');
     const merged = { ...current.current.config, ...input.config };
-    if (input.config.heatSources && !input.config.spiceSource) delete merged.spiceSource;
-    const config = validateThermalConfig(merged, origin.current.project.pcb ?? undefined);
-    if (input.config.heatSources && !config.spiceSource) {
-      heatInputRef.current = 'manual';
-      setHeatInput('manual');
+    const mode = input.heatInput ?? (suppliedSources && !suppliedProvenance ? 'manual' : undefined);
+    if (mode === 'manual') delete merged.spiceSource;
+    const config = validateThermalConfig(merged, active.project.pcb ?? undefined);
+    cancelSpiceImport();
+    if (input.config) setDraftConfig(config);
+    else {
+      configurationEdited.current = true;
+      cancelLookup();
+      update({ config, error: '' });
     }
-    setDraftConfig(config);
+    if (mode) {
+      heatInputRef.current = mode;
+      setHeatInput(mode);
+    }
     return read();
   }
   function cancelSpiceImport() {
@@ -438,6 +481,7 @@ export default function ThermalSimulation({
       resultConfig: null,
       resultSource: '',
       probe: null,
+      presentation: { ...current.current.presentation, probing: false },
       error: '',
     });
     try {
@@ -482,16 +526,55 @@ export default function ThermalSimulation({
       if (runControl.current === control) runControl.current = null;
     }
   }
-  async function exportImage(signal: AbortSignal) {
+  function canPresent(): true | string {
+    const active = origin.current;
+    const state = current.current;
+    return (
+      (active.visible &&
+        !active.sourcePending &&
+        !!state.result &&
+        state.resultSource === active.source) ||
+      'Open a current completed Layout Thermal result.'
+    );
+  }
+  function present(input: Partial<ThermalPresentation>, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const allowed = canPresent();
+    if (allowed !== true) throw new Error(allowed);
+    const { surface, ...layout } = input;
+    if (Object.keys(layout).length && !onPresentationChange)
+      throw new Error('Layout temperature overlay controls require the docked Layout view.');
+    const { presentation, probe } = current.current;
+    const next = { ...presentation, ...input };
+    if (!next.shown && input.probing)
+      throw new Error('Show the Layout temperature field before enabling probe mode.');
+    if (!next.shown) next.probing = false;
+    update({
+      presentation: next,
+      probe: surface && surface !== presentation.surface ? null : probe,
+    });
+    return { ...next };
+  }
+  function canExport(): true | string {
+    if (!window.openpe) return 'Use the desktop app to export a PNG.';
+    const allowed = canPresent();
+    if (allowed !== true) return allowed;
     const svg = svgRef.current;
-    if (
-      !origin.current.visible ||
-      !svg ||
-      !current.current.result ||
-      current.current.resultSource !== origin.current.source ||
-      origin.current.sourcePending
-    )
-      throw new Error('Run Layout Thermal and open its solved temperature map before exporting.');
+    const { presentation, probe, result } = current.current;
+    return (
+      (renderedMapResult.current === result &&
+        svg?.dataset.thermalSurface === presentation.surface &&
+        svg.dataset.thermalProbe === String(probe?.node ?? '')) ||
+      'Wait for the current thermal map to finish rendering before exporting.'
+    );
+  }
+  async function exportImage(signal: AbortSignal) {
+    signal.throwIfAborted();
+    const allowed = canExport();
+    if (allowed !== true) throw new Error(allowed);
+    const svg = svgRef.current!;
+    const captured = origin.current;
+    const result = current.current.result;
     const copy = svg.cloneNode(true) as SVGSVGElement;
     copy.style.removeProperty('display');
     copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -508,7 +591,14 @@ export default function ThermalSimulation({
           reject(new Error('The temperature map could not be rendered for PNG export.'));
         image.src = url;
       });
-      if (signal.aborted) throw new Error('Thermal image export cancelled.');
+      signal.throwIfAborted();
+      if (
+        canPresent() !== true ||
+        origin.current.source !== captured.source ||
+        origin.current.fileId !== captured.fileId ||
+        current.current.result !== result
+      )
+        throw new Error('The thermal result changed. Export the current map again.');
       const canvas = document.createElement('canvas');
       canvas.width = 1400;
       canvas.height = 1100;
@@ -519,7 +609,7 @@ export default function ThermalSimulation({
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       const name = await saveDrawingPNG(
         { dataUrl: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height },
-        `${origin.current.project.name || origin.current.project.schematic.title}-thermal`,
+        `${captured.project.name || captured.project.schematic.title}-thermal`,
       );
       return { exported: name !== null, name };
     } finally {
@@ -528,6 +618,9 @@ export default function ThermalSimulation({
   }
   adapterRef.current = {
     available: () => (capabilityHost ? workbenchPluginAvailability(THERMAL_PLUGIN_ID) : true),
+    canConfigure,
+    canPresent,
+    canExport,
     canRun: () =>
       !origin.current.visible
         ? 'Open Layout Thermal before running.'
@@ -553,6 +646,7 @@ export default function ThermalSimulation({
     importSpice,
     run,
     exportImage,
+    present,
     cancel: () => {
       const control = runControl.current;
       const importing = spiceControl.current;
@@ -571,7 +665,7 @@ export default function ThermalSimulation({
           origin.current.sourcePending
         )
           throw new Error('Run Layout Thermal before probing board temperatures.');
-        update({ probe: closestThermalNode(state.result, point, state.surface) });
+        update({ probe: closestThermalNode(state.result, point, state.presentation.surface) });
       }
       return read();
     },
@@ -581,6 +675,9 @@ export default function ThermalSimulation({
       registerThermalCapabilities(host, {
         available: () => adapterRef.current!.available(),
         canRun: () => adapterRef.current!.canRun(),
+        canConfigure: () => adapterRef.current!.canConfigure(),
+        canPresent: () => adapterRef.current!.canPresent(),
+        canExport: () => adapterRef.current!.canExport(),
         read: () => adapterRef.current!.read(),
         configure: (input, signal) => adapterRef.current!.configure(input, signal),
         canImport: () => adapterRef.current!.canImport!(),
@@ -588,12 +685,13 @@ export default function ThermalSimulation({
         run: (signal) => adapterRef.current!.run(signal),
         cancel: () => adapterRef.current!.cancel(),
         probe: (input, signal) => adapterRef.current!.probe(input, signal),
+        present: (input, signal) => adapterRef.current!.present(input, signal),
         exportImage: (signal) => adapterRef.current!.exportImage(signal),
       }),
     [host],
   );
   useLayoutEffect(() => {
-    if (agentContextRef) agentContextRef.current = read;
+    if (agentContextRef) agentContextRef.current = readContext;
   });
   useEffect(
     () => () => {
@@ -613,6 +711,8 @@ export default function ThermalSimulation({
       detectControl.current?.abort();
       cancelLookup();
       cancelSpiceImport();
+      if (current.current.presentation.probing)
+        update({ presentation: { ...current.current.presentation, probing: false } });
       if (current.current.status === 'running' || current.current.status === 'detecting')
         update({ status: current.current.result ? 'completed' : 'idle' });
     }
@@ -647,6 +747,7 @@ export default function ThermalSimulation({
       resultConfig: null,
       resultSource: '',
       probe: null,
+      presentation: { ...current.current.presentation, probing: false },
       status: current.current.solver?.available
         ? 'idle'
         : current.current.status === 'detecting'
@@ -749,7 +850,9 @@ export default function ThermalSimulation({
       sourcePending,
       status: session.status,
       error: session.error,
-      surface: session.surface,
+      surface,
+      heatInput,
+      presentation: session.presentation,
       hasResult: !!session.result,
     });
   }, [
@@ -759,14 +862,20 @@ export default function ThermalSimulation({
     sourcePending,
     session.status,
     session.error,
-    session.surface,
+    surface,
+    heatInput,
+    session.presentation,
     session.result,
   ]);
-  function execute(id: string, input: unknown = {}) {
-    void host
-      .execute(id, input, { actor: 'human' })
-      .catch((error) => update({ error: (error as Error).message }));
-  }
+  const execute = useCallback(
+    (id: string, input: unknown = {}) => {
+      if (composing.current) return;
+      void host
+        .execute(id, input, { actor: 'human' })
+        .catch((error) => update({ error: (error as Error).message }));
+    },
+    [host, update],
+  );
   function applyDrafts() {
     if (!origin.current.visible || origin.current.sourcePending || composing.current) return;
     try {
@@ -777,22 +886,6 @@ export default function ThermalSimulation({
       } else execute('thermal.configure', { config });
     } catch (error) {
       update({ error: (error as Error).message });
-    }
-  }
-  function changeHeatInput(value: string) {
-    cancelSpiceImport();
-    cancelLookup();
-    heatInputRef.current = value as 'manual' | 'spice';
-    setHeatInput(value as 'manual' | 'spice');
-    configurationEdited.current = true;
-    if (value === 'manual' && current.current.config) {
-      try {
-        const config = parsedDrafts();
-        delete config.spiceSource;
-        execute('thermal.configure', { config });
-      } catch (error) {
-        update({ error: (error as Error).message });
-      }
     }
   }
   function changeMeshResolution(value: string) {
@@ -877,19 +970,26 @@ export default function ThermalSimulation({
     );
   }
   const result = !sourcePending && session.resultSource === source ? session.result : null;
+  useLayoutEffect(() => {
+    renderedMapResult.current = svgRef.current ? result : null;
+  }, [result, visible]);
   const locateComponent = useCallback(
     (id: string) => {
       const footprint = origin.current.project.pcb?.footprints.find((item) => item.id === id);
       if (!footprint || !onLocateFootprint?.(id)) return false;
-      update({ surface: footprint.side, probe: null });
+      update({
+        presentation: { ...current.current.presentation, surface: footprint.side },
+        probe: null,
+      });
       return true;
     },
-    [onLocateFootprint],
+    [onLocateFootprint, update],
   );
   const probeAt = useCallback(
     (point: { x: number; y: number } | null) => {
       if (!point) {
-        setLayoutProbing(false);
+        if (current.current.presentation.probing)
+          update({ presentation: { ...current.current.presentation, probing: false } });
         return;
       }
       const state = current.current;
@@ -898,7 +998,7 @@ export default function ThermalSimulation({
         !origin.current.visible ||
         origin.current.sourcePending ||
         state.resultSource !== origin.current.source ||
-        !pointOnThermalSurface(state.result, point, state.surface)
+        !pointOnThermalSurface(state.result, point, state.presentation.surface)
       )
         return;
       void host
@@ -907,7 +1007,7 @@ export default function ThermalSimulation({
           update({ error: error.message });
         });
     },
-    [host],
+    [host, update],
   );
   const resultControls = useMemo(
     () => (
@@ -928,7 +1028,9 @@ export default function ThermalSimulation({
               aria-label="Show temperature in Layout"
               title="Show temperature"
               aria-pressed={layoutShown}
-              onClick={() => setLayoutShown((shown) => !shown)}
+              onClick={() =>
+                execute('thermal.presentation', { shown: !current.current.presentation.shown })
+              }
             >
               <Eye size={16} />
             </button>
@@ -938,7 +1040,11 @@ export default function ThermalSimulation({
               title="Component outlines"
               aria-pressed={outlinesShown}
               disabled={!layoutShown}
-              onClick={() => setOutlinesShown((shown) => !shown)}
+              onClick={() =>
+                execute('thermal.presentation', {
+                  outlinesShown: !current.current.presentation.outlinesShown,
+                })
+              }
             >
               <Layers2 size={16} />
             </button>
@@ -948,7 +1054,9 @@ export default function ThermalSimulation({
               title="Probe temperature"
               aria-pressed={layoutProbing && layoutShown}
               disabled={!layoutShown}
-              onClick={() => setLayoutProbing((probing) => !probing)}
+              onClick={() =>
+                execute('thermal.presentation', { probing: !current.current.presentation.probing })
+              }
             >
               <Crosshair size={16} />
             </button>
@@ -957,16 +1065,16 @@ export default function ThermalSimulation({
         <Select
           label="Thermal surface"
           compact
-          value={session.surface}
+          value={surface}
           options={[
             { value: 'front', label: 'Front' },
             { value: 'back', label: 'Back' },
           ]}
-          onChange={(value) => update({ surface: value as ThermalSurface, probe: null })}
+          onChange={(value) => execute('thermal.presentation', { surface: value })}
         />
       </div>
     ),
-    [layoutShown, layoutProbing, outlinesShown, session.surface, onPresentationChange],
+    [layoutShown, layoutProbing, outlinesShown, surface, onPresentationChange, execute],
   );
   useLayoutEffect(() => {
     onPresentationChange?.(
@@ -975,7 +1083,7 @@ export default function ThermalSimulation({
             project,
             fileId,
             result,
-            surface: session.surface,
+            surface,
             probe: session.probe,
             shown: layoutShown,
             outlinesShown,
@@ -993,7 +1101,7 @@ export default function ThermalSimulation({
     result,
     project,
     fileId,
-    session.surface,
+    surface,
     session.probe,
     layoutShown,
     outlinesShown,
@@ -1005,13 +1113,7 @@ export default function ThermalSimulation({
     locateComponent,
   ]);
   useLayoutEffect(() => () => onPresentationChange?.(null), [onPresentationChange]);
-  useEffect(() => {
-    if (!visible || !result || !layoutShown) setLayoutProbing(false);
-  }, [visible, result, layoutShown]);
-  const mesh = useMemo(
-    () => (result ? thermalSurface(result, session.surface) : null),
-    [result, session.surface],
-  );
+  const mesh = useMemo(() => (result ? thermalSurface(result, surface) : null), [result, surface]);
   const bounds = useMemo(() => {
     if (!result) return null;
     return result.points.reduce(
@@ -1073,7 +1175,9 @@ export default function ThermalSimulation({
               style={docked ? { display: 'none' } : undefined}
               viewBox="0 0 420 330"
               role="img"
-              aria-label={`${session.surface} board temperature map, minimum ${temperature(result.statistics.minC)}, maximum ${temperature(result.statistics.maxC)}`}
+              data-thermal-surface={surface}
+              data-thermal-probe={session.probe?.node ?? ''}
+              aria-label={`${surface} board temperature map, minimum ${temperature(result.statistics.minC)}, maximum ${temperature(result.statistics.maxC)}`}
               onClick={(event) => {
                 const point = event.currentTarget.createSVGPoint();
                 point.x = event.clientX;
@@ -1121,7 +1225,7 @@ export default function ThermalSimulation({
                 fontFamily="Segoe UI, Arial, sans-serif"
                 fill="#494949"
               >
-                {session.surface === 'front' ? 'Front' : 'Back'} · board temperature (°C)
+                {surface === 'front' ? 'Front' : 'Back'} · board temperature (°C)
               </text>
               {(() => {
                 const scale = Math.min(
@@ -1134,7 +1238,7 @@ export default function ThermalSimulation({
                   <g
                     transform={`translate(${left} ${top}) scale(${scale}) translate(${-bounds.minX} ${-bounds.minY})`}
                   >
-                    <ThermalField result={result} surface={session.surface} probe={session.probe} />
+                    <ThermalField result={result} surface={surface} probe={session.probe} />
                   </g>
                 );
               })()}
@@ -1235,7 +1339,7 @@ export default function ThermalSimulation({
               { value: 'manual', label: 'Manual' },
               ...(browserPlugins ? [] : [{ value: 'spice', label: 'SPICE' }]),
             ]}
-            onChange={changeHeatInput}
+            onChange={(value) => execute('thermal.configure', { heatInput: value })}
           />
           {heatInput === 'spice' && (
             <button
@@ -1274,6 +1378,26 @@ export default function ThermalSimulation({
           </p>
         )}
         {loadingSaved && <SavedResultLoading analysis="thermal" stage={savedResultStage} />}
+        {result && !!window.openpe && (
+          <button
+            className="dialog-button quiet analysis-footer-button"
+            aria-label="Export temperature map PNG"
+            title="Export temperature map PNG"
+            onKeyDown={(event) => {
+              if (
+                composing.current ||
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
+            onClick={() => execute('thermal.exportImage')}
+          >
+            <Download aria-hidden="true" />
+          </button>
+        )}
         {session.status === 'running' || importingSpice ? (
           <button
             className="dialog-button quiet analysis-footer-button"

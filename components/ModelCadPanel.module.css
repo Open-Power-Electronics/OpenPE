@@ -374,7 +374,7 @@
 .docked .transforms .axes > label {
   gap: var(--properties-label-gap);
 }
-@container (max-width: 17em) {
+@container (max-width: 21em) {
   .docked
     :is(.fields.dimensions:has(> label:nth-child(3)), .transforms .axes)
     :global(.quantity-input) {

@@ -56,9 +56,10 @@ export default function Home({
     AgentComposerProps,
     | 'provider'
     | 'available'
-    | 'agentSupportsEffort'
     | 'effort'
     | 'setEffort'
+    | 'deepseekReasoning'
+    | 'setDeepSeekReasoning'
     | 'approvalMode'
     | 'setApprovalMode'
     | 'model'
@@ -152,6 +153,7 @@ export default function Home({
               {actionError && <p role="alert">{actionError}</p>}
               <AgentComposer
                 {...composer}
+                active={active}
                 requiresAgent={false}
                 className="home-composer"
                 input={brief}

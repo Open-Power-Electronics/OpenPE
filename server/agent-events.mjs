@@ -8,7 +8,8 @@ export function createEventNormalizer(provider) {
   let text = '',
     claudeId = 'assistant',
     piId = 'assistant',
-    piSequence = 0;
+    piSequence = 0,
+    piFailure;
   const update = (id, value, append = false) => {
     messages.set(id, append ? (messages.get(id) || '') + value : value);
     const next = [...messages.values()].filter(Boolean).join('\n\n');
@@ -83,13 +84,14 @@ export function createEventNormalizer(provider) {
             ...status('thinking', 'Model is reasoning…'),
             ...process(`${piId}-thinking-${item.contentIndex}`, item.delta, true),
           ];
-        if (item.type === 'error')
-          return [
-            {
-              type: 'error',
-              text: item.error?.errorMessage || item.error?.message || 'Pi model response failed.',
-            },
-          ];
+        if (item.type === 'error') {
+          piFailure =
+            item.error?.errorMessage ||
+            item.error?.message ||
+            piFailure ||
+            'Pi model response failed.';
+          return [];
+        }
         if (
           (item.type === 'text_delta' && typeof item.delta === 'string') ||
           (item.type === 'text_end' && typeof item.content === 'string')
@@ -113,8 +115,11 @@ export function createEventNormalizer(provider) {
       }
       if (event.type === 'message_end' && event.message?.role === 'assistant') {
         const message = event.message;
-        if (message.stopReason === 'error' || message.stopReason === 'aborted')
-          return [{ type: 'error', text: message.errorMessage || 'Pi model response failed.' }];
+        if (message.stopReason === 'error' || message.stopReason === 'aborted') {
+          piFailure = message.errorMessage || piFailure || 'Pi model response failed.';
+          return [];
+        }
+        piFailure = undefined;
         if (Array.isArray(message.content))
           return update(
             piId,
@@ -124,14 +129,17 @@ export function createEventNormalizer(provider) {
               .join('\n'),
           );
       }
-      if (event.type === 'auto_retry_start')
-        return status('retrying', 'Retrying the Pi model request…');
+      // Pi publishes assistant errors before deciding whether to retry this model step.
+      if (event.type === 'auto_retry_start') {
+        blocks.delete(piId);
+        return [...update(piId, ''), ...status('retrying', 'Retrying the Pi model request…')];
+      }
       if (event.type === 'auto_retry_end' && event.success === false)
-        return [{ type: 'error', text: event.finalError || 'Pi model response failed.' }];
-      if (event.type === 'agent_settled')
-        return event.aborted
-          ? [{ type: 'error', text: 'Pi interrupted this response.' }]
-          : [{ type: 'complete' }];
+        piFailure = event.finalError || piFailure || 'Pi model response failed.';
+      if (event.type === 'agent_settled') {
+        const failure = event.aborted ? 'Pi interrupted this response.' : piFailure;
+        return failure ? [{ type: 'error', text: failure }] : [{ type: 'complete' }];
+      }
     } else {
       // Subagent events are not part of the displayed main response.
       if (event.parent_tool_use_id) return [];

@@ -1,13 +1,111 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { performance } from 'node:perf_hooks';
-import { piIsolationFlags } from './agent-provider-runtime.mjs';
+import { piIsolationFlags, piToolAllowlistFlag } from './agent-provider-runtime.mjs';
 import { stopOwnedProcess } from './owned-process.mjs';
 import { createEventNormalizer } from './agent-events.mjs';
 import { providerReasoningEfforts, validModelId } from './agent-provider-format.mjs';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { agentCapabilityConnection, agentCapabilityLimits } from './agent-capabilities.mjs';
+import { matchesPiToolNames, piToolNames, piToolProofType } from './pi-tools.mjs';
+import { lstat, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import {
+  assertCanonicalParent,
+  assertContainedPath,
+  canonicalDirectory,
+  samePath,
+} from './host-path.cjs';
+
+const piEventLimit = 2_000_000;
+// A transcript echo can include both capability arguments and textual results
+// encoded again as JSON strings. Allow that escaping and the ordinary envelope.
+const piEchoLimit =
+  2 * (agentCapabilityLimits.inputBytes + agentCapabilityLimits.resultBytes) + piEventLimit;
+const piTranscriptEcho =
+  /^(?:\{"type":"(?:agent_end|turn_end)"|\{"type":"message_(?:start|end)","message":\{"role":"user")[,}]/;
+const piToolEcho =
+  /^(?:\{"type":"tool_execution_(?:start|update|end)"|\{"type":"message_(?:start|end)","message":\{"role":"toolResult"),"toolCallId":"(?:\\.|[^"\\])*","toolName":"([a-z_]+)"[,}]/;
+
+const piSessions = new WeakSet();
+const piSessionError = 'Pi could not verify the private OpenPE session.';
+class PiNativeSessionUnavailable extends Error {}
+
+async function createPiSession() {
+  let created;
+  const close = async () => {
+    try {
+      await rm(created, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      throw new Error('Pi could not remove its private OpenPE session.');
+    }
+  };
+  try {
+    created = await mkdtemp(path.join(tmpdir(), 'openpe-pi-session-'));
+    const directory = await canonicalDirectory(created, { message: piSessionError });
+    return { directory, id: randomUUID(), close };
+  } catch {
+    if (created) await close();
+    throw new Error(piSessionError);
+  }
+}
+
+function piReportedSession(session, state) {
+  const file = state.sessionFile;
+  if (
+    state.sessionId !== session.id ||
+    typeof file !== 'string' ||
+    !path.isAbsolute(file) ||
+    !samePath(path.dirname(file), session.directory.canonical) ||
+    !path.basename(file).endsWith(`_${session.id}.jsonl`) ||
+    (session.file && !samePath(file, session.file))
+  )
+    throw new Error(piSessionError);
+  return file;
+}
+
+async function verifyPiSessionFile(session, file) {
+  try {
+    const { directory } = session;
+    await assertCanonicalParent(directory.canonical, directory.canonical, piSessionError);
+    const contained = await assertContainedPath(directory, file, {
+      message: piSessionError,
+      kind: 'file',
+    });
+    if ((await lstat(contained)).nlink !== 1) throw new Error(piSessionError);
+  } catch {
+    throw new Error(piSessionError);
+  }
+}
+
+function piNativeFailure(phase, error, exitCode) {
+  // Native diagnostics may carry the endpoint, request body or credentials.
+  const detail = typeof error === 'string' ? error.slice(0, 12000) : '';
+  if (
+    /\b(?:401|403|unauthorized|authentication[_ ](?:failed|required|error)|(?:no|invalid|missing) API key)\b/i.test(
+      detail,
+    )
+  )
+    return new Error(`Pi authentication failed during ${phase}. Check the model sign-in in Pi.`);
+  if (/\b(?:402|insufficient[_ ](?:quota|balance|credits?)|quota[_ ]exceeded)\b/i.test(detail))
+    return new Error(`The Pi model provider quota was exhausted during ${phase}.`);
+  if (/\b(?:429|rate[_ -]limit(?:ed|[_ ]error)?)\b/i.test(detail))
+    return new Error(`The Pi model provider rate limit was reached during ${phase}. Retry later.`);
+  if (
+    /\b(?:fetch failed|connection error|connection (?:reset|refused|still unavailable)|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|CERT_HAS_EXPIRED|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE)\b/i.test(
+      detail,
+    )
+  )
+    return new Error(
+      `Pi could not connect during ${phase}. Check the provider endpoint and network access in Pi.`,
+    );
+  if (exitCode !== undefined)
+    return new Error(
+      `Pi stopped during ${phase} (${exitCode === null ? 'signal' : `exit ${exitCode}`}).`,
+    );
+  return new Error(`Pi failed during ${phase}. Check the model and configuration in Pi.`);
+}
 
 function piModelId(model) {
   if (!validModelId(model?.provider) || !validModelId(model?.id)) return;
@@ -31,18 +129,28 @@ function piModelEfforts(model) {
 // The Pi client sends only state/catalog queries and one prompt. The RPC bash,
 // resource, session-file and extension control commands are never exposed.
 async function piRPC(launch, cwd, signal, options, handlers) {
-  if (!options.questions) return piRPCSession(launch, cwd, signal, options, handlers);
+  const toolNames = piToolNames(options.capabilities, options.questions);
+  if (!toolNames.length) return piRPCSession(launch, cwd, signal, options, handlers);
   signal.throwIfAborted();
-  // External Pi cannot read Electron's ASAR. Materialize only this fixed module,
-  // never a renderer-selected extension or a user's project file.
-  const directory = await mkdtemp(path.join(tmpdir(), 'openpe-pi-questions-'));
+  const capabilities = options.capabilities
+    ? agentCapabilityConnection(options.capabilities.url, options.capabilities.token)
+    : null;
+  // External Pi cannot read Electron's ASAR. Copy only the fixed extension and
+  // its shared tool transport to the private directory.
+  const directory = await mkdtemp(path.join(tmpdir(), 'openpe-pi-tools-'));
   try {
-    const questionExtension = path.join(directory, 'pi-questions.mjs');
-    await writeFile(
-      questionExtension,
-      await readFile(new URL('./pi-questions.mjs', import.meta.url)),
+    await Promise.all(
+      ['pi-tools.mjs', 'agent-capabilities.mjs'].map(async (file) =>
+        writeFile(path.join(directory, file), await readFile(new URL(file, import.meta.url))),
+      ),
     );
-    return await piRPCSession(launch, cwd, signal, { ...options, questionExtension }, handlers);
+    return await piRPCSession(
+      launch,
+      cwd,
+      signal,
+      { ...options, capabilities, extension: path.join(directory, 'pi-tools.mjs'), toolNames },
+      handlers,
+    );
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
@@ -51,21 +159,54 @@ async function piRPC(launch, cwd, signal, options, handlers) {
 function piRPCSession(launch, cwd, signal, options, handlers) {
   if (signal.aborted) return Promise.reject(new Error('Pi connection cancelled.'));
   return new Promise((resolve, reject) => {
+    const toolNames = options.toolNames ?? [];
+    let toolsProven = false;
+    const env = Object.fromEntries(
+      Object.entries(launch.env ?? {}).filter(
+        ([name]) => !/^OPENPE_(AGENT_BRIDGE|QUESTIONS)_(URL|TOKEN)$/i.test(name),
+      ),
+    );
     const proc = spawn(
       launch.file,
       [
         ...launch.args,
         '--mode',
         'rpc',
-        ...piIsolationFlags,
-        ...(options.questionExtension ? ['--extension', options.questionExtension] : []),
+        ...(options.piSession
+          ? piIsolationFlags.filter((flag) => flag !== '--no-session')
+          : piIsolationFlags),
+        ...(options.piSession?.file
+          ? [
+              '--session-dir',
+              options.piSession.directory.canonical,
+              '--session',
+              options.piSession.file,
+            ]
+          : options.piSession
+            ? [
+                '--session-dir',
+                options.piSession.directory.canonical,
+                '--session-id',
+                options.piSession.id,
+              ]
+            : []),
+        // Pi treats --no-tools alone as an empty allowlist, including extension tools.
+        ...(options.extension
+          ? [piToolAllowlistFlag, toolNames.join(','), '--extension', options.extension]
+          : []),
         ...(options.model ? ['--model', options.model] : []),
         ...(options.effort ? ['--thinking', options.effort] : []),
       ],
       {
         cwd,
         env: {
-          ...launch.env,
+          ...env,
+          ...(options.capabilities
+            ? {
+                OPENPE_AGENT_BRIDGE_URL: options.capabilities.url,
+                OPENPE_AGENT_BRIDGE_TOKEN: options.capabilities.token,
+              }
+            : {}),
           ...(options.questions
             ? {
                 OPENPE_QUESTIONS_URL: options.questions.url,
@@ -82,10 +223,14 @@ function piRPCSession(launch, cwd, signal, options, handlers) {
     const decoder = new StringDecoder('utf8');
     let buffer = '',
       stderr = '',
+      discardedEchoChars = 0,
+      promptSent = false,
       settled = false,
       closed = false,
       stopping = false,
-      stopTimer;
+      stopTimer,
+      closeTimer,
+      finishOnClose;
     const kill = () => {
       if (closed || stopping) return;
       stopping = true;
@@ -101,13 +246,18 @@ function piRPCSession(launch, cwd, signal, options, handlers) {
       clearTimeout(timer);
       signal.removeEventListener('abort', abort);
       proc.stdin.end();
-      if (error) {
-        kill();
-        reject(error);
-      } else {
-        if (!closed) stopTimer = setTimeout(kill, 500);
-        resolve(result);
+      const finishResult = () => (error ? reject(error) : resolve(result));
+      if (options.piSession && !closed) {
+        // Do not reuse a native file until its previous RPC process has stopped.
+        finishOnClose = finishResult;
+        closeTimer = setTimeout(
+          () => reject(new Error('Pi could not close its private session.')),
+          4500,
+        );
       }
+      if (error) kill();
+      else if (!closed) stopTimer = setTimeout(kill, 500);
+      if (!finishOnClose) finishResult();
     };
     const abort = () => finish(new Error('Pi connection cancelled.'));
     const onTimeout = () => {
@@ -119,21 +269,63 @@ function piRPCSession(launch, cwd, signal, options, handlers) {
     };
     const timer = setTimeout(onTimeout, options.timeoutMs || 30000);
     const send = (record) => {
-      if (!settled && !proc.stdin.destroyed) proc.stdin.write(JSON.stringify(record) + '\n');
+      if (settled || proc.stdin.destroyed) return;
+      if (record.type === 'prompt') promptSent = true;
+      proc.stdin.write(JSON.stringify(record) + '\n');
     };
+    const phase = () => (promptSent ? 'the model turn' : options.failurePhase || 'RPC startup');
+    // Pi repeats tool arguments/results and input images on RPC stdout, including
+    // aggregate events unused by OpenPE. Stream past those native JSONL echoes
+    // without buffering or forwarding their content. A tool echo must prove its
+    // name before the large body can be ignored.
+    const isEcho = (line) => {
+      const header = line.slice(0, 2048);
+      if (piTranscriptEcho.test(header)) return true;
+      const tool = piToolEcho.exec(header)?.[1];
+      return toolsProven && toolNames.includes(tool);
+    };
+    const tooLarge = () => finish(new Error('Pi event exceeds the 2 MB limit.'));
+    const echoTooLarge = () => finish(new Error('Pi transcript echo exceeds the adapter limit.'));
     const consume = (line) => {
       if (settled || !line.trim()) return;
-      if (line.length > 2_000_000) return finish(new Error('Pi event exceeds the 2 MB limit.'));
+      if (line.length > piEventLimit) {
+        if (!isEcho(line)) tooLarge();
+        else if (line.length > piEchoLimit) echoTooLarge();
+        return;
+      }
+      let event;
       try {
-        const event = JSON.parse(line);
+        event = JSON.parse(line);
+      } catch {
+        return finish(new Error('Pi returned an invalid RPC event.'));
+      }
+      try {
         if (event.type === 'response' && event.success === false)
-          throw new Error(
-            `Pi request failed: ${String(event.error || event.command || 'Unknown error').slice(0, 4000)}`,
-          );
+          throw piNativeFailure(phase(), event.error);
+        if (event.type === 'extension_error')
+          throw new Error('Pi could not initialize or run the scoped OpenPE tools.');
+        if (event.type === 'entry_appended' && event.entry?.customType === piToolProofType) {
+          if (
+            !toolNames.length ||
+            toolsProven ||
+            event.entry.type !== 'custom' ||
+            !matchesPiToolNames(event.entry.data, toolNames)
+          )
+            throw new Error('Pi did not activate exactly the scoped OpenPE tools.');
+          toolsProven = true;
+          return;
+        }
+        if (
+          event.type === 'response' &&
+          event.id === 'openpe-state' &&
+          toolNames.length &&
+          !toolsProven
+        )
+          throw new Error('Pi did not prove the scoped OpenPE tools before prompting.');
         if (
           event.type === 'extension_ui_request' ||
           (event.type?.startsWith('tool_execution_') &&
-            (!options.questions || event.toolName !== 'openpe_ask_user'))
+            (!toolsProven || !toolNames.includes(event.toolName)))
         )
           throw new Error(
             'Pi attempted a tool or interactive action in an isolated OpenPE session.',
@@ -148,6 +340,28 @@ function piRPCSession(launch, cwd, signal, options, handlers) {
         finish(error);
       }
     };
+    const receive = (text) => {
+      if (settled) return;
+      if (discardedEchoChars) {
+        const end = text.indexOf('\n');
+        discardedEchoChars += end < 0 ? text.length : end;
+        if (discardedEchoChars > piEchoLimit) return echoTooLarge();
+        if (end < 0) return;
+        text = text.slice(end + 1);
+        discardedEchoChars = 0;
+      }
+      buffer += text;
+      let end;
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        consume(buffer.slice(0, end));
+        buffer = buffer.slice(end + 1);
+      }
+      if (buffer.length <= piEventLimit || settled) return;
+      if (!isEcho(buffer)) return tooLarge();
+      if (buffer.length > piEchoLimit) return echoTooLarge();
+      discardedEchoChars = buffer.length;
+      buffer = '';
+    };
     proc.on('spawn', () => {
       if (signal.aborted) return abort();
       try {
@@ -157,33 +371,21 @@ function piRPCSession(launch, cwd, signal, options, handlers) {
       }
     });
     proc.stdout.on('data', (data) => {
-      if (settled) return;
-      buffer += decoder.write(data);
-      let end;
-      while ((end = buffer.indexOf('\n')) >= 0) {
-        consume(buffer.slice(0, end));
-        buffer = buffer.slice(end + 1);
-      }
-      if (buffer.length > 2_000_000) finish(new Error('Pi event exceeds the 2 MB limit.'));
+      receive(decoder.write(data));
     });
     proc.stderr.on('data', (data) => {
       stderr = (stderr + data.toString()).slice(-4000);
     });
-    proc.stdin.on('error', (error) =>
-      finish(new Error(`Pi input connection failed: ${error.message}`)),
-    );
-    proc.on('error', (error) => finish(new Error(`Could not start Pi: ${error.message}`)));
+    proc.stdin.on('error', () => finish(new Error('The Pi RPC input connection closed.')));
+    proc.on('error', () => finish(new Error('Could not start the installed Pi runtime.')));
     proc.on('close', (code) => {
       closed = true;
       clearTimeout(stopTimer);
-      buffer += decoder.end();
-      if (buffer.trim()) consume(buffer);
-      if (!settled)
-        finish(
-          new Error(
-            `Pi disconnected before completing the request (exit ${code}). ${stderr.trim()}`,
-          ),
-        );
+      clearTimeout(closeTimer);
+      receive(decoder.end());
+      if (!discardedEchoChars) consume(buffer);
+      if (!settled) finish(piNativeFailure(phase(), stderr, code));
+      else finishOnClose?.();
     });
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
@@ -205,80 +407,125 @@ export async function runPiAgent(request, prompt, launch, cwd, emit, signal, opt
     emit({ type: 'timing', timings: { ...timings } });
   };
   const normalize = createEventNormalizer('pi');
+  const native = options.nativeSession;
   let submitted = false,
-    hasText = false;
+    hasText = false,
+    piSession,
+    ownedSession,
+    sessionFile,
+    automaticCompaction = false;
   emit({ type: 'status', stage: 'starting', text: 'Starting Pi…' });
   try {
-    await piRPC(
-      launch,
-      cwd,
-      signal,
-      { ...options, model: request.model, effort: request.effort },
-      {
-        start(send) {
-          mark('spawnedMs');
-          emit({ type: 'status', stage: 'initializing', text: 'Connecting to Pi…' });
-          send({ id: 'openpe-state', type: 'get_state' });
-        },
-        record(event, send, finish, ready) {
-          mark('firstEventMs');
-          if (event.type === 'response' && event.id === 'openpe-state' && !submitted) {
-            submitted = true;
-            mark('readyMs');
-            const state = event.data || {};
-            const model = piModelId(state.model);
-            if (request.model !== undefined && model !== request.model)
-              throw new Error('Pi did not apply the selected model.');
-            if (request.effort !== undefined && state.thinkingLevel !== request.effort)
-              throw new Error(
-                `Pi did not apply the configured reasoning effort (${request.effort}). Choose a supported level and retry.`,
-              );
-            emit({
-              type: 'agent-info',
-              model,
-              reasoningEffort: state.thinkingLevel,
-            });
-            mark('submittedMs');
-            ready();
-            send({
-              id: 'openpe-prompt',
-              type: 'prompt',
-              message: prompt,
-              ...(images.length
-                ? {
-                    images: images.map((image) => ({
-                      type: 'image',
-                      mimeType: 'image/png',
-                      data: image.data,
-                    })),
-                  }
-                : {}),
-            });
-            return;
-          }
-          if (
-            event.type === 'response' &&
-            event.id === 'openpe-prompt' &&
-            event.data?.disposition === 'handled'
-          )
-            throw new Error('Pi did not start a model response for this request.');
-          for (const item of normalize(event)) {
-            if (item.type === 'error') throw new Error(item.text);
-            if (item.type === 'complete') {
-              if (!submitted || !hasText)
-                throw new Error('No content returned. Check your Pi model and sign-in.');
-              finish();
-            } else {
-              if (item.type === 'text-delta' || item.type === 'text-replace') {
-                hasText = true;
-                mark('firstTextMs');
+    if (native?.continuing) {
+      piSession = native.session;
+      if (!piSessions.has(piSession)) throw new Error(piSessionError);
+      await verifyPiSessionFile(piSession, piSession.file);
+    } else if (native) {
+      ownedSession = piSession = await createPiSession();
+    }
+    const runTurn = () =>
+      piRPC(
+        launch,
+        cwd,
+        signal,
+        { ...options, piSession, model: request.model, effort: request.effort },
+        {
+          start(send) {
+            mark('spawnedMs');
+            emit({ type: 'status', stage: 'initializing', text: 'Connecting to Pi…' });
+            send({ id: 'openpe-state', type: 'get_state' });
+          },
+          record(event, send, finish, ready) {
+            mark('firstEventMs');
+            if (event.type === 'response' && event.id === 'openpe-state' && !submitted) {
+              const state = event.data || {};
+              const model = piModelId(state.model);
+              if (request.model !== undefined && model !== request.model)
+                throw new Error('Pi did not apply the selected model.');
+              if (request.effort !== undefined && state.thinkingLevel !== request.effort)
+                throw new Error(
+                  `Pi did not apply the configured reasoning effort (${request.effort}). Choose a supported level and retry.`,
+                );
+              if (piSession) {
+                if (
+                  !native.continuing &&
+                  (state.sessionId === undefined || state.sessionFile == null)
+                )
+                  throw new PiNativeSessionUnavailable();
+                sessionFile = piReportedSession(piSession, state);
+                automaticCompaction = state.autoCompactionEnabled === true;
+                if (native.continuing && !automaticCompaction)
+                  throw new Error('Pi automatic compaction is disabled for this session.');
               }
-              emit(item);
+              submitted = true;
+              mark('readyMs');
+              emit({
+                type: 'agent-info',
+                model,
+                reasoningEffort: state.thinkingLevel,
+              });
+              mark('submittedMs');
+              ready();
+              send({
+                id: 'openpe-prompt',
+                type: 'prompt',
+                message: prompt,
+                ...(images.length
+                  ? {
+                      images: images.map((image) => ({
+                        type: 'image',
+                        mimeType: 'image/png',
+                        data: image.data,
+                      })),
+                    }
+                  : {}),
+              });
+              return;
             }
-          }
+            if (
+              event.type === 'response' &&
+              event.id === 'openpe-prompt' &&
+              event.data?.disposition === 'handled'
+            )
+              throw new Error('Pi did not start a model response for this request.');
+            for (const item of normalize(event)) {
+              if (item.type === 'error') {
+                if (event.aborted) throw new Error('Pi interrupted this response.');
+                throw piNativeFailure('the model turn', item.text);
+              }
+              if (item.type === 'complete') {
+                if (!submitted || !hasText)
+                  throw new Error('No content returned. Check your Pi model and sign-in.');
+                finish();
+              } else {
+                if (item.type === 'text-delta' && item.delta.trim()) hasText = true;
+                if (item.type === 'text-replace') hasText = Boolean(item.text.trim());
+                if (hasText && (item.type === 'text-delta' || item.type === 'text-replace'))
+                  mark('firstTextMs');
+                emit(item);
+              }
+            }
+          },
         },
-      },
-    );
+      );
+    try {
+      await runTurn();
+    } catch (error) {
+      if (!(error instanceof PiNativeSessionUnavailable)) throw error;
+      piSession = undefined;
+      await runTurn();
+    }
+    if (piSession && automaticCompaction) {
+      signal.throwIfAborted();
+      await verifyPiSessionFile(piSession, sessionFile);
+      signal.throwIfAborted();
+      if (ownedSession) {
+        const saved = Object.freeze({ ...piSession, file: sessionFile });
+        piSessions.add(saved);
+        native.session = saved;
+        ownedSession = undefined;
+      }
+    }
     mark('completedMs');
     return { outcome: 'completed', timings };
   } catch (error) {
@@ -286,6 +533,8 @@ export async function runPiAgent(request, prompt, launch, cwd, emit, signal, opt
     if (signal.aborted) return { outcome: 'cancelled', timings };
     emit({ type: 'error', text: error.message });
     return { outcome: 'failed', timings };
+  } finally {
+    await ownedSession?.close();
   }
 }
 
@@ -297,7 +546,7 @@ export async function listPiModels(launch, cwd, signal, options = {}) {
     launch,
     cwd,
     signal,
-    { ...options, timeoutMs: options.timeoutMs || 15000 },
+    { ...options, timeoutMs: options.timeoutMs || 15000, failurePhase: 'model discovery' },
     {
       start(send) {
         send({ id: 'openpe-models', type: 'get_available_models' });
@@ -318,7 +567,8 @@ export async function listPiModels(launch, cwd, signal, options = {}) {
               id,
               label: typeof item.name === 'string' ? item.name.slice(0, 100) : item.id,
               description: id,
-              ...(Array.isArray(item.input) && !item.input.includes('text') && { textInput: false }),
+              ...(Array.isArray(item.input) &&
+                !item.input.includes('text') && { textInput: false }),
               efforts: piModelEfforts(item),
             });
           }

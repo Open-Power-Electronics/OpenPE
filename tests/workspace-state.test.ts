@@ -63,6 +63,29 @@ test('workspace recovery keeps independent projects, invalid pending source and 
   );
 });
 
+test('workspace recovery preserves an explicit DeepSeek provider default for its exact model', () => {
+  const base = {
+    ...defaultAgentPreferences,
+    version: 2,
+    documents: [],
+    activeDocumentId: null,
+  };
+  const model = '["deepseek-official","deepseek-v4-pro"]';
+  const state = { ...base, deepseekReasoning: { model, value: '' } };
+  for (const restore of [restoreWorkspace, restoreServiceWorkspace]) {
+    assert.deepEqual(restore(state), state);
+    assert.equal(Object.hasOwn(restore(base), 'deepseekReasoning'), false);
+    for (const deepseekReasoning of [
+      { model: '', value: '' },
+      { model, value: 'invalid\u0000' },
+      { model, value: 'a'.repeat(129) },
+      { model, value: '', extra: true },
+      { model },
+    ])
+      assert.throws(() => restore({ ...base, deepseekReasoning }), /Invalid saved DeepSeek/);
+  }
+});
+
 test('recovery preserves clean projects, actual edits and pending Source independently', () => {
   const clean = document('Unedited example');
   const edited = { ...document('Edited project'), dirty: true };

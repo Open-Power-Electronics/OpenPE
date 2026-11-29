@@ -302,15 +302,6 @@
   padding-block: 8px;
 }
 
-.limits {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-  margin: 0;
-  padding: 8px 0 4px;
-  border: 0;
-}
-
 .quickLimits {
   min-width: 0;
   margin: 0;
@@ -360,7 +351,6 @@
 @container (width < 24em) {
   .quickLimits .fieldControls :global(.quantity-input) {
     flex-direction: column;
-    --quantity-unit-width: auto;
   }
 
   .quickLimits .fieldControls :global(.quantity-input.quantity-input) > input {
@@ -369,6 +359,7 @@
   }
 
   .quickLimits .fieldControls :global(.quantity-input.quantity-input) > :global(.select-trigger) {
+    width: 100%;
     border-inline-start: 0;
     border-block-start: 1px solid var(--line-soft);
   }
@@ -395,7 +386,6 @@
 
 .fieldControls :global(.quantity-input) {
   flex: 1 1 6.8em;
-  --quantity-unit-width: max(32px, 2.3em);
 }
 
 .fieldControls :global(.quantity-input.quantity-input) > input {
@@ -420,7 +410,6 @@
 }
 
 .severityMenu {
-  --menu-width: max(170px, 11.5em);
   font-size: max(14px, var(--font-body));
 }
 
@@ -436,37 +425,86 @@
   color: var(--rule-warning-ink);
 }
 
-.sourceHeading {
-  margin: 0 0 5px;
-  color: var(--text-strong);
-  font: inherit;
-  font-weight: 600;
-}
-
 .ruleSettings {
+  container-type: inline-size;
   font-size: max(14px, var(--font-body));
 }
 
-.resetRules:hover:not(:disabled) {
-  background: var(--surface-hover);
+.settingsTabs:global(.editor-dock-tabs) {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+  margin-block-end: 16px;
+  background: var(--surface);
+}
+
+.settingsTabs > :global(.editor-dock-tab) {
+  flex: 0 1 auto;
+}
+
+.settingsColumns {
+  display: grid;
+  min-inline-size: 27em;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.settingsColumn {
+  min-width: 0;
+}
+
+.settingsColumnHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 12px;
+  padding-block-end: 8px;
+  border-bottom: 1px solid var(--line-soft);
   color: var(--text-strong);
+  font: inherit;
+  font-size: var(--font-heading);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.resetRules:focus-visible {
-  outline: 1px solid var(--interface-green);
-  outline-offset: 2px;
+.settingsColumnHeading > svg {
+  flex: none;
+  color: var(--muted);
 }
 
-.resetRules:disabled {
-  opacity: 0.55;
+.settingsGroups {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settingsGroupHeading {
+  margin: 0 0 2px;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text-strong);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.settingsNote {
+  margin: 0;
+  padding-inline: 8px;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 .ruleSettings .limitField {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
-  padding-block: 6px;
+  gap: 12px;
+  padding: 2px 8px;
+  white-space: nowrap;
 }
 
 .ruleSettings .limitField + .limitField {
@@ -474,13 +512,15 @@
 }
 
 .ruleSettings .limitField > :is(label, span) {
-  flex: 1 1 11em;
-  min-width: 0;
+  flex: 1 0 max-content;
 }
 
 .ruleSettings .fieldControls {
+  flex: none;
+  flex-wrap: nowrap;
   min-width: 0;
-  max-inline-size: 100%;
+  margin-inline-start: auto;
+  justify-content: end;
 }
 
 .ruleSettings .severitySelect,
@@ -490,20 +530,18 @@
 }
 
 .ruleSettings .severitySelect {
-  inline-size: 9.5em;
+  inline-size: 8em;
+  margin-inline-start: auto;
 }
 
 .ruleSettings .fieldControls :global(.quantity-input) {
   inline-size: 8em;
 }
 
-.settingsTabs:global(.editor-visualization-tabs) {
-  flex-wrap: wrap;
-}
-
-.settingsTabs:global(.editor-visualization-tabs) > :global(.editor-dock-tab) {
-  flex: 0 1 auto;
-  max-inline-size: 100%;
+@container (width < calc(54em + 24px)) {
+  .settingsColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .ruleSettingsError {

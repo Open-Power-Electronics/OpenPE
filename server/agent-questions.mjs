@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { isAgentProvider } from './agent-provider-format.mjs';
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value);
 const text = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit;
@@ -6,7 +7,7 @@ const text = (value, limit) => typeof value === 'string' && value.trim() && valu
 // Normalize only clarification questions, never approvals or arbitrary tool schemas.
 export function agentQuestions(provider, input) {
   if (
-    !['codex', 'claude', 'deepseek', 'pi', 'cursor'].includes(provider) ||
+    !isAgentProvider(provider) ||
     !Array.isArray(input) ||
     !input.length ||
     input.length > 4

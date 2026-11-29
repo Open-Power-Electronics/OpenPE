@@ -342,8 +342,8 @@ export default function DesktopWorkspace() {
             : null;
           activeRef.current = selected;
           setActiveId(selected);
-          const { provider, effort, approvalMode, models } = restored;
-          setPreferences({ provider, effort, approvalMode, models });
+          const { provider, effort, agentEfforts, approvalMode, models, deepseekReasoning } = restored;
+          setPreferences({ provider, effort, agentEfforts, approvalMode, models, deepseekReasoning });
         }
         ready.current = true;
       } catch (error) {

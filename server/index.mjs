@@ -11,16 +11,18 @@ import { mkdir } from 'node:fs/promises';
 import { atomicWrite } from './atomic-write.mjs';
 import { createWorkspaceRecoveryStore } from './workspace-storage.mjs';
 import { validateAnnotations, validateLayoutAnnotationContext } from './annotation-format.mjs';
-import { validateAgentWorkspaceContext } from './agent-context-format.mjs';
+import { agentPromptContext, validateAgentWorkspaceContext } from './agent-context-format.mjs';
 import { detectAgents, runAgent, runRawAgent } from './agents.mjs';
 import {
   isAgentProvider,
   isProviderReasoningEffort,
   validAgentModelId,
+  validDeepSeekReasoningOverride,
 } from './agent-provider-format.mjs';
 import { createAgentCapabilityBridge } from './agent-capabilities.mjs';
 import { agentQuestions, createAgentQuestionBridge } from './agent-questions.mjs';
 import { createAgentInputBridge } from './agent-input.mjs';
+import { createAgentNativeSessions, validContinuation } from './agent-native-sessions.mjs';
 import { listAgentModels } from './agent-models.mjs';
 import { createPluginService, registerPlugins } from './plugins.mjs';
 import { createWorkbenchPlugins, registerWorkbenchPlugins } from './workbench-plugins.mjs';
@@ -29,7 +31,6 @@ import {
   createPcbDesignGuidance,
   registerPcbDesignGuidance,
 } from '../plugins/pe-layout-skill/host/guidance.mjs';
-import { validCursorRequestParameters } from './agent-cursor.mjs';
 import { createLibraryService } from './libraries.mjs';
 import { libraryAssetFailure } from './library-asset-error.mjs';
 import { registerLibraryDatasheetPreview } from './library-datasheets.mjs';
@@ -55,7 +56,7 @@ export async function startServer({
   dataDir,
   staticDir = /** @type {string | undefined} */ (undefined),
   port = 0,
-  devOrigin = undefined,
+  devOrigin = /** @type {string | undefined} */ (undefined),
   agentRunner = runAgent,
   rawAgentRunner = runRawAgent,
   modelLister = listAgentModels,
@@ -92,7 +93,6 @@ export async function startServer({
   thermalResultFiles = /** @type {{ forProject(fileId: string): ReturnType<typeof import('./project-thermal-files.mjs').createProjectThermalStore> | null } | undefined} */ (
     undefined
   ),
-  cursorCredential = undefined,
 }) {
   await mkdir(dataDir, { recursive: true });
   const cwd = path.join(dataDir, 'agent-workspace');
@@ -112,6 +112,17 @@ export async function startServer({
   const componentModels = createComponentModelStore(dataDir, libraries.parseStep);
   let base = '';
   const active = new Map();
+  const nativeSessions = createAgentNativeSessions();
+  const nativeTurns = new Set();
+  const resumedTurns = new Set();
+  let closing;
+  function resetAgentSessions() {
+    nativeSessions.clear();
+    for (const control of resumedTurns) control.abort();
+  }
+  function nativeSessionOwner(req, body) {
+    return JSON.stringify([req.get('origin') ?? null, body.sessionId, body.nativeSessionOwner]);
+  }
   const agentBridges = new Map();
   const questionBridges = new Map();
   const inputBridges = new Map();
@@ -240,6 +251,7 @@ export async function startServer({
   registerPcbDesignGuidance(app, pcbDesign, workbenchPlugins);
   const pcbDesignTurns = new Set();
   const unsubscribePcbDesign = workbenchPlugins.subscribe((id, state) => {
+    resetAgentSessions();
     if (id === pcbDesignPluginId && (!state.installed || !state.enabled))
       for (const control of pcbDesignTurns) control.abort();
   });
@@ -365,7 +377,7 @@ export async function startServer({
       if (!res.destroyed) res.status(422).json(libraryAssetFailure(e));
     }
   });
-  app.get('/api/agents', async (_req, res) => res.json(await detectAgents({ cursorCredential })));
+  app.get('/api/agents', async (_req, res) => res.json(await detectAgents()));
   app.post('/api/model-cad/preview', async (req, res) => {
     if (
       !req.body ||
@@ -385,26 +397,25 @@ export async function startServer({
     }
   });
   app.get('/api/models', async (req, res) => {
-    if (!isAgentProvider(req.query.provider))
-      return res.status(400).json({ error: 'Unknown agent.' });
+    const { provider, model } = req.query;
+    if (!isAgentProvider(provider)) return res.status(400).json({ error: 'Unknown agent.' });
+    if (
+      Object.keys(req.query).some((key) => key !== 'provider' && key !== 'model') ||
+      (model !== undefined && (provider !== 'deepseek' || !validAgentModelId(provider, model)))
+    )
+      return res.status(400).json({ error: 'Invalid model discovery request.' });
     const control = new AbortController();
     res.on('close', () => control.abort());
     try {
       res.json(
-        await modelLister(req.query.provider, cwd, control.signal, {
-          cursorCredential,
+        await modelLister(provider, cwd, control.signal, {
+          ...(model !== undefined && { model }),
           ...(rawKiCad.active() && { raw: true }),
         }),
       );
     } catch (e) {
       if (res.destroyed) return;
-      const error =
-        req.query.provider === 'cursor'
-          ? e?.modelListDiagnostic === true
-            ? e.message
-            : 'Could not load Cursor models.'
-          : e.message;
-      res.status(502).json({ error });
+      res.status(502).json({ error: e.message });
     }
   });
   app.get('/api/state', async (req, res) => {
@@ -479,9 +490,15 @@ export async function startServer({
       Array.isArray(b) ||
       Object.keys(b).some(
         (key) =>
-          !['selection', 'provider', 'prompt', 'history', 'model', 'effort', 'parameters'].includes(
-            key,
-          ),
+          ![
+            'selection',
+            'provider',
+            'prompt',
+            'history',
+            'model',
+            'effort',
+            'deepseekReasoningEffort',
+          ].includes(key),
       ) ||
       typeof b.selection !== 'string' ||
       !isAgentProvider(b.provider) ||
@@ -490,8 +507,7 @@ export async function startServer({
       b.prompt.length > 16000 ||
       (b.model !== undefined && !validAgentModelId(b.provider, b.model)) ||
       (b.effort !== undefined && !isProviderReasoningEffort(b.provider, b.effort)) ||
-      (b.parameters !== undefined &&
-        (b.provider !== 'cursor' || !validCursorRequestParameters(b.parameters)))
+      !validDeepSeekReasoningOverride(b.provider, b.model, b.deepseekReasoningEffort)
     )
       return res.status(400).json({ error: 'Invalid Raw KiCad chat request.' });
     if (rawTurn) return res.status(409).json({ error: 'An agent is already responding.' });
@@ -529,10 +545,17 @@ export async function startServer({
     try {
       const result = await rawAgentRunner(
         b.provider,
-        { prompt, model: b.model, effort: b.effort, parameters: b.parameters },
+        {
+          prompt,
+          model: b.model,
+          effort: b.effort,
+          ...(b.deepseekReasoningEffort !== undefined && {
+            deepseekReasoningEffort: b.deepseekReasoningEffort,
+          }),
+        },
         emit,
         control.signal,
-        { cursorCredential, questions },
+        { questions },
       );
       outcome = result?.outcome || 'failed';
     } catch (error) {
@@ -545,31 +568,77 @@ export async function startServer({
       res.end();
     }
   });
+  const validChatSession = (value) =>
+    typeof value === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(value);
+  const validNativeSessionOwner = (value) =>
+    typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
+  app.post('/api/chat/continuation/close', (req, res) => {
+    const b = req.body;
+    if (
+      !validChatSession(b?.sessionId) ||
+      !validNativeSessionOwner(b.nativeSessionOwner) ||
+      !validContinuation(b.continuation) ||
+      Object.keys(b).length !== 3
+    )
+      return res.status(400).json({ error: 'Invalid Agent session release.' });
+    nativeSessions.release(nativeSessionOwner(req, b), b.continuation);
+    res.json({ ok: true });
+  });
   app.post('/api/chat', async (req, res) => {
+    if (closing) return res.status(503).json({ error: 'The local service is closing.' });
     if (rawKiCad.active())
       return res.status(409).json({ error: 'Workbench chat is unavailable in Raw KiCad mode.' });
     const b = req.body;
+    const circuitId = b?.context?.id;
     if (
       !isAgentProvider(b?.provider) ||
+      Object.keys(b).some(
+        (key) =>
+          ![
+            'provider',
+            'prompt',
+            'context',
+            'history',
+            'sessionId',
+            'annotations',
+            'effort',
+            'deepseekReasoningEffort',
+            'model',
+            'capabilities',
+            'requestTitle',
+            'nativeSessionOwner',
+            'continuation',
+          ].includes(key),
+      ) ||
       typeof b.prompt !== 'string' ||
       !b.prompt.trim() ||
       b.prompt.length > 16000 ||
       (b.effort !== undefined && !isProviderReasoningEffort(b.provider, b.effort)) ||
-      (b.parameters !== undefined &&
-        (b.provider !== 'cursor' || !validCursorRequestParameters(b.parameters))) ||
+      !validDeepSeekReasoningOverride(b.provider, b.model, b.deepseekReasoningEffort) ||
       (b.model !== undefined && !validAgentModelId(b.provider, b.model)) ||
       (b.capabilities !== undefined && typeof b.capabilities !== 'boolean') ||
       (b.requestTitle !== undefined && typeof b.requestTitle !== 'boolean') ||
-      typeof b.sessionId !== 'string' ||
-      !/^[a-zA-Z0-9-]{1,80}$/.test(b.sessionId) ||
+      !validChatSession(b.sessionId) ||
       !b.context ||
-      !Array.isArray(b.history)
+      (b.nativeSessionOwner !== undefined &&
+        (!validNativeSessionOwner(b.nativeSessionOwner) ||
+          typeof circuitId !== 'string' ||
+          !circuitId ||
+          circuitId.length > 128)) ||
+      (b.continuation !== undefined
+        ? !validContinuation(b.continuation) || !b.nativeSessionOwner || b.history !== undefined
+        : !Array.isArray(b.history))
     )
       return res.status(400).json({ error: 'Invalid chat request.' });
+    let workspaceProject;
     try {
       validateAnnotations(b.annotations);
       validateLayoutAnnotationContext(b.context.layout);
-      validateAgentWorkspaceContext(b.context.workspace, b.context.id, b.context.basis);
+      workspaceProject = validateAgentWorkspaceContext(
+        b.context.workspace,
+        b.context.id,
+        b.context.basis,
+      );
     } catch (error) {
       return res.status(400).json({ error: error.message });
     }
@@ -580,8 +649,36 @@ export async function startServer({
       return res.status(429).json({
         error: 'Four sessions are running. Stop or finish a response before sending another.',
       });
+    const owner = b.nativeSessionOwner && nativeSessionOwner(req, b);
+    const scope =
+      owner &&
+      JSON.stringify([
+        b.provider,
+        b.model,
+        b.effort,
+        b.deepseekReasoningEffort,
+        Boolean(b.capabilities),
+        workspaceProject
+          ? ['project', workspaceProject.id]
+          : ['schematic', circuitId],
+      ]);
+    const previousSession = b.continuation && nativeSessions.claim(owner, scope, b.continuation);
+    if (b.continuation && !previousSession)
+      return res.status(409).json({
+        error: 'The native Agent session is no longer available.',
+        code: 'OPENPE_AGENT_CONTINUATION_UNAVAILABLE',
+      });
+    if (owner && !previousSession) nativeSessions.discard(owner);
+    const nativeSession = owner && {
+      continuing: Boolean(previousSession),
+      session: previousSession,
+    };
+    const startedGeneration = nativeSessions.generation;
     const control = new AbortController();
     active.set(sessionId, control);
+    const nativeTurn = nativeSession && Promise.withResolvers();
+    if (nativeTurn) nativeTurns.add(nativeTurn.promise);
+    if (previousSession) resumedTurns.add(control);
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('X-Accel-Buffering', 'no');
@@ -624,17 +721,18 @@ export async function startServer({
     try {
       // The service owns plugin instructions; never trust a renderer-supplied copy.
       pcbDesignTurns.add(control);
-      const pcbDesignInstructions = await pcbDesign.instructions(
-        !!bridge && ['codex', 'claude', 'cursor'].includes(b.provider),
-        control.signal,
-      );
+      const pcbDesignInstructions = await pcbDesign.instructions(!!bridge, control.signal);
       if (!pcbDesignInstructions) pcbDesignTurns.delete(control);
       control.signal.throwIfAborted();
+      const promptContext =
+        workspaceProject && agentPromptContext(b.context, !!bridge, workspaceProject);
+      workspaceProject = undefined;
       const result = await agentRunner(b.provider, b, cwd, emit, control.signal, {
+        promptContext,
         input: inputBridge,
         questions,
         pcbDesignInstructions,
-        cursorCredential,
+        ...(nativeSession && { nativeSession }),
         ...(bridge
           ? {
               capabilities: {
@@ -647,8 +745,10 @@ export async function startServer({
       });
       outcome = result?.outcome || 'failed';
     } catch (e) {
-      emit({ type: 'error', text: e.message });
+      if (control.signal.aborted) outcome = 'cancelled';
+      else emit({ type: 'error', text: e.message });
     } finally {
+      resumedTurns.delete(control);
       pcbDesignTurns.delete(control);
       clearInterval(heartbeat);
       bridge?.close();
@@ -657,7 +757,19 @@ export async function startServer({
       inputBridges.delete(inputBridge.id);
       if (bridge) agentBridges.delete(bridge.id);
       if (active.get(sessionId) === control) active.delete(sessionId);
-      emit({ type: 'done', outcome });
+      const session = nativeSession?.session;
+      if (previousSession && previousSession !== session) nativeSessions.dispose(previousSession);
+      let continuation;
+      if (session) {
+        if (outcome === 'completed' && !control.signal.aborted && !res.destroyed)
+          continuation = nativeSessions.remember(owner, scope, session, startedGeneration);
+        else nativeSessions.dispose(session);
+      }
+      if (nativeTurn) {
+        nativeTurns.delete(nativeTurn.promise);
+        nativeTurn.resolve();
+      }
+      emit({ type: 'done', outcome, ...(continuation && { continuation }) });
       res.end();
     }
   });
@@ -684,14 +796,18 @@ export async function startServer({
       content === null ? recovery.clear() : recovery.writeEncoded(content),
     rawKiCadExtensions,
     selectRawKiCadFiles: rawKiCad.select,
+    resetAgentSessions,
     setRawKiCadMode(value) {
       if (value === rawKiCad.active()) return;
       rawKiCad.setActive(value);
+      resetAgentSessions();
       for (const control of active.values()) control.abort();
       rawTurn?.abort();
       for (const response of apiResponses) response.destroy();
     },
     close: () => {
+      if (closing) return closing;
+      closing = Promise.all(nativeTurns).then(() => nativeSessions.drain());
       runtimePlugins.close();
       plugins.close();
       unsubscribePcbDesign();
@@ -701,9 +817,11 @@ export async function startServer({
       modelCadPreviews.close();
       datasheets.close();
       libraries.close();
+      resetAgentSessions();
       for (const control of active.values()) control.abort();
       rawTurn?.abort();
       server.close();
+      return closing;
     },
   };
 }

@@ -135,20 +135,20 @@ function validateAnnotationImage(value) {
     throw new Error("Annotation screenshots must be bounded PNG images.");
   const base64 = image.dataUrl.slice("data:image/png;base64,".length);
   if (base64.length % 4) throw new Error("Invalid annotation image encoding.");
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const view = new DataView(bytes.buffer);
-  if (bytes.length < 57 || view.getUint32(0) !== 2303741511 || view.getUint32(4) !== 218765834)
+  const bytes = atob(base64);
+  if (bytes.length < 57 || !bytes.startsWith("\x89PNG\r\n\n"))
     throw new Error("Invalid annotation PNG.");
+  const uint32 = (offset2) => bytes.charCodeAt(offset2) * 16777216 + bytes.charCodeAt(offset2 + 1) * 65536 + bytes.charCodeAt(offset2 + 2) * 256 + bytes.charCodeAt(offset2 + 3);
   let offset = 8, data = false, end = false;
   while (offset + 12 <= bytes.length) {
-    const length = view.getUint32(offset);
-    const type = String.fromCharCode(...bytes.slice(offset + 4, offset + 8));
+    const length = uint32(offset);
+    const type = bytes.slice(offset + 4, offset + 8);
     if (offset + length + 12 > bytes.length || !["IHDR", "IDAT", "IEND", "sRGB", "gAMA", "cHRM", "pHYs", "PLTE", "tRNS", "sBIT"].includes(
       type
     ))
       throw new Error("Unsupported annotation PNG data.");
     if (offset === 8 && (type !== "IHDR" || length !== 13)) throw new Error("Invalid PNG header.");
-    if (type === "IHDR" && (offset !== 8 || view.getUint32(offset + 8) !== image.width || view.getUint32(offset + 12) !== image.height))
+    if (type === "IHDR" && (offset !== 8 || uint32(offset + 8) !== image.width || uint32(offset + 12) !== image.height))
       throw new Error("Invalid PNG dimensions.");
     if (type === "IDAT") data = true;
     offset += length + 12;
@@ -397,11 +397,6 @@ var agentProviders = [
     id: "pi",
     name: "Pi",
     settingsName: "Pi"
-  },
-  {
-    id: "cursor",
-    name: "Cursor",
-    settingsName: "Cursor"
   }
 ];
 var agentProviderIds = agentProviders.map(({ id }) => id);
@@ -416,9 +411,20 @@ var reasoningEfforts = [
   "max",
   "ultra"
 ];
-var defaultReasoningEffort = "medium";
+function defaultReasoningEffort(provider) {
+  return provider === "pi" ? "high" : "medium";
+}
+var providerReasoningEfforts = {
+  codex: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
+  claude: ["low", "medium", "high", "xhigh", "max"],
+  deepseek: [],
+  pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+};
 function isReasoningEffort(value) {
   return typeof value === "string" && reasoningEfforts.some((effort) => effort === value);
+}
+function isProviderReasoningEffort(provider, value) {
+  return isAgentProvider(provider) && isReasoningEffort(value) && providerReasoningEfforts[provider].includes(value);
 }
 function isAgentProvider(value) {
   return agentProviders.some(({ id }) => id === value);
@@ -431,21 +437,41 @@ function validAgentModelId(provider, value) {
     return typeof value === "string" && value.length <= 512 && Boolean(value.trim()) && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
   return validModelId(value);
 }
+function validDeepSeekReasoningEffort(value) {
+  return typeof value === "string" && value.length <= 128 && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
+}
 
 // lib/workspace-state.ts
 var maxOpenProjects = 12;
 var defaultAgentPreferences = {
   provider: "codex",
-  effort: defaultReasoningEffort,
+  effort: defaultReasoningEffort("codex"),
   approvalMode: "review",
   models: Object.fromEntries(agentProviderIds.map((id) => [id, ""]))
 };
+function selectAgentProvider(preferences, provider) {
+  if (!isAgentProvider(provider) || preferences.provider === provider) return preferences;
+  const { agentEfforts, ...current } = preferences;
+  const remembered = { ...agentEfforts };
+  if (isAgentProvider(current.provider) && current.provider !== "deepseek" && isProviderReasoningEffort(current.provider, current.effort))
+    remembered[current.provider] = current.effort;
+  const saved = provider === "deepseek" ? void 0 : remembered[provider];
+  if (provider !== "deepseek") delete remembered[provider];
+  return {
+    ...current,
+    provider,
+    effort: saved ?? defaultReasoningEffort(provider),
+    ...Object.keys(remembered).length > 0 && { agentEfforts: remembered }
+  };
+}
 var workspaceFields = /* @__PURE__ */ new Set([
   "version",
   "documents",
   "activeDocumentId",
   "provider",
   "effort",
+  "agentEfforts",
+  "deepseekReasoning",
   "approvalMode",
   "models"
 ]);
@@ -553,6 +579,22 @@ function restoreWorkspace(value) {
     throw new Error("The active project is missing from the workspace.");
   if (!isAgentProvider(state.provider)) throw new Error("Invalid saved Agent provider.");
   if (!isReasoningEffort(state.effort)) throw new Error("Invalid saved Agent reasoning effort.");
+  let agentEfforts;
+  if (state.agentEfforts !== void 0) {
+    agentEfforts = {};
+    for (const [provider, effort] of Object.entries(object(state.agentEfforts))) {
+      if (!isAgentProvider(provider) || provider === "deepseek" || provider === state.provider || !isProviderReasoningEffort(provider, effort))
+        throw new Error("Invalid saved per-Agent reasoning effort.");
+      agentEfforts[provider] = effort;
+    }
+  }
+  let deepseekReasoning;
+  if (state.deepseekReasoning !== void 0) {
+    const choice = object(state.deepseekReasoning);
+    if (Object.keys(choice).length !== 2 || !validAgentModelId("deepseek", choice.model) || !validDeepSeekReasoningEffort(choice.value))
+      throw new Error("Invalid saved DeepSeek reasoning effort.");
+    deepseekReasoning = { model: choice.model, value: choice.value };
+  }
   if (state.approvalMode !== "review" && state.approvalMode !== "auto")
     throw new Error("Invalid saved Agent approval mode.");
   const models = object(state.models);
@@ -567,6 +609,8 @@ function restoreWorkspace(value) {
     activeDocumentId: state.activeDocumentId,
     provider: state.provider,
     effort: state.effort,
+    ...agentEfforts && { agentEfforts },
+    ...deepseekReasoning && { deepseekReasoning },
     approvalMode: state.approvalMode,
     models: Object.fromEntries(agentProviderIds.map((id) => [id, models[id]]))
   };
@@ -574,5 +618,6 @@ function restoreWorkspace(value) {
 export {
   defaultAgentPreferences,
   maxOpenProjects,
-  restoreWorkspace
+  restoreWorkspace,
+  selectAgentProvider
 };

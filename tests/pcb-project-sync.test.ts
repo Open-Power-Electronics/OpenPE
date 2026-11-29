@@ -15,12 +15,7 @@ import { createProject, serializeProject, validateProject, type Project } from '
 import { projectFromNativeFiles } from '../lib/kicad-project';
 import { displayPartValue, partFields } from '../lib/library';
 import { PCBProjectSync, schematicPCBSourceFingerprint } from '../lib/pcb-project-sync';
-import {
-  schematicPCBNets,
-  schematicPCBPhysicalNets,
-  updatePCBFromSchematic,
-} from '../lib/pcb-sync';
-import { prepareParasiticsStudy } from '../plugins/layout-parasitics/domain/study';
+import { schematicPCBNets, updatePCBFromSchematic } from '../lib/pcb-sync';
 import { saveAnnotation } from '../lib/schematic-edit';
 import { child, children, parseSExpr, val } from '../lib/sexpr';
 import { runSchematicERC } from '../lib/schematic-erc';
@@ -176,50 +171,20 @@ function nativeLM2596() {
   });
 }
 
-test('a native series parasitic model changes simulation topology while preserving PCB copper nets and one-step undo', () => {
-  const initial = nativeLM2596();
-  const sync = new PCBProjectSync(initial);
-  const core = new ProjectCore(initial, {
-    prepare: (next, previous) => sync.prepare(next, previous)?.project ?? next,
-  });
-  const before = core.getSnapshot().project!;
-  const originalFiles = core.getNativeFiles();
-  const result = prepareParasiticsStudy(before, {
-    boardId: before.pcb!.id,
-    schematicId: before.schematic.id,
-    startId: '4eb18015-a5ca-436c-95f8-a2e6ac45ec49',
-    endId: '6ddd3a08-31ff-42e9-bb51-3e362f1da33e',
-    copperThicknessMm: 0.035,
-    viaPlatingMm: 0.025,
-  });
-  assert.deepEqual(
-    schematicPCBPhysicalNets(result.project.schematic, result.project.pcb!),
-    schematicPCBPhysicalNets(before.schematic, before.pcb!),
-  );
-  assert.notDeepEqual(result.project.schematic.wires, before.schematic.wires);
-  assert.equal(
-    runSchematicERC(result.project.schematic).issues.filter(
-      (issue) => issue.ruleId === 'erc.net-name-conflict' && issue.message.includes('LP_'),
-    ).length,
-    0,
-    'Verified endpoint aliases do not conflict with the original rail name.',
-  );
-  assert.equal(core.commitProject(result.project), true);
-  assert.equal(core.getSnapshot().undoDepth, 1);
-  assert.equal(core.getSnapshot().project!.pcb, before.pcb);
-  assert.equal(sync.sources.size, 0);
-  const afterFiles = core.getNativeFiles();
-  for (const file of originalFiles.files.filter((file) => !file.name.endsWith('.kicad_sch')))
-    assert.equal(afterFiles.files.find((entry) => entry.name === file.name)!.source, file.source);
-  const reopened = projectFromNativeFiles(afterFiles);
-  assert.deepEqual(
-    schematicPCBPhysicalNets(reopened.schematic, reopened.pcb!),
-    schematicPCBPhysicalNets(before.schematic, before.pcb!),
-  );
-  core.undo();
-  assert.deepEqual(core.getNativeFiles(), originalFiles);
-  core.redo();
-  assert.deepEqual(core.getNativeFiles(), afterFiles);
+test('native custom symbol properties survive reopening without changing ERC or PCB connectivity', () => {
+  const initial = fixture(true);
+  const baseline = projectFromNativeFiles(new ProjectCore(initial).getNativeFiles());
+  const field = 'OpenPE.Parasitics.Connection';
+  initial.schematic.parts[0].fields![field] = 'series';
+  const core = new ProjectCore(initial);
+  const bytes = core.getNativeFiles();
+  const reopened = projectFromNativeFiles(bytes);
+  assert.equal(partFields(reopened.schematic.parts[0])[field], 'series');
+  assert.deepEqual(runSchematicERC(reopened.schematic), runSchematicERC(baseline.schematic));
+  const updated = updatePCBFromSchematic(reopened.schematic, reopened.pcb!, new Map());
+  assert.equal(updated.changed, false);
+  assert.deepEqual(updated.board.nets, baseline.pcb!.nets);
+  assert.deepEqual(new ProjectCore(reopened).getNativeFiles(), bytes);
 });
 
 function withVirtualIsland(project: Project): Project {
@@ -235,8 +200,8 @@ function withVirtualIsland(project: Project): Project {
   const [c, d] = pinPositions(inductor, island.libraries[inductor.libId]);
   island.wires.push({ id: uid(), a: b, b: c });
   island.labels.push(
-    { id: uid(), ...a, text: 'LP_TEST_1' },
-    { id: uid(), ...d, text: 'LP_TEST_2' },
+    { id: uid(), ...a, text: 'VIRTUAL_TEST_1' },
+    { id: uid(), ...d, text: 'VIRTUAL_TEST_2' },
   );
   island = parseCircuit(serializeCircuit(island));
   for (const part of island.parts) child(part.raw!, 'on_board')![1] = 'no';
@@ -249,7 +214,7 @@ function withVirtualIsland(project: Project): Project {
       labels: [...original.labels, ...island.labels],
       libraries: { ...island.libraries, ...original.libraries },
     },
-    'Simulation-only R/L study',
+    'Simulation-only circuit',
     { x: 508, y: 533.4 },
   ).circuit;
   return { ...project, schematic };
@@ -268,7 +233,7 @@ test('same-sheet isolated virtual components preserve a loaded native board thro
     schematicPCBSourceFingerprint(next),
     schematicPCBSourceFingerprint(before.project!),
   );
-  assert.ok(schematicPCBNets(next.schematic).some((net) => net.name === 'LP_TEST_1'));
+  assert.ok(schematicPCBNets(next.schematic).some((net) => net.name === 'VIRTUAL_TEST_1'));
   assert.equal(core.commitProject(next), true);
   const after = core.getSnapshot();
   assert.equal(after.undoDepth, 1);
@@ -309,7 +274,7 @@ test('physical updates ignore isolated no-board nets before and after a physical
   next.schematic.labels.find((label) => label.text === 'IN')!.text = 'VIN';
   const second = updatePCBFromSchematic(next.schematic, first.board, new Map());
   assert.ok(second.board.nets.some((net) => net.name === 'VIN'));
-  assert.ok(!second.board.nets.some((net) => net.name.startsWith('LP_')));
+  assert.ok(!second.board.nets.some((net) => net.name.startsWith('VIRTUAL_TEST_')));
   const third = updatePCBFromSchematic(next.schematic, second.board, new Map());
   assert.equal(third.changed, false);
   assert.equal(third.board, second.board);
@@ -328,14 +293,14 @@ test('a no-board terminal label connected to a physical pin still synchronizes i
     undefined,
     new Map([[detail.id, detail]]),
   ).board;
-  assert.ok(project.pcb.nets.some((net) => net.name === 'LP_TEST_1'));
+  assert.ok(project.pcb.nets.some((net) => net.name === 'VIRTUAL_TEST_1'));
   const sync = new PCBProjectSync(project);
   const changed = structuredClone(project);
-  changed.schematic.labels.find((label) => label.text === 'LP_TEST_1')!.text = 'VIN';
+  changed.schematic.labels.find((label) => label.text === 'VIRTUAL_TEST_1')!.text = 'VIN';
   const result = sync.prepare(ownProject(changed))!;
   assert.notEqual(result.project.pcb, project.pcb);
   assert.ok(result.project.pcb!.nets.some((net) => net.name === 'VIN'));
-  assert.ok(!result.project.pcb!.nets.some((net) => net.name === 'LP_TEST_2'));
+  assert.ok(!result.project.pcb!.nets.some((net) => net.name === 'VIRTUAL_TEST_2'));
 });
 
 test('physical equivalence never hides package, geometry or pin-library changes', () => {

@@ -187,22 +187,6 @@ nets. Pad nets are read-only. Conflicts/no-connect errors require schematic fixe
 Unambiguous net merges/renames carry copper; splits retain previous copper nets
 with a review notice. Replacement never moves track endpoints.
 
-Explicit [parasitic series groups](#parasitic-study-schematics) have a bounded
-PCB-only conductive equivalence. Core validates their native group fields,
-exact board/pad identities and actual series connection before joining the
-group's endpoint nets for physical PCB synchronization. On each PCB use, both
-declared terminals must still be assigned same-net pads linked by their exact
-symbol identities and pin numbers into the group's outer label networks.
-Moving an anchored connection label or altering endpoint metadata cannot retain
-an invalid physical short. Coordinate-only PCB movement preserves the association
-but does not recalculate the stored measurement. Generated LP label names
-do not rename the physical net. This preserves the measured board's original
-packages, pad nets, tracks, fills and native bytes. Schematic and SPICE topology
-still use the actual native wires, labels and R/L terminals; no solver-only
-rewiring is inferred from provenance. Invalid or incomplete group data cannot
-grant a conductive equivalence. This native rule remains available independently
-of the plugin lifecycle.
-
 ## Object locking
 
 Properties exposes one Locked control at the right of the object identity/title row for footprints, individual pads, tracks,
@@ -253,7 +237,10 @@ targets and their open interiors remain available for blank-space commands.
 Footprint selections offer Flip
 and show Drag when at least one selected footprint has a
 net-assigned copper pad. Track-only selections offer Drag tracks and Drag corner.
-Select connected applies to track and via selections. Highlight nets requires
+Select connected applies to track and via selections. Duplicate copies eligible
+unlocked copper, graphics, zones and board-only footprints by 5 mm on each axis,
+selecting the copies. It assigns fresh IDs and mechanical package references.
+Highlight nets requires
 net-bearing copper targets. Individual pads offer Properties and Lock/Unlock,
 plus Highlight nets when assigned. A single via has no Rotate command. A group
 can rotate around its shared pivot. Fillet corners applies to a single polygon
@@ -649,7 +636,7 @@ transition; Escape cancels all. Existing legs/vias revalidate current
 width/clearance. Locked vias retain their size; changed sizes affect future ones.
 Through vias check full diameter/clearance across every copper layer and
 via-specific keepouts; track-only keepouts do not block them. Standalone vias
-share checks. With a closed board outline, standalone and route-transition via circles hide outside the board material, including cutouts; placement remains blocked there. Inside-board collisions retain their blocked preview. Manual routes leave existing tracks fixed.
+share checks. With a closed board outline, standalone and route-transition via circles hide outside the board material, including cutouts; placement remains blocked there. Inside-board collisions retain their blocked preview. Manual routes leave existing tracks fixed. Canvas placement and `layout.route` share final leg and transition validation and publish the accepted copper in one edit.
 
 ### Connected footprint drag
 
@@ -673,7 +660,9 @@ The canvas shows the translated footprint, replacement tracks and moving
 ratsnest endpoints over the committed board. Release, click or Enter commits the
 current pose in one undo edit. GUI drag and **Move** (M or the canvas menu)
 retain saved contours in preview and on commit whenever the selection contains
-a footprint. Use **Fill all zones** or the zone's **Refill** action to recalculate
+a footprint. Agent commands select the same behavior with
+`footprintPlacement: "free"` on `layout.drag`, `layout.move` or `layout.pose`.
+Use **Fill all zones** or the zone's **Refill** action to recalculate
 the copper. The normal cancellation, lock, Source and revision gates apply.
 
 The GUI and `layout.drag` share attachment and geometry preparation through
@@ -683,7 +672,7 @@ geometry work units. The checked `layout.drag` command validates pads, drills
 and 45-degree Walk Around reconnects against copper, artwork, board edges,
 cutouts and keepouts. It rejects new same-net joins and refreshes saved pours on
 commit. Footprints with copper artwork, board edges or rule areas use
-`layout.move` for Agent translation. Omit `obstacleMode` or supply `walk-around`
+`layout.move` for translation. Omit `obstacleMode` or supply `walk-around`
 for checked footprint drag. `constrain:true` explicitly enables the bounded
 placement search described below.
 
@@ -1441,143 +1430,165 @@ not generic automation commands. Native writes still require grants/pickers.
 
 ## Layout Parasitics
 
-The bundled Layout Parasitics plugin estimates two-terminal DC resistance on the
-current accepted PCB. Select two distinct copper pads or through vias on the same
-assigned net. The measurement treats pads as ideal conductors, including the
-layer connections within a plated through-hole pad, on their enabled copper
-layers. A selected via uses its front copper layer as the terminal.
+The bundled Layout Parasitics plugin extracts a copper R/L network for an
+assigned net on the current accepted PCB. It reads the board's existing
+filled contours, tracks, vias and pads as a read-only query. The model uses
+uniform copper thickness and copper resistivity `ρ = 1.724 × 10⁻⁸ Ω·m` at
+20 °C. The defaults are 0.035 mm copper and 0.025 mm via barrel plating.
+Copper layers are evenly spaced across the board thickness. Via plating must
+fit inside each modeled annulus. Frequency defaults to DC (0 Hz).
 
-The bounded network uses straight track centerlines with shared endpoints within
-1 nm. Pad and via contacts require positive-area track-copper overlap with their
-conductive land on an enabled layer, retaining drill holes. Proven contacts
-connect through ordered, clamped projections onto the native centerline; virtual
-cuts subdivide the graph without moving or splitting the native track. Intervals
-retain native centerline lengths, without trimming to pad boundaries or guessing
-new route geometry. Returned paths name the original tracks. Tracks sharing a
-junction share its contact. Two tracks may contact the same terminal when their
-copper overlap lies entirely within that proven conductive land. A track capsule
-provably contained wholly inside one eligible drill hole contributes no physical
-copper and is omitted without creating graph edges or joins. Each track interval contributes
-`R = ρL/(wt)` for length `L`, width `w` and uniform copper thickness `t`. Each
-via interval contributes `R = ρL/[πp(d+p)]` for drill diameter `d` and barrel
-plating `p`. Use `ρ = 1.724 × 10⁻⁸ Ω·m` at 20 °C with formula dimensions in
-meters. The defaults are 0.035 mm copper and 0.025 mm plating. Copper layers are
-spaced evenly across the board thickness and plating must fit inside each modeled
-annulus. These are explicit material and stackup assumptions.
+### Copper R/L networks
 
-Equivalent resistance includes the parallel routes in the network. The shortest
-route is measured by total track length and vertical via distance. Its series
-resistance is reported separately. The same shortest route has a quasi-static
-partial-inductance estimate in nH. It sums self and signed mutual contributions
-from the directed track centerlines and traversed via spans using a regularized
+On a layer with enabled, nonempty fills on the selected net, a bounded rectilinear mesh
+uses the planar union of saved fill polygons, all same-net straight track
+copper on that layer and eligible pad and via lands. Physical via drills and
+pad drills, including slots, are subtracted. The mesh represents overlap between
+tracks and pours once and includes tracks away from the fill on that layer.
+Unfilled or disabled zones, empty fills and keepouts contribute no fill copper.
+Each connected fragment of a clipped cell has a node. Fragments in adjacent
+cells join through positive lengths of shared cell boundary, which preserves
+holes and separates disconnected islands.
+The DC sheet resistance of a cell-to-cell branch uses
+`R = ρL/(wt)` with grid pitch `L`, shared copper boundary width `w` and
+copper thickness `t`. A contact branch to a pad or via uses the square root of
+the positive overlap area as its width. Its length is the greater of one quarter
+of the grid pitch and the distance from the land center to the nominal cell
+center.
+
+The nominal mesh pitch starts at 1 mm and doubles as needed to fit up to
+1,536 candidate cells across the selected copper regions. Small regions can
+use half their longest dimension as the pitch. Polygon clipping uses a
+0.0001 mm grid. The result reports the nominal pitch and contributing zone
+and track IDs for each meshed layer.
+
+On layers without selected-net fill, the graph uses straight track centerlines
+and shared endpoints within 1 nm. Pad and via contacts require positive-area
+track overlap with a conductive land on the same layer. Proven contacts
+subdivide the graph through ordered clamped projections on the native track,
+which retain its centerline length. A track wholly inside a modeled drill hole
+contributes no branch. Other track body overlaps away from a proven common
+land and overlapping pad or via lands reject the centerline model. The track
+DC resistance formula uses the track width and interval length. Pads act as ideal
+nodes on their enabled copper layers, including the layer connections of a
+plated through-hole pad.
+Through-via barrels connect their layer nodes with
+`R = ρL/[πp(d+p)]` for span length `L`, drill diameter `d` and plating
+thickness `p`. These formulas use dimensions in meters.
+
+Each modeled branch contains series resistance and inductance. Its isolated
+DC-limit self term uses an equivalent conductor segment in a regularized
 Neumann integral. The effective radii are `exp(-1.5) × (width + thickness)` for
-tracks and half the sum of drill diameter and plating thickness for via barrels.
-For a segment pair, the squared softening distance is the mean of the squared
-radii. The mutual term integrates one segment analytically and uses bounded
-adaptive quadrature along the other. The calculation omits pad inductance,
-parallel current sharing, the return path and other conductors. A nonpositive or
-unresolved estimate is reported as outside the model while preserving DC and
-distance results. The model excludes capacitance, shorts to other nets,
-frequency-dependent losses and fabrication tolerances.
-[Ruehli, 1972](https://doi.org/10.1147/rd.165.0470) describes partial inductance.
+tracks and sheet branches and half the sum of drill diameter and plating
+thickness for via barrels. The network retains modeled junctions, parallel
+paths, stubs and disconnected copper islands. Mesh pitch, the contact
+approximation and branch segmentation affect the estimates.
+[Ruehli, 1972](https://doi.org/10.1147/rd.165.0470)
 
-Unsupported contacts, including pad/via contact without a proven eligible land,
-general track-body or parallel joins outside a proven shared land, overlapping
-same-net pads/vias, nonempty same-net saved fills and copper artwork anywhere on
-the board, reject the measurement. Unfilled zones, empty fills and keepouts
-contribute no copper. The graph, including projected subdivision nodes, is
-limited to 256 nodes and 512 native tracks on the selected net, with at most
-2,000,000 contact operations and 120,000 anchor contour
-vertices. Disconnected terminals also return an error. OpenPE implements the
-two-terminal workflow independently. [KiCad-Parasitics](https://github.com/Steffen-W/KiCad-Parasitics)
+At positive frequency `f`, a one-dimensional skin-effect approximation
+adjusts branch R and self L. The skin depth is `δ = √(ρ/(π μ₀ f))`. The slab
+depth `g` is half the smaller of branch width and copper thickness for tracks
+and sheet branches. A via barrel uses its plating thickness as the depth of
+a one-sided, unwrapped slab. With `q = (1 + j)g/δ` and `F = q coth(q)`, the
+series resistance is `Rdc Re(F)`. The internal inductance fraction is
+`Im(F)/[(2/3)(g/δ)²]`. Its DC estimate `L₀ = μ₀ g²ℓ/(3A)` uses branch length
+`ℓ` and conducting cross-sectional area `A`. The model reduces `Ldc` by
+`L₀ Ldc/(L₀ + Ldc)` times the lost internal fraction. This preserves the
+DC-limit self term and bounds the adjustment for short or wide branches.
+[Thin-foil skin-effect model, equation 3](https://www.mdpi.com/1996-1073/15/2/503)
+[One-sided conductor diffusion](https://www.mit.edu/course/6/6.013_book/www/chapter14/14.9.html)
 
-### Parasitic study schematics
+For a series path, analytic track intervals and via barrels have oriented
+3D centerlines. Contiguous, forward collinear segments with matching
+cross-sections are evaluated together, so a drawing split alone does not
+change the path inductance. Other analytic pairs contribute signed mutual
+partial inductance through the regularized Neumann kernel. Its pair radius
+is the root mean square of the two self radii. At positive frequency each
+mutual term is scaled by the geometric mean of the two AC-to-DC self ratios.
+The path result adds twice the signed sum of the mutual terms to its self
+terms. Sheet-mesh branches retain their local self estimates. Parallel
+pairs use a closed-form integral when well-conditioned. Other pairs use
+bounded line quadrature. Each calculation is limited to 2,000,000 work units,
+with a shared limit across the Net runs.
+[Partial inductances and macromodels](https://research.ibm.com/publications/inductance-calculations-using-partial-inductances-and-macromodels)
 
-Add parasitic components captures the current terminal pair and thickness inputs
-as an actual series insertion in an existing schematic. The GUI targets the schematic selected
-before entering Layout; the shared command explicitly identifies that existing
-schematic. It recomputes the accepted PCB before preparing the edit, without
-importing rounded panel readouts or caller-supplied resistance/inductance values.
-The compact block is placed in clear space near the corresponding schematic
-terminals, with both terminal labels and the series elements on one straight line.
-Both selected terminals must be PCB pads mapped through their exact linked
-native symbol identities and unique pin/pad numbers into that target. Vias, duplicate
-pad-number lands, unmapped or
-co-located pins, a nonexclusive end lead and an already inserted endpoint pair
-reject without editing. Matching a reference, net or label name alone cannot
-establish the connection. The end pin must have one eligible leaf wire; that
-wire retains its identity and is shortened by 1.27 mm at the pin. Native copies
-of the endpoint LP labels connect the separated original nets through the new
-R/L chain, with no remaining ideal bypass. Other native circuit geometry and
-embedded symbol definitions are retained.
-Nearby placement checks at most 2,401 snapped positions and two million obstacle
-comparisons. It considers accepted geometry and visible native field bounds,
-reserving hidden field anchors independently of the current view. Repeated
-additions avoid earlier blocks. If no supported clear position is available,
-preparation rejects without changing the design.
-Its native `on_board no` components belong to the Schematic Virtual section;
-GUI success switches to that section before revealing and selecting the block.
-This is one Core
-transaction and one whole-project undo, with no additional schematic, tab or
-native file. Other schematics, PCB placement, connectivity, copper and PCB native
-bytes are preserved.
+Net modeling folds this correction within analytic runs whose internal nodes
+have exactly two incident branches and are neither pad ports nor selectable
+via terminals. All branches in such a run carry the same current. Their modeled
+inductances are positive shares of the corrected total, in proportion to their
+isolated self terms. Source IDs and topology stay intact. The display, SPICE
+copy and native Net import use the same modeled values.
 
-The added block uses fresh identities and project-wide unused component
-references. It contains a footprint-free resistor for the equivalent DC
-resistance. When the shortest-route partial inductance is positive and finite,
-a footprint-free inductor follows in series. Their native Values use SI-prefixed
-ohms or henries with exactly two decimal places, such as `7.14mΩ` and `3.89nH`.
-Prefix selection keeps small positive parameters from rounding to zero; values
-outside the supported SI-prefix range use a scientific mantissa with two decimal
-places. These stored design parameters are rounded, while the command result
-retains the original full-precision measurement. An outside-model
-inductance produces only the resistor, with `omittedInductance` reported in the
-command result; no zero or guessed inductor is added. Nonpositive or
-unrepresentable resistance rejects the entire edit. Existing project geometry
-and size bounds apply to the complete edit.
-Existing embedded R/L definitions are reused. Unsupported custom pin geometry,
-oversized bodies or library simulation defaults reject the addition while
-preserving the original definitions and design.
+The estimate remains lumped and single-frequency. Its scope excludes coupling
+between independent runs or with sheet-mesh branches, proximity effects,
+copper roughness, the return path, pad inductance, capacitance, propagation
+and shorts against other nets.
 
-Two distinct local net labels identify the actual measured endpoints. Pad labels
-use the component reference and pad number, such as `LP_J3.1` and `LP_C7.1`, so
-the schematic shows which physical terminals the series model spans. Ambiguous or
-missing reference/pad names, normalized whitespace and duplicate endpoint names
-include a terminal UUID qualifier, using the shortest unique hyphen-free prefix
-of at least eight hexadecimal characters. A shared study suffix such as `_S2`
-or `_S3` is added to both label names
-when needed to avoid existing schematic labels, power and hidden power-pin
-names, and PCB net names. Repeated creation for the same endpoint pair rejects;
-other supported insertions receive distinct labels.
-Wires join the compact block's two labels through the prepared series elements;
-connection-label copies remain on the start pin, shortened lead's cut anchor
-and end pin.
-The generated content consists of the series
-components, their fields, labels and joining wires, without an explanatory
-text annotation. Measurement assumptions and model limits remain in the plugin
-panel and this contract.
+Extraction rejects unsupported copper geometry, including copper artwork,
+imported arc tracks and native non-through vias. A mesh fragment that cannot
+form a modeled branch also rejects extraction.
+The network is limited to 4,096 nodes, 8,192 branches, 512 native tracks and
+256 pad and via anchors on the selected net. The mesh allows 60,000 selected
+saved-fill contour vertices, 120,000 geometry input vertices per meshed layer,
+120,000 board drill polygon vertices and 8,000,000 work units. Analytic contact
+checking and track subdivision use a separate 2,000,000-operation bound.
 
-Each added R/L stores the hidden [native group and endpoint properties](FORMAT.md#document-ownership).
-Source, Save, reopen, recovery and undo preserve them without adding canvas text
-or a private plugin file. Provenance alone grants no mutation authority; the
-physical equivalence above requires a fully validated group and native topology.
+Each connected pad exposes a port, identified by the linked schematic reference
+or board footprint identity and pad number. Isolated pads appear as nodes
+without branches. Extraction requires at least one modeled branch. Copy emits
+one SPICE subcircuit per modeled island. Its declaration lists pad ports in
+argument order, and comments identify the pads. A padless island exposes one
+copper node as a port. Results live in the analysis session or the scoped Agent
+response. [Capability contract](API.md#layout-parasitics-capabilities)
 
-The resistor represents equivalent DC current sharing, while the optional
-inductor represents only the shortest route's partial inductance. Their series
-combination is a deterministic terminal-side approximation: other schematic
-branches remain on the start side. It does not reconstruct a distributed PCB
-network from the equivalent resistance and shortest-route partial inductance.
-The combination is an editable study snapshot, not a validated broadband or closed
-return-loop equivalent. It includes no capacitance, frequency-dependent loss,
-automatic excitation, load or ground. The existing circuit must already be a
-supported simulation testbench; creation does not expand the bounded
-[SPICE compiler scope](SIMULATION.md). Later PCB changes do not update an
-existing study automatically.
+The Net diagram sums R and modeled L along merged series segments. When
+parallel paths share one displayed connection at positive frequency, each
+path has impedance `Zᵢ = Rᵢ + j2πf Lᵢ`. The parallel impedance is
+`Z = 1 / Σ(1 / Zᵢ)`, and the row shows `Re(Z)` and `Im(Z)/(2πf)`.
+At DC the row shows `R = 1 / Σ(1 / Rᵢ)` and the low-frequency limit
+`L = Σ((R / Rᵢ)² Lᵢ)`. SPICE copy and native schematic import use the full
+extraction. At positive frequency the SPICE comment records the selected
+frequency, and its branch values are fixed at that frequency.
+[Complex impedance](https://ocw.mit.edu/courses/es-1803-differential-equations-spring-2024/mites_1803_s24_complex_impedance.pdf)
 
-The block is ordinary native content in the target schematic, covered by Source,
-Save, recovery and Git history. It remains editable after plugin disable/uninstall;
-no plugin-specific JSON or private result store is created. GUI and Agent use
-the same [creation capability](API.md#layout-parasitics-capabilities).
+### Two-terminal measurement
+
+Terminal uses the same extracted copper graph with the chosen same-net pads or
+through vias as endpoints. The measurement attaches a through via at its first
+enabled copper layer and uses the ideal node for a pad. Disconnected endpoints
+return an error. The shortest modeled path is selected by branch length.
+Route resistance sums the branch resistance along that path. Its partial
+inductance includes the signed mutual terms among analytic segments on the
+whole selected path, including across junctions where a run ends in Net mode.
+Mesh distances use the same branch lengths as the extracted R/L network.
+Equivalent resistance uses the real part of the two-terminal impedance of the
+modeled graph. On a tree it equals the route resistance. On an island
+containing cycles the solve grounds one
+endpoint and injects 1 A at the other. It uses Jacobi-preconditioned conjugate
+orthogonal conjugate gradients on the scaled admittance Laplacian, with the
+real specialization at DC. It verifies a relative Euclidean residual of at
+most `10⁻⁹` against the original equations and limits each solve to 40,000,000
+work units. Numerical failures return errors.
+[Conjugate orthogonal conjugate gradients](https://repository.tudelft.nl/record/uuid:41e3a587-314f-4cb7-baba-8d362fbead96)
+[Capability contract](API.md#layout-parasitics-capabilities)
+
+### Importing a copper network into Schematic
+
+The dock and scoped Agent command import from the same accepted PCB and
+analysis settings. Net import creates a virtual resistor and inductor in
+series for each extracted branch. Sheet-local labels join shared network nodes
+and identify connected pad ports. Terminal import creates one virtual series
+R/L pair using the route resistance and partial inductance of the shortest
+modeled path shown in the table. Local labels identify the selected pads or
+vias. At positive frequency the title records the selected frequency, and the
+editable component values are fixed at that frequency. The new native sheet
+belongs to the current project and is electrically independent of the main
+schematic and PCB.
+
+The complete network must fit on one sheet with at most 1,000 branches and within
+the project's twelve-sheet limit. Import is one whole-project undo operation.
+Larger networks remain available for inspection and SPICE subcircuit copy.
+[Capability contract](API.md#layout-parasitics-capabilities)
 
 ## Examples and verification
 
@@ -1602,9 +1613,10 @@ Passing the bundled PCB directly compares against its saved contours.
 | `tests/pcb-track-chain-drag.test.ts`, `tests/fixtures/emc-track-drag-kicad10.json`                                                                                                                                               | Ten installed KiCad 10.0.1 EMC references, tested in Shove/Walk Around through GUI and Agent paths; sampled centerlines, same-chain selection, native roundtrip and undo                                                                          |
 | `tests/layout-drag-capabilities.test.ts`                                                                                                                                                                                         | Agent discovery, picked corners, explicit constrained placement, GUI result parity, revision/Source barriers and native undo                                                                                                                      |
 | `tests/pcb-placement-suggestion.test.ts`, `node scripts/check-layout-placement-suggestion-ui.mjs`                                                                                                                                | Shadow settings persistence, marquee preview, exact Tab placement, keyboard and lifecycle guards, native geometry and one-step undo                                                                                                               |
-| `tests/layout-parasitics.test.ts`, `tests/layout-parasitics-study.test.ts`                                                                                                                                                       | Analytical DC networks and via spans; same-schematic additions, endpoint identity and native-property preservation, precision, one-step undo and rejected inputs                                                                                  |
-| `node scripts/check-thermal-workbench-ui.mjs --parasitics-study`                                                                                                                                                                 | Real Workbench terminal picks and endpoint-labelled study, hidden native endpoint fields, unchanged PCB/other native files and one GUI undo; mocked host services, no Electron or solver                                                          |
-| `node scripts/check-thermal-workbench-ui.mjs --parasitics-contact`                                                                                                                                                               | Actual LM25017 D1.2/C8.1 /VOUT1 pad picks, finite contact measurement, thickness reactivity, Add availability and unchanged native files; mocked host services, no Electron or solver                                                             |
+| `tests/layout-parasitics.test.ts` | Copper R/L topology, filled-zone mesh, skin-effect estimates for tracks, sheets and via spans, two-terminal measurements and SPICE subcircuits |
+| `tests/layout-parasitics-schematic-import.test.ts` | Native sheet topology, frequency-specific values, retained project bytes, import limits and whole-project undo |
+| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock` | Layout Net and Terminal picking, pad connectivity, measurements and dock switching with mocked host services |
+| `node scripts/check-thermal-workbench-ui.mjs --parasitics-import` / `--parasitics-import-mixed` | Direct Layout picking, named pad connections, schematic creation, native Source and undo with mocked host services |
 | `node scripts/check-component-delete-ui.mjs`, `node scripts/check-model-cad-ui.mjs --delete-actions`                                                                                                                             | Shared upper-right actions; Model component/CAD removal, Agent parity, IME/Source/draft gates and native undo                                                                                                                                     |
 | `node scripts/check-copper-fill-ui.mjs`                                                                                                                                                                                          | Properties fill, selected-zone Core/native clearance, Source and undo                                                                                                                                                                             |
 | `tests/pcb-fill-preview.test.ts`, `tests/pcb-fill-worker.test.ts`, `tests/pcb-fill-worker-client.test.ts`, `tests/layout-copper-retention.test.ts`                                                                               | Bounded real copper preview, continuous Worker progress, stale/cancelled results, temporary gap masks and retained drawing frames                                                                                                                 |

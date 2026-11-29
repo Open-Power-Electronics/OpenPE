@@ -207,11 +207,6 @@ async function checkPackagedModules({ resources, host }) {
   const asarPath = path.join(resources, 'app.asar');
   const unpackedPath = `${asarPath}.unpacked`;
   if (!existsSync(asarPath)) throw new Error(`Packaged archive is missing: ${asarPath}`);
-  for (const archive of [asarPath, unpackedPath]) {
-    const scope = path.join(archive, 'node_modules', '@cursor');
-    if (existsSync(scope) && readdirSync(scope).some((name) => /^sdk(?:-|$)/.test(name)))
-      throw new Error('The packaged app contains a Cursor SDK package.');
-  }
   for (const [directory, excluded] of [
     ['examples-native', /\.(?:pdf|lib)$/i],
     ['project-native', /\.pdf$/i],

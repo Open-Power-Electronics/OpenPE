@@ -26,7 +26,7 @@ flowchart TB
     API --> EMC[Plugin: EMC Analysis · intent / geometric review / reports]
     API --> Ports[Host adapters: files / Git / libraries / CAD preparation]
     Plugin --> Ports
-    Parasitics -->|Read PCB / commit native series| Core
+    Parasitics -->|Read PCB / import net or route| Core
     Ports --> Host[Electron / authenticated service]
     GUI -->|CAD preview HTTP| Host
     GUI -->|Recovery IPC / HTTP| Host
@@ -118,15 +118,14 @@ Changes identify their layer, update the owning contract and regenerate formats 
 - `server/nextpcb-library.mjs` is a read-only host adapter behind the existing authenticated library service. Explicit NextPCB selection reads fixed HTTPS catalog endpoints and allowlisted native assets; shared validators and generated PCB preparation retain Core document authority. `server/jlcpcb-library.mjs` reads JLCPCB search metadata and resolves exact EasyEDA CAD over fixed HTTPS. Symbol chooser search pages use the same host CAD readers to check footprint and model references before delivery; STEP remains on demand. `server/jlcpcb-cad.mjs` converts the supported subset and validates symbol and footprint records independently using the generated project and PCB validators. Both online sources share the authenticated library routes, bounded response reader and Electron system-network adapter on desktop. Provider pages never run in the renderer. [Libraries](LIBRARIES.md#catalog-service-and-chooser) owns access and geometry/model limits.
 - The authenticated library service resolves KiCad, NextPCB and JLCPCB identities for explicit chooser price checks. `server/library-prices.mjs` owns LCSC Electronics transport and cross-catalog identity matching. `server/nextpcb-prices.mjs` owns HQ Online quote transport. Desktop requests use the host network adapter. [Libraries](LIBRARIES.md#component-pricing) owns quote matching and retention.
 - Chooser and scoped Agent catalog reads use `lib/library-references.ts`. The datasheet reader shares the pricing identity resolver and selects the HQ Online or JLCPCB adapter. `server/library-datasheets.mjs` checks host-resolved PDF references, bounds downloads and returns raster pages through the shared PDF worker. [Libraries](LIBRARIES.md#component-datasheet-preview) owns matching and preview limits.
-- Codex, Claude, and Cursor expose scoped live OpenPE tools; DeepSeek/Pi retain context/proposals without document tools. Cursor uses `@cursor/sdk` in the service process: MCP-only built-ins, inline OpenPE MCP, one frozen empty filesystem and MCP environment for that run, no setting sources, and a private temporary directory. Its API key is `safeStorage` ciphertext at `cursor-credential.bin` in the OpenPE data directory, outside recovery, history, and Agent context. POSIX mode is 0600; Windows relies on the per-user data-directory ACL and does not call `icacls`. `server/agent-questions.mjs` owns the separate origin-bound question bridge for every runnable harness: native Codex/Claude control requests, the Cursor `openpe_ask_user` MCP tool, the private DeepSeek user-question patch, and the sole explicitly loaded Pi question extension. The latter three receive only a scoped question endpoint/token, never the process token. UI Review/Auto cannot bypass provider restrictions or native grants.
+- All four Workbench Agent adapters route scoped tools into the same per-project capability host. The service owns the separate origin-bound user-question bridge in `server/agent-questions.mjs`. Its credentials grant access only to that turn's questions. `server/agent-native-sessions.mjs` owns idle native continuation handles for the service, with adapter-specific runtime proof and fresh per-turn bridges. UI Review and Auto enforce the same provider restrictions and native grants. [Agent tools](API.md#agent-tools) owns the transport and isolation contracts.
 
 `server/agent-models.mjs` owns bounded provider model/effort discovery before
-inference, including Claude's initialization control exchange and Cursor's
-`Cursor.models.list()` catalog. Cursor list failures returned to the renderer
-are fixed diagnostics; raw SDK exception text is not forwarded. A malformed
-catalog entry fails that whole catalog and names the model id. Native effort
-values share the generated provider contract with renderer preferences and chat
-admission; [API](API.md#chat-requests-and-sse) owns their protocol limits.
+inference, including Claude's initialization control exchange and the
+DeepSeek and Pi session catalogs. The DeepSeek ACP adapter reads the selected
+model's native effort choices in an isolated session. The renderer shares those
+reads across composers. Native effort values share the generated provider
+contract with renderer preferences and chat admission. [API](API.md#chat-requests-and-sse) owns their protocol limits.
 
 Chat owns mounted conversation follow-up queues and `server/agent-input.mjs`
 owns the separate run/session/Origin-bound native steering bridge. The Codex
@@ -141,7 +140,7 @@ uses the independent `openpe.agent-settings.v1` local-storage key.
 `tests/agent-follow-ups.test.ts` verifies steering identity/retries/revocation,
 native protocol fixtures and settings preservation. The isolated browser check
 `node scripts/check-agent-follow-ups-ui.mjs` covers queue order/promotion,
-settings, Stop/failure, session isolation, suggestion/action focus, newer focus choices, reuse guards during uncertain steering delivery and IME without a real provider. Queue composition checks exercise trusted pointer Remove/Steer/More/Resume, keyboard events without composition flags, retained draft/caret/reading position and normal actions after composition ends. `node scripts/check-agent-stop-ui.mjs` also checks that keyboard/pointer Stop retains draft text, selection and composer focus. `components/ModelSelect.tsx` owns the window’s in-memory model catalogs and shares one in-flight request and result per Agent. `components/DesktopWorkspace.tsx` starts discovery for the selected available Agent after startup detection and workspace restoration, then invalidates catalogs on successful manual detection. `components/AgentComposer.tsx` uses the same current catalog for the model picker, effort availability and the composer status. `components/DesktopWorkspace.tsx` owns Agent detection for the window. Projects and conversations use its startup result, and Settings can refresh it. The provider browser check switches projects and conversations during delayed detection. The effort browser check covers silent unknown availability, delayed model discovery and retry, blocked submission, saved choices, draft selection and offline Home. `components/AgentComposer.tsx` measures input overflow only while the conversation is visible. Draft expansion changes the CSS cap of the existing textarea. The follow-up browser check verifies selection, session isolation, reading position, narrow and short viewports, and composition and repeated-key guards.
+settings, Stop/failure, session isolation, suggestion/action focus, newer focus choices, message editing guards during uncertain steering delivery and IME without a real provider. Queue composition checks exercise trusted pointer Remove/Steer/More/Resume, keyboard events without composition flags, retained draft/caret/reading position and normal actions after composition ends. `node scripts/check-agent-stop-ui.mjs` also checks that keyboard/pointer Stop retains draft text, selection and composer focus. `components/ModelSelect.tsx` owns the window’s in-memory model catalogs and shares one in-flight request and result per Agent. `components/DesktopWorkspace.tsx` starts discovery for the selected available Agent after startup detection and workspace restoration, then invalidates catalogs on successful manual detection. `components/AgentComposer.tsx` uses the same current catalog for the model picker, effort availability and the composer status. `components/DesktopWorkspace.tsx` owns Agent detection for the window. Projects and conversations use its startup result, and Settings can refresh it. The provider browser check switches projects and conversations during delayed detection. The effort browser check covers silent unknown availability, delayed model discovery and retry, blocked submission, saved choices, draft selection and offline Home. `components/AgentComposer.tsx` measures input overflow only while the conversation is visible. Draft expansion changes the CSS cap of the existing textarea. The follow-up browser check verifies selection, session isolation, reading position, narrow and short viewports, and composition and repeated-key guards.
 
 STEP conversion uses bounded reusable OCCT worker threads with fixed tessellation; [STEP access](LIBRARIES.md#step-access-and-previews) owns their reuse, timeout and memory limits. Mesh results are bounded and carry no document authority.
 
@@ -173,7 +172,7 @@ Electron bridge. [Preview transport](API.md#browser-development-preview-transpor
 | Solver compilation, private execution derivatives, settings/results/probes                                     | Respective bundled simulation feature                                                                           |
 | Reviewed controller datasheets                                                                                 | Host reference adapter; internal resource catalog, outside document state                                       |
 | PE Layout Skill workflow/reference loading and turn injection                                                  | Bundled plugin plus host infrastructure                                                                         |
-| Layout Parasitics measurement and native series preparation                                                    | Pure bundled domain; Core owns accepted topology and PCB-only projection                                        |
+| Layout Parasitics copper R/L extraction and schematic import                                                   | Pure domain prepares the result; the dock and Agent own transient reads and ProjectCore owns accepted imports  |
 | EMC geometric checks, intent, manual review and reports                                                        | Pure bundled domain; GUI owns session decisions, downloads and camera/selection, no Core mutation or native I/O |
 
 Simulation participation, model mappings and portable model references remain native data editable through Source/Core commands, undoable and exportable while SPICE is unavailable. The Schematic SPICE Simulation action, Properties parameter section and settings-dock participation switches require confirmed installed/enabled plugin state; Layout has no SPICE controls. Plugin removal cannot remove document attributes or portable files. Model selection/execution belongs to SPICE; hash-checked copying/Save portability belongs to host persistence. The native model picker inspects only its explicitly selected bounded file and returns declarations/issues without bodies or include access; pure binding checks validate symbols and model ports. Active model source is Core data, while declaration catalogs remain renderer presentation.
@@ -220,36 +219,30 @@ added. [Layout](LAYOUT.md) owns convergence, cancellation and appearance limits;
 
 Layout Thermal settings and fields stay in the feature session. Workbench selects the active right analysis panel for Layout and supplies drawing and readout slots for Layout Thermal. Layout displays the selected-surface raster and real-node probes in its existing camera without storing fields as PCB data or introducing another execution path.
 
-Layout Parasitics uses the per-project capabilities registered in
-`plugins/layout-parasitics/renderer/capabilities.ts`, with confirmed plugin state
-and revision, Source and close gates. Its measurement query reads the accepted
-PCB from `ProjectCore` through pure `domain/analysis.ts`; results remain in the
-requesting panel or Agent response. Its explicit study command recomputes that
-measurement and uses pure `domain/study.ts` to connect a labelled R/L series block
-between exact mapped pad pins in the existing schematic identified by
-`schematicId`. The native edit includes a bounded leaf-lead cut and anchored
-connection labels. A bounded Workbench commit port applies the prepared project through
-`ProjectCore.commitProject` as one validated undo transaction. Plugin code owns
-preparation, while Core owns the updated native document. Core also validates
-explicit native series-group fields and actual topology for PCB-only conductive
-equivalence, retaining the original physical board. ERC recognizes only the
-validated group's declared LP name aliases without altering native topology or
-driver checks. SPICE reads actual native
-geometry and performs no provenance-driven rewiring. No sheet or native file
-is created. Neither path adds an
-HTTP route, solver process or private store. Browser development uses the same
-renderer capabilities and bundled catalog. [Layout](LAYOUT.md#parasitic-study-schematics)
-owns the study model and its limits.
+Layout Parasitics registers per-project net extraction, two-terminal
+measurement and schematic import in
+`plugins/layout-parasitics/renderer/capabilities.ts` behind plugin, revision,
+Source and close gates. It reads accepted PCB geometry and linked component
+references from `ProjectCore`. The pure plugin domain constructs the copper graph
+from tracks, vias, pads and saved zone fills, then assembles the R/L branches and
+SPICE subcircuits. The measurement query evaluates the same copper graph
+between two pad or via anchors. Workbench drives the dock's Net and Terminal
+picking modes through shared canvas hit testing. Query results stay in the
+panel or scoped Agent response. Explicit import prepares an independent native
+schematic for a complete net or a two-terminal route through the pure plugin
+domain. Workbench passes the prepared project into one ProjectCore
+transaction. Browser development uses the renderer capabilities and bundled catalog.
+[Layout](LAYOUT.md#copper-rl-networks) owns the model and its limits.
 
 EMC Analysis owns accepted-board measurements, intent-driven check geometry and
 strict report/manual-review contracts under
-`plugins/emc-analysis/domain/`, exposed through its scoped renderer queries.
-Workbench owns the Layout dock and report session. A bounded Layout presentation
+`plugins/emc-analysis/domain/`, exposed through its scoped renderer capabilities.
+Workbench owns the Layout dock and supplies the active-project gate. A bounded Layout presentation
 port selects and centers exact current tracks, vias, footprints and transformed
 pads through canonical visibility and selection eligibility. Session decisions
-and justified exceptions cannot change automatic findings or Core data. Explicit
-HTML/JSON downloads serialize validated current reports. The plugin has no native I/O,
-service route, solver process, project mutation or persistent result store.
+and justified exceptions remain separate from automatic findings and Core data.
+The shared GUI/Agent export command serializes current evidence and explicit
+manual decisions to a fixed-name renderer download outside project storage.
 [EMC Analysis](EMC.md) defines measurements, review contracts and incomplete coverage.
 
 EMC Flyback uses the same host-owned portable-model resolution as the other SPICE projects. Its four checked-in `examples/project/emc-flyback/models/*.lib` files provide model bodies; the pure compiler emits only fixed model IDs/includes. A generated hash lock joins the shared allowlist. Electron supplies the original or packaged project resource root to the model store; neither renderer requests nor native text select a model resource root.
@@ -261,7 +254,7 @@ EMC Flyback’s external electrical testbench is native Core-owned schematic con
 ```mermaid
 flowchart LR
     UI[Human controls] --> Host[Per-project capability host]
-    Agent[Codex / Claude / Cursor] <--> Bridge[Scoped service / Chat bridge]
+    Agent[Four Workbench Agent adapters] <--> Bridge[Scoped service / Chat bridge]
     Bridge <--> Host
     UI --> Preview[Local gesture preview]
     Preview --> Core[ProjectCore]
@@ -302,7 +295,9 @@ capability data or native files. Edits with automatic refresh independently
 prepare current fills and validate geometry plus contours in one Core transaction. See
 [Layout](LAYOUT.md#saved-zone-fills) for geometry limits and preserved rules.
 
-Workbench prepares accepted project data at open and adds current observations at Send. The service validates the submitted workspace before `context/agent-prompt-context.ts` projects it for the selected provider. Prompt assembly checks its character bound before starting a provider process. The projection never becomes Core input. [Core](CORE.md#agent-transport-and-review) owns preparation and [API](API.md#chat-requests-and-sse) owns provider context fields and scoped query access.
+Workbench prepares accepted project data at open and adds current observations at Send. The service reuses the project parsed during request validation when `context/agent-prompt-context.ts` projects the context for the selected provider. Prompt assembly checks its character bound before starting a provider process. The projection never becomes Core input. [Core](CORE.md#agent-transport-and-review) owns preparation and [API](API.md#chat-requests-and-sse) owns provider context fields and scoped query access.
+
+Workbench provides both adapters with its applied ERC and DRC severities and scoped Model preview diagnostics. Core receives the effective severity map as ordinary rule-query input. The renderer retains the preview report and exposes fixed diagnostic codes through the per-project capability host. [API](API.md#rule-check-queries)
 
 The selected CLI can return bounded conversation-title metadata in the ordinary reply for an unnamed session. Chat filters it from presentation/provider history and ConversationSession adopts it only after successful origin-bound completion without replacing a manual name. The same provider turn and existing recovery name field are reused, without another process or capability.
 
@@ -377,7 +372,7 @@ to replace Electron itself.
 
 ### A live Agent command
 
-Submission validates bounded observed context, then dispatches to the chosen restricted adapter. Codex dynamic tools or Claude's application-owned stdio MCP helper call the scoped bridge. Chat routes requests to the originating project's host; review/Auto uses the same checked handler. Cancel/disconnect/completion revokes tokens and rejects late work. Context-only adapters return text/reviewed proposals without live capability transport.
+Submission validates bounded observed context, then dispatches to the chosen restricted adapter. All four Workbench adapters call the same scoped bridge. Chat routes each request to the originating project's host, where Review and Auto use the same checked handler. Cancellation, disconnect and completion revoke scoped tokens and reject late work.
 
 `server/schematic-drafting.mjs` supplies fixed drafting methodology independently
 of optional plugins. Explicit `schematic.drafting` queries use pure
@@ -394,7 +389,7 @@ PE Layout Skill loads only fixed IDs from pinned resources, verifies hashes/life
 
 Raw KiCad mode is a desktop window mode and starts off. `DesktopWorkspace` retains the mounted workbenches, blocks Core edits, suspends capability hosts and pauses recovery writes. Chat cancels normal generation and active reviews. Electron switches the authenticated loopback service and gates normal native operations while the mode is active. A transition interrupts in-flight service requests. The mode leaves installed plugins and their settings in place for the next workbench view.
 
-Electron's native picker admits only explicitly selected files. `server/raw-kicad-chat.mjs` reads the bounded original UTF-8 text into one in-memory selection and returns an opaque ID and filenames. On Send, the separate chat route joins the user's message, bounded raw conversation history and complete file text. The selected provider receives that text and the same bounded clarification bridge used by Workbench. Raw KiCad renders questions with the shared Agent cards. Workbench capability and steering transports stay blocked, and native design parsers and project context stay outside this path. A frame replacement or mode exit cancels raw chat, revokes the selection and resumes the regular admission rules. Unsaved work still uses normal close review. [API](API.md#raw-kicad-transport) owns limits and request shapes.
+Electron's native picker admits only explicitly selected files. `server/raw-kicad-chat.mjs` reads the bounded original UTF-8 text into one in-memory selection and returns an opaque ID and filenames. On Send, the separate chat route joins the user's message, the raw conversation's completed turns and complete file text. The selected provider receives that text and the same bounded clarification bridge used by Workbench. Raw KiCad renders questions with the shared Agent cards. Workbench capability and steering transports stay blocked, and native design parsers and project context stay outside this path. A frame replacement or mode exit cancels raw chat, revokes the selection and resumes the regular admission rules. Unsaved work still uses normal close review. [API](API.md#raw-kicad-transport) owns limits and request shapes.
 
 ### A transient run
 
@@ -479,10 +474,7 @@ The command then runs
 `scripts/check-packaged-modules.mjs` with `ELECTRON_RUN_AS_NODE=1` from the app
 resources directory. The check resolves every bare import reachable from the
 packaged service, including `express`, `occt-import-js`, `pdfjs-dist`, and
-`@napi-rs/canvas`, and fails if a module resolves outside the archive or any
-Cursor SDK package is present. The service's `agent-cursor-sdk.mjs` loader
-is the explicit external-module boundary. It loads a verified version-specific
-entry from the [host's detected SDK](PLUGINS.md#provider-discovery-and-management).
+`@napi-rs/canvas`, and fails if a module resolves outside the archive.
 
 The supported hosts and package paths are listed in [Packaging](DEVELOPMENT.md#packaging).
 Icons derive from the Signal E master. The macOS packager seals the app using an
@@ -534,7 +526,7 @@ ignored `next-env.d.ts`.
 | Agent or renderer concern                                                           | Focused checks                                                                                                                                 |
 | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Questions and answer delivery                                                       | `tests/agent-questions.test.ts`, `check-agent-questions-ui.mjs`, `check-agent-reading-ui.mjs`                                                  |
-| Transcript reading, search, outline, quoting, reuse, prompt history and focus       | `check-agent-reading-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-stop-ui.mjs`                                                       |
+| Transcript reading, search, Edit, prompt history and focus                         | `check-agent-reading-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-stop-ui.mjs`                                                       |
 | Markdown, user messages, code, tables and formulas                                  | `tests/agent-markdown.test.ts`, `check-agent-message-ui.mjs`, `check-agent-code-ui.mjs`, `check-agent-table-ui.mjs`, `check-agent-math-ui.mjs` |
 | Tool reviews, history and diagnostics                                               | `check-agent-tools-ui.mjs`, `check-agent-history-ui.mjs`, `check-agent-review-navigation-ui.mjs`                                               |
 | Queued messages and attachments                                                     | `check-agent-queue-preview-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-attachments-ui.mjs`, `check-annotations.mjs`                 |
@@ -575,7 +567,7 @@ complete test set. Focused runs pass test paths after `npm test --`.
 | Presentation work           | `check-canvas-render-performance-ui.mjs`; `check-layout-render-performance-ui.mjs`; `check-model-render-performance-ui.mjs`; `check-analysis-sidebar-resize-ui.mjs` (SPICE and Layout Thermal grips, shared widths and camera/native retention)                               |
 | Annotation presentation     | `check-annotation-outlines.mjs` (curved/transformed SVG geometry, zoom, capture/export); `check-annotations.mjs` (Schematic/Layout/Model workflows)                                                                                                                           |
 | Domain/runtime measurements | `benchmark-emc-interaction.mjs`; `benchmark-project-runtime.ts`; `benchmark-startup.mjs`                                                                                                                                                                                      |
-| Plugin/solver boundary      | Workbench-plugin, participation, runtime and model-adapter tests; isolated simulation/thermal/Agent UI checks; `check-thermal-workbench-ui.mjs --parasitics-study` (actual Workbench/Core, same-schematic additions, PCB preservation and GUI undo with mocked host services) |
+| Plugin/solver boundary      | Workbench-plugin, participation, runtime and model-adapter tests; isolated simulation/thermal/Agent UI checks; `check-thermal-workbench-ui.mjs --parasitics-dock` (selected-net extraction through the actual Workbench with mocked host services) |
 | CAD geometry and admission  | `tests/model-cad.test.ts`; `tests/model-cad-sketch.test.ts`; `tests/model-cad-host.test.ts`; `tests/model-cad-kernel.test.ts`; `tests/model-cad-step.test.ts`; opt-in `OPENPE_TEST_MODEL_CAD=1` native-kernel tests                                                           |
 | Explicit desktop checks     | `check-desktop-startup.mjs`; `benchmark-desktop-startup.mjs`; `benchmark-desktop-interaction.mjs`; `benchmark-editor-experience.mjs`                                                                                                                                          |
 

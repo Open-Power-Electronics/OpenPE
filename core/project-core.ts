@@ -59,9 +59,9 @@ import {
   pcbDesignRuleIds,
   pcbDesignRuleLimitKeys,
   pcbDesignRuleScopeKeys,
-  designRuleSeverities,
   schematicRuleIds,
   resolvePCBDesignRules,
+  ruleSeveritySchema,
 } from '../lib/design-rule-checks';
 import {
   modelCadFromProject,
@@ -145,13 +145,6 @@ const point = {
 };
 const ids = { type: 'array', items: identity, uniqueItems: true, maxItems: 30000 };
 const sheet = { schematicId: identity };
-const ruleSeverities = (ruleIds: readonly string[]) => ({
-  type: 'object',
-  properties: Object.fromEntries(
-    ruleIds.map((id) => [id, { type: 'string', enum: designRuleSeverities }]),
-  ),
-  additionalProperties: false,
-});
 const designRuleThresholdProperties = Object.fromEntries(
   pcbDesignRuleLimitKeys.map((key) => [key, { type: 'number', minimum: 0, maximum: 1000 }]),
 );
@@ -168,7 +161,7 @@ const designRuleSettings = {
     },
     useZoneClearance: { type: 'boolean' },
     useKiCadClearance: { type: 'boolean' },
-    severities: ruleSeverities(pcbDesignRuleIds),
+    severities: ruleSeveritySchema(pcbDesignRuleIds),
     clearanceOverrides: {
       type: 'array',
       maxItems: maxPCBClearanceOverrides,
@@ -220,8 +213,8 @@ export const coreQueryDefinitions: CoreDefinition[] = [
   ),
   definition(
     'schematic.erc',
-    'Check the selected schematic for supported electrical rule violations with optional severity overrides.',
-    object({ ...sheet, settings: object({ severities: ruleSeverities(schematicRuleIds) }, []) }, [
+    'Check the selected schematic using the current Rule severities unless explicit overrides are provided.',
+    object({ ...sheet, settings: object({ severities: ruleSeveritySchema(schematicRuleIds) }, []) }, [
       'schematicId',
     ]),
   ),
@@ -232,7 +225,7 @@ export const coreQueryDefinitions: CoreDefinition[] = [
   ),
   definition(
     'layout.drc',
-    'Check the PCB with optional millimetre thresholds, saved zones and KiCad clearance rules. Override values by source key from the result.',
+    'Check the PCB using the current Rule severities, with optional millimetre thresholds, saved zones and KiCad clearance rules. Override values by source key from the result.',
     object({ boardId: identity, settings: designRuleSettings }, ['boardId']),
   ),
   definition(
@@ -795,24 +788,24 @@ export class ProjectCore {
   private commit(
     next: Project,
     type: ProjectCoreEvent['type'] = 'project.changed',
-    origin: 'edit' | 'footprint-position' | 'source' | 'history-file' = 'edit',
+    origin: 'edit' | 'footprint-position' | 'source' | 'history' = 'edit',
   ): boolean {
     const applyDraft = origin === 'source';
     this.requireEditing();
     next = ownProject(next, this.project);
     serializeProject(next);
-    if (origin !== 'history-file') {
+    if (origin !== 'history') {
       const prepared = this.options.prepare?.(next, this.project) ?? next;
       next = ownProject(prepared, next);
       serializeProject(next);
     }
-    if (origin !== 'source' && origin !== 'history-file') {
+    if (origin !== 'source' && origin !== 'history') {
       assertImportedPCBCopperUnchanged(this.project?.pcb, next.pcb);
       assertPCBGroupLockEdits(this.project?.pcb, next.pcb);
       assertNativePCBArtworkUnchanged(this.project, next);
     }
     // Ordinary geometry edits refresh accepted copper in the same transaction.
-    // GUI footprint positioning, native Source and history files retain their contours.
+    // Free footprint positioning, native Source and history restores retain their contours.
     if (origin === 'edit' && this.project?.pcb && next.pcb) {
       const pcb = refreshPCBFill(
         this.project.pcb,
@@ -853,10 +846,10 @@ export class ProjectCore {
     return this.commit(next);
   }
 
-  /** A validated native history file retains the exact sibling bytes and saved copper. */
-  commitHistoryFile(next: Project): boolean {
+  /** A validated history restore retains the exact native bytes and saved copper. */
+  commitHistoryRestore(next: Project): boolean {
     this.requireAppliedSource();
-    return this.commit(next, 'project.changed', 'history-file');
+    return this.commit(next, 'project.changed', 'history');
   }
 
   replaceSchematic(next: Circuit, nativeFiles?: Project['nativeFiles']): boolean {
@@ -1360,10 +1353,20 @@ export class ProjectCore {
       };
     }
     if (id.startsWith('layout.')) {
-      const result = executeLayout(project.pcb, id, args, pcbFillRuleContext(project));
+      const result = executeLayout(project.pcb, id, args, {
+        fillRules: pcbFillRuleContext(project),
+        ...(id === 'layout.duplicate'
+          ? { reservedReferences: project.schematic.parts.map(({ ref }) => ref) }
+          : {}),
+      });
       // Explicit Fill also enables its target and supplies the requested minimum.
       if (id === 'layout.fill') this.commitProject({ ...project, pcb: result.board });
-      else this.replaceBoard(result.board);
+      else
+        this.replaceBoard(
+          result.board,
+          undefined,
+          result.footprintPosition ? 'footprint-position' : 'edit',
+        );
       return { revision: String(this.revision), ...result.result };
     }
     if (id === 'schematic.add') {

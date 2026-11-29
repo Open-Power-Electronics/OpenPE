@@ -1,4 +1,4 @@
-// Actual user message presentation and controlled clipboard; no Electron or providers.
+// Actual user message presentation and edit action; no Electron or providers.
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -14,7 +14,7 @@ const bundle = await build({
       function Fixture(){const[text,setText]=useState('Short literal **text**.\\n<script>not markup</script>'),[active,setActive]=useState(true);
         window.setMessage=setText;window.setVisible=setActive;
         return <section hidden={!active}>
-          <article className="message user" id="first"><Message text={text} active={active}/><Actions text={text} role="user" reuseMessageId="first" onReuse={()=>{}}/></article>
+          <article className="message user" id="first"><Message text={text} active={active}/><Actions messageId="first" onEdit={(id)=>(window.edits??=[]).push(id)}/></article>
           <article className="message assistant"><div className="agent-process"><div className="message-author">Codex</div></div></article>
           <article className="message user" id="second"><Message text="Independent message" active={active}/></article>
         </section>}
@@ -43,29 +43,20 @@ try {
     content:
       'html,body{height:auto;overflow:auto}.chat-panel{width:100%;max-width:640px;padding:16px;margin:auto}',
   });
-  await page.evaluate(() => {
-    window.copies = [];
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: async (text) => {
-          window.copies.push(text);
-        },
-      },
-    });
-  });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const message = page.locator('#first');
   const content = message.locator('.agent-user-content');
   const preview = message.locator('.agent-user-preview');
   const more = message.getByRole('button', { name: 'Show more of this message', exact: true });
   const less = message.getByRole('button', { name: 'Show less of this message', exact: true });
-  const copy = message.getByRole('button', { name: 'Copy message', exact: true });
+  const edit = message.getByRole('button', { name: 'Edit', exact: true });
   const editor = page.getByRole('textbox', { name: 'Editor draft', exact: true });
   await content.waitFor();
   assert.equal(await content.textContent(), 'Short literal **text**.\n<script>not markup</script>');
   assert.equal(await content.locator('strong,script').count(), 0);
   assert.equal(await more.count(), 0, 'Short messages do not need a disclosure.');
+  assert.equal(await message.locator('.message-actions > button').count(), 1);
+  assert.equal(await edit.getAttribute('title'), 'Edit');
   await page.evaluate(() => window.setMessage('hello'));
   await message.getByText('hello', { exact: true }).waitFor();
   for (const width of [760, 328]) {
@@ -73,10 +64,10 @@ try {
     const bubble = await message.locator('.agent-user-message').boundingBox();
     const author = page.locator('.message.assistant .message-author');
     const reply = await author.boundingBox();
-    const action = await copy.boundingBox();
+    const action = await edit.boundingBox();
     assert.ok(reply.y - (bubble.y + bubble.height) <= 16);
     assert.ok(action.x + action.width <= bubble.x && action.y >= bubble.y);
-    await copy.focus();
+    await edit.focus();
     assert.deepEqual(
       await author.boundingBox(),
       reply,
@@ -102,8 +93,11 @@ try {
     await content.getAttribute('id'),
     await page.locator('#second .agent-user-content').getAttribute('id'),
   );
-  await copy.click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), long);
+  await edit.focus();
+  await edit.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
+  assert.deepEqual(await page.evaluate(() => window.edits ?? []), []);
+  await edit.press('Enter');
+  assert.deepEqual(await page.evaluate(() => window.edits), ['first']);
   await more.focus();
   await more.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
   assert.equal(await more.getAttribute('aria-expanded'), 'false');
@@ -155,16 +149,8 @@ try {
     return element.clientHeight <= Number.parseFloat(getComputedStyle(text).lineHeight) * 6 + 1;
   });
   assert.equal(await content.textContent(), wrappedText);
-  const reuse = message.getByRole('button', { name: 'Reuse message', exact: true });
-  const idleActionX = [(await copy.boundingBox()).x, (await reuse.boundingBox()).x];
-  await copy.click();
-  assert.equal(await page.evaluate(() => window.copies.at(-1)), wrappedText);
-  await message.getByText('Copied', { exact: true }).waitFor();
-  assert.deepEqual(
-    [(await copy.boundingBox()).x, (await reuse.boundingBox()).x],
-    idleActionX,
-    'Copy feedback cannot displace either user-message action at narrow large type.',
-  );
+  await edit.click();
+  assert.deepEqual(await page.evaluate(() => window.edits), ['first', 'first']);
   await mkdir('test-results/agent-message', { recursive: true });
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => {
@@ -182,7 +168,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    'Agent user messages passed: measured folding, literal copies, keyboard/IME, responsive focus, independent IDs, hidden retention and themes.',
+    'Agent user messages passed: measured folding, Edit, literal text, keyboard/IME, responsive focus, independent IDs, hidden retention and themes.',
   );
 } finally {
   await browser.close();

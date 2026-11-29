@@ -27,6 +27,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   let bootstrap: Promise<void> | undefined;
   let window!: TestWindow;
   let canceled = false;
+  let nativeSessionResets = 0;
   let saved: { name: string; path: string } | null = null;
   let selected = nativePath;
   let pauseRecentWrite: (() => Promise<void>) | undefined;
@@ -78,10 +79,16 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
       registerSpiceModelPicker() {},
     },
     './plugin-installer.cjs': { registerPluginInstaller: () => {} },
-    './cursor-credential.cjs': require('../electron/cursor-credential.cjs'),
   };
   const modules: Record<string, unknown> = {
-    '../server/index.mjs': { startServer: async () => ({ base: 'http://127.0.0.1:12345' }) },
+    '../server/index.mjs': {
+      startServer: async () => ({
+        base: 'http://127.0.0.1:12345',
+        resetAgentSessions() {
+          nativeSessionResets++;
+        },
+      }),
+    },
     '../server/atomic-write.mjs': {
       atomicWrite: async (...args: Parameters<typeof atomicWrite>) => {
         await pauseRecentWrite?.();
@@ -188,7 +195,11 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   assert.equal(recentOpen.name, bundle.entry);
   const reopened = await call('accept-open', recentOpen.openId);
   assert.notEqual(reopened, grant);
+  window.webContents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false });
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
+  assert.equal(nativeSessionResets, 0);
   window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+  assert.equal(nativeSessionResets, 1);
   await unlink(nativePath);
   await assert.rejects(call('open-recent', entry.id), /missing|ENOENT/i);
   assert.equal(

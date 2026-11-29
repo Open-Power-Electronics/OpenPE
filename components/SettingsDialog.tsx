@@ -1,9 +1,8 @@
 'use client';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Bot,
   CheckCircle2,
-  ClipboardCheck,
   LoaderCircle,
   RotateCw,
   Sun,
@@ -18,7 +17,6 @@ import { agentProviders } from '@/lib/agent-providers';
 import { useAgentSettings } from './AgentSettings';
 import Select from './Select';
 import type { FollowUpMode } from '@/lib/agent-settings';
-import RuleSettings, { type RuleSettingsActions, type RuleSettingsProps } from './RuleSettings';
 import WorkspaceModeSelect from './WorkspaceModeSelect';
 
 export default function SettingsDialog({
@@ -30,7 +28,6 @@ export default function SettingsDialog({
   onEnterRawMode,
   onClose,
   initialSection = 'appearance',
-  ruleSettings,
 }: {
   appearance: ReturnType<typeof useAppearance>;
   agents: Agent[];
@@ -39,50 +36,17 @@ export default function SettingsDialog({
   onDetect: () => Promise<void>;
   onEnterRawMode?: () => Promise<void>;
   onClose: () => void;
-  initialSection?: 'appearance' | 'workspace' | 'agents' | 'rules';
-  ruleSettings?: RuleSettingsProps;
+  initialSection?: 'appearance' | 'workspace' | 'agents';
 }) {
   const [section, setSection] = useState<string>(initialSection);
-  const [visitedRules, setVisitedRules] = useState(initialSection === 'rules');
-  const ruleActions = useRef<RuleSettingsActions>(null);
-  const [cursorKey, setCursorKey] = useState('');
-  const [cursorCredential, setCursorCredential] = useState<{
-    configured: boolean;
-    suffix?: string;
-  } | null>(null);
-  const [cursorError, setCursorError] = useState('');
   const [switchingMode, setSwitchingMode] = useState(false);
   const [modeError, setModeError] = useState('');
-  const cursorComposing = useRef(false);
-  useEffect(() => {
-    const status = window.openpe?.cursorCredentialStatus;
-    if (!status) {
-      setCursorError('Cursor API key storage requires the desktop app.');
-      return;
-    }
-    let active = true;
-    void status()
-      .then((value) => {
-        if (active) setCursorCredential(value);
-      })
-      .catch((error: Error) => {
-        if (active) setCursorError(error.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  function selectSection(next: string) {
-    if (next === 'rules') setVisitedRules(true);
-    setSection(next);
-  }
   const agentSettings = useAgentSettings();
   const { layoutPreferences } = appearance;
   const id = useId();
   const sections = [
     { id: 'appearance', label: 'Appearance', icon: Sun },
     { id: 'workspace', label: 'Workspace', icon: PanelsTopLeft },
-    { id: 'rules', label: 'Rule', icon: ClipboardCheck },
     { id: 'agents', label: 'Agents', icon: Bot },
   ];
   return (
@@ -91,17 +55,7 @@ export default function SettingsDialog({
       className="settings-dialog"
       onClose={onClose}
       footer={
-        <button
-          type="button"
-          className="dialog-button primary"
-          onPointerDown={(event) => {
-            if (section === 'rules' && ruleActions.current?.isComposing()) event.preventDefault();
-          }}
-          onClick={() => {
-            if (section === 'rules' && ruleSettings && !ruleActions.current?.apply()) return;
-            onClose();
-          }}
-        >
+        <button type="button" className="dialog-button primary" onClick={onClose}>
           Done
         </button>
       }
@@ -124,7 +78,7 @@ export default function SettingsDialog({
                   ? sections.length - 1
                   : (index + (event.key === 'ArrowDown' ? 1 : -1) + sections.length) %
                     sections.length;
-            selectSection(sections[next].id);
+            setSection(sections[next].id);
             event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
           }}
         >
@@ -137,7 +91,7 @@ export default function SettingsDialog({
               aria-controls={id + '-' + key}
               aria-selected={section === key}
               tabIndex={section === key ? 0 : -1}
-              onClick={() => selectSection(key)}
+              onClick={() => setSection(key)}
             >
               <Icon size={18} aria-hidden="true" />
               {label}
@@ -170,16 +124,10 @@ export default function SettingsDialog({
             </div>
             {onEnterRawMode && (
               <>
-                <div
-                  className="settings-field"
-                  onPointerDownCapture={(event) => {
-                    if (cursorComposing.current) event.preventDefault();
-                  }}
-                >
+                <div className="settings-field">
                   <span>Workspace mode</span>
                   <WorkspaceModeSelect
                     mode="workbench"
-                    composing={cursorComposing}
                     disabled={switchingMode}
                     onChange={async () => {
                       if (switchingMode) return;
@@ -238,26 +186,6 @@ export default function SettingsDialog({
         <div
           className="settings-pane"
           role="tabpanel"
-          id={id + '-rules'}
-          aria-labelledby={id + '-rules-tab'}
-          hidden={section !== 'rules'}
-          tabIndex={0}
-        >
-          <div className="settings-pane-content">
-            {visitedRules &&
-              (ruleSettings ? (
-                <RuleSettings {...ruleSettings} ref={ruleActions} />
-              ) : (
-                <>
-                  <h3 className="settings-section-heading">Rule</h3>
-                  <p>Open a project to configure its design rules.</p>
-                </>
-              ))}
-          </div>
-        </div>
-        <div
-          className="settings-pane"
-          role="tabpanel"
           id={id + '-agents'}
           aria-labelledby={id + '-agents-tab'}
           hidden={section !== 'agents'}
@@ -285,11 +213,6 @@ export default function SettingsDialog({
               {agentProviders.map(({ id, settingsName }) => {
                 const a = agents.find((a) => a.id === id);
                 const installed = a?.installed;
-                const cursorStatus = !cursorCredential
-                  ? 'Checking API key…'
-                  : cursorCredential.configured
-                    ? `API key configured · ${cursorCredential.suffix}`
-                    : 'API key not configured';
                 return (
                   <div className="connection-item" key={id}>
                     <div className={`connection-icon ${id}`}>
@@ -298,127 +221,26 @@ export default function SettingsDialog({
                     <div>
                       <strong>{settingsName}</strong>
                       <span>
-                        {id === 'cursor'
-                          ? detecting
-                            ? 'Detecting…'
-                            : a?.available
-                              ? a.version
-                                ? `SDK ${a.version}`
-                                : cursorStatus
-                              : a?.error || cursorStatus
-                          : detecting
-                            ? 'Detecting…'
-                            : a?.available
-                              ? a.version || 'CLI detected'
-                              : installed
-                                ? 'CLI detected · unavailable'
-                                : 'Not detected'}
+                        {detecting
+                          ? 'Detecting…'
+                          : a?.available
+                            ? a.version || 'CLI detected'
+                            : installed
+                              ? 'CLI detected · unavailable'
+                              : 'Not detected'}
                       </span>
-                      {id === 'cursor' && (
-                        <form
-                          className="cursor-key"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            if (cursorComposing.current) return;
-                            const store = window.openpe?.cursorCredentialStore;
-                            if (!store) {
-                              setCursorError('Cursor API key storage requires the desktop app.');
-                              return;
-                            }
-                            void store(cursorKey)
-                              .then(async (value) => {
-                                setCursorCredential(value);
-                                setCursorKey('');
-                                setCursorError('');
-                                await onDetect();
-                              })
-                              .catch((error: Error) => setCursorError(error.message));
-                          }}
-                        >
-                          <input
-                            type="password"
-                            aria-label="Cursor API key"
-                            autoComplete="off"
-                            spellCheck={false}
-                            value={cursorKey}
-                            onChange={(event) => setCursorKey(event.target.value)}
-                            onCompositionStart={() => {
-                              cursorComposing.current = true;
-                            }}
-                            onCompositionEnd={() => {
-                              cursorComposing.current = false;
-                            }}
-                            onKeyDown={(event) => {
-                              if (
-                                event.nativeEvent.isComposing ||
-                                event.nativeEvent.keyCode === 229
-                              )
-                                event.preventDefault();
-                            }}
-                          />
-                          <div className="cursor-key-actions">
-                            <button className="dialog-button primary" type="submit">
-                              Save key
-                            </button>
-                            <button
-                              className="dialog-button"
-                              type="button"
-                              disabled={!cursorCredential?.configured}
-                              onClick={() => {
-                                if (cursorComposing.current) return;
-                                const remove = window.openpe?.cursorCredentialRemove;
-                                if (!remove) {
-                                  setCursorError(
-                                    'Cursor API key storage requires the desktop app.',
-                                  );
-                                  return;
-                                }
-                                void remove()
-                                  .then(async (value) => {
-                                    setCursorCredential(value);
-                                    setCursorError('');
-                                    await onDetect();
-                                  })
-                                  .catch((error: Error) => setCursorError(error.message));
-                              }}
-                            >
-                              Remove key
-                            </button>
-                          </div>
-                          {cursorError && (
-                            <p className="dialog-error" role="alert">
-                              {cursorError}
-                            </p>
-                          )}
-                        </form>
-                      )}
                     </div>
                     {detecting ? (
                       <LoaderCircle size={18} className="spin muted" />
                     ) : a?.available ? (
-                      <span
-                        role="img"
-                        aria-label={
-                          id === 'cursor'
-                            ? 'Cursor API key configured; sign-in not verified'
-                            : 'CLI detected; sign-in not verified'
-                        }
-                      >
+                      <span role="img" aria-label="CLI detected; sign-in not verified">
                         <CheckCircle2 size={19} className="green" />
                       </span>
                     ) : (
                       <span
                         role="img"
-                        aria-description={id === 'cursor' ? a?.error || cursorError : a?.error}
-                        aria-label={
-                          id === 'cursor'
-                            ? installed
-                              ? 'Cursor API key not configured'
-                              : 'Cursor SDK not detected'
-                            : installed
-                              ? 'CLI unavailable'
-                              : 'Not detected'
-                        }
+                        aria-description={a?.error}
+                        aria-label={installed ? 'CLI unavailable' : 'Not detected'}
                       >
                         <Unplug size={19} className="muted" />
                       </span>

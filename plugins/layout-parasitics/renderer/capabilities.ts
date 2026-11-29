@@ -3,9 +3,9 @@ import type { Project } from '../../../lib/project';
 import type { PluginManifest } from '../../../api/plugins';
 import manifest from '../manifest.json';
 import {
-  analyzeLayoutParasitics,
+  PARASITICS_DEFAULTS,
+  PARASITICS_FREQUENCY_RANGE,
   PARASITICS_THICKNESS_RANGE,
-  type ParasiticsInput,
 } from '../domain/analysis';
 import {
   workbenchPluginAvailability,
@@ -13,9 +13,15 @@ import {
 } from '../../../lib/workbench-plugins';
 import { LAYOUT_PARASITICS_PLUGIN_ID } from '../../catalog.mjs';
 import { createPluginScope } from '../../runtime/capabilities';
-import { prepareParasiticsStudy, type ParasiticsStudyInput } from '../domain/study';
+import { measureLayoutParasitics, type ParasiticsMeasurementInput } from '../domain/measurement';
+import { extractLayoutParasiticsNetwork, type ParasiticsNetworkInput } from '../domain/network';
+import {
+  prepareParasiticsSchematicImport,
+  type ParasiticsSchematicImportInput,
+} from '../domain/schematic-import';
 
-/** Read the accepted board and commit prepared studies through the shared GUI/Agent Core port. */
+type NetworkRequest = ParasiticsNetworkInput & { boardId: string };
+
 export function registerLayoutParasiticsCapability(
   host: CapabilityHost,
   read: () => {
@@ -44,71 +50,100 @@ export function registerLayoutParasiticsCapability(
     minimum: PARASITICS_THICKNESS_RANGE.min,
     maximum: PARASITICS_THICKNESS_RANGE.max,
   };
-  const inputSchema = {
+  const settings = {
+    copperThicknessMm: thickness,
+    viaPlatingMm: thickness,
+    frequencyHz: {
+      type: 'number',
+      minimum: PARASITICS_FREQUENCY_RANGE.min,
+      maximum: PARASITICS_FREQUENCY_RANGE.max,
+      default: PARASITICS_DEFAULTS.frequencyHz,
+      description: 'Frequency in Hz, with 0 for DC.',
+    },
+  };
+  const netSchema = {
     type: 'object',
-    required: ['boardId', 'startId', 'endId'],
+    required: ['boardId', 'netId'],
     properties: {
       boardId: identity,
-      startId: identity,
-      endId: identity,
-      copperThicknessMm: thickness,
-      viaPlatingMm: thickness,
+      netId: identity,
+      ...settings,
     },
     additionalProperties: false,
   };
-  scope.register<ParasiticsInput & { boardId: string }>({
+  const terminalSchema = {
+    type: 'object',
+    required: ['boardId', 'startId', 'endId'],
+    properties: { boardId: identity, startId: identity, endId: identity, ...settings },
+    additionalProperties: false,
+  };
+  function currentProject(
+    boardId: string,
+    expectedRevision: string | undefined,
+    signal: AbortSignal,
+  ) {
+    const state = read();
+    const gate = available(state);
+    if (gate !== true) throw new Error(gate);
+    signal.throwIfAborted();
+    if (expectedRevision !== undefined && expectedRevision !== String(state.revision))
+      throw new Error('The project changed. Select the current Layout objects again.');
+    const project = state.project;
+    const board = project?.pcb;
+    if (!project || !board || board.id !== boardId)
+      throw new Error('This PCB layout is no longer in the project.');
+    return { board, project, revision: state.revision };
+  }
+  scope.register<NetworkRequest>({
+    owner: 'plugin',
+    plugin: LAYOUT_PARASITICS_PLUGIN_ID,
+    id: 'parasitics.extractNetwork',
+    kind: 'query',
+    description:
+      'Extract a selected PCB net’s saved copper fills, tracks and via barrels as series R/L branches with pad ports, disconnected islands and SPICE subcircuits. Modeled L includes mutual inductance within analytic series runs. Frequency is in Hz and defaults to DC. Thicknesses are in mm. Inspect Layout for board and net IDs.',
+    inputSchema: netSchema,
+    available: () => available(),
+    handler: ({ boardId, ...input }, { expectedRevision, signal }) => {
+      const { board, project, revision } = currentProject(boardId, expectedRevision, signal);
+      return {
+        boardId,
+        revision,
+        ...extractLayoutParasiticsNetwork(board, project.schematic, input),
+      };
+    },
+  });
+  scope.register<ParasiticsMeasurementInput & { boardId: string }>({
     owner: 'plugin',
     plugin: LAYOUT_PARASITICS_PLUGIN_ID,
     id: 'parasitics.measure',
     kind: 'query',
     description:
-      'Estimate two-terminal DC resistance, shortest-route length and shortest-route partial inductance (nH, excludes the return path) between same-net pad or via IDs. Copper thickness and via plating are in mm. Inspect Layout for board and endpoint IDs.',
-    inputSchema,
+      'Measure between two assigned pads or vias on the same PCB net at the specified frequency in Hz (default DC). Returns equivalent resistance across copper paths and shortest modeled route length, resistance and partial inductance. Route inductance includes mutual terms among its analytic tracks and via sections. Thicknesses are in mm.',
+    inputSchema: terminalSchema,
     available: () => available(),
     handler: ({ boardId, ...input }, { expectedRevision, signal }) => {
-      const state = read();
-      const gate = available(state);
-      if (gate !== true) throw new Error(gate);
-      signal.throwIfAborted();
-      if (expectedRevision !== undefined && expectedRevision !== String(state.revision))
-        throw new Error(
-          'The project changed before measurement. Measure the current layout again.',
-        );
-      const board = state.project?.pcb;
-      if (!board || board.id !== boardId)
-        throw new Error('This PCB layout is no longer in the project.');
-      return { boardId, revision: state.revision, ...analyzeLayoutParasitics(board, input) };
+      const { board, revision } = currentProject(boardId, expectedRevision, signal);
+      return { boardId, revision, ...measureLayoutParasitics(board, input) };
     },
   });
-  scope.register<ParasiticsStudyInput>({
+  scope.register<ParasiticsSchematicImportInput>({
     owner: 'plugin',
     plugin: LAYOUT_PARASITICS_PLUGIN_ID,
-    id: 'parasitics.createStudy',
+    id: 'parasitics.importSchematic',
     kind: 'command',
     level: 'operation',
     mutation: 'document',
     review: 'optional',
     description:
-      'Measure current same-net PCB pads and insert a compact horizontal series DC R and optional shortest-route partial L between their exact mapped pins in the specified existing schematic, as one undo edit. The exclusive end-pin leaf lead is shortened by 1.27 mm and native LP connection labels remove the ideal bypass. Vias, duplicate pad-number lands, unmapped or co-located pins, non-leaf leads and duplicate endpoint pairs reject without editing. Other schematic branches remain on the start side; this is a terminal-side approximation, not a distributed PCB reconstruction. blockIds identifies the movable compact block and excludes anchored connection labels. Hidden native group fields preserve exact endpoint provenance and support validated PCB-only conductive equivalence; the physical PCB remains unchanged. Native Values use two decimal places with SI units; result values retain measurement precision. No source, load, ground or unsupported simulation model is invented. The result reports omitted inductance outside the model. Thicknesses are in mm.',
-    inputSchema: {
-      ...inputSchema,
-      required: [...inputSchema.required, 'schematicId'],
-      properties: { ...inputSchema.properties, schematicId: identity },
-    },
+      'Import the complete extracted copper topology for netId or a series R/L pair for the shortest copper route between startId and endId. Uses fixed values evaluated at frequencyHz (default DC). Creates one independent native schematic with virtual components and local labels as one undoable project edit.',
+    inputSchema: { type: 'object', oneOf: [netSchema, terminalSchema] },
     available: () => available(),
     handler: (input, { expectedRevision, signal }) => {
-      const state = read();
-      const gate = available(state);
-      if (gate !== true) throw new Error(gate);
+      const { project } = currentProject(input.boardId, expectedRevision, signal);
+      const { project: next, ...result } = prepareParasiticsSchematicImport(project, input);
       signal.throwIfAborted();
-      if (expectedRevision !== undefined && expectedRevision !== String(state.revision))
-        throw new Error(
-          'The project changed before adding parasitic components. Measure the current layout again.',
-        );
-      const { project, ...study } = prepareParasiticsStudy(state.project!, input);
-      signal.throwIfAborted();
-      if (!commit(project)) throw new Error('The parasitic components were not added. Try again.');
-      return { ...study, revision: String(read().revision) };
+      if (!commit(next)) throw new Error('The copper R/L schematic could not be added.');
+      return { ...result, revision: read().revision };
     },
   });
   return () => scope.dispose();

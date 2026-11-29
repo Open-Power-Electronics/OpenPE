@@ -4,7 +4,6 @@ import { child, children, val, type SExpr } from './sexpr';
 import { invalidatePCBFill, type PCB, type Footprint, type Pad } from './pcb';
 import { createEmptyPCB, createPCBFootprint, flipPCBFootprint, pcbBounds } from './pcb-layout';
 import { isOwnedCircuit, isOwnedPCB } from './immutable-project';
-import { parasiticPhysicalModels } from './parasitic-model';
 import { padApertureLayers, padHasElectricalPin } from './pcb-pad-role';
 
 type Pin = { key: string; ref: string; number: string; index: number };
@@ -42,10 +41,7 @@ export function schematicPCBNets(circuit: Circuit): SchematicNet[] {
   return nets;
 }
 
-function computeSchematicPCBNets(
-  circuit: Circuit,
-  conductorModels: ReturnType<typeof parasiticPhysicalModels> = [],
-): SchematicNet[] {
+function computeSchematicPCBNets(circuit: Circuit): SchematicNet[] {
   if (circuit.parts.length > 2000 || circuit.wires.length > 10000)
     fail('PCB update supports at most 2,000 symbols and 10,000 wires.');
   const points: Point[] = [],
@@ -67,13 +63,6 @@ function computeSchematicPCBNets(
     parents[root(a)] = root(b);
   };
   const names: { name: string; index: number }[] = [];
-  // An explicitly declared extracted conductor is finite R/L in the schematic
-  // and SPICE, but remains the same piece of copper for PCB synchronization.
-  // Ordinary virtual passives never receive this physical-only equivalence.
-  const conductorParts = new Set(conductorModels.flatMap((model) => model.parts.map((p) => p.id)));
-  const conductorAliases = new Set(
-    conductorModels.flatMap((model) => [model.startLabel, model.endLabel]),
-  );
   const wires = circuit.wires.map((w) => {
     const a = add(w.a),
       b = add(w.b);
@@ -87,7 +76,6 @@ function computeSchematicPCBNets(
     const definitions = unitGraphics(library, part.unit || 1).flatMap((s) => children(s, 'pin'));
     const positions = pinPositions(part, library);
     const power = Boolean(child(library, 'power'));
-    const modelPins: number[] = [];
     definitions.forEach((pin, i) => {
       const index = add(positions[i]),
         number = val(child(pin, 'number'));
@@ -95,8 +83,7 @@ function computeSchematicPCBNets(
       const previous = physical.get(pinKey);
       if (previous !== undefined) join(index, previous);
       physical.set(pinKey, index);
-      if (conductorParts.has(part.id)) modelPins.push(index);
-      else pins.push({ key: pinKey, ref: part.ref, number, index });
+      pins.push({ key: pinKey, ref: part.ref, number, index });
       // KiCad power symbols use Value; hidden power-input pins use their name.
       if (power && definitions.length === 1 && val(pin) === 'power_in')
         names.push({ name: part.value, index });
@@ -107,7 +94,6 @@ function computeSchematicPCBNets(
       )
         names.push({ name: val(child(pin, 'name')), index });
     });
-    if (modelPins.length === 2) join(modelPins[0], modelPins[1]);
   }
   circuit.labels.forEach((l) => names.push({ name: l.text, index: add(l) }));
   circuit.junctions.forEach(add);
@@ -191,7 +177,6 @@ function computeSchematicPCBNets(
   });
   const groupNames = new Map<number, Set<string>>();
   names.forEach((n) => {
-    if (conductorAliases.has(n.name)) return;
     const r = root(n.index);
     if (!groupNames.has(r)) groupNames.set(r, new Set());
     groupNames.get(r)!.add(n.name);
@@ -255,8 +240,7 @@ export function pcbIncludedParts(circuit: Circuit): Part[] {
 /** Resolve all schematic connections before projecting onto board-included pins.
  * Virtual sources, power symbols and labels can join/name physical nets, while
  * an isolated simulation-only island has no corresponding PCB net. */
-export function schematicPCBPhysicalNets(circuit: Circuit, board?: PCB): SchematicNet[] {
-  const models = parasiticPhysicalModels(circuit, board);
+export function schematicPCBPhysicalNets(circuit: Circuit): SchematicNet[] {
   const pins = new Set(
     pcbIncludedParts(circuit).flatMap((part) =>
       unitGraphics(circuit.libraries[part.libId], part.unit || 1).flatMap((unit) =>
@@ -264,7 +248,7 @@ export function schematicPCBPhysicalNets(circuit: Circuit, board?: PCB): Schemat
       ),
     ),
   );
-  return (models.length ? computeSchematicPCBNets(circuit, models) : schematicPCBNets(circuit))
+  return schematicPCBNets(circuit)
     .map((net) => ({ ...net, pins: net.pins.filter((pin) => pins.has(pin)) }))
     .filter((net) => net.pins.length > 0);
 }
@@ -314,7 +298,7 @@ export function updatePCBFromSchematic(
   sources: ReadonlyMap<string, FootprintSource>,
   embedded?: EmbeddedAssignments,
 ): PCBUpdate {
-  const schematicNets = schematicPCBPhysicalNets(circuit, current);
+  const schematicNets = schematicPCBPhysicalNets(circuit);
   pcbUpdateFootprintIds(circuit, current, embedded);
   const board = current || createEmptyPCB(),
     warnings: string[] = [];

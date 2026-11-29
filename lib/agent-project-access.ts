@@ -58,6 +58,23 @@ function draftBundle(draft: unknown): KiCadProjectFiles | undefined {
   return nativeBundle(record(draft) && draft.format === 'openpe' ? draft.nativeFiles : draft);
 }
 
+function privateNativeFilesChanged(
+  current: KiCadProjectFiles | undefined,
+  candidate: KiCadProjectFiles | undefined,
+): boolean {
+  const accepted = (current?.files ?? []).filter(({ name }) => isAgentRestrictedFile(name));
+  const proposed = (candidate?.files ?? []).filter(({ name }) => isAgentRestrictedFile(name));
+  const next = new Map(proposed.map((file) => [file.name, file]));
+  return (
+    proposed.length !== next.size ||
+    accepted.length !== next.size ||
+    accepted.some(({ name, source, encoding }) => {
+      const file = next.get(name);
+      return !file || file.source !== source || file.encoding !== encoding;
+    })
+  );
+}
+
 /** Host commands which apply Source use this same guard before starting. */
 export function assertAgentSourceDraftSafe({ project, sourceDraft }: SourceState): void {
   if (sourceDraft === null) return;
@@ -67,23 +84,13 @@ export function assertAgentSourceDraftSafe({ project, sourceDraft }: SourceState
   } catch {
     throw new Error('Review the invalid Source draft in the editor before continuing.');
   }
-  const protectedFiles = (files: KiCadProjectFiles | undefined) =>
-    (files?.files ?? []).filter((file) => isAgentRestrictedFile(file.name));
-  const accepted = protectedFiles(project?.nativeFiles);
-  const pending = protectedFiles(draftBundle(draft));
-  if (
-    accepted.length !== pending.length ||
-    accepted.some(
-      (file) =>
-        !pending.some(
-          (other) =>
-            other.name === file.name &&
-            other.source === file.source &&
-            other.encoding === file.encoding,
-        ),
-    )
-  )
+  if (privateNativeFilesChanged(project?.nativeFiles, draftBundle(draft)))
     throw new Error('Review model or log Source edits in the editor before continuing.');
+}
+
+export function assertAgentHistoryRestoreSafe(current: Project, candidate: Project): void {
+  if (privateNativeFilesChanged(current.nativeFiles, candidate.nativeFiles))
+    throw new Error('Use the Git window to restore a version that changes model or log files.');
 }
 
 function preserveNativeBacking(incoming: unknown, current: Project | null): unknown {

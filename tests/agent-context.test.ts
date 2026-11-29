@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { emptyCircuit, createPart, circuitFingerprint } from '../lib/circuit';
 import { createProject, serializeProject } from '../lib/project';
+import { agentProviderIds } from '../lib/agent-providers';
 import {
   agentSimulationContext,
   type AgentSimulationState,
@@ -179,7 +180,7 @@ test('a greeting starts every runnable Agent without preparing the reviewed PDF'
     capturedAt: new Date().toISOString(),
     project: agentProject(JSON.parse(serializeProject(project))),
     source: agentSource(null, ''),
-    ui: { activeSchematicId: circuit.id },
+    ui: { activeSchematicId: circuit.id, schematicSection: 'simulation' },
     simulation: { status: 'disabled' },
   };
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-datasheet-context-'));
@@ -192,12 +193,15 @@ test('a greeting starts every runnable Agent without preparing the reviewed PDF'
         ...options,
         render: async () => assert.fail('Send cannot render the datasheet PDF'),
       }),
-    agentRunner: async (provider, request, _cwd, emit, _signal, options) => {
-      const capabilities = !!options?.capabilities && ['codex', 'claude'].includes(provider);
-      const prompt = makePrompt({ ...request, capabilities });
+    agentRunner: async (_provider, request, _cwd, emit, _signal, options) => {
+      const capabilities = !!options?.capabilities;
+      assert.ok(options?.promptContext);
+      const prompt = makePrompt({ ...request, capabilities }, '', options.promptContext);
+      assert.equal(prompt, makePrompt({ ...request, capabilities }));
       assert.match(prompt, /SNVS485I/);
       assert.doesNotMatch(prompt, /<datasheet-pdf>/);
       const context = JSON.parse(prompt.split('<circuit>\n')[1].split('\n</circuit>')[0]);
+      assert.equal(context.workspace.ui.schematicSection, 'simulation');
       if (capabilities) {
         assert.equal(context.workspace.icDatasheet.record, undefined);
         assert.equal(context.workspace.project.schematics[0].connections, undefined);
@@ -218,20 +222,24 @@ test('a greeting starts every runnable Agent without preparing the reviewed PDF'
       history: [],
       capabilities: true,
     };
-    for (const provider of ['codex', 'claude', 'deepseek', 'pi']) {
+    const modes = [
+      ...agentProviderIds.map((provider) => ({ provider, capabilities: true })),
+      { provider: 'pi', capabilities: false },
+    ];
+    for (const mode of modes) {
       const response = await fetch(service.base + '/api/chat', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           ...request,
-          provider,
+          ...mode,
           context: { id: circuit.id, basis: circuitFingerprint(circuit), workspace },
         }),
       });
       assert.equal(response.status, 200);
       assert.match(await response.text(), /Fixture greeting/);
     }
-    assert.equal(prompts.length, 4);
+    assert.equal(prompts.length, modes.length);
     const forged = projectDatasheetContext(project);
     forged.record!.parameters.switching_frequency.values.typ = 1600000;
     const response = await fetch(service.base + '/api/chat', {
@@ -248,7 +256,7 @@ test('a greeting starts every runnable Agent without preparing the reviewed PDF'
       }),
     });
     assert.equal(response.status, 400);
-    assert.equal(prompts.length, 4);
+    assert.equal(prompts.length, modes.length);
   } finally {
     await service.close();
     await rm(dataDir, { recursive: true, force: true });

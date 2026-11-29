@@ -7,7 +7,16 @@ import { emptyCircuit, uid } from '../lib/circuit';
 import { createProject } from '../lib/project';
 import { projectFromNativeFiles } from '../lib/kicad-project';
 import { createEmptyPCB } from '../lib/pcb-layout';
-import type { PCBDesignRuleConfig, RuleCheckResult } from '../lib/design-rule-checks';
+import type {
+  PCBDesignRuleConfig,
+  RuleCheckResult,
+  RuleSeveritySettings,
+} from '../lib/design-rule-checks';
+import {
+  registerModelCheckCapabilities,
+  registerWorkbenchRuleCapabilities,
+} from '../lib/workbench-rule-capabilities';
+import { modelCheckObservation, type ModelCheckReport } from '../components/model-checks';
 
 function fixture() {
   const circuit = emptyCircuit();
@@ -26,6 +35,154 @@ function fixture() {
   });
   return new ProjectCore(project);
 }
+
+test('mounted Rule settings are shared by human and Agent checks without changing native files', async () => {
+  const core = fixture();
+  const before = core.getSnapshot();
+  const native = core.getNativeFiles();
+  const host = createCapabilityHost({ revision: () => String(core.getSnapshot().revision) });
+  let severities: RuleSeveritySettings = { erc: {}, drc: {} };
+  let retainedDraft = false;
+  const disposeCore = registerProjectCapabilities(host, core, { ruleSeverities: () => severities });
+  const disposeSettings = registerWorkbenchRuleCapabilities(host, {
+    get: () => severities,
+    available: (write) =>
+      core.getSnapshot().editingBlocked ??
+      (write && core.getSnapshot().sourceDraft !== null
+        ? 'Apply Source edits first.'
+        : write && retainedDraft
+          ? 'Finish the retained Rule settings draft first.'
+          : true),
+    configure: (changes) => (severities = { ...severities, ...changes }),
+  });
+  const erc = { schematicId: before.project!.schematic.id };
+  const drc = { boardId: before.project!.pcb!.id };
+  try {
+    const configured = {
+      erc: { 'erc.wire-dangling': 'error' },
+      drc: { 'pcb.track-width': 'ignore' },
+    };
+    assert.deepEqual(
+      await host.execute('workbench.rules.configure', configured, { actor: 'agent' }),
+      configured,
+    );
+    assert.deepEqual(await host.query('workbench.rules.get'), configured);
+    const human = (await host.query('schematic.erc', erc)) as RuleCheckResult;
+    assert.deepEqual(await host.query('schematic.erc', erc, { actor: 'agent' }), human);
+    assert.equal(
+      human.issues.find((issue) => issue.ruleId === 'erc.wire-dangling')?.severity,
+      'error',
+    );
+    const ignored = (await host.query('layout.drc', drc, { actor: 'agent' })) as RuleCheckResult;
+    assert.equal(ignored.complete, false);
+    assert.ok(!ignored.checkedRules.includes('pcb.track-width'));
+    const explicit = { ...drc, settings: { severities: {} } };
+    const defaults = (await host.query('layout.drc', explicit, {
+      actor: 'agent',
+    })) as RuleCheckResult;
+    assert.equal(
+      defaults.issues.find((issue) => issue.ruleId === 'pcb.track-width')?.severity,
+      'error',
+    );
+    assert.deepEqual(await host.query('workbench.rules.get'), configured);
+
+    const pending = assert.rejects(
+      host.query('schematic.erc', erc, { actor: 'agent' }),
+      /severities changed/,
+    );
+    await host.execute('workbench.rules.configure', { erc: {} });
+    await pending;
+    assert.deepEqual(await host.query('workbench.rules.get'), { erc: {}, drc: configured.drc });
+    assert.equal(core.getSnapshot(), before);
+    assert.deepEqual(core.getNativeFiles(), native);
+
+    await assert.rejects(host.execute('workbench.rules.configure', {}), /Invalid input/);
+    await assert.rejects(
+      host.execute('workbench.rules.configure', { drc: { 'erc.wire-dangling': 'ignore' } }),
+      /Invalid input/,
+    );
+    retainedDraft = true;
+    await assert.rejects(host.execute('workbench.rules.configure', { drc: {} }), /retained Rule/);
+    retainedDraft = false;
+    core.updateSource('{pending');
+    await assert.rejects(host.execute('workbench.rules.configure', { drc: {} }), /Apply Source/);
+    core.discardSource();
+    core.setEditingBlocked('This project is closing.');
+    await assert.rejects(host.execute('workbench.rules.configure', { drc: {} }), /closing/);
+  } finally {
+    disposeSettings();
+    disposeCore();
+    host.dispose();
+  }
+});
+
+test('Model checks expose bounded codes and current footprint targets without preview internals', async () => {
+  const board = createEmptyPCB();
+  const boardId = board.id;
+  const footprintId = uid();
+  const report: ModelCheckReport = {
+    board,
+    issues: Array.from({ length: 257 }, () => ({
+      code: 'model-load',
+      message: 'Private model parser output and path',
+      footprintId,
+      severity: 'error',
+    })),
+    state: 'ready',
+    message: 'Private preview status',
+    canLocate: true,
+  };
+  const host = createCapabilityHost();
+  let current: ModelCheckReport | null = null;
+  const unregister = registerModelCheckCapabilities(host, {
+    available: () => true,
+    read: (id) => {
+      if (id !== boardId) throw new Error('This board is no longer current.');
+      return modelCheckObservation(boardId, current);
+    },
+    locate: async (id, target) =>
+      id === boardId && !!current?.issues.some((issue) => issue.footprintId === target),
+  });
+  const query = () => host.query('workbench.rules.model', { boardId }, { actor: 'agent' });
+  const locate = (target: string) =>
+    host.execute(
+      'workbench.rules.locateModel',
+      {
+        boardId,
+        footprintId: target,
+      },
+      { actor: 'agent' },
+    );
+  try {
+    assert.deepEqual(await query(), {
+      boardId,
+      state: 'unopened',
+      errorCount: null,
+      warningCount: null,
+      truncated: false,
+      issues: [],
+    });
+    await assert.rejects(locate(footprintId), /current, selectable footprint/);
+    current = report;
+    const result = (await query()) as ReturnType<typeof modelCheckObservation>;
+    assert.equal(result.state, 'ready');
+    assert.equal(result.truncated, true);
+    assert.equal(result.errorCount, 257);
+    assert.equal(result.warningCount, 0);
+    assert.equal(result.issues.length, 256);
+    assert.deepEqual(result.issues[0], { code: 'model-load', severity: 'error', footprintId });
+    assert.ok(!JSON.stringify(result).includes('Private'));
+    assert.deepEqual(await locate(footprintId), { boardId, footprintId });
+    await assert.rejects(locate(uid()), /current, selectable footprint/);
+    await assert.rejects(
+      host.query('workbench.rules.model', { boardId: uid() }),
+      /no longer current/,
+    );
+  } finally {
+    unregister();
+    host.dispose();
+  }
+});
 
 test('human and Agent rule queries return the same read-only report for their explicit sheet/board', async () => {
   const core = fixture();

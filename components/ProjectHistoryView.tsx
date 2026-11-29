@@ -83,7 +83,8 @@ export default function ProjectHistoryView({
   current.current = { entries, selected, base };
   const before = base?.source ?? source;
   const after = selected?.source ?? source;
-  const restoreVersion = selected?.id ?? base?.id;
+  const restoreTarget = selected ?? base;
+  const restoreVersion = restoreTarget?.id;
   const { changes, restorable } = useMemo(() => {
     const oldFiles = projectNativeFiles(parseProject(before));
     const newFiles = projectNativeFiles(parseProject(after));
@@ -144,15 +145,21 @@ export default function ProjectHistoryView({
       setStatus('Version created.');
     });
   }
-  function restoreFile(name: string) {
-    if (busy || sourcePending || !restoreVersion || !restorable.has(name)) return;
+  function restore(name?: string) {
+    if (busy || sourcePending || !restoreTarget) return;
+    if (name ? !restorable.has(name) : restoreTarget.source === source) return;
     void perform(async () => {
       await capabilityHost.execute(
         'versions.restore',
-        { id: restoreVersion, file: name },
+        { id: restoreTarget.id, ...(name ? { file: name } : {}) },
         { actor: 'human' },
       );
-      if (mounted.current) setStatus('File restored. Save to write it to disk.');
+      if (mounted.current)
+        setStatus(
+          name
+            ? 'File restored. Save to write it to disk.'
+            : 'Version restored. Save to write it to disk.',
+        );
     });
   }
   async function read(id: string): Promise<Version> {
@@ -363,7 +370,7 @@ export default function ProjectHistoryView({
                           aria-label={`Restore ${change.name}`}
                           title={`Restore ${change.name} from ${selected ? afterLabel : beforeLabel}`}
                           disabled={busy || sourcePending}
-                          onClick={() => restoreFile(change.name)}
+                          onClick={() => restore(change.name)}
                         >
                           <RotateCcw size={15} aria-hidden="true" />
                         </button>
@@ -465,6 +472,17 @@ export default function ProjectHistoryView({
                     </button>
                   ))}
                 </div>
+                {restoreTarget && (
+                  <button
+                    className="tool-button"
+                    aria-label="Restore version"
+                    title={`Restore version ${selected ? afterLabel : beforeLabel}`}
+                    disabled={busy || sourcePending || restoreTarget.source === source}
+                    onClick={() => restore()}
+                  >
+                    <RotateCcw size={17} aria-hidden="true" />
+                  </button>
+                )}
               </div>
               {openedDisplays
                 .filter((mode) => mode !== 'source')

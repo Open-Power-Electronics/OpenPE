@@ -98,7 +98,7 @@ function physicalSourceFingerprint(project: Project): string | null {
           ),
         ),
     );
-    const nets = schematicPCBPhysicalNets(project.schematic, project.pcb ?? undefined)
+    const nets = schematicPCBPhysicalNets(project.schematic)
       .map((net) => ({ ...net, pins: net.pins.filter((pin) => physicalPins.has(pin)) }))
       .filter((net) => net.pins.length > 0);
     return JSON.stringify([schematic.id, components, libraries, nets]);

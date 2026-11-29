@@ -546,8 +546,14 @@ try {
       await actions
         .locator('button:visible')
         .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
-      ['Draw component', 'List', 'Git', ...(mode === 'Source' ? [] : ['Toggle right sidebar'])],
-      'Draw component, List and Git precede dock visibility; Rule remains in the footer.',
+      [
+        'Draw component',
+        'List',
+        'Git',
+        'Rules',
+        ...(mode === 'Source' ? [] : ['Toggle right sidebar']),
+      ],
+      'Rules occupies the rightmost slot before dock visibility.',
     );
   };
   const assertWindowActions = async (toolbar, plugin) => {

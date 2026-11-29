@@ -6,14 +6,14 @@ import {
   CircuitBoard,
   Check,
   CheckCheck,
-  Quote,
   Search,
 } from 'lucide-react';
 import { circuitFingerprint, type Circuit } from '@/lib/circuit';
 import type { PCB } from '@/lib/pcb';
 import { layoutAnnotationContext } from '@/lib/pcb-annotations';
 import type { AgentWorkspaceContext } from '@/context/agent-workspace-context';
-import type { Message } from '@/lib/chat-sessions';
+import { chatRequestHistory, type Message } from '@/lib/chat-sessions';
+import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { suggestedSessionTitle, withoutSessionTitle } from '@/lib/session-title';
 import { agentName } from '@/lib/agent-providers';
 import { api } from '@/lib/bridge';
@@ -43,11 +43,7 @@ import {
   type AgentToolActivity,
 } from '@/lib/agent-tool-activity';
 import AnnotationAttachments from './AnnotationAttachments';
-import {
-  annotationContext,
-  validateAnnotations,
-  type AgentAnnotation,
-} from '@/lib/agent-annotations';
+import { validateAnnotations, type AgentAnnotation } from '@/lib/agent-annotations';
 import {
   readChatEvents,
   responseText,
@@ -80,9 +76,25 @@ type QueuedMessage = {
   provider: string;
   model: string;
   effort: ReasoningEffort | undefined;
-  parameters?: { id: string; value: string }[];
+  deepseekReasoningEffort?: string;
   approvalMode: 'review' | 'auto';
 };
+
+type NativeContinuation = {
+  sessionId: string;
+  nativeSessionOwner: string;
+  continuation: string;
+  lastMessageId: string;
+};
+
+function releaseNativeContinuation(record: NativeContinuation | undefined) {
+  if (!record) return;
+  const { sessionId, nativeSessionOwner, continuation } = record;
+  void api('chat/continuation/close', {
+    method: 'POST',
+    body: JSON.stringify({ sessionId, nativeSessionOwner, continuation }),
+  }).catch(() => {});
+}
 
 const readingScrollAreas = [
   '.agent-process-body',
@@ -93,84 +105,17 @@ const readingScrollAreas = [
   '.agent-math-scroll',
   '.tool-preview > pre',
   '.agent-questions textarea',
+  '.agent-question-dock',
+  '.agent-questions[data-docked] .agent-question-body',
   '.agent-question-answers',
   '.agent-diagnostic-text',
 ].join(', ');
 
 const maxDraftLength = 16000;
 
-function selectedAnswerRange(selection: Selection | null, container: HTMLElement) {
-  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return;
-  const range = selection.getRangeAt(0);
-  const start = range.startContainer;
-  const answer = (start instanceof Element ? start : start.parentElement)?.closest(
-    '.agent-answer-part',
-  );
-  if (
-    answer &&
-    container.contains(answer) &&
-    answer.contains(range.endContainer) &&
-    !Array.from(answer.querySelectorAll('button, .katex, .katex-error')).some((element) =>
-      range.intersectsNode(element),
-    )
-  )
-    return range;
-}
-
-type QuotePlacement = { left: number; top: number } | 'header' | null;
 type LatestPlacement = number | 'occluded';
 
-function quotePlacementFor(
-  range: Range,
-  container: HTMLElement,
-  rects: readonly DOMRect[],
-): QuotePlacement {
-  const bounds = container.getBoundingClientRect();
-  const innerReader = range.startContainer.parentElement?.closest(
-    '.agent-code-block > pre, .message-table',
-  );
-  const readerBounds = innerReader?.getBoundingClientRect();
-  const left = Math.max(0, bounds.left + container.clientLeft, readerBounds?.left ?? 0);
-  const right = Math.min(
-    window.innerWidth,
-    bounds.left + container.clientLeft + container.clientWidth,
-    readerBounds?.right ?? Infinity,
-  );
-  const top = Math.max(0, bounds.top, readerBounds?.top ?? 0);
-  const bottom = Math.min(window.innerHeight, bounds.bottom, readerBounds?.bottom ?? Infinity);
-  const size = 30;
-  const gap = 6;
-  let first: DOMRect | undefined;
-  let last: DOMRect | undefined;
-  for (const rect of rects) {
-    if (
-      rect.width > 0 &&
-      rect.height > 0 &&
-      rect.right > left &&
-      rect.left < right &&
-      rect.bottom > top &&
-      rect.top < bottom
-    ) {
-      first ??= rect;
-      last = rect;
-    }
-  }
-  if (!first || !last || right - left < size + 2 * gap) return 'header';
-  const above = first.top - gap - size >= top;
-  const y = above ? first.top - gap - size : last.bottom + gap;
-  if (y + size > bottom) return 'header';
-  const x = (above ? first : last).right - size;
-  return {
-    left: Math.round(Math.max(left + gap, Math.min(x, right - size - gap))),
-    top: Math.round(y),
-  };
-}
-
-function latestPlacementFor(
-  rects: readonly DOMRect[],
-  container: HTMLElement,
-  quote: QuotePlacement,
-): LatestPlacement {
+function latestPlacementFor(rects: readonly DOMRect[], container: HTMLElement): LatestPlacement {
   const layer = container.querySelector('.chat-scroll-controls');
   const button = layer?.querySelector('button');
   if (!rects.length || !layer || !button) return 0;
@@ -187,8 +132,6 @@ function latestPlacementFor(
       rect.bottom > viewportTop &&
       rect.top < anchor,
   );
-  if (quote && quote !== 'header' && quote.left < bounds.right && quote.left + 30 > bounds.left)
-    blockers.push(new DOMRect(quote.left, quote.top, 30, 30));
   let top = anchor - bounds.height;
   for (const rect of blockers.sort((a, b) => b.bottom - a.bottom)) {
     if (rect.top < top + bounds.height + gap && rect.bottom > top - gap)
@@ -208,13 +151,6 @@ function readingScrollArea(target: Element) {
   return null;
 }
 
-function reusablePromptId(message: Message, previous?: Message) {
-  // Send appends the opening prompt and its reply together. Accepted steering follows the reply.
-  const interrupted = message.outcome === 'failed' || message.outcome === 'cancelled';
-  const prompt = message.role === 'user' ? message : interrupted ? previous : undefined;
-  if (prompt?.role === 'user' && (prompt.text || prompt.annotations?.length)) return prompt.id;
-}
-
 export default function Chat({
   doc,
   pcb,
@@ -224,6 +160,8 @@ export default function Chat({
   provider,
   effort,
   setEffort,
+  deepseekReasoning,
+  setDeepSeekReasoning,
   approvalMode,
   setApprovalMode,
   model,
@@ -257,6 +195,8 @@ export default function Chat({
   provider: string;
   effort: ReasoningEffort;
   setEffort: (value: ReasoningEffort) => void;
+  deepseekReasoning?: DeepSeekReasoningPreference;
+  setDeepSeekReasoning?: (value: DeepSeekReasoningPreference) => void;
   approvalMode: 'review' | 'auto';
   setApprovalMode: (value: 'review' | 'auto') => void;
   model: string;
@@ -279,7 +219,8 @@ export default function Chat({
   annotations: AgentAnnotation[];
   setAnnotations: (annotations: AgentAnnotation[]) => void;
   getWorkspaceContext?: (
-    signal?: AbortSignal,
+    signal: AbortSignal,
+    bridged: boolean,
   ) => AgentWorkspaceContext | Promise<AgentWorkspaceContext>;
   capabilities?: AgentCapabilities;
   onFind?: () => void;
@@ -311,6 +252,8 @@ export default function Chat({
   const steeringItems = useRef(new Map<string, string>());
   const steeringPending = useRef(false);
   const turnSettings = useRef<Pick<QueuedMessage, 'provider' | 'model' | 'effort'> | null>(null);
+  const nativeOwner = useRef<string | undefined>(undefined);
+  const nativeContinuation = useRef<NativeContinuation | undefined>(undefined);
   function sameAgent(item: QueuedMessage) {
     return (
       item.provider === turnSettings.current?.provider &&
@@ -355,6 +298,7 @@ export default function Chat({
   const activeQuestions = questions.filter((item) => item.messageId === activeId && !item.closed);
   const pendingQuestions = activeQuestions.filter((item) => item.delivery === 'pending');
   const questionRequests = useRef(new Map<string, AgentQuestionRequest>());
+  const [questionDock, setQuestionDock] = useState<HTMLDivElement | null>(null);
   const answering = useRef(new Set<string>());
   const [showLatest, setShowLatest] = useState(false);
   const [commandReviews, setCommandReviews] = useState<
@@ -423,74 +367,22 @@ export default function Chat({
   const compositionTarget = useRef<EventTarget | null>(null);
   const agent = agents.find((a) => a.id === provider);
   const presentationActive = active && sidebarVisible !== false;
-  const [quotePlacement, setQuotePlacement] = useState<QuotePlacement>(null);
   const [latestPlacement, setLatestPlacement] = useState<LatestPlacement>(0);
-  const placeSelectionControls = useCallback(
+  const placeLatestControl = useCallback(
     (element: HTMLElement, selection: Selection | null) => {
-      const answerRange = selectedAnswerRange(selection, element);
       const range =
         selection && !selection.isCollapsed && selection.rangeCount > 0
           ? selection.getRangeAt(0)
           : undefined;
       const rects = range?.intersectsNode(element) ? Array.from(range.getClientRects()) : [];
-      const quote = answerRange ? quotePlacementFor(answerRange, element, rects) : null;
-      setLatestPlacement(latestPlacementFor(rects, element, quote));
-      setQuotePlacement((previous) =>
-        previous &&
-        previous !== 'header' &&
-        quote &&
-        quote !== 'header' &&
-        previous.left === quote.left &&
-        previous.top === quote.top
-          ? previous
-          : quote,
-      );
+      setLatestPlacement(latestPlacementFor(rects, element));
     },
     [],
   );
   useLayoutEffect(() => {
     if (presentationActive && showLatest && scroll.current)
-      placeSelectionControls(scroll.current, window.getSelection());
-  }, [presentationActive, showLatest, placeSelectionControls]);
-  const retainQuoteSelection = useRetiringConversationControl(presentationActive, () => {
-    composerInput.current?.focus({ preventScroll: true });
-  });
-  function quoteSelection() {
-    const container = scroll.current;
-    const field = composerInput.current;
-    const selection = window.getSelection();
-    if (
-      !presentationActive ||
-      draftComposing.current ||
-      steeringPending.current ||
-      steeringRequest.current ||
-      !container ||
-      !field ||
-      !selection ||
-      !selectedAnswerRange(selection, container)
-    )
-      return;
-    const text = selection.toString().replace(/\r\n?/g, '\n');
-    if (!text.trim()) return;
-    const draft = field.value;
-    const separator = !draft || draft.endsWith('\n\n') ? '' : draft.endsWith('\n') ? '\n' : '\n\n';
-    const quoted = text
-      .split('\n')
-      .map((line) => (line ? `> ${line}` : '>'))
-      .join('\n');
-    const next = `${draft}${separator}${quoted}\n\n`;
-    if (next.length > maxDraftLength) {
-      setSendError('The selected quote is too long for this draft.');
-      return;
-    }
-    pauseFollowing(true);
-    field.focus({ preventScroll: true });
-    restoreDraftFocus.current = 'focused-draft';
-    selection.removeAllRanges();
-    setQuotePlacement(null);
-    setInput(next);
-    setSendError('');
-  }
+      placeLatestControl(scroll.current, window.getSelection());
+  }, [presentationActive, showLatest, placeLatestControl]);
   useEffect(() => {
     const container = scroll.current;
     if (!presentationActive || !container) return;
@@ -498,24 +390,6 @@ export default function Chat({
     container.addEventListener(panelFindRevealEvent, pause);
     return () => container.removeEventListener(panelFindRevealEvent, pause);
   }, [presentationActive, pauseFollowing]);
-  const navigateAnswerHeading = useCallback(
-    (heading: HTMLElement) => {
-      const container = scroll.current;
-      if (
-        !presentationActive ||
-        draftComposing.current ||
-        !container?.contains(heading) ||
-        !heading.getClientRects().length
-      )
-        return;
-      pauseFollowing(true);
-      heading.tabIndex = -1;
-      heading.focus({ preventScroll: true });
-      container.scrollTop +=
-        heading.getBoundingClientRect().top - container.getBoundingClientRect().top - 8;
-    },
-    [presentationActive, pauseFollowing],
-  );
   const retainLatestControl = useRetiringConversationControl(presentationActive, () => {
     composerInput.current?.focus({ preventScroll: true });
   });
@@ -549,21 +423,6 @@ export default function Chat({
       const target = card?.querySelector<HTMLButtonElement>(
         '.proposal-apply:not(.tool-reject):not(:disabled):not([aria-disabled="true"])',
       );
-      if (!card || !target?.getClientRects().length) continue;
-      revealAttention(container, card, target);
-      return;
-    }
-  }
-  function navigateQuestion() {
-    const container = scroll.current;
-    if (!presentationActive || attentionComposing() || !container) return;
-    for (const item of pendingQuestions) {
-      const card = container.querySelector<HTMLElement>(
-        `.agent-questions[data-state="pending"][data-question-request="${CSS.escape(item.requestId)}"]`,
-      );
-      const target =
-        card?.querySelector<HTMLElement>('fieldset[data-awaiting-answer] > legend') ??
-        card?.querySelector<HTMLButtonElement>('button[type="submit"]:not(:disabled)');
       if (!card || !target?.getClientRects().length) continue;
       revealAttention(container, card, target);
       return;
@@ -607,14 +466,14 @@ export default function Chat({
       !inputLatest.current.length && !composerInput.current?.value.length && !annotations.length,
     [annotations.length],
   );
-  const reuseMessage = useCallback(
+  const editMessage = useCallback(
     (messageId: string) => {
       const message = messages.find((item) => item.id === messageId && item.role === 'user');
       if (message && canRestoreDraft() && emptyDraft()) restoreMessageDraft(message);
     },
     [messages, canRestoreDraft, emptyDraft, restoreMessageDraft],
   );
-  const canReuseMessage =
+  const canEditMessage =
     presentationActive &&
     !input.length &&
     !annotations.length &&
@@ -640,13 +499,6 @@ export default function Chat({
   useLayoutEffect(() => {
     if (!presentationActive || !browsingHistory) recalledDraft.current = null;
   }, [presentationActive, browsingHistory]);
-  const latestAssistantIndex = messages.findLastIndex((message) => message.role === 'assistant');
-  const latestAssistant = messages[latestAssistantIndex];
-  const latestAssistantId = latestAssistant?.id;
-  const hasPromptRecovery =
-    latestAssistant &&
-    latestAssistantId !== activeId &&
-    reusablePromptId(latestAssistant, messages[latestAssistantIndex - 1]);
   useLayoutEffect(() => {
     const messageId = retiredReviewFocus.current;
     if (!messageId) return;
@@ -688,12 +540,12 @@ export default function Chat({
       if (placementFrame || window.getSelection()?.isCollapsed !== false) return;
       placementFrame = requestAnimationFrame(() => {
         placementFrame = 0;
-        placeSelectionControls(element, window.getSelection());
+        placeLatestControl(element, window.getSelection());
       });
     };
     const update = () => {
       const selection = window.getSelection();
-      placeSelectionControls(element, selection);
+      placeLatestControl(element, selection);
       selectingReply.current = Boolean(
         selection &&
         !selection.isCollapsed &&
@@ -724,15 +576,16 @@ export default function Chat({
       observer.disconnect();
       cancelAnimationFrame(placementFrame);
       selectingReply.current = false;
-      setQuotePlacement(null);
       setLatestPlacement(0);
     };
-  }, [presentationActive, pauseFollowing, placeSelectionControls]);
+  }, [presentationActive, pauseFollowing, placeLatestControl]);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       controller.current?.abort();
+      releaseNativeContinuation(nativeContinuation.current);
+      nativeContinuation.current = undefined;
       for (const control of reviewControls.current.values()) control.abort();
     };
   }, []);
@@ -765,6 +618,8 @@ export default function Chat({
   sendLatest.current = send;
   useEffect(() => {
     if (!workbenchSuspended) return;
+    releaseNativeContinuation(nativeContinuation.current);
+    nativeContinuation.current = undefined;
     if (controller.current || queue.current.length) pauseQueue(true);
     controller.current?.abort();
     for (const control of reviewControls.current.values()) control.abort();
@@ -841,13 +696,13 @@ export default function Chat({
 
   async function submit(
     resolvedEffort: ReasoningEffort | undefined,
-    parameters?: { id: string; value: string }[],
     resolvedModel = '',
+    deepseekReasoningEffort?: string,
   ) {
     if (steeringPending.current) return;
     if (!controller.current && !busy && !queue.current.length) {
       pauseQueue(false);
-      return send(resolvedEffort, undefined, parameters, resolvedModel);
+      return send(resolvedEffort, undefined, resolvedModel, deepseekReasoningEffort);
     }
     if (!input.trim() && !annotations.length) return;
     if (input.length > maxDraftLength)
@@ -879,7 +734,7 @@ export default function Chat({
         provider,
         model: resolvedModel,
         effort: resolvedEffort,
-        ...(parameters?.length ? { parameters } : {}),
+        deepseekReasoningEffort,
         approvalMode,
       },
     ]);
@@ -891,8 +746,8 @@ export default function Chat({
   async function send(
     resolvedEffort: ReasoningEffort | undefined,
     pending?: QueuedMessage,
-    parameters?: { id: string; value: string }[],
     resolvedModel = '',
+    deepseekReasoningEffort?: string,
   ) {
     if (workbenchSuspended) return;
     const submittedText = pending?.text ?? input.trim();
@@ -900,7 +755,6 @@ export default function Chat({
     const turnProvider = pending?.provider ?? provider;
     const turnModel = pending?.model ?? resolvedModel;
     const turnApproval = pending?.approvalMode ?? approvalMode;
-    const turnParameters = pending ? pending.parameters : parameters;
     if ((!submittedText && !sentAnnotations.length) || busy || controller.current) return;
     if (!agents.find((item) => item.id === turnProvider)?.available) {
       if (pending) {
@@ -974,6 +828,18 @@ export default function Chat({
       failure = '',
       done = false;
     let outcome = 'failed' as ChatOutcome;
+    const nativeSessionOwner = (nativeOwner.current ??= crypto.randomUUID());
+    let priorContinuation = nativeContinuation.current;
+    nativeContinuation.current = undefined;
+    if (
+      priorContinuation &&
+      (priorContinuation.sessionId !== sessionId ||
+        messages.at(-1)?.id !== priorContinuation.lastMessageId)
+    ) {
+      releaseNativeContinuation(priorContinuation);
+      priorContinuation = undefined;
+    }
+    let receivedContinuation: NativeContinuation | undefined;
     let timings: ChatTimings = {};
     let responseModel = '';
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1112,54 +978,51 @@ export default function Chat({
       }
     };
     try {
-      workspace = await getWorkspaceContext?.(control.signal);
+      workspace = await getWorkspaceContext?.(control.signal, Boolean(runtime));
       control.signal.throwIfAborted();
-      const res = await api('chat', {
-        method: 'POST',
-        body: JSON.stringify({
-          sessionId,
-          ...(requestTitle ? { requestTitle: true } : {}),
-          capabilities: Boolean(runtime),
-          provider: turnProvider,
-          prompt,
-          annotations: sentAnnotations,
-          effort: resolvedEffort,
-          ...(turnParameters?.length ? { parameters: turnParameters } : {}),
-          model: turnModel || undefined,
-          context: {
-            title: submittedDoc.title,
-            id: submittedDoc.id,
-            basis,
-            ...(workspace
-              ? { workspace }
-              : {
-                  parts: submittedDoc.parts.map(({ raw, ...p }) => p),
-                  wires: submittedDoc.wires,
-                  labels: submittedDoc.labels,
-                  junctions: submittedDoc.junctions,
-                  noConnects: submittedDoc.noConnects ?? [],
-                }),
-            ...(submittedLayout ? { layout: submittedLayout } : {}),
-          },
-          history: messages
-            .filter(
-              (m) =>
-                (!m.error || m.outcome === 'cancelled') &&
-                (withoutSessionTitle(m.text) || m.annotations?.length),
-            )
-            .slice(-16)
-            .map((m) => ({
-              role: m.role,
-              text:
-                withoutSessionTitle(m.text) +
-                (m.annotations?.length
-                  ? '\nPrevious annotation metadata (screenshots remain in the conversation UI; not reattached): ' +
-                    JSON.stringify(annotationContext(m.annotations))
-                  : ''),
-            })),
-        }),
-        signal: control.signal,
+      const request = {
+        sessionId,
+        nativeSessionOwner,
+        ...(requestTitle ? { requestTitle: true } : {}),
+        capabilities: Boolean(runtime),
+        provider: turnProvider,
+        prompt,
+        annotations: sentAnnotations,
+        effort: resolvedEffort,
+        deepseekReasoningEffort: pending ? pending.deepseekReasoningEffort : deepseekReasoningEffort,
+        model: turnModel || undefined,
+        context: {
+          title: submittedDoc.title,
+          id: submittedDoc.id,
+          basis,
+          ...(workspace
+            ? { workspace }
+            : {
+                parts: submittedDoc.parts.map(({ raw, ...p }) => p),
+                wires: submittedDoc.wires,
+                labels: submittedDoc.labels,
+                junctions: submittedDoc.junctions,
+                noConnects: submittedDoc.noConnects ?? [],
+              }),
+          ...(submittedLayout ? { layout: submittedLayout } : {}),
+        },
+      };
+      const submit = (continuation?: string) =>
+        api('chat', {
+          method: 'POST',
+          body: JSON.stringify({
+            ...request,
+            ...(continuation ? { continuation } : { history: chatRequestHistory(messages) }),
+          }),
+          signal: control.signal,
+        });
+      const res = await submit(priorContinuation?.continuation).catch((error) => {
+        if (!priorContinuation || error?.code !== 'OPENPE_AGENT_CONTINUATION_UNAVAILABLE')
+          throw error;
+        control.signal.throwIfAborted();
+        return submit();
       });
+      priorContinuation = undefined;
       timings.connectionMs = Math.round(performance.now() - started);
       if (!res.body) throw new Error('The local service returned no response stream.');
       setStatus('Waiting for the model…');
@@ -1240,6 +1103,13 @@ export default function Chat({
           if (e.type === 'done') {
             done = true;
             outcome = e.outcome || (failure ? 'failed' : 'completed');
+            if (typeof e.continuation === 'string' && /^[0-9a-f]{64}$/.test(e.continuation))
+              receivedContinuation = {
+                sessionId,
+                nativeSessionOwner,
+                continuation: e.continuation,
+                lastMessageId: id,
+              };
           }
         },
         control.signal,
@@ -1266,6 +1136,12 @@ export default function Chat({
       if (control.signal.aborted) {
         outcome = 'cancelled';
         failure = 'Generation stopped.';
+      }
+      releaseNativeContinuation(priorContinuation);
+      if (receivedContinuation) {
+        if (outcome === 'completed' && mounted.current)
+          nativeContinuation.current = receivedContinuation;
+        else releaseNativeContinuation(receivedContinuation);
       }
       let applied = false;
       if (outcome === 'completed' && !control.signal.aborted && turnApproval === 'auto') {
@@ -1455,7 +1331,7 @@ export default function Chat({
           draftComposing.current &&
           event.target instanceof Element &&
           event.target.closest(
-            '.agent-message-reuse, .annotation-attachments-pending button, .agent-message-queue button, .agent-attention-navigation button, .chat-jump-latest, .chat-conversation-search-trigger, .agent-code-go-to-line, .agent-code-disclosure, .agent-answer-outline-trigger, .agent-table-freeze, .message-actions[data-streaming] .copy-action button',
+            '.agent-message-edit, .annotation-attachments-pending button, .agent-message-queue button, .agent-attention-navigation button, .chat-jump-latest, .chat-conversation-search-trigger, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
           )
         )
           event.preventDefault();
@@ -1465,7 +1341,7 @@ export default function Chat({
           draftComposing.current &&
           event.target instanceof Element &&
           event.target.closest(
-            '.annotation-attachments-pending button, .agent-message-queue button, .agent-attention-navigation button, .agent-code-go-to-line, .agent-code-disclosure, .agent-answer-outline-trigger, .agent-table-freeze, .message-actions[data-streaming] .copy-action button',
+            '.annotation-attachments-pending button, .agent-message-queue button, .agent-attention-navigation button, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
           )
         ) {
           event.preventDefault();
@@ -1489,7 +1365,7 @@ export default function Chat({
           (draftComposing.current || event.nativeEvent.isComposing || event.keyCode === 229) &&
           event.target instanceof Element &&
           event.target.closest(
-            '.agent-message-queue button, .chat-conversation-search-trigger, .agent-code-go-to-line, .agent-code-disclosure, .agent-answer-outline-trigger, .agent-table-freeze, .message-actions[data-streaming] .copy-action button',
+            '.agent-message-queue button, .chat-conversation-search-trigger, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
           )
         ) {
           event.preventDefault();
@@ -1515,28 +1391,6 @@ export default function Chat({
             <Search size={17} aria-hidden="true" />
           </button>
         )}
-        {presentationActive && quotePlacement && (
-          <button
-            ref={retainQuoteSelection}
-            type="button"
-            className="icon-button chat-quote-selection"
-            data-floating={quotePlacement !== 'header' || undefined}
-            style={quotePlacement === 'header' ? undefined : quotePlacement}
-            aria-label="Quote selected reply"
-            title="Quote selected reply"
-            disabled={Boolean(steering || steeringRequest.current)}
-            onPointerDown={(event) => {
-              if (event.button === 0) event.preventDefault();
-            }}
-            onClick={quoteSelection}
-            onKeyDown={(event) => {
-              if (draftComposing.current || event.nativeEvent.isComposing || event.keyCode === 229)
-                event.preventDefault();
-            }}
-          >
-            <Quote size={17} aria-hidden="true" />
-          </button>
-        )}
         {onToggleSidebar && (
           <SidebarToggle side="left" visible={Boolean(sidebarVisible)} onToggle={onToggleSidebar} />
         )}
@@ -1545,12 +1399,16 @@ export default function Chat({
         <div
           ref={scroll}
           className="chat-scroll"
+          onFocusCapture={(event) => {
+            if (event.target.matches('.agent-questions textarea')) pauseFollowing(true);
+          }}
           onClickCapture={(event) => {
             const target = event.target;
-            if (!(target instanceof Element) || target.closest('.copy-action')) return;
+            if (!(target instanceof Element)) return;
+            if (!event.currentTarget.contains(target)) return;
             if (
               target.closest(
-                `summary, a[data-openpe-footnote], .agent-user-toggle, .agent-code-actions > button, .agent-code-disclosure, .agent-answer-outline-trigger, .agent-table-freeze, ${readingScrollAreas}`,
+                `summary, a[data-openpe-footnote], .agent-user-toggle, .agent-code-actions > button, .agent-code-disclosure, .agent-live-work-toggle, ${readingScrollAreas}`,
               )
             )
               pauseFollowing(true);
@@ -1639,15 +1497,12 @@ export default function Chat({
                 ))}
               </div>
             ) : (
-              messages.map((m, index) => (
+              messages.map((m) => (
                 <article
                   key={m.id}
                   data-message-id={m.id}
                   className={`message ${m.role} ${m.error ? 'error' : ''}`}
                   tabIndex={-1}
-                  data-latest-response={
-                    (m.role === 'assistant' && m.id === latestAssistantId) || undefined
-                  }
                 >
                   {m.role === 'assistant' && (
                     <AgentTurn
@@ -1665,7 +1520,9 @@ export default function Chat({
                       startedAt={m.id === activeId ? startedAt : undefined}
                       text={
                         (m.id === activeId ? streamedText : m.text) ||
-                        (!busy && !m.errorText ? 'No response content.' : '')
+                        (!busy && !m.errorText && m.outcome !== 'cancelled'
+                          ? 'No response content.'
+                          : '')
                       }
                       anchors={activityAnchors.filter((item) => item.messageId === m.id)}
                       progress={processEntries.filter((item) => item.messageId === m.id)}
@@ -1676,7 +1533,6 @@ export default function Chat({
                       renderText={(text) => (
                         <AgentResponse text={text} active={presentationActive} />
                       )}
-                      onNavigateHeading={navigateAnswerHeading}
                       renderTool={(item) => {
                         const review = commandReviews.find(
                           (entry) => entry.messageId === m.id && entry.command.id === item.id,
@@ -1731,6 +1587,8 @@ export default function Chat({
                         requestId={question.requestId}
                         questions={question.questions}
                         disabled={m.id !== activeId || question.closed === true}
+                        dock={questionDock}
+                        composerInput={composerInput}
                         onAnswer={async (answers) => {
                           const request = questionRequests.current.get(question.requestId);
                           if (
@@ -1775,19 +1633,16 @@ export default function Chat({
                   )}
                   {!!m.annotations?.length && <AnnotationAttachments annotations={m.annotations} />}
                   {m.errorText && (
-                    <AgentDiagnostic label="Response diagnostic" text={m.errorText} />
+                    <AgentDiagnostic label="Response diagnostic" text={m.errorText} compact />
                   )}
                   {m.role === 'assistant' && !m.error && m.id !== activeId && proposal(m)}
-                  <AgentMessageActions
-                    text={m.id === activeId ? streamedText : m.text}
-                    role={m.role}
-                    streaming={m.id === activeId}
-                    reuseMessageId={
-                      m.id !== activeId ? reusablePromptId(m, messages[index - 1]) : undefined
-                    }
-                    onReuse={reuseMessage}
-                    reuseDisabled={!canReuseMessage}
-                  />
+                  {m.role === 'user' && Boolean(m.text || m.annotations?.length) && (
+                    <AgentMessageActions
+                      messageId={m.id}
+                      onEdit={editMessage}
+                      disabled={!canEditMessage}
+                    />
+                  )}
                 </article>
               ))
             )}
@@ -1808,7 +1663,7 @@ export default function Chat({
               />
             )}
           </div>
-          {(pendingReviews.length > 0 || pendingQuestions.length > 0 || hasPromptRecovery) && (
+          {pendingReviews.length > 0 && (
             <div ref={attentionClearance} className="chat-attention-clearance" aria-hidden="true" />
           )}
           <div className="chat-scroll-controls">
@@ -1845,14 +1700,6 @@ export default function Chat({
       </div>
       <div className="composer-area">
         <AgentAttentionNavigation
-          kind="question"
-          count={pendingQuestions.reduce((count, request) => count + request.questions.length, 0)}
-          active={presentationActive}
-          onNavigate={navigateQuestion}
-          onFocusInput={focusAttentionComposer}
-        />
-        <AgentAttentionNavigation
-          kind="review"
           count={pendingReviews.length}
           active={presentationActive}
           onNavigate={navigateReview}
@@ -1863,7 +1710,9 @@ export default function Chat({
             {sendError}
           </p>
         )}
+        <div className="agent-question-dock" ref={setQuestionDock} />
         <AgentComposer
+          active={presentationActive}
           inputRef={composerInput}
           expandableDraft={presentationActive}
           onAgentSettings={onSettings}
@@ -1917,9 +1766,10 @@ export default function Chat({
           hasAttachments={annotations.length > 0}
           provider={provider}
           available={Boolean(agent?.available)}
-          agentSupportsEffort={agent?.supportsEffort}
           effort={effort}
           setEffort={setEffort}
+          deepseekReasoning={deepseekReasoning}
+          setDeepSeekReasoning={setDeepSeekReasoning}
           approvalMode={approvalMode}
           setApprovalMode={setApprovalMode}
           model={model}
@@ -1947,7 +1797,7 @@ export default function Chat({
           maxLength={maxDraftLength}
           onRecall={
             browsingHistory ||
-            (canReuseMessage &&
+            (canEditMessage &&
               messages.some(
                 (message) =>
                   message.role === 'user' && (message.text || message.annotations?.length),
@@ -1955,9 +1805,7 @@ export default function Chat({
               ? stepDraftHistory
               : undefined
           }
-          onSubmit={(resolvedEffort, parameters, resolvedModel) =>
-            void submit(resolvedEffort, parameters, resolvedModel)
-          }
+          onSubmit={submit}
           onStop={stopGeneration}
         />
       </div>

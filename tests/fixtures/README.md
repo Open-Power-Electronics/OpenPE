@@ -15,7 +15,7 @@ complete KiCad ERC/DRC parity or production qualification.
 | `pcb-point-queries.ts` | Exhaustive PCB point-selection oracle and interleaved EMC Flyback point shards | PCB point-index tests; reads the generated EMC snapshot without changing it |
 | `agent-cli.mjs`, `plugin-cli.mjs`, `plugin-toggle.mjs` | Mock CLI processes for provider, plugin and cancellation tests | Isolated synthetic processes, not real provider verification |
 | `agent-capability-cli.mjs`, `agent-capability-claude-cli.mjs` | Codex dynamic-tool and Claude scoped-MCP protocol mocks | Scoped query/execute/observe transport tests |
-| `agent-pi-cli.mjs`, `agent-acp-cli.mjs` | Synthetic Pi RPC and DeepSeek ACP processes | Bounded context, proposals, model metadata and cancellation tests |
+| `agent-pi-cli.mjs`, `agent-acp-cli.mjs` | Synthetic Pi RPC and DeepSeek ACP processes | Scoped tools, model metadata and cancellation tests |
 
 Private snapshots are test/build artifacts, not public design files. Canonical
 Home designs remain native KiCad file sets under `examples/`. Their pinned

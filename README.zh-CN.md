@@ -61,15 +61,14 @@ OpenPE 内置 OpenCASCADE、ngspice、Gmsh 和 Elmer。不连接 Agent 也可以
 
 ## Agent
 
-OpenPE 连接你单独安装的 Agent 运行时。不同 Agent 的权限如下：
+OpenPE 连接你单独安装的 Agent 运行时。受支持的运行时使用相同的限定范围工作台工具。
 
 | Agent | 权限 |
 | --- | --- |
 | Codex | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
 | Claude Code | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
-| Cursor | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
-| DeepSeek Harness | 读取工程上下文并提出修改建议 |
-| Pi | 读取工程上下文并提出修改建议 |
+| DeepSeek Harness | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
+| Pi | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
 
 [Raw KiCad 模式](DESIGN.md#settings-and-appearance)会暂停工作台，在纯对话视图中直接发送所选的原生文件。工程以原生 KiCad 文件保存在本地磁盘上。你选择的服务商会收到你发送的提示词和上下文。详见 [Agent tools](docs/API.md#agent-tools)。
 
@@ -79,7 +78,7 @@ OpenPE 连接你单独安装的 Agent 运行时。不同 Agent 的权限如下�
 | --- | --- | --- |
 | [SPICE Simulation](docs/SIMULATION.md) | 运行受支持的瞬态仿真并显示波形 | 内置 ngspice 47；不作为生产验证 |
 | [Layout Thermal](docs/THERMAL.md) | 用 Gmsh 和 Elmer 估算 PCB 稳态温度 | 是板温而非结温；不含气流模型 |
-| [Layout Parasitics](docs/LAYOUT.md) | 测量两端之间的直流电阻和部分电感 | 限同网络的焊盘或过孔；不含回流路径 |
+| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | 查看铜网络、测量两端参数，生成 SPICE 子电路或可编辑的 R/L 原理图 | 焊盘视为理想导体，电感采用支路自部分电感 |
 | [EMC Analysis](docs/EMC.md) | 检查 PCB 几何中的 EMC 风险并记录报告 | 属于设计评审，不给出辐射或合规结论 |
 | PE Layout Skill | 为 Agent 提供电力电子 PCB 设计指导 | 仅为指导；不是自动布线器 |
 

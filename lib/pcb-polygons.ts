@@ -74,10 +74,16 @@ function oriented(points: Point[], positive = true) {
 }
 const paths = (polygons: Polygon[]): Clipper.Paths =>
   polygons.flatMap((p) => [oriented(p.outer), ...p.holes.map((h) => oriented(h, false))]);
-function operation(subject: Polygon[], clip: Polygon[], type: Clipper.ClipType): Polygon[] {
+function operation(
+  subject: Polygon[],
+  clip: Polygon[],
+  type: Clipper.ClipType,
+  strictlySimple = false,
+): Polygon[] {
   if (!subject.length) return [];
   const engine = new Clipper.Clipper(),
     tree = new Clipper.PolyTree();
+  engine.StrictlySimple = strictlySimple;
   engine.AddPaths(paths(subject), Clipper.PolyType.ptSubject, true);
   engine.AddPaths(paths(clip), Clipper.PolyType.ptClip, true);
   engine.Execute(type, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
@@ -88,8 +94,11 @@ function operation(subject: Polygon[], clip: Polygon[], type: Clipper.ClipType):
 }
 export const subtractPolygons = (a: Polygon[], b: Polygon[]) =>
   operation(a, b, Clipper.ClipType.ctDifference);
-export const intersectPolygons = (a: Polygon[], b: Polygon[]) =>
-  operation(a, b, Clipper.ClipType.ctIntersection);
+export const intersectPolygons = (a: Polygon[], b: Polygon[], strictlySimple = false) =>
+  operation(a, b, Clipper.ClipType.ctIntersection, strictlySimple);
+/** Use positive overlap or a common edge to merge copper, keeping point contacts separate. */
+export const unionCopperPolygons = (polygons: Polygon[]) =>
+  operation(polygons, [], Clipper.ClipType.ctUnion, true);
 function offset(polygons: Polygon[], amount: number, arcTolerance = 0.01): Polygon[] {
   if (!amount) return polygons;
   const engine = new Clipper.ClipperOffset(2, arcTolerance * scale),
@@ -968,7 +977,7 @@ function circularClearance(at: Point, radius: number): Polygon {
   return { outer: circlePolygon(at, enclosingRadius + 4 * polygonResolution), holes: [] };
 }
 
-function polygonArea(polygon: Polygon) {
+export function polygonArea(polygon: Polygon) {
   const area = (ring: Point[]) => Math.abs(Clipper.Clipper.Area(integer(ring))) / scale ** 2;
   return area(polygon.outer) - polygon.holes.reduce((total, hole) => total + area(hole), 0);
 }
@@ -1290,12 +1299,19 @@ function decodeSavedCopper(contours: SavedContours): Polygon[] {
 function readSavedCopper(
   board: PCB,
   decode: (contours: SavedContours) => Polygon[],
+  netId?: string,
 ): Map<string, Polygon[]> {
   const result = new Map<string, Polygon[]>();
   let vertices = 0;
   for (const z of worldZones(board)) {
     const contours = z.filledPolygons;
-    if (!z.layer.endsWith('.Cu') || z.keepout || z.fillEnabled === false || contours === undefined)
+    if (
+      (netId !== undefined && z.netId !== netId) ||
+      !z.layer.endsWith('.Cu') ||
+      z.keepout ||
+      z.fillEnabled === false ||
+      contours === undefined
+    )
       continue;
     vertices += contours.reduce((n, p) => n + p.points.length, 0);
     if (vertices > 60000)
@@ -1307,8 +1323,8 @@ function readSavedCopper(
 
 /** Read saved contours, including KiCad's zero-width bridges around holes.
  * Public geometry remains independently mutable. */
-export function filledCopperPolygons(board: PCB): Map<string, Polygon[]> {
-  return readSavedCopper(board, decodeSavedCopper);
+export function filledCopperPolygons(board: PCB, netId?: string): Map<string, Polygon[]> {
+  return readSavedCopper(board, decodeSavedCopper, netId);
 }
 
 const ownedSavedCopper = new WeakMap<SavedContours, Polygon[]>();

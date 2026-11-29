@@ -1,14 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  chatRequestHistory,
   createSession,
   openNewSession,
   renameSession,
   restoreSessions,
   sessionTitle,
   updateSession,
+  type Message,
   type SessionState,
 } from '../lib/chat-sessions';
+
+test('request history includes all eligible entries in conversation order', () => {
+  const older: Message = {
+    id: 'older',
+    role: 'assistant',
+    text: 'The first reply',
+  };
+  const turns = Array.from({ length: 24 }, (_, index): Message => ({
+    id: `turn-${index}`,
+    role: 'user',
+    text: `Turn ${index}`,
+  }));
+  const title = '```openpe_session\n{"title":"Private title metadata"}\n```';
+  const history = chatRequestHistory([
+    older,
+    ...turns,
+    { id: 'title-only', role: 'assistant', text: title },
+    {
+      id: 'cancelled',
+      role: 'assistant',
+      text: `${title}\nPartial`,
+      error: true,
+      outcome: 'cancelled',
+    },
+    { id: 'failed', role: 'assistant', text: 'Provider failure', error: true, outcome: 'failed' },
+  ]);
+  assert.deepEqual(history, [
+    { role: older.role, text: older.text },
+    ...turns.map(({ role, text }) => ({ role, text })),
+    { role: 'assistant', text: 'Partial' },
+  ]);
+});
 
 test('conversation rename retains messages, draft, identity, flags and active selection', () => {
   const session = { ...createSession('Unsent draft'), pinned: true as const };
