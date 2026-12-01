@@ -46,7 +46,7 @@ class HeadlessTransientError extends Error {
  * @typedef {{
  *   signal?: AbortSignal, resourceRoot?: string, projectFile?: string,
  *   modelCacheDirectory?: string, modelSearchDirectories?: readonly string[],
- *   allowModelDownload?: boolean
+ *   allowModelDownload?: boolean, requireProjectModels?: boolean
  * }} HostOptions
  * @typedef {{id: string, sha256: string, file: string}} ModelReference
  */
@@ -78,12 +78,31 @@ async function readPreparedModel(directory, reference) {
 
 /** @param {ModelReference} reference @param {HostOptions} options @param {AbortSignal} signal */
 async function resolveModel(reference, options, signal) {
+  signal.throwIfAborted();
+  if (options.requireProjectModels && !options.projectFile)
+    throw new HeadlessTransientError(
+      'HEADLESS_TRANSIENT_INFRASTRUCTURE',
+      'Project-only simulation models require a host-authorized native project path.',
+    );
+  if (options.projectFile) {
+    try {
+      const local = await readProjectModelFile(options.projectFile, reference);
+      signal.throwIfAborted();
+      if (local) return local;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (typeof error?.errno === 'number' && error.code !== 'ENOENT')
+        throw new HeadlessTransientError('HEADLESS_TRANSIENT_INFRASTRUCTURE', error);
+      throw new HeadlessTransientError('HEADLESS_TRANSIENT_MODEL_UNAVAILABLE', error);
+    }
+  }
+  if (options.requireProjectModels)
+    throw new HeadlessTransientError(
+      'HEADLESS_TRANSIENT_MODEL_UNAVAILABLE',
+      `Missing project simulation model ${reference.file} (expected SHA-256 ${reference.sha256}).`,
+    );
+
   try {
-    signal.throwIfAborted();
-    const local = options.projectFile
-      ? await readProjectModelFile(options.projectFile, reference)
-      : null;
-    if (local) return local;
     for (const directory of [...(options.modelSearchDirectories ?? []), preparedModels]) {
       signal.throwIfAborted();
       const bytes = await readPreparedModel(directory, reference);
@@ -102,7 +121,7 @@ async function resolveModel(reference, options, signal) {
     return verifyProjectModelBytes(reference, bytes);
   } catch (error) {
     signal.throwIfAborted();
-    throw new HeadlessTransientError('HEADLESS_TRANSIENT_MODEL_UNAVAILABLE', error);
+    throw new HeadlessTransientError('HEADLESS_TRANSIENT_INFRASTRUCTURE', error);
   }
 }
 
@@ -124,7 +143,15 @@ export async function materializeHeadlessModels(destination, references, options
   );
   for (const { reference, bytes } of models) {
     signal.throwIfAborted();
-    await writeProjectModelFile(destination, reference, bytes);
+    try {
+      await writeProjectModelFile(destination, reference, bytes);
+    } catch (error) {
+      const code =
+        typeof error?.errno === 'number'
+          ? 'HEADLESS_TRANSIENT_INFRASTRUCTURE'
+          : 'HEADLESS_TRANSIENT_MODEL_UNAVAILABLE';
+      throw new HeadlessTransientError(code, error);
+    }
   }
 }
 
@@ -274,7 +301,9 @@ export async function runHeadlessTransient(project, bench, options = {}) {
   }
   const { deck, config, measurement } = compiled;
   const models = new Map();
+  const projectModelBytes = new Map();
   const modelStore = async (id, modelSignal) => {
+    if (projectModelBytes.has(id)) return projectModelBytes.get(id);
     const reference = simulationModelDefinitions.find((model) => model.id === id);
     if (!reference)
       throw new HeadlessTransientError(
@@ -285,6 +314,10 @@ export async function runHeadlessTransient(project, bench, options = {}) {
     models.set(id, { ...reference });
     return bytes;
   };
+  if (options.requireProjectModels) {
+    const ids = new Set([...(deck.modelId ? [deck.modelId] : []), ...(deck.modelIds ?? [])]);
+    for (const id of ids) projectModelBytes.set(id, await modelStore(id, signal));
+  }
   let captured;
   try {
     await runSimulation(
@@ -337,9 +370,14 @@ export async function runHeadlessTransient(project, bench, options = {}) {
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof HeadlessTransientError) throw error;
+    const message = String(error?.message);
     const infrastructure =
+      typeof error?.errno === 'number' ||
       /bundled ngspice solver is missing|solver changed during verification|unsupported OpenPE solver platform|could not save the completed SPICE run/i.test(
-        String(error?.message),
+        message,
+      ) ||
+      /\b(?:EACCES|EAGAIN|EBADF|EBUSY|EDQUOT|EFBIG|EIO|EMFILE|ENFILE|ENOENT|ENOEXEC|ENOMEM|ENOSPC|ENOTDIR|EPERM|EROFS)\b|permission denied|no such file or directory|no space left on device|disk quota exceeded|read-only file system|too many open files|(?:input\/output|i\/o) error/i.test(
+        message,
       );
     throw new HeadlessTransientError(
       infrastructure ? 'HEADLESS_TRANSIENT_INFRASTRUCTURE' : 'HEADLESS_TRANSIENT_SOLVER_FAILED',
