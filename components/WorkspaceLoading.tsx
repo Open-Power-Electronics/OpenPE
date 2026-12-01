@@ -2,27 +2,29 @@ import HomeBackdrop from './HomeBackdrop';
 import Logo from './Logo';
 import type { LibrarySearchProgress } from '@/lib/library-search';
 
-export type LoadingStatus = { label: string; heading?: string; detail?: string };
+export type LoadingStatus = { label: string; detail?: string };
 
 export function LoadingProgress({
   label,
   progress: { completed, total },
-  showLabel = true,
+  showCaption = true,
 }: {
   label: string;
   progress: LibrarySearchProgress;
-  showLabel?: boolean;
+  showCaption?: boolean;
 }) {
   return (
     <span className="loading-progress">
-      {showLabel && (
-        <span className="loading-caption" aria-hidden="true">
-          {label}
-        </span>
+      {showCaption && (
+        <>
+          <span className="loading-caption" aria-hidden="true">
+            {label}
+          </span>
+          <span className="loading-caption" aria-hidden="true">
+            {completed} / {total} loaded
+          </span>
+        </>
       )}
-      <span className="loading-caption" aria-hidden="true">
-        {completed} / {total} loaded
-      </span>
       <span
         className="determinate-progress"
         role="progressbar"
@@ -38,21 +40,24 @@ export function LoadingProgress({
 }
 
 export default function WorkspaceLoading({
-  label = 'Loading workspace',
-  heading,
+  label,
   detail,
   panel = false,
   progress,
-}: Partial<LoadingStatus> & {
+}: LoadingStatus & {
   panel?: boolean;
   progress?: LibrarySearchProgress | null;
 }) {
+  const description = [progress && `${progress.completed} / ${progress.total} loaded`, detail]
+    .filter(Boolean)
+    .join(' · ');
+  const status = description ? `${label} · ${description}` : label;
   return (
     <div
       className={panel ? 'panel-loading' : 'loading-screen'}
       role="status"
       aria-label={label}
-      aria-description={heading && detail ? `${heading} ${detail}` : (heading ?? detail)}
+      aria-description={description || undefined}
     >
       <HomeBackdrop />
       <span className="loading-content">
@@ -60,19 +65,10 @@ export default function WorkspaceLoading({
           <Logo size={80} />
           <span className="loading-signal" />
         </span>
-        <span className="loading-details">
-          <strong className="loading-title">
-            <span>{heading ?? label}</span>
-            {detail && (
-              <>
-                {' '}
-                <span>{detail}</span>
-              </>
-            )}
-          </strong>
-          {heading && <span className="loading-caption">{label}</span>}
-          {progress && <LoadingProgress label={label} progress={progress} showLabel={false} />}
+        <span className="loading-caption loading-status" title={status}>
+          {status}
         </span>
+        {progress && <LoadingProgress label={label} progress={progress} showCaption={false} />}
       </span>
     </div>
   );

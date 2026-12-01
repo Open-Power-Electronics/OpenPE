@@ -339,7 +339,8 @@ try {
   // Online categories are loaded only after the user explicitly selects NextPCB.
   await page.evaluate(() => (fixture.holdSearch = true));
   await chooseSource('NextPCB');
-  await page.getByRole('status', { name: 'Loading library', exact: true }).waitFor();
+  const libraryLoading = page.getByRole('status', { name: 'Loading library', exact: true });
+  await libraryLoading.waitFor();
   await page.waitForFunction(
     () => fixture.pendingSearch.length === 1 && typeof fixture.releaseCategories === 'function',
   );
@@ -348,7 +349,9 @@ try {
   assert.equal(await progress.getAttribute('aria-valuenow'), '7');
   assert.equal(await progress.getAttribute('aria-valuemax'), '16');
   assert.equal(await progress.locator('span').getAttribute('style'), 'width: 43.75%;');
-  assert.equal(await page.getByText('7 / 16 loaded', { exact: true }).isVisible(), true);
+  const libraryCaption = libraryLoading.locator('.loading-caption');
+  assert.equal(await libraryCaption.count(), 1);
+  assert.equal(await libraryCaption.innerText(), 'Loading library · 7 / 16 loaded');
   assert.ok(await page.locator('.loading-mark img').count());
   assert.equal(await page.locator('.loading-mark').count(), 1);
   await mkdir('test-results/library-chooser-ui', { recursive: true });

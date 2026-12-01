@@ -3178,12 +3178,7 @@ function PCBModelPreview({
           <div className="pcb-object-stage">
             {!ready && !failed && (
               <div className="model-loading-overlay">
-                <WorkspaceLoading
-                  panel
-                  heading={projectTitle ? 'Opening Model for' : undefined}
-                  detail={projectTitle}
-                  label="Loading 3D board"
-                />
+                <WorkspaceLoading panel detail={projectTitle} label="Preparing 3D board geometry" />
               </div>
             )}
             {!readOnly && cad.placementPanel}

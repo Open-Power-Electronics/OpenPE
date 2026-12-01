@@ -110,11 +110,7 @@ function ProjectSurface({
           <DesktopTitlebar loading />
           <main className="app-shell">
             <AppHeader title={title} inert />
-            <WorkspaceLoading
-              heading={title ? 'Opening' : 'Opening project'}
-              label="Preparing editor"
-              detail={title}
-            />
+            <WorkspaceLoading label="Preparing the schematic editor" detail={title} />
           </main>
         </>
       )}
@@ -181,7 +177,10 @@ export default function DesktopWorkspace() {
   const preferencesRef = useRef(preferences);
   preferencesRef.current = preferences;
   const [loaded, setLoaded] = useState(false);
-  const [startupLoading, setStartupLoading] = useState<LoadingStatus>();
+  const [startupLoading, setStartupLoading] = useState<LoadingStatus>({
+    label: 'Loading workspace',
+    detail: 'Starting the workbench',
+  });
   useEffect(() => {
     if (loaded && agents.some((agent) => agent.id === preferences.provider && agent.available))
       loadAgentModelCatalog(preferences.provider);
@@ -293,7 +292,13 @@ export default function DesktopWorkspace() {
     queue.pending = queue.pending.then(async () => {
       if (!alive) return;
       try {
-        const raw = window.openpe ? await (await api('state')).json() : null;
+        const desktop = window.openpe;
+        if (desktop)
+          setStartupLoading({
+            label: 'Loading workspace',
+            detail: 'Checking for saved project drafts',
+          });
+        const raw = desktop ? await (await api('state')).json() : null;
         if (!alive) return;
         if (raw) {
           // Validate every project before accepting any of a recovered workspace.
@@ -302,16 +307,15 @@ export default function DesktopWorkspace() {
           const restoredIds = new Map<string, string>();
           try {
             for (const [index, state] of restored.documents.entries()) {
-              setStartupLoading({
-                heading: state.filename ? 'Restoring' : 'Restoring workspace',
-                label: `Restoring project ${index + 1} of ${restored.documents.length}`,
-                detail: state.filename,
-              });
               const exampleKey = state.exampleKey ?? undefined;
               const unsaved =
                 state.dirty || (state.sourceDraft !== null && state.sourceDraft !== state.source);
               const managed = exampleKey && state.localExample !== false;
               const detached = managed && unsaved;
+              setStartupLoading({
+                label: `${managed && !detached ? 'Reopening bundled project' : 'Restoring saved project'} ${index + 1} of ${restored.documents.length}`,
+                detail: state.filename,
+              });
               const local =
                 managed && !detached
                   ? await window.openpe?.openDefaultExample(exampleKey)
@@ -497,7 +501,7 @@ export default function DesktopWorkspace() {
             : undefined;
         if (local?.id) id = local.id;
         if (local?.source) {
-          reportOpening?.({ label: 'Validating project files' });
+          reportOpening?.({ label: 'Validating the bundled KiCad project' });
           project = importDocument(local.source);
         } else await resolveProject();
         grant = fileId ?? local?.fileId ?? (await window.openpe?.newFile());

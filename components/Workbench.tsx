@@ -1954,9 +1954,11 @@ export default function Workbench({
       if (control) {
         editorPreparation.current = control;
         setEditorLoading({
-          heading: `Opening ${editorViewLabels[next]} for`,
+          label:
+            next !== 'source' && sourcePending
+              ? `Validating Source edits before opening ${editorViewLabels[next]}`
+              : `Preparing the ${editorViewLabels[next]} editor`,
           detail: editorProjectTitle,
-          label: next !== 'source' && sourcePending ? 'Checking Source edits' : 'Preparing editor',
         });
         await paintLoading(control.signal);
       }
@@ -2423,7 +2425,7 @@ export default function Workbench({
       await action((status) =>
         setProjectOpeningStatus((current) => {
           if (!current) return null;
-          return { ...(current === 'choosing' ? { heading: 'Opening' } : current), ...status };
+          return current === 'choosing' ? status : { ...current, ...status };
         }),
       );
     } catch (error) {
@@ -2455,8 +2457,7 @@ export default function Workbench({
       await runProjectOpen(
         recentId
           ? {
-              heading: recentName ? 'Opening' : 'Opening project',
-              label: 'Reading project files',
+              label: 'Reading native KiCad files',
               detail: recentName,
             }
           : 'choosing',
@@ -2465,7 +2466,10 @@ export default function Workbench({
             ? await bridge.openRecent(recentId)
             : await bridge.open(({ stage, name }) =>
                 report({
-                  label: stage === 'reading' ? 'Reading project files' : 'Validating project files',
+                  label:
+                    stage === 'reading'
+                      ? 'Reading native KiCad files'
+                      : 'Validating native KiCad files',
                   detail: name,
                 }),
               );
@@ -2474,10 +2478,10 @@ export default function Workbench({
             onSelectFile(result.fileId);
             return;
           }
-          report({ heading: 'Opening', label: 'Validating project files', detail: result.name });
+          report({ label: 'Validating the KiCad project', detail: result.name });
           const loaded = importDocument(result.source);
           report({
-            label: 'Preparing project',
+            label: 'Opening the validated KiCad project',
             detail: loaded.name?.trim() || loaded.schematic.title.trim() || result.name,
           });
           const grant = await bridge.acceptOpen(result.openId);
@@ -2497,8 +2501,7 @@ export default function Workbench({
       : DEFAULT_PROJECT_FILENAME;
     void runProjectOpen(
       {
-        heading: example ? 'Opening' : 'Creating',
-        label: example ? 'Preparing example' : 'Creating project files',
+        label: example ? 'Loading the bundled KiCad example' : 'Creating an empty KiCad project',
         detail: (example && openingProjectName(example)) || name,
       },
       async (report) => {
@@ -5941,9 +5944,8 @@ export default function Workbench({
                       fallback={
                         <WorkspaceLoading
                           panel
-                          heading="Opening Layout for"
                           detail={editorProjectTitle}
-                          label="Loading layout editor"
+                          label="Loading the PCB layout editor"
                         />
                       }
                     >
@@ -6149,9 +6151,8 @@ export default function Workbench({
                           fallback={
                             <WorkspaceLoading
                               panel
-                              heading="Opening Model for"
                               detail={editorProjectTitle}
-                              label="Loading model editor"
+                              label="Loading the 3D model editor"
                             />
                           }
                         >
@@ -6235,9 +6236,8 @@ export default function Workbench({
                       fallback={
                         <WorkspaceLoading
                           panel
-                          heading="Opening Source for"
                           detail={editorProjectTitle}
-                          label="Loading source editor"
+                          label="Loading the native Source editor"
                         />
                       }
                     >
@@ -6355,12 +6355,12 @@ export default function Workbench({
             event.currentTarget.value = '';
             if (!f) return;
             void runProjectOpen(
-              { heading: 'Opening', label: 'Reading project files', detail: f.name },
+              { label: 'Reading selected KiCad files', detail: f.name },
               async (report) => {
                 const files = await Promise.all(
                   selected.map(async (file) => ({ name: file.name, source: await file.text() })),
                 );
-                report({ label: 'Validating project files', detail: f.name });
+                report({ label: 'Validating selected KiCad files', detail: f.name });
                 const d = projectFromNativeFiles({ entry: f.name, files });
                 await enterDocument(
                   d,

@@ -104,7 +104,7 @@ async function mount(recover) {
   page.setDefaultTimeout(45000);
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(
-    ({ source, id }) => {
+    ({ source, id, recover }) => {
       window.openpe = {
         titleBarOverlay: true,
         titleBarInset: false,
@@ -116,7 +116,13 @@ async function mount(recover) {
           });
         },
         connection: async () => ({ base: 'http://localhost', token: 'test' }),
-        newFile: async () => crypto.randomUUID(),
+        newFile: async () => {
+          if (recover)
+            await new Promise((resolve) => {
+              window.finishRecoveredOpen = resolve;
+            });
+          return crypto.randomUUID();
+        },
         listExamples: async () => ({ entries: [], warnings: [] }),
         listRecent: async () => ({
           initialized: true,
@@ -157,7 +163,7 @@ async function mount(recover) {
         },
       };
     },
-    { source, id },
+    { source, id, recover },
   );
   const state = {
     version: 2,
@@ -253,23 +259,12 @@ try {
         Math.abs(headerBox.width - loadingBox.width) <= 1,
       'The full application header stays visible above the project loader.',
     );
-    const details = loading.locator('.loading-details');
-    const heading = details.locator(':scope > .loading-title');
-    const caption = details.locator(':scope > .loading-caption').filter({ hasText: stage });
-    await heading.waitFor();
+    const caption = loading.locator('.loading-caption');
     await caption.waitFor();
-    assert.equal(await caption.innerText(), stage);
-    assert.equal((await heading.innerText()).replace(/\s+/g, ' ').trim(), `Opening ${target}`);
-    const hierarchy = await heading.evaluate((element) => {
-      const step = element.nextElementSibling;
-      return (
-        step?.matches('.loading-caption') &&
-        parseFloat(getComputedStyle(element).fontSize) >
-          parseFloat(getComputedStyle(step).fontSize) &&
-        step.getBoundingClientRect().top >= element.getBoundingClientRect().bottom
-      );
-    });
-    assert.ok(hierarchy, 'The smaller current step sits below the overall loading title.');
+    assert.equal(await caption.count(), 1);
+    assert.equal(await caption.innerText(), `${stage} · ${target}`);
+    assert.equal(await caption.getAttribute('title'), `${stage} · ${target}`);
+    assert.equal(await loading.getAttribute('aria-description'), target);
     const backdrop = loading.locator('.home-backdrop');
     await backdrop.waitFor();
     assert.deepEqual(
@@ -286,12 +281,38 @@ try {
     (name) => window.emitNativeOpenProgress({ stage: 'reading', name }),
     nativeFilename,
   );
-  await expectOpeningBackdrop('Reading project files', nativeFilename);
+  await expectOpeningBackdrop('Reading native KiCad files', nativeFilename);
   await page.evaluate(
     (name) => window.emitNativeOpenProgress({ stage: 'validating', name }),
     nativeFilename,
   );
-  await expectOpeningBackdrop('Validating project files', nativeFilename);
+  await expectOpeningBackdrop('Validating native KiCad files', nativeFilename);
+  const narrowWidth = 360;
+  await page.setViewportSize({ width: narrowWidth, height: 920 });
+  const longFilename = `${'long-project-name-'.repeat(10)}.kicad_pro`;
+  await page.evaluate(
+    (name) => window.emitNativeOpenProgress({ stage: 'validating', name }),
+    longFilename,
+  );
+  const longCaption = loading.locator('.loading-caption').filter({ hasText: longFilename });
+  await longCaption.waitFor();
+  assert.ok(
+    await longCaption.evaluate((element, width) => {
+      const style = getComputedStyle(element);
+      return (
+        style.whiteSpace === 'nowrap' &&
+        style.textOverflow === 'ellipsis' &&
+        element.clientWidth <= width &&
+        element.scrollWidth > element.clientWidth
+      );
+    }, narrowWidth),
+    'Long filenames ellipsize without wrapping in a narrow loader.',
+  );
+  assert.equal(
+    await longCaption.getAttribute('title'),
+    `Validating native KiCad files · ${longFilename}`,
+  );
+  await page.setViewportSize({ width: 1480, height: 920 });
   assert.ok(await nativeOpen.evaluate((button) => button.closest('[inert]') !== null));
   await page.evaluate(() => window.cancelNativeOpen());
   await loading.waitFor({ state: 'hidden' });
@@ -303,7 +324,7 @@ try {
   const beginExampleOpen = async () => {
     await example.click();
     await page.waitForFunction(() => typeof window.finishExampleOpen === 'function');
-    await expectOpeningBackdrop('Preparing example', 'EMC Flyback');
+    await expectOpeningBackdrop('Loading the bundled KiCad example', 'EMC Flyback');
     assert.equal(await canvas.isVisible(), false);
   };
   const failure = 'Example temporarily unavailable.';
@@ -345,8 +366,7 @@ try {
         const bounds = stage.getBoundingClientRect();
         const backdrop = stage.querySelector('.home-backdrop');
         stages.push({
-          title: stage.querySelector('.loading-title')?.textContent?.replace(/\s+/g, ' ').trim(),
-          step: stage.querySelector('.loading-caption')?.textContent,
+          status: stage.querySelector('.loading-status')?.textContent,
           mask: backdrop && getComputedStyle(backdrop, '::before').maskImage,
           visible:
             bounds.width > 0 &&
@@ -364,10 +384,9 @@ try {
       const stages = await capture.evaluate(({ stages }) => stages);
       assert.ok(
         stages.some(
-          ({ title, step, mask, visible }) =>
+          ({ status, mask, visible }) =>
             visible &&
-            title === `Opening ${mode} for ${projectName}` &&
-            step === 'Preparing editor' &&
+            status === `Preparing the ${mode} editor · ${projectName}` &&
             mask === homeBackdrop.mask,
         ),
         `Switching to the ${mode} editor shows the named circuit-texture loader.`,
@@ -424,7 +443,7 @@ try {
     (name) => window.emitNativeOpenProgress({ stage: 'reading', name }),
     nativeFilename,
   );
-  await expectOpeningBackdrop('Reading project files', nativeFilename);
+  await expectOpeningBackdrop('Reading native KiCad files', nativeFilename);
   await page.evaluate(() => window.cancelNativeOpen());
   await loading.waitFor({ state: 'hidden' });
   await nativeSource.waitFor();
@@ -440,6 +459,13 @@ try {
   assert.deepEqual(await readNativeFiles(page), opened);
   await page.close();
   const recovered = await mount(true);
+  const recoveryStatus = recovered.getByRole('status', { name: 'Restoring saved project 1 of 1' });
+  await recoveryStatus.waitFor();
+  assert.equal(
+    await recoveryStatus.locator('.loading-caption').innerText(),
+    'Restoring saved project 1 of 1 · project.kicad_pro',
+  );
+  await recovered.evaluate(() => window.finishRecoveredOpen());
   await recovered.getByTestId('schematic-canvas').waitFor();
   const fallback = await recovered.evaluate(() => window.admissionMetrics);
   assert.equal(fallback.imports, 0);

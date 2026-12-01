@@ -88,7 +88,7 @@ IME composition, including key code 229, cannot commit/discard input, save, plac
 
 Generate assets through `node scripts/brand-assets.mjs`. Use the charcoal master with its green signal and outline in every theme, including Loading. Mono is charcoal throughout. Application surfaces use that charcoal mark. The README lockups follow the website navigation's 28 px mark, 10 px gap and 19 px bold Inter wordmark. The [wordmark outlines](assets/openpe-wordmark.svg) make the document assets independent of installed fonts. Light backgrounds use website ink (`#1f2622`), and dark backgrounds use dark-surface `text-strong` (`#f0f0f0`). Both variants use a 121 × 38 SVG and a 1089 × 342 PNG. PNG/ICO retain alpha; native icons use the tighter crop. Inspect native-size light/dark previews. Reference sheets are not production backgrounds; [AGENTS.md](AGENTS.md) owns asset and graphical-check requirements.
 
-Workspace startup and editor-mode, comparison, dialog and model/PDF preview loading center the complete 80 × 80 px Signal E mark over the Home circuit texture on the shared theme surface. The heading starts 12 px below the mark. When a heading identifies the overall operation, show the current step below it in smaller muted text. Determinate loading also shows the actual completed and total counts. Workspace loading keeps the whole native caption and branded app header visible. An explicit editor-mode switch shows the pending editor and project in the editor body, keeping the mode controls and the rest of the shell visible. The current editor stays mounted and protected until the switch resolves. Model's initial scene preparation uses the same loader inside the drawing stage until its ready or error state resolves.
+Workspace startup and editor-mode, comparison, dialog and model/PDF preview loading center the complete 80 × 80 px Signal E mark over the Home circuit texture on the shared theme surface. One status line starts 12 px below the mark and describes the current step. Include the relevant file or project name and live counts when available. Long text ellipsizes within the available width and remains available on hover and to assistive technology. Determinate loading also keeps its progress bar. Workspace loading keeps the whole native caption and branded app header visible. An explicit editor-mode switch shows Source validation or the editor being prepared alongside the project name, keeping the mode controls and the rest of the shell visible. The current editor stays mounted and protected until the switch resolves. Model's initial scene preparation uses the same loader inside the drawing stage until its ready or error state resolves.
 
 Loading uses the same charcoal master mark, retaining the green signal and outline in both themes. The E stays still while a light highlight flows left to right along its green waveform every 1.6 seconds. The overlay mask is generated from the master's unchanged signal path and coordinate system as `public/brand/openpe-signal.svg`. Reduced motion shows the same static master logo. Keep an accessible status for the pending operation. Preserve actionable failures and retries, and actual component-import and render progress after a scene becomes usable. Loading presentation adds no artificial wait or document change.
 
@@ -214,13 +214,12 @@ Home refreshes its host-discovered examples and desktop Recent history on activa
 Home is document-free unless valid recovery restores projects. The draft recovery notice has no close button and clears after 1.8 seconds. Home performs no runtime example preflight or aggregate asset-error display; example opening and clean recovery initiate preparation when needed. Preserve malformed-recovery errors without idle overwrite. Navigation keeps live work; new/open/example appends without applying another project's drafts. Reopening an open destination/example selects its editor.
 
 Opening a project shows the [shared loading screen](#brand-signal-e) until its editor mounts.
-The larger first line shows the overall operation and, when known, the project
-title or filename. The smaller line below describes the current step.
-After native file selection, the loading screen identifies the selected file
-during reading and validation, then shows its project title when available.
-Recent and example openings show their title while reading or preparing files.
-The new surface shows Preparing editor until it mounts. Recovery shows the
-current project's filename and its position in the recovered set.
+After native file selection, the status line shows the filename during reading
+and validation, then uses the project title when available. Recent and example
+openings show their title while reading or preparing files. The new surface
+reports schematic editor preparation until it mounts. Startup checks for saved
+drafts, then recovery shows the current filename and its position in the set as
+it restores a saved project or reopens a bundled original.
 The originating view stays mounted with its drafts and controls protected
 while opening. Cancelled file selection and opening failures restore that view
 with focus returned to its opener. Opening errors remain available for retry.
@@ -483,9 +482,9 @@ Choosers use the [shared centered dialog dimensions](#dialogs-and-native-actions
 
 The symbol chooser shows a thin progress bar and the verified count for the
 current batch once the catalog supplies its total. Initial loading centers
-the count below Signal E. Appends show the count and progress bar in place of
-Load more at the end of the result list. Searches awaiting catalog metadata and
-single component previews show a loading caption.
+the status and count on one line below Signal E. Appends show the count and
+progress bar in place of Load more at the end of the result list. Searches
+awaiting catalog metadata and single component previews show a loading caption.
 
 Search/list arrows highlight. Input Enter submits search; result Enter or double-click confirms only loaded current valid detail. Composition/repeats/pending/stale entries cannot search or confirm. Symbols enter placement without design edit until canvas commit. Assign rechecks current unplaced target and rejects unavailable targets without stale previews. Keep unit/2D/3D tabs; licenses belong to About.
 
