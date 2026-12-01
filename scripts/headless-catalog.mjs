@@ -111,6 +111,15 @@ export function createHeadlessCatalog({
   };
 
   return Object.freeze({
+    /** Read the live NextPCB product identified by a previously observed catalog ID.
+     * @param {{identity:string,signal?:AbortSignal}} input */
+    async readNextPcbIdentity({ identity, signal }) {
+      const parsed = parseNextPcbIdentity(identity);
+      if (!parsed) throw new HeadlessCatalogError('INVALID_INPUT', 'Choose a NextPCB identity.');
+      // pricingPart verifies the returned manufacturer ID and exact MPN against this product key.
+      const part = await nextpcb.pricingPart(identity, requestSignal(signal));
+      return { ...parsed, name: part.mpn, manufacturer: part.manufacturer };
+    },
     /** @param {{mpn:string,manufacturerId?:string,signal?:AbortSignal}} input */
     async searchNextPcb({ mpn, manufacturerId, signal }) {
       const query = typeof mpn === 'string' ? mpn.trim() : '';

@@ -6,6 +6,29 @@ const origin = 'https://library.nextpcb.com';
 const partNumber = 'LM2596S-5.0/NOPB';
 const exactId = 'NextPCB:9728_LM2596S-5.0%2FNOPB';
 
+test('a known supplier identity goes to live product detail and rejects a different returned MPN', async () => {
+  let wrong = false;
+  const fetcher: typeof fetch = async (input, init) => {
+    assert.equal(String(input), origin + '/api/chiplet/kicad/productDetail');
+    assert.deepEqual(JSON.parse(String(init?.body)), { manufacturer_id: '9728', mpn: partNumber });
+    return Response.json({
+      code: 200000,
+      result: { mfgId: 9728, mpn: wrong ? 'OTHER' : partNumber, mfg: 'TI' },
+    });
+  };
+  const c = createHeadlessCatalog({ fetcher });
+  try {
+    assert.equal((await c.readNextPcbIdentity({ identity: exactId })).manufacturer, 'TI');
+    wrong = true;
+    await assert.rejects(
+      c.readNextPcbIdentity({ identity: exactId }),
+      /different or invalid component/,
+    );
+  } finally {
+    c.close();
+  }
+});
+
 function catalogFixture() {
   const calls: string[] = [];
   const fetcher: typeof fetch = async (input, init) => {

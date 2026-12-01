@@ -1377,6 +1377,8 @@ Keep paths, model bytes, the full `project()` snapshot and benchmark-private cas
 
 For an independent replay, set `options.projectFile` to the reopened native entry and `options.requireProjectModels` to `true`. Every required model must then exist beside that submission and match its declared SHA-256. A damaged or missing submitted model produces a model diagnostic. Solver installation, provider I/O and disk failures produce infrastructure diagnostics.
 
+After supplier selection, `readNextPcbIdentity({identity, signal})` retrieves the live product detail for that exact manufacturer/MPN pair. Use the same ID with `quoteNextPcb` for current tiers and stock. Keyword search remains available for part discovery.
+
 ## Agent tools
 
 Agent identities are shared by the renderer, recovery and generated service catalog from [`lib/agent-providers.ts`](../lib/agent-providers.ts). Local detection always returns all four entries; missing executables do not remove supported identities from Settings or the picker.
