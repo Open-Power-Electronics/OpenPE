@@ -330,6 +330,10 @@ geometry, native bytes and undo remain in Core.
 
 ## Runtime call chains
 
+### Standalone Node project sessions
+
+Trusted Node hosts can compose three development scripts without starting Electron. Each session owns a separate ProjectCore and an optional native destination granted by its caller. The host chooses symbol and model templates, data providers, test equipment and solver resources. An external agent receives only the operations its host explicitly publishes. [Headless Node API](API.md#headless-node-api)
+
 ### Startup and plugin lifecycle
 
 The service mounts the built-in adapters and the local QuickJS runtime. Native

@@ -1363,6 +1363,18 @@ native rectangle UUID. `bounds` is `{x,y,width,height}` in millimetres.
 revision after the successful import.
 [Schematic import](LAYOUT.md#importing-a-copper-network-into-schematic)
 
+## Headless Node API
+
+Use Node.js 24 with the project's `tsx` loader. Import the following modules from a trusted host.
+
+| Module under `scripts/` | Contract |
+| --- | --- |
+| `headless-project.mjs` | `createHeadlessProject({templates, io})` creates a blank project. `applyDesign(instances)` replaces the schematic in one validated transaction using native symbols, physical pin numbers and net names. Assign `null` to an intentional no-connect. `inspect()` returns the physical pin graph and `erc()` checks the current schematic. `createHeadlessNativeIO({directory,filename})` grants an existing directory and one entry. `save()` writes the native set and `reopen()` constructs a new session from disk. |
+| `headless-catalog.mjs` | `createHeadlessCatalog()` provides exact MPN search, quantity-specific HQ Online USD offers, datasheet references, TI product model search and archive inspection/import. Treat upstream failures separately from empty search results, unquoted identities and stock quantity. Close the catalog at the end of the session. |
+| `headless-transient.mjs` | `runHeadlessTransient(project, bench, options)` drives the existing controller compiler and bundled solver. The host selects a source and grounded load, input voltage, resistance and transient timing. Results include native time samples, source and load terminal voltages and currents, and model, solver and deck hashes. `setSimulationModels(result.models)` on the session and `materializeHeadlessModels(destination,result.models,options)` preserve references and verified model files for native reopening. |
+
+Keep paths, model bytes, the full `project()` snapshot and benchmark-private cases inside the host. A tool consumer may receive the authorized measurements. Supported controller variants, pin mappings and passive approximations follow [Simulation](SIMULATION.md).
+
 ## Agent tools
 
 Agent identities are shared by the renderer, recovery and generated service catalog from [`lib/agent-providers.ts`](../lib/agent-providers.ts). Local detection always returns all four entries; missing executables do not remove supported identities from Settings or the picker.
