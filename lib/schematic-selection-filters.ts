@@ -1,7 +1,7 @@
 import type { Circuit } from './circuit';
 import { selectedField } from './schematic-edit';
 import type { SchematicLayers } from './schematic-layers';
-import { visibleSchematicIds } from './schematic-view';
+import { schematicOutlineIds, visibleSchematicIds } from './schematic-view';
 import type { SchematicSectionView } from './schematic-section';
 
 export const schematicSelectionFilterOptions = [
@@ -20,6 +20,14 @@ export const defaultSchematicSelectionFilters: SchematicSelectionFilters = {
   text: true,
   noConnects: true,
 };
+
+export function selectableSchematicOutlineIds(
+  doc: Circuit,
+  layers: SchematicLayers,
+  filters: SchematicSelectionFilters,
+): Set<string> {
+  return layers.notes && filters.text ? schematicOutlineIds(doc.original) : new Set();
+}
 
 /** Selection eligibility is local view state, independent of drawing and wire targets. */
 export function selectableSchematicIds(

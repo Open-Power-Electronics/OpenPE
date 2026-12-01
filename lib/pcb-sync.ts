@@ -28,7 +28,7 @@ const copyNets = (nets: SchematicNet[]) =>
   nets.map((net) => ({ name: net.name, pins: [...net.pins] }));
 
 /** Physical pin numbers, independent of simulation models. Only explicit anchors
- * join crossing wires. Work is bounded before the wire/anchor intersection pass. */
+ * join crossing wires. Spatial candidate checks are bounded during the pass. */
 export function schematicPCBNets(circuit: Circuit): SchematicNet[] {
   const owned = isOwnedCircuit(circuit);
   const cached = owned ? ownedSchematicNets.get(circuit) : undefined;
@@ -97,12 +97,8 @@ function computeSchematicPCBNets(circuit: Circuit): SchematicNet[] {
   }
   circuit.labels.forEach((l) => names.push({ name: l.text, index: add(l) }));
   circuit.junctions.forEach(add);
-  if (points.length > 30000 || points.length * circuit.wires.length > 5000000)
-    fail(
-      'This schematic exceeds the PCB connectivity update limit. Reduce its size before updating.',
-    );
-  // Keep the existing eligibility bound above. Buckets only filter candidates;
-  // the original distance/bounds predicate still determines every connection.
+  // Buckets only filter candidates. The original distance/bounds predicate
+  // still determines every connection.
   const cell = 10;
   const bucketKey = (x: number, y: number) => `${x},${y}`;
   const buckets = new Map<string, number[]>();
@@ -138,11 +134,17 @@ function computeSchematicPCBNets(circuit: Circuit): SchematicNet[] {
     return segment;
   });
   const coordinates = new Map<string, number>();
+  let comparisons = 0;
   points.forEach((p, i) => {
     const previous = coordinates.get(key(p));
     if (previous !== undefined) join(i, previous);
     coordinates.set(key(p), i);
     const nearby = buckets.get(bucketKey(Math.floor(p.x / cell), Math.floor(p.y / cell))) ?? [];
+    comparisons += nearby.length + long.length;
+    if (comparisons > 5_000_000)
+      fail(
+        'This schematic exceeds the PCB connectivity update limit. Reduce its size before updating.',
+      );
     // Both lists follow native wire order; merge them to retain exact traversal.
     let local = 0,
       distant = 0;

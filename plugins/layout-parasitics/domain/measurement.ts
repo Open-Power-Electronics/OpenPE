@@ -20,6 +20,8 @@ export type ParasiticsMeasurement = Required<ParasiticsGeometry> & {
   routeSelfInductanceNh: number;
 };
 
+export type ParasiticsTerminalResult = ParasiticsMeasurement & { spice: string };
+
 const disconnected = 'The selected terminals are disconnected in the copper model.';
 const solveLimit = 'The terminal impedance solve exceeded its numerical or work limit.';
 const maxSolveWork = 40_000_000;

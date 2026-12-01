@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { createPart, emptyCircuit, circuitFingerprint } from '../lib/circuit';
+import { createPart, emptyCircuit, circuitFingerprint, uid } from '../lib/circuit';
 import { createProject, projectFromNativeFiles, serializeProject } from '../lib/project';
 import { projectNetGroups } from '../lib/project-net-groups';
 import { agentPromptContext } from '../context/agent-prompt-context';
-import { agentSource } from '../context/agent-workspace-context';
+import { captureAgentPadPlacementRules } from '../context/agent-pad-placement-context';
+import {
+  agentSource,
+  validateAgentWorkspaceContext,
+  type AgentWorkspaceContext,
+} from '../context/agent-workspace-context';
+import { validateAgentWorkspaceContext as validateNativeContext } from '../server/agent-context-format.mjs';
+import { createEmptyPCB } from '../lib/pcb-layout';
+import type { Footprint, Pad } from '../lib/pcb';
+import type { OwnedPadPlacementRule } from '../lib/pad-placement-rules';
 import { makePrompt, runAgent } from '../server/agents.mjs';
 import {
   agentCapabilityTools,
@@ -87,6 +96,114 @@ test('live Agent instructions reuse discovery within a turn and inspect simulati
   assert.match(agentSimulationGuidance, /simulation\.status for needed progress/);
   assert.match(agentSimulationGuidance, /Avoid duplicate runs, tight polling and discovery/);
   assert.doesNotMatch(prompt, /Use \w+ for clarification/, 'No question tool without a bridge.');
+});
+
+test('Agent placement guidance includes bounded pad preferences and numeric constraints', () => {
+  const circuit = emptyCircuit();
+  const project = createProject(circuit);
+  const makePad = (number: number): Pad => ({
+    id: uid(),
+    number: String(number),
+    type: 'smd',
+    shape: 'rect',
+    rotation: 0,
+    size: { x: 1, y: 1 },
+    x: number * 2,
+    y: 0,
+    layers: ['F.Cu'],
+    netId: null,
+  });
+  const makeFootprint = (reference: string, y: number, pads: Pad[]): Footprint => ({
+    id: uid(),
+    symbolId: null,
+    reference,
+    value: 'Package',
+    libraryId: 'Test:Package',
+    side: 'front',
+    x: 10,
+    y,
+    rotation: 0,
+    graphics: [],
+    pads,
+  });
+  const owner = makeFootprint('U1', 10, [makePad(1)]);
+  const target = makeFootprint(
+    'U2',
+    20,
+    Array.from({ length: 33 }, (_, i) => makePad(i + 1)),
+  );
+  const board = { ...createEmptyPCB(), footprints: [owner, target] };
+  project.pcb = board;
+  const rules: OwnedPadPlacementRule[] = target.pads.map(({ id }) => ({
+    padId: owner.pads[0].id,
+    targetId: id,
+    targetKind: 'pad',
+    minimumRoutedMm: null,
+  }));
+  rules.push({
+    padId: target.pads[0].id,
+    targetId: owner.id,
+    targetKind: 'footprint',
+    minimumMm: 2,
+    maximumRoutedMm: 6,
+  });
+  const selected = target.pads.at(-1)!;
+  const padPlacementRules = captureAgentPadPlacementRules(
+    board,
+    rules,
+    new Set([selected.id, owner.id]),
+  )!;
+  assert.deepEqual(padPlacementRules.items[0], rules.at(-2));
+  const workspace: AgentWorkspaceContext = {
+    version: 1,
+    capturedAt: new Date().toISOString(),
+    project: JSON.parse(serializeProject(project)),
+    source: agentSource(null, ''),
+    ui: { activeSchematicId: circuit.id, view: 'layout' },
+    simulation: { status: 'disabled' },
+    padPlacementRules,
+  };
+  const context = { id: circuit.id, basis: circuitFingerprint(circuit), workspace };
+  for (const validate of [validateAgentWorkspaceContext, validateNativeContext]) {
+    assert.doesNotThrow(() => validate(workspace, context.id, context.basis));
+    assert.throws(
+      () =>
+        validate(
+          { ...workspace, padPlacementRules: { ...padPlacementRules, boardId: uid() } },
+          context.id,
+          context.basis,
+        ),
+      /Invalid Agent pad placement context/,
+    );
+  }
+  const overview = makePrompt({ prompt: 'Place the two packages.', context, capabilities: true });
+  assert.match(overview, /use pad\.rules\.list/);
+  assert.match(
+    overview,
+    /minimumRoutedMm and maximumRoutedMm fields measure the shortest supported path/,
+  );
+  assert.match(overview, /Use routed distance by default when creating a rule/);
+  const projected = promptContext(overview).workspace.project.pcb.padPlacementRules;
+  assert.equal(projected.total, 34);
+  assert.equal(projected.items.length, 32);
+  assert.equal(projected.truncated, true);
+  assert.deepEqual(projected.items[0], {
+    ...rules.at(-2),
+    padReference: 'U1 pad 1',
+    targetReference: 'U2 pad 33',
+  });
+
+  const focused = captureAgentPadPlacementRules(board, rules, new Set([target.pads[0].id]));
+  const withoutTools = makePrompt({
+    prompt: 'Review placement.',
+    context: { ...context, workspace: { ...workspace, padPlacementRules: focused } },
+  });
+  assert.match(withoutTools, /null routed bound.*qualitative Keep away or Keep close preference/);
+  assert.deepEqual(promptContext(withoutTools).workspace.project.pcb.padPlacementRules.items[1], {
+    ...rules.at(-1),
+    padReference: 'U2 pad 1',
+    targetReference: 'U1',
+  });
 });
 
 test('the native EMC Flyback prompt fits provider input while preserving electrical and observed state', async () => {
@@ -200,14 +317,11 @@ test('the native EMC Flyback prompt fits provider input while preserving electri
   assert.equal(serializeProject(project), native, 'Native source and design stay unchanged.');
 });
 
-test('prompt projection summarizes other sheets and pending Source while retaining observed results', () => {
+test('prompt projection summarizes the schematic and pending Source while retaining observed results', () => {
   const primary = emptyCircuit();
-  const secondary = emptyCircuit();
   primary.parts.push(createPart(primary, 'R', 25.4, 25.4));
-  secondary.parts.push(createPart(secondary, 'C', 50.8, 25.4));
   primary.parts[0].fields = { InternalNote: 'unnecessary automatic context' };
   const project = createProject(primary);
-  project.additionalSchematics = [secondary];
   const context = {
     workspace: {
       project: JSON.parse(serializeProject(project)),
@@ -215,7 +329,7 @@ test('prompt projection summarizes other sheets and pending Source while retaini
       simulation: { status: 'disabled' },
       thermal: { status: 'disabled' },
       icDatasheet: { status: 'not-example', record: null },
-      ui: { activeSchematicId: secondary.id, view: 'source' },
+      ui: { activeSchematicId: primary.id, view: 'source' },
     },
   };
   const sent = promptContext(makePrompt({ prompt: 'Review the draft', context }));
@@ -232,10 +346,9 @@ test('prompt projection summarizes other sheets and pending Source while retaini
   const sheets = sent.workspace.project.schematics;
   assert.equal(sheets[0].id, primary.id);
   assert.equal(sheets[0].counts.components, 1);
-  assert.equal(sheets[0].components, undefined);
-  assert.equal(sheets[1].id, secondary.id);
-  assert.equal(sheets[1].components.items[0].value, secondary.parts[0].value);
-  assert.ok(Object.keys(sheets[1].symbolPins).length);
+  assert.equal(sheets.length, 1);
+  assert.equal(sheets[0].components.items[0].value, primary.parts[0].value);
+  assert.ok(Object.keys(sheets[0].symbolPins).length);
   assert.doesNotMatch(JSON.stringify(sent), /invalid native draft|unnecessary automatic context/);
   assert.deepEqual(
     JSON.parse(JSON.stringify(agentPromptContext(context))),

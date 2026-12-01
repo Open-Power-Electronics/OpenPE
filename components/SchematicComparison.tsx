@@ -1,10 +1,9 @@
 'use client';
-import { memo, useMemo, useState, type RefObject } from 'react';
-import Select from './Select';
+import { memo, useMemo, type RefObject } from 'react';
 import SymbolGraphic from './SymbolGraphic';
 import SchematicText from './SchematicText';
 import { ComparisonViewActions, useComparisonView } from './ComparisonView';
-import { parseProject, projectSchematics } from '@/lib/project';
+import { parseProject } from '@/lib/project';
 import type { Circuit } from '@/lib/circuit';
 import { partTransform } from '@/lib/schematic-edit';
 import {
@@ -16,6 +15,7 @@ import {
 import {
   globalLabelPath,
   schematicJunctionRadius,
+  schematicLabelPose,
   schematicWireWidth,
   visibleJunctions,
 } from '@/lib/schematic-view';
@@ -115,28 +115,32 @@ const Drawing = memo(function Drawing({
           fill="var(--wire)"
         />
       ))}
-      {d.labels.map((label) => (
-        <g key={label.id} data-compare-id={label.id} data-change={changes.get(label.id)}>
-          <g transform={`translate(${label.x} ${label.y}) rotate(${-(label.rotation || 0)})`}>
-            {label.scope === 'global' && (
-              <path
-                d={globalLabelPath(label)}
-                fill="var(--canvas)"
-                stroke="var(--wire)"
-                strokeWidth="0.25"
-              />
-            )}
-            <text
-              className={label.scope === 'global' ? 'net-label global-net-label' : 'net-label'}
-              x={label.scope === 'global' ? 2.5 : 0}
-              y={label.scope === 'global' ? 0.8 : -1.5}
-            >
-              {label.text}
-            </text>
-            <circle r="0.5" fill="var(--wire)" />
+      {d.labels.map((label) => {
+        const pose = schematicLabelPose(label);
+        return (
+          <g key={label.id} data-compare-id={label.id} data-change={changes.get(label.id)}>
+            <g transform={`translate(${label.x} ${label.y}) rotate(${pose.rotation})`}>
+              {label.scope === 'global' && (
+                <path
+                  d={globalLabelPath(label)}
+                  fill="var(--canvas)"
+                  stroke="var(--wire)"
+                  strokeWidth="0.25"
+                />
+              )}
+              <text
+                className={label.scope === 'global' ? 'net-label global-net-label' : 'net-label'}
+                x={pose.x}
+                y={pose.y}
+                textAnchor={pose.anchor}
+              >
+                {label.text}
+              </text>
+              <circle r="0.5" fill="var(--wire)" />
+            </g>
           </g>
-        </g>
-      ))}
+        );
+      })}
       {(d.noConnects ?? []).map((n) => (
         <path
           key={n.id}
@@ -165,16 +169,8 @@ export default function SchematicComparison({
   beforeLabel: string;
   afterLabel: string;
 }) {
-  const before = useMemo(() => projectSchematics(parseProject(beforeSource)), [beforeSource]);
-  const after = useMemo(() => projectSchematics(parseProject(afterSource)), [afterSource]);
-  const sheets = useMemo(
-    () => [...before, ...after.filter((sheet) => !before.some((old) => old.id === sheet.id))],
-    [before, after],
-  );
-  const [sheetId, setSheetId] = useState(sheets[0].id);
-  const activeId = sheets.some((sheet) => sheet.id === sheetId) ? sheetId : sheets[0].id;
-  const left = before.find((sheet) => sheet.id === activeId);
-  const right = after.find((sheet) => sheet.id === activeId);
+  const left = useMemo(() => parseProject(beforeSource).schematic, [beforeSource]);
+  const right = useMemo(() => parseProject(afterSource).schematic, [afterSource]);
   const changes = useMemo(() => compareSchematicVersions(left, right), [left, right]);
   const counts = { added: 0, removed: 0, changed: 0 };
   for (const change of changes.values()) counts[change]++;
@@ -189,17 +185,6 @@ export default function SchematicComparison({
   return (
     <section className="schematic-comparison" aria-label="Schematic comparison">
       <div className="schematic-compare-header">
-        {sheets.length > 1 && (
-          <div className="schematic-compare-sheet">
-            <Select
-              active={active}
-              label="Compare schematic file"
-              value={activeId}
-              options={sheets.map((sheet) => ({ value: sheet.id, label: sheet.title }))}
-              onChange={setSheetId}
-            />
-          </div>
-        )}
         <div className="compare-legend" aria-label="Schematic differences">
           {changes.size === 0 && <span>No schematic changes</span>}
           {Object.entries(counts).map(([kind, count]) =>
@@ -227,15 +212,9 @@ export default function SchematicComparison({
             aria-label={`${side} schematic`}
             aria-description={label}
           >
-            {circuit ? (
-              <svg role="img" tabIndex={0} aria-label={`${side}: ${label}`} {...svgProps}>
-                <Drawing circuit={circuit} changes={changes} drawingRef={ref} />
-              </svg>
-            ) : (
-              <div className="compare-sheet-missing">
-                Schematic file not present in this version.
-              </div>
-            )}
+            <svg role="img" tabIndex={0} aria-label={side + ': ' + label} {...svgProps}>
+              <Drawing circuit={circuit} changes={changes} drawingRef={ref} />
+            </svg>
           </section>
         ))}
       </div>

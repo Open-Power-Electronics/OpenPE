@@ -1,4 +1,30 @@
 import { child, children, num, val, type SExpr } from './sexpr';
+import type { Point } from './circuit';
+
+export const schematicNoteStrokeTypes = [
+  'default',
+  'solid',
+  'dash',
+  'dot',
+  'dash_dot',
+  'dash_dot_dot',
+] as const;
+export type SchematicNoteStrokeType = (typeof schematicNoteStrokeTypes)[number];
+
+export function isSchematicNoteStrokeType(value: unknown): value is SchematicNoteStrokeType {
+  return schematicNoteStrokeTypes.some((type) => type === value);
+}
+
+export function schematicOutlineBounds(points: readonly Point[]) {
+  const x = Math.min(...points.map((point) => point.x));
+  const y = Math.min(...points.map((point) => point.y));
+  return {
+    x,
+    y,
+    width: Math.max(...points.map((point) => point.x)) - x,
+    height: Math.max(...points.map((point) => point.y)) - y,
+  };
+}
 
 // Imported free text stays in original, so Source, recovery and exports retain
 // every byte of its semantic content. It is not an electrical net label.
@@ -83,7 +109,7 @@ export function schematicTexts(original?: SExpr) {
   return children(original ?? [], 'text').map((node) => readNote(node, []));
 }
 
-/** Retain text boxes as native notes, with Source as their editing boundary. */
+/** Read the supported geometry and effects of native text boxes. */
 export function schematicTextBoxes(original?: SExpr) {
   return children(original ?? [], 'text_box').map((node) => {
     const note = readNote(node, ['size', 'margins', 'stroke', 'fill']);
@@ -110,7 +136,7 @@ export function schematicTextBoxes(original?: SExpr) {
       !Number.isFinite(lineWidth) ||
       lineWidth < 0 ||
       lineWidth > 100 ||
-      !['default', 'solid', 'dash', 'dot', 'dash_dot', 'dash_dot_dot'].includes(lineType) ||
+      !isSchematicNoteStrokeType(lineType) ||
       (fill &&
         (fill.length !== 2 ||
           child(fill, 'type')?.length !== 2 ||
@@ -133,8 +159,7 @@ export const schematicNoteBoxCorners = (original?: SExpr) =>
     { x: x + width, y: y + height },
   ]);
 
-/** Non-electrical native outlines are retained and displayed with the Notes layer.
- * They are read-only on canvas; Source remains their editing boundary. */
+/** Read non-electrical native outlines retained on the Notes layer. */
 export function schematicPolylines(original?: SExpr) {
   return (original ?? [])
     .filter(
@@ -176,7 +201,7 @@ export function schematicPolylines(original?: SExpr) {
         !Number.isFinite(width) ||
         width < 0 ||
         width > 100 ||
-        !['default', 'solid', 'dash', 'dot', 'dash_dot', 'dash_dot_dot'].includes(type) ||
+        !isSchematicNoteStrokeType(type) ||
         !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
       )
         throw new Error(

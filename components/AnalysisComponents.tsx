@@ -28,6 +28,8 @@ const categoryLabels: Record<string, string> = {
 export default function AnalysisComponents<T extends AnalysisComponent>({
   items,
   visible,
+  hidden = false,
+  showHeading = true,
   locateDisabled = false,
   onLocate,
   locateDescription,
@@ -37,6 +39,8 @@ export default function AnalysisComponents<T extends AnalysisComponent>({
 }: {
   items: T[];
   visible: boolean;
+  hidden?: boolean;
+  showHeading?: boolean;
   locateDisabled?: boolean;
   onLocate?: (id: string) => boolean;
   locateDescription: string;
@@ -72,6 +76,7 @@ export default function AnalysisComponents<T extends AnalysisComponent>({
     <section
       className="simulation-components"
       aria-label="Components"
+      hidden={hidden}
       onCompositionStart={() => {
         composing.current = true;
       }}
@@ -79,7 +84,7 @@ export default function AnalysisComponents<T extends AnalysisComponent>({
         composing.current = false;
       }}
     >
-      <h3>Components</h3>
+      {showHeading && <h3>Components</h3>}
       <div className="simulation-component-groups">
         {groups.map((group) => {
           const collapsed = collapsedGroups.has(group.prefix);

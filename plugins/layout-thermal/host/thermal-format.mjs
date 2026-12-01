@@ -6661,6 +6661,7 @@ var pcbDesignRuleScopes = {
     "pcb.silk-text-thickness"
   ],
   courtyards: ["pcb.courtyard-malformed", "pcb.courtyard-overlap"],
+  placement: ["pcb.component-clearance", "pcb.component-distance", "pcb.pad-distance"],
   keepouts: ["pcb.keepout"],
   connectivity: ["pcb.unrouted"]
 };

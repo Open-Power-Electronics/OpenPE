@@ -9,7 +9,6 @@ import { compareProjectFiles, restoreHistoryFile } from '../lib/project-history'
 import { ProjectCore } from '../core/project-core';
 import type { KiCadProjectFiles } from '../lib/kicad-project';
 import {
-  appendSchematic,
   serializeProject,
   parseProject,
   projectFromNativeFiles,
@@ -111,7 +110,7 @@ test('example opening preserves a sole version with a retired automatic subject'
 
 test('real Git snapshots preserve complete projects and restart history without writing design files', async () => {
   const { dir, file, id, history, grants } = await setup();
-  const project = appendSchematic(exampleProject()).project;
+  const project = exampleProject();
   project.extensions.historyTest = { note: 'Ω 中文', enabled: true };
   const source = serializeProject(project);
   const native = projectNativeFiles(project, path.basename(file));
@@ -119,7 +118,7 @@ test('real Git snapshots preserve complete projects and restart history without 
   await writeFile(file, nativeSource);
   const first = await history.create(id, source, 'Initial design');
   project.schematic.parts[0].value = '4.7k';
-  project.additionalSchematics![0].title = 'Control';
+  project.schematic.title = 'Control';
   project.pcb!.thickness = 2;
   project.extensions.historyTest = { note: 'Updated' };
   const edited = serializeProject(project);
@@ -143,7 +142,7 @@ test('real Git snapshots preserve complete projects and restart history without 
   const restored = parseProject(await reopened.read(id, first.id));
   assert.deepEqual(restored.pcb, parseProject(source).pcb);
   assert.deepEqual(restored.extensions, JSON.parse(source).extensions);
-  assert.equal(restored.additionalSchematics?.length, 1);
+  assert.equal(restored.schematic.title, parseProject(source).schematic.title);
   await assert.rejects(reopened.create(id, edited, 'Duplicate'), /matches the latest/);
   assert.equal((await reopened.list(id)).commits.length, 2);
   assert.equal((await readdir(dir)).includes('.git'), false);

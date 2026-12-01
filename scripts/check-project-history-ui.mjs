@@ -8,7 +8,6 @@ import { defaultAgentPreferences } from '../server/workspace-format.mjs';
 import { readSource, fillSource } from './source-editor-test-helpers.mjs';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
 import {
-  appendSchematic,
   parseProject,
   projectNativeFiles,
   projectFromNativeFiles,
@@ -46,22 +45,11 @@ const nativeSchematic = (text) =>
   projectNativeFiles(parseProject(text), 'rc.kicad_pro').files.find((file) =>
     file.name.endsWith('.kicad_sch'),
   ).source;
-const multiple = appendSchematic(parseProject(source));
-multiple.schematic.title = 'Auxiliary';
-multiple.schematic.libraries['Device:R'] = fixture.schematic.libraries['Device:R'];
-multiple.schematic.parts.push({
-  id: randomUUID(),
-  libId: 'Device:R',
-  ref: 'R9',
-  value: '22k',
-  x: 25.4,
-  y: 25.4,
-  rotation: 0,
-});
+const labelEdit = parseProject(source);
 const replacedLabelId = randomUUID();
-multiple.project.schematic.labels[0].id = replacedLabelId;
-delete multiple.project.schematic.labels[0].raw;
-const multiSource = serializeProject(multiple.project);
+labelEdit.schematic.labels[0].id = replacedLabelId;
+delete labelEdit.schematic.labels[0].raw;
+const labelSource = serializeProject(labelEdit);
 let state = {
   version: 2,
   documents: [
@@ -531,12 +519,12 @@ try {
     window.testHistory.versions.unshift({
       id: 'd'.repeat(40),
       date: '2026-10-13T14:00:00+08:00',
-      message: 'Auxiliary circuit',
+      message: 'Replace net label',
       source,
     });
-  }, multiSource);
+  }, labelSource);
   await reopenGit();
-  await versions.getByRole('button').filter({ hasText: 'Auxiliary circuit' }).click();
+  await versions.getByRole('button').filter({ hasText: 'Replace net label' }).click();
   await comparison.getByText('Added 1', { exact: true }).waitFor();
   await comparison.getByText('Removed 1', { exact: true }).waitFor();
   assert.equal(
@@ -554,24 +542,7 @@ try {
       await comparison.getByText(label, { exact: true }).evaluate((element) => getComputedStyle(element).color),
     );
   }
-  await comparison.getByRole('combobox', { name: 'Compare schematic file', exact: true }).click();
-  await page.getByRole('option', { name: 'Auxiliary', exact: true }).click();
-  await comparison
-    .getByText('Schematic file not present in this version.', { exact: true })
-    .waitFor();
-  assert.equal(await comparison.locator('svg[role="img"]').count(), 1);
-  assert.equal(
-    await comparison.locator('[data-compare-part]').getAttribute('data-change'),
-    'added',
-  );
-  await page.screenshot({ path: 'test-results/project-history-missing-sheet.png' });
-  await comparison.getByRole('combobox', { name: 'Compare schematic file', exact: true }).click();
-  await page.keyboard.press('Escape');
-  assert.equal(
-    await comparison.isVisible(),
-    true,
-    'Escape dismisses the file selector without leaving Git.',
-  );
+  assert.equal(await comparison.getByRole('combobox', { name: 'Compare schematic file' }).count(), 0);
   await page.setViewportSize({ width: 1480, height: 920 });
   await page.screenshot({ path: 'test-results/project-history-wide.png' });
   assert.equal(await history.evaluate((el) => el.scrollWidth > el.clientWidth), false);

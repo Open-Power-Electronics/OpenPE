@@ -109,10 +109,9 @@ test('Core owns immutable stable state and exposes only the canonical document t
   assert.notEqual(core.getSnapshot().project!.name, 'query copy');
 });
 
-test('cloned editor drafts retain unchanged owned sheets, libraries, board and metadata identities', () => {
+test('cloned editor drafts retain unchanged owned libraries, board and metadata identities', () => {
   const { project } = fixture(true);
   const core = new ProjectCore(project);
-  core.execute('schematic.add');
   const before = core.getSnapshot();
   const draft = structuredClone(before.project!);
   draft.schematic.parts[0].value = '22k';
@@ -122,7 +121,6 @@ test('cloned editor drafts retain unchanged owned sheets, libraries, board and m
   assert.notEqual(after.project!.schematic, before.project!.schematic);
   assert.notEqual(after.project!.schematic.parts[0], before.project!.schematic.parts[0]);
   assert.equal(after.project!.schematic.libraries, before.project!.schematic.libraries);
-  assert.equal(after.project!.additionalSchematics, before.project!.additionalSchematics);
   assert.equal(after.project!.pcb, before.project!.pcb);
   assert.equal(after.project!.extensions, before.project!.extensions);
   draft.schematic.parts[0].value = 'caller mutation';
@@ -361,8 +359,6 @@ test('Source keeps invalid drafts editable and gates all conflicting commands un
   assert.equal(core.getSnapshot().source, valid);
   assert.equal(core.getSnapshot().undoDepth, 0);
   for (const [command, input] of [
-    ['schematic.add', {}],
-    ['schematic.remove', { schematicId }],
     [
       'schematic.operations',
       { schematicId, operations: [{ type: 'setValue', ref: 'R1', value: '33k' }] },
@@ -524,27 +520,26 @@ test('shared-unit part commands retain value bindings and move only the selected
   assert.equal(core.getSnapshot().project, before.project);
 });
 
-test('whole-project Source transactions preserve PCB, extensions and independent files through undo', () => {
+test('whole-project Source transactions preserve PCB, schematic and extensions through undo', () => {
   const { project } = fixture(true);
   const core = new ProjectCore(project);
-  core.execute('schematic.add');
   const source = core.getSnapshot().source;
   const replacement = JSON.parse(source);
   replacement.extensions['example.org'].preserved = false;
   replacement.project.name = 'Complete container';
   core.updateSource(JSON.stringify(replacement));
   core.applySource();
-  assert.equal(core.getSnapshot().undoDepth, 2);
-  assert.equal(core.getSnapshot().project!.additionalSchematics!.length, 1);
+  assert.equal(core.getSnapshot().undoDepth, 1);
+  assert.equal(core.getSnapshot().project!.schematic.id, project.schematic.id);
   assert.deepEqual(core.getSnapshot().project!.pcb, project.pcb);
   core.undo();
   assert.equal(core.getSnapshot().source, source);
   const primary = core.query('schematic.get', { schematicId: project.schematic.id });
   assert.deepEqual(parseProject(JSON.stringify(primary)).pcb, project.pcb);
-  const secondaryId = core.getSnapshot().project!.additionalSchematics![0].id;
-  const secondary = core.query('schematic.get', { schematicId: secondaryId });
-  assert.equal(parseProject(JSON.stringify(secondary)).schematic.id, secondaryId);
-  assert.equal(parseProject(JSON.stringify(secondary)).pcb, null);
+  assert.deepEqual(core.query('schematic.list'), [
+    { id: project.schematic.id, name: project.schematic.title, primary: true },
+  ]);
+  assert.throws(() => core.query('schematic.get', { schematicId: uid() }), /no longer/);
 });
 
 test('clearing a footprint assignment removes its linked package in the same undo edit while retaining copper', () => {
@@ -634,7 +629,14 @@ test('bounded history, load reset and advertised command/query schemas stay cohe
   core.load(null);
   assert.equal(core.getSnapshot().project, null);
   assert.equal(core.query('project.get'), null);
-  assert.throws(() => core.execute('schematic.add'), /Open a project/);
+  assert.throws(
+    () =>
+      core.execute('schematic.operations', {
+        schematicId,
+        operations: [{ type: 'setValue', ref: 'R1', value: '2k' }],
+      }),
+    /Open a project/,
+  );
 });
 
 function layoutFixture() {

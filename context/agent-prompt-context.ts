@@ -1,12 +1,13 @@
 import type { AgentWorkspaceContext } from './agent-workspace-context';
 import type { LayoutAnnotationContext } from '../lib/agent-annotations';
-import { parseProject, projectSchematics, type Project } from '../lib/project';
+import { parseProject, type Project } from '../lib/project';
 import { pinPositions, type Circuit } from '../lib/circuit';
 import { projectNetGroups } from '../lib/project-net-groups';
 import { unitGraphics } from '../lib/library';
 import { child, children, val } from '../lib/sexpr';
 import { modelCadFromProject } from '../lib/model-cad';
 import { projectDatasheetContext } from '../lib/example-datasheets';
+import { describePadPlacementRules } from '../lib/pad-placement-rules';
 
 const collectionLimit = 256;
 const bounded = <T>(items: T[]) => ({
@@ -153,6 +154,21 @@ export function agentPromptContext(
     };
   };
   const board = project.pcb;
+  const padPlacement = workspace.padPlacementRules;
+  const padPlacementRules =
+    board && padPlacement?.boardId === board.id
+      ? {
+          total: padPlacement.total,
+          items: describePadPlacementRules(board, padPlacement.items, project.schematic).map(
+            ({ padReference, targetReference, ...rule }) => ({
+              ...rule,
+              padReference: padReference?.slice(0, 96) ?? null,
+              targetReference: targetReference?.slice(0, 96) ?? null,
+            }),
+          ),
+          ...(padPlacement.total > padPlacement.items.length ? { truncated: true } : {}),
+        }
+      : undefined;
   const model = modelCadFromProject(project);
   const layout = context.layout as LayoutAnnotationContext | undefined;
   const { projects: _projects, ...observedUI } = workspace.ui;
@@ -171,7 +187,7 @@ export function agentPromptContext(
         id: project.id,
         name: project.name,
         units: project.units,
-        schematics: projectSchematics(project).map(summarizeSheet),
+        schematics: [summarizeSheet(project.schematic)],
         nativeFileNames: project.nativeFiles?.files.map(({ name }) => name),
         pcb: board
           ? {
@@ -183,6 +199,7 @@ export function agentPromptContext(
                   (key) => [key, board[key].length],
                 ),
               ),
+              ...(padPlacementRules ? { padPlacementRules } : {}),
               ...(!progressive && workspace.ui.view === 'layout'
                 ? {
                     footprints: bounded(

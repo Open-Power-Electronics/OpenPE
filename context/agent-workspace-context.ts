@@ -2,6 +2,10 @@ import { parseProject } from '../lib/project';
 import { projectDatasheetContext, type ProjectDatasheetContext } from '../lib/example-datasheets';
 import type { AgentSimulationContext } from './agent-simulation-context';
 import { validateAgentThermalContext, type AgentThermalContext } from './agent-thermal-context';
+import {
+  validateAgentPadPlacementContext,
+  type AgentPadPlacementContext,
+} from './agent-pad-placement-context';
 export { agentPromptContext } from './agent-prompt-context';
 
 const sourceError = 'Source edits are invalid. Review them in Source.';
@@ -22,6 +26,7 @@ export type AgentWorkspaceContext = {
   project: unknown;
   source: ReturnType<typeof agentSource>;
   ui: Record<string, unknown>;
+  padPlacementRules?: AgentPadPlacementContext;
   icDatasheet?: ProjectDatasheetContext;
   simulation: AgentSimulationContext | { status: 'disabled' | 'not-opened' };
   thermal?: AgentThermalContext | { status: 'disabled' | 'not-opened' };
@@ -74,10 +79,10 @@ export function validateAgentWorkspaceContext(value: unknown, circuitId?: string
   )
     fail();
   const project = parseProject(JSON.stringify(context.project));
-  const active = [project.schematic, ...(project.additionalSchematics ?? [])].find(
-    (file) => file.id === circuitId,
-  );
-  if (!active || context.ui.activeSchematicId !== circuitId) fail();
+  if (context.padPlacementRules !== undefined)
+    validateAgentPadPlacementContext(context.padPlacementRules, project.pcb?.id);
+  const active = project.schematic;
+  if (active.id !== circuitId || context.ui.activeSchematicId !== circuitId) fail();
   if (context.icDatasheet !== undefined) {
     // Client observations must match the bundled reviewed data and current IC.
     // Object key order is not part of the JSON contract.

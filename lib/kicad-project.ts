@@ -50,8 +50,6 @@ import {
   createProject,
   exportKiCadSchematicTree,
   MAX_PROJECT_BYTES,
-  MAX_SCHEMATIC_FILES,
-  projectSchematics,
   validateProject,
   type Project,
 } from './project';
@@ -66,6 +64,15 @@ import {
   primeSExprJsonChildren,
   type SExpr,
 } from './sexpr';
+import {
+  validateComponentRuleDocument,
+  validateComponentRuleParts,
+  type ComponentRuleDocument,
+} from './component-rules';
+import {
+  validatePadPlacementRuleDocument,
+  type PadPlacementRuleDocument,
+} from './pad-placement-rules';
 
 /** encoding is private byte-preservation metadata for non-UTF-8 vendor text. */
 export type KiCadProjectFile = { name: string; source: string; encoding?: 'latin1' };
@@ -86,6 +93,9 @@ const utf8Size = (source: string) =>
 const ownedNativeFileSizes = new WeakMap<KiCadProjectFile, number>();
 const MODEL_VARIABLE = 'OPENPE_SIMULATION_MODELS';
 const PROJECT_NAME_VARIABLE = 'OPENPE_PROJECT_NAME';
+const COMPONENT_RULES_VARIABLE = 'OPENPE_COMPONENT_RULES';
+const PAD_PLACEMENT_RULES_VARIABLE = 'OPENPE_PAD_PLACEMENT_RULES';
+const MAX_PLACEMENT_RULE_SOURCE_LENGTH = 512_000;
 const ext = (name: string, suffix: string) => name.toLowerCase().endsWith(suffix);
 const stem = (name: string) => name.replace(/\.kicad_(?:pro|sch|pcb)$/i, '');
 const fail = (message: string): never => {
@@ -195,8 +205,8 @@ export function validateKiCadProjectFiles(input: unknown): asserts input is KiCa
     fail('open one KiCad project at a time.');
   if (bundle.files.filter((file) => ext(file.name, '.kicad_pcb')).length > 1)
     fail('a project supports one PCB layout.');
-  if (bundle.files.filter((file) => ext(file.name, '.kicad_sch')).length > MAX_SCHEMATIC_FILES)
-    fail(`a project supports up to ${MAX_SCHEMATIC_FILES} schematic files.`);
+  if (bundle.files.filter((file) => ext(file.name, '.kicad_sch')).length > 1)
+    fail('a project supports one schematic file.');
   for (const { file, size } of checked) ownedNativeFileSizes.set(file, size);
 }
 
@@ -278,8 +288,38 @@ function nativeModelCad(settings: Record<string, unknown>): ModelCAD | undefined
   return validateModelCad(input);
 }
 
+function nativePlacementRuleValue(settings: Record<string, unknown>, variable: string, label: string) {
+  const variables = settings.text_variables;
+  if (
+    variables !== undefined &&
+    (!variables || typeof variables !== 'object' || Array.isArray(variables))
+  )
+    return fail('native text_variables must be an object.');
+  const value = (variables as Record<string, unknown> | undefined)?.[variable];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || value.length > MAX_PLACEMENT_RULE_SOURCE_LENGTH)
+    return fail(`${label} must be a bounded native text variable string.`);
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return fail(`${label} are invalid JSON.`);
+  }
+}
+
+function nativeComponentRules(settings: Record<string, unknown>): ComponentRuleDocument {
+  const input = nativePlacementRuleValue(settings, COMPONENT_RULES_VARIABLE, 'component rules');
+  return input === undefined
+    ? { version: 1, bounds: {}, rules: [] }
+    : validateComponentRuleDocument(input);
+}
+
+function nativePadPlacementRules(settings: Record<string, unknown>): PadPlacementRuleDocument {
+  const input = nativePlacementRuleValue(settings, PAD_PLACEMENT_RULES_VARIABLE, 'pad placement rules');
+  return input === undefined ? { version: 1, rules: [] } : validatePadPlacementRuleDocument(input);
+}
+
 type ParsedNative = {
-  schematics: { file: KiCadProjectFile; circuit: Circuit; root: SExpr; fingerprint?: string }[];
+  schematic?: { file: KiCadProjectFile; circuit: Circuit; root: SExpr; fingerprint?: string };
   board: ReturnType<typeof parseKiCadPCB>['board'] | null;
   boardSource?: string;
   projectFile?: KiCadProjectFile;
@@ -320,7 +360,7 @@ function nativeSchematicFingerprint(project: Project, circuit: Circuit): string 
   const cached = owned ? ownedNativeSchematicFingerprints.get(circuit) : undefined;
   if (cached !== undefined) return cached;
   const { schematic, libraries } = toProjectDocument(
-    { ...project, schematic: circuit, additionalSchematics: undefined, pcb: null },
+    { ...project, schematic: circuit, pcb: null },
     true,
   );
   // The canonical projection can share owned components and embedded libraries.
@@ -361,8 +401,10 @@ function parseFiles(bundle: KiCadProjectFiles, owner?: Project): ParsedNative {
   if (cached) return cached;
   validateKiCadProjectFiles(bundle);
   const projectFile = bundle.files.find((file) => ext(file.name, '.kicad_pro'));
-  if (projectFile) {
-    const settings = projectSettings(projectFile.source);
+  const settings = projectFile && projectSettings(projectFile.source);
+  const componentRules = settings && nativeComponentRules(settings);
+  if (settings) {
+    nativePadPlacementRules(settings);
     readKiCadPCBDesignRuleLimits(settings);
     referencedModels(settings);
     if (
@@ -374,25 +416,18 @@ function parseFiles(bundle: KiCadProjectFiles, owner?: Project): ParsedNative {
     nativeModelCad(settings);
     nativeProjectName(settings);
   }
-  const projectStem = stem(projectFile?.name ?? bundle.entry).toLowerCase();
-  const schematics = bundle.files
-    .filter((file) => ext(file.name, '.kicad_sch'))
-    .map((file) => {
-      const root = parseSExpr(file.source);
-      return { file, circuit: parseCircuitTree(root), root };
-    });
-  const primary = schematics.findIndex(
-    (item) => stem(item.file.name).toLowerCase() === projectStem,
-  );
-  if (primary > 0) schematics.unshift(...schematics.splice(primary, 1));
+  const schematicFile = bundle.files.find((file) => ext(file.name, '.kicad_sch'));
+  const root = schematicFile && parseSExpr(schematicFile.source);
+  const nativeSchematic =
+    schematicFile && root ? { file: schematicFile, circuit: parseCircuitTree(root), root } : undefined;
   const boardFile = bundle.files.find((file) => ext(file.name, '.kicad_pcb'));
   const schematic =
-    schematics[0]?.circuit ?? blankNativeSchematic(projectFile?.name ?? bundle.entry);
+    nativeSchematic?.circuit ?? blankNativeSchematic(projectFile?.name ?? bundle.entry);
+  if (componentRules) validateComponentRuleParts(schematic, componentRules);
   const board = boardFile ? parseKiCadPCB(boardFile.source, schematic, schematic.id).board : null;
-  if (projectFile && nativeModelCad(projectSettings(projectFile.source)) && !board)
-    fail('Model CAD requires its PCB layout.');
-  if (!schematics.length && !board) fail('no supported schematic or PCB file was found.');
-  const parsed = { schematics, board, ...(projectFile ? { projectFile } : {}) };
+  if (settings && nativeModelCad(settings) && !board) fail('Model CAD requires its PCB layout.');
+  if (!nativeSchematic && !board) fail('no supported schematic or PCB file was found.');
+  const parsed = { schematic: nativeSchematic, board, projectFile };
   if (trustedOwner) ownedParsedFiles.set(bundle, parsed);
   return parsed;
 }
@@ -420,7 +455,7 @@ export function projectFromNativeFiles(bundle: KiCadProjectFiles): Project {
     ? nativeModelCad(projectSettings(parsed.projectFile.source))
     : undefined;
   const schematic =
-    parsed.schematics[0]?.circuit ?? blankNativeSchematic(parsed.projectFile?.name ?? bundle.entry);
+    parsed.schematic?.circuit ?? blankNativeSchematic(parsed.projectFile?.name ?? bundle.entry);
   const project: Project = {
     ...createProject(schematic),
     id: nativeIdentity(schematic.id + ':project'),
@@ -429,9 +464,6 @@ export function projectFromNativeFiles(bundle: KiCadProjectFiles): Project {
       stem(parsed.projectFile?.name ?? bundle.entry)
         .split('/')
         .at(-1),
-    ...(parsed.schematics.length > 1
-      ? { additionalSchematics: parsed.schematics.slice(1).map((item) => item.circuit) }
-      : {}),
     pcb: parsed.board,
     extensions: {
       ...(modelCad ? { [MODEL_CAD_EXTENSION]: modelCad } : {}),
@@ -1094,11 +1126,10 @@ export function projectNativeFilesSnapshot(
       paths.has(uri) ? prefix + paths.get(uri) : match,
     );
   };
-  const nativeSchematicNames = new Set(parsed?.schematics.map((item) => item.file.name) ?? []);
   const files = (retained?.files ?? [])
     .filter(
       (file) =>
-        !nativeSchematicNames.has(file.name) &&
+        !ext(file.name, '.kicad_sch') &&
         !ext(file.name, '.kicad_pcb') &&
         !ext(file.name, '.kicad_pro'),
     )
@@ -1150,90 +1181,49 @@ export function projectNativeFilesSnapshot(
   }
   if (settingsChanged) settings = JSON.stringify(data, null, 2) + '\n';
   files.unshift({ name: entry, source: settings });
-  const used = new Set(files.map((file) => file.name.toLowerCase()));
-  const unique = (preferred: string) => {
-    let name = preferred,
-      index = 2;
-    while (used.has(name.toLowerCase()))
-      name = preferred.replace(/\.kicad_sch$/i, `-${index++}.kicad_sch`);
-    used.add(name.toLowerCase());
-    return name;
-  };
-  const renamedSchematics: {
-    schematic: Circuit;
-    projectName: string;
-    original: KiCadProjectFile;
-    source: string;
-  }[] = [];
-  const cleanSchematics: {
-    schematic: Circuit;
-    original: KiCadProjectFile;
-    root: SExpr;
-    projectName: string;
-  }[] = [];
-  for (const [index, schematic] of projectSchematics(project).entries()) {
-    const previous = parsed?.schematics.find((item) => item.circuit.id === schematic.id);
-    const name = unique(
-      previous
-        ? rename(previous.file.name)
-        : index === 0
-          ? targetStem + '.kicad_sch'
-          : baseName(schematic.title) + '.kicad_sch',
-    );
-    const unchanged =
-      previous &&
-      (previous.fingerprint ??= nativeSchematicFingerprint(
-        { ...project, schematic: previous.circuit, additionalSchematics: undefined },
-        previous.circuit,
-      )) === nativeSchematicFingerprint(project, schematic);
-    if (unchanged)
-      cleanSchematics.push({
-        schematic,
-        original: previous.file,
-        root: previous.root,
-        projectName: targetStem.split('/').at(-1)!,
-      });
-    let source: string | SExpr = unchanged
-      ? previous.file.source
-      : exportKiCadSchematicTree(project, schematic.id);
-    if (previous && !unchanged) {
-      const paper = child(previous.root, 'paper');
-      if (paper) {
-        const root = source as SExpr;
-        root.push(paper);
-      }
-    }
-    if (!unchanged || projectRenamed) {
-      const projectName = targetStem.split('/').at(-1)!;
-      // Layout edits retain this exact sheet and its original native packet.
-      // Changing the owning destination alone must not reparse and rewrite the
-      // same schematic on every new board revision.
-      const reusable = unchanged && isOwnedProject(project) && isOwnedProjectNode(previous.file);
-      const cached = reusable
-        ? ownedRenamedSchematicSources.get(schematic)?.get(projectName)
-        : undefined;
-      if (cached && cached.original === previous?.file) source = cached.source;
-      else {
-        source = schematicProjectInstances(
-          source,
-          previous?.root,
-          schematic,
-          projectName,
-          isOwnedProject(project),
-        );
-        if (reusable)
-          renamedSchematics.push({ schematic, projectName, original: previous.file, source });
-      }
-    }
-    files.push({ name, source: source as string });
+  const schematic = project.schematic;
+  const previousSchematic = parsed?.schematic;
+  const original = previousSchematic?.circuit.id === schematic.id ? previousSchematic : undefined;
+  const schematicName = original ? rename(original.file.name) : targetStem + '.kicad_sch';
+  const unchanged =
+    original &&
+    (original.fingerprint ??= nativeSchematicFingerprint(project, original.circuit)) ===
+      nativeSchematicFingerprint(project, schematic);
+  const projectName = targetStem.split('/').at(-1)!;
+  let source: string | SExpr = unchanged
+    ? original.file.source
+    : exportKiCadSchematicTree(project);
+  if (original && !unchanged) {
+    const paper = child(original.root, 'paper');
+    if (paper) (source as SExpr).push(paper);
   }
+  let renamedSchematicSource: string | undefined;
+  if (!unchanged || projectRenamed) {
+    // Layout edits can retain this exact schematic and native packet.
+    const reusable = unchanged && isOwnedProject(project) && isOwnedProjectNode(original.file);
+    const cached = reusable
+      ? ownedRenamedSchematicSources.get(schematic)?.get(projectName)
+      : undefined;
+    if (cached && cached.original === original?.file) source = cached.source;
+    else {
+      source = schematicProjectInstances(
+        source,
+        original?.root,
+        schematic,
+        projectName,
+        isOwnedProject(project),
+      );
+      if (reusable) renamedSchematicSource = source;
+    }
+  }
+  files.push({ name: schematicName, source: source as string });
   let boardSource: string | undefined;
   let encodeBoardSource: (() => string) | undefined;
   if (project.pcb) {
     const previous = retained?.files.find((file) => ext(file.name, '.kicad_pcb'));
     boardSource = isOwnedProject(project) ? ownedNativeBoardSources.get(project) : undefined;
     if (boardSource === undefined) {
-      const originalSchematic = parsed?.schematics[0]?.circuit ?? project.schematic;
+      const originalSchematic = parsed?.schematic?.circuit ?? project.schematic;
       const currentBoardSource = serializePCB(project.pcb, project.schematic);
       const unchanged =
         parsed?.board &&
@@ -1298,8 +1288,8 @@ export function projectNativeFilesSnapshot(
     if (file) rememberNativeSourceJson(file, encodeBoardSource);
   }
   if (owned) {
-    for (const { schematic, original, root, projectName } of cleanSchematics)
-      seedCleanSchematicSource(project, schematic, original, root, projectName);
+    if (unchanged)
+      seedCleanSchematicSource(project, schematic, original.file, original.root, projectName);
     for (const { original, file } of renamedFiles) {
       const destinations = ownedRenamedNativeFiles.get(original) ?? new Map();
       destinations.set(file.name, file);
@@ -1307,9 +1297,9 @@ export function projectNativeFilesSnapshot(
       ownedRenamedNativeFiles.set(original, destinations);
     }
     if (boardSource !== undefined) ownedNativeBoardSources.set(project, boardSource);
-    for (const { schematic, projectName, original, source } of renamedSchematics) {
+    if (original && renamedSchematicSource !== undefined) {
       const destinations = ownedRenamedSchematicSources.get(schematic) ?? new Map();
-      destinations.set(projectName, { original, source });
+      destinations.set(projectName, { original: original.file, source: renamedSchematicSource });
       while (destinations.size > 3) destinations.delete(destinations.keys().next().value!);
       ownedRenamedSchematicSources.set(schematic, destinations);
     }
@@ -1340,6 +1330,85 @@ export function projectPCBDesignRules(files: KiCadProjectFiles | undefined) {
   return resolvePCBDesignRules(
     loadKiCadPCBDesignRuleLimits(source, workbenchPCBDesignRules),
     workbenchPCBDesignRules,
+  );
+}
+
+export function projectComponentRuleDocument(
+  files: KiCadProjectFiles | undefined,
+): ComponentRuleDocument {
+  const file = files?.files.find((item) => ext(item.name, '.kicad_pro'));
+  return nativeComponentRules(file ? projectSettings(file.source) : {});
+}
+
+export function getProjectComponentRules(project: Project): ComponentRuleDocument {
+  return projectComponentRuleDocument(project.nativeFiles);
+}
+
+export function projectPadPlacementRuleDocument(
+  files: KiCadProjectFiles | undefined,
+): PadPlacementRuleDocument {
+  const file = files?.files.find((item) => ext(item.name, '.kicad_pro'));
+  return nativePadPlacementRules(file ? projectSettings(file.source) : {});
+}
+
+export function getProjectPadPlacementRules(project: Project): PadPlacementRuleDocument {
+  return projectPadPlacementRuleDocument(project.nativeFiles);
+}
+
+/** Store OpenPE placement rules while retaining native sibling files. */
+function setPlacementRuleVariable(
+  project: Project,
+  variable: string,
+  label: string,
+  value: string | undefined,
+): Project {
+  if (value !== undefined && value.length > MAX_PLACEMENT_RULE_SOURCE_LENGTH)
+    return fail(`${label} exceed the native text variable limit.`);
+  const bundle = project.nativeFiles?.files.some((file) => ext(file.name, '.kicad_pro'))
+    ? project.nativeFiles
+    : projectNativeFilesSnapshot(project);
+  const file = bundle.files.find((item) => ext(item.name, '.kicad_pro'))!;
+  const settings = projectSettings(file.source);
+  const variables = { ...(settings.text_variables as Record<string, unknown> | undefined) };
+  if (value !== undefined) variables[variable] = value;
+  else delete variables[variable];
+  settings.text_variables = variables;
+  return {
+    ...project,
+    nativeFiles: {
+      ...bundle,
+      files: bundle.files.map((item) =>
+        item === file ? { ...item, source: JSON.stringify(settings, null, 2) + '\n' } : item,
+      ),
+    },
+  };
+}
+
+export function setProjectComponentRules(project: Project, input: ComponentRuleDocument): Project {
+  const document = validateComponentRuleDocument(input);
+  validateComponentRuleParts(project.schematic, document);
+  const value = JSON.stringify(document);
+  if (value === JSON.stringify(getProjectComponentRules(project))) return project;
+  return setPlacementRuleVariable(
+    project,
+    COMPONENT_RULES_VARIABLE,
+    'component rules',
+    document.rules.length || Object.keys(document.bounds).length ? value : undefined,
+  );
+}
+
+export function setProjectPadPlacementRules(
+  project: Project,
+  input: PadPlacementRuleDocument,
+): Project {
+  const document = validatePadPlacementRuleDocument(input);
+  const value = JSON.stringify(document);
+  if (value === JSON.stringify(getProjectPadPlacementRules(project))) return project;
+  return setPlacementRuleVariable(
+    project,
+    PAD_PLACEMENT_RULES_VARIABLE,
+    'pad placement rules',
+    document.rules.length ? value : undefined,
   );
 }
 

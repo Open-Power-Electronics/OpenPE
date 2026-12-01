@@ -25,6 +25,12 @@
   font-weight: 600;
 }
 
+.harness {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .controls,
 .files {
   flex-wrap: wrap;

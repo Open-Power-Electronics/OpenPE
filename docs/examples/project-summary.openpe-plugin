@@ -34,5 +34,5 @@
       ]
     }
   },
-  "source": "registerPlugin({\n  summarize(input, context) {\n    const project = context.project;\n    if (!project) return { name: null, components: 0 };\n    const sheets = [project.schematic, ...(project.additionalSchematics || []).map(item => item.schematic)];\n    const components = sheets.flatMap(sheet => sheet.components || []);\n    const result = { name: project.project.name, components: components.length };\n    if (input.includeReferences) result.references = components.map(item => item.reference);\n    return result;\n  }\n});\n"
+  "source": "registerPlugin({\n  summarize(input, context) {\n    const project = context.project;\n    if (!project) return { name: null, components: 0 };\n    const components = project.schematic.components || [];\n    const result = { name: project.project.name, components: components.length };\n    if (input.includeReferences) result.references = components.map(item => item.reference);\n    return result;\n  }\n});\n"
 }

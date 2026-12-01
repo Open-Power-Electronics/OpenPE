@@ -14,7 +14,7 @@ A successful changed design creates one undo step, including PCB, extensions and
 
 Advanced Model CAD uses a pure admission gate. `previewModelCadCommand()` returns an independent validated `{project,input}` candidate, materializing a Boolean result ID without publishing. The host prepares pending advanced shapes through its fixed CAD kernel and admits exact canonical keys with `acceptPreparedModelCadGeometry()`. The per-Core registry owns cloned geometry and is bounded to 64 entries/two million key characters. Central commit/materialization guards compare candidate shapes with current owned geometry or these proofs; direct commands, Source apply and `project.replace` cannot bypass preparation. Metadata/top-level pose and duplicates reuse unchanged shape keys. Native load is structurally validated, rejects obsolete recipes and clears prior proofs; undo/redo restore internally owned accepted snapshots. Preflight rechecks revision, Source and lifecycle state before the exact command commits once.
 
-Dirty state compares native bytes at the current destination to the open/save baseline plus pending Source; schematic tabs compare per-file canonical fingerprints. Import metadata is not the dirty baseline. The private snapshot is for queries/IPC/recovery, while `source.files` supplies actual native Source. Public queries omit private backing snapshots, host filesystem destinations and grants; legitimate native model paths and portable relative references remain design data.
+Dirty state compares native bytes at the current destination to the open/save baseline plus pending Source and ordinary-file drafts. Import metadata is not the dirty baseline. The private snapshot is for queries/IPC/recovery, while `source.files` supplies actual native Source. Public queries omit private backing snapshots, host filesystem destinations and grants; legitimate native model paths and portable relative references remain design data.
 
 ### Immutable data and bounded caches
 
@@ -35,7 +35,7 @@ Workspace admission hands at most 12 detached validated entries to first Core mo
 
 Private snapshots are limited to 8 MB and 300,000 nodes. Snapshots that carry a native PCB and its projection support up to 48 MB and three million nodes. Both use exact UTF-8 bytes, including surrogate replacement, and a depth limit of 80. File-set validation retains its 96 MB aggregate limit even when exact owned file-local checks are reused.
 
-Catalog package resolution is asynchronous host work. Only a still-current result may materialize packages and prepared native library sidecars into its originating edit without another undo step. STEP preparation stages immutable bytes; Core owns the portable native references, and Save publishes the bytes through host grants. Pending Source, close barriers and newer identities reject stale results. A clean baseline advances only after accepted adoption; loaded PCB authority follows the primary-schematic fingerprint.
+Catalog package resolution is asynchronous host work. Only a still-current result may materialize packages and prepared native library sidecars into its originating edit without another undo step. STEP preparation stages immutable bytes; Core owns the portable native references, and Save publishes the bytes through host grants. Pending Source, close barriers and newer identities reject stale results. A clean baseline advances only after accepted adoption; loaded PCB authority follows the schematic’s physical fingerprint.
 
 ## Query, command and event contract
 
@@ -58,7 +58,7 @@ Reviewed datasheets are host references outside Core native files, drafts, undo 
 | Group                  | Responsibility                                                                           |
 | ---------------------- | ---------------------------------------------------------------------------------------- |
 | Project/Source/history | Canonical reads/replacement, Source draft/apply/discard and project undo/redo            |
-| Schematic              | Sheet management, component/property/connectivity edits, wires/labels/transforms and ERC |
+| Schematic              | Component/property/connectivity edits, wires/labels/transforms and ERC |
 | Layout                 | Board queries, checked routing/vias/transforms/drag, zones/fills/properties and DRC      |
 | Model CAD              | Independent solids, analytic sketch Boolean extrusion and prepared edits                 |
 | Host/library           | Verified placement/assignment, UI context, native save/export and local Git              |
@@ -66,8 +66,8 @@ Reviewed datasheets are host references outside Core native files, drafts, undo 
 
 Commands identify the schematic sheet or PCB explicitly. Replacement validates the complete canonical project, and native access uses [host grants](FORMAT.md#native-access-and-writes).
 
-Layout Parasitics import prepares an independent native schematic in the pure
-plugin domain. Its command commits the complete project through ProjectCore
+Layout Parasitics import prepares a dashed block of native schematic artwork,
+virtual parts and connectivity in the pure plugin domain. Its command commits the complete project through ProjectCore
 in one validated transaction. [Capability contract](API.md#layout-parasitics-capabilities)
 
 Schematic section edits use the pure `lib/schematic-section.ts` preparation and
@@ -80,7 +80,9 @@ owns section controls.
 
 GUI design operations and Agent commands share domain preparation, not only the
 final validator. Label placement/Properties and no-connect placement use
-`saveLabel`/`placeNoConnect`; text placement and wire simplification use the canvas
+`saveLabel`/`placeNoConnect`. Native annotation and outline Properties share
+`prepareSchematicNoteProperties` for exact positions, dimensions and applicable
+text and stroke fields. Text placement and wire simplification use the canvas
 functions. Layout pad and track-endpoint Properties use `lib/pcb-properties.ts`;
 via edits and footprint side/model changes share its preparation with GUI
 Properties. Boundary resizing and official footprint placement reuse the canvas
@@ -110,7 +112,28 @@ whole-project undo. Accepted fills still refresh through central commit.
 
 ERC returns the checked revision and sheet. DRC returns the revision, board and effective settings. Stable object IDs and millimetre positions support locating, while issue IDs belong to that report only. The mounted capability adapter supplies the applied Workbench severity map as a query input when the caller omits it. Sheet, document or applied settings changes require a fresh matching report.
 
-Checks never apply drafts, mutate Core, emit design changes, advance revision, create undo, write files or refill zones. Capability invocation events still occur. Reports and markers stay in the workbench session. A separate `layout.drc.settings` command commits native threshold edits using the same validation, undo and dirty-state path as other project edits. DRC reads its base thresholds from the accepted native project.
+Checks never apply drafts, mutate Core, emit design changes, advance revision, create undo, write files or refill zones. Capability invocation events still occur. Reports and markers stay in the workbench session. DRC reads its board thresholds and component and pad placement rules from the same accepted native project revision.
+
+`layout.drc.settings` commits board thresholds and the inherited minimum
+Euclidean component clearance together. The Properties Rule tab and Agent use
+`part.rules` and `pad.rules` to replace the owner's rules after the same target,
+distance type and bound validation. Euclidean and routed bounds are validated
+independently. [Design rules](DESIGN-RULES.md#placement-distance-types) owns
+measurement and coverage.
+Component targets resolve to primary-schematic identities. Explicit pad targets
+resolve to native PCB identities from other footprints, including before the
+owner is placed. Ordinary PCB edits that delete target pads remove affected
+component-owned rules in the same transaction.
+These edits use the normal Source, close, whole-project undo and dirty-state
+gates. Schematic edits that remove components reconcile their persisted rules
+in the same transaction. Surviving units keep their physical component's rules.
+Source Apply and history restore use the accepted native content directly.
+
+Layout pad Properties and Agent edits replace the selected pad's rules through
+`pad.rules`. Core validates native PCB identities and numerical intervals in
+the same transaction that updates project settings. PCB edits that remove pads
+or footprints remove affected live rules in the originating undo edit. Source
+and history retain the rules supplied by the accepted native content.
 
 [Design rules](DESIGN-RULES.md) owns coverage: physical connectivity is independent of simulation participation; unsupported pin/geometry coverage is explicit. Reports cap at 1,000 issues and mark truncation incomplete. `complete:true` means the implemented bounded rules completed, not KiCad parity or hardware qualification.
 

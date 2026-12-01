@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { ProjectCore } from '../core/project-core';
-import { uid, type Point } from '../lib/circuit';
+import { createPart, emptyCircuit, uid, type Circuit, type Point } from '../lib/circuit';
+import type { ComponentRuleDocument } from '../lib/component-rules';
 import { ownProjectData } from '../lib/immutable-project';
+import type { PadPlacementRuleDocument } from '../lib/pad-placement-rules';
 import { invalidatePCBFill, type BoardZone, type Footprint, type PCB } from '../lib/pcb';
 import { createEmptyPCB, flipPCBFootprint, padDrillPosition } from '../lib/pcb-layout';
 import {
@@ -17,6 +19,8 @@ import { projectFromNativeFiles } from '../lib/kicad-project';
 import {
   loadKiCadPCBDesignRuleLimits,
   workbenchPCBDesignRules,
+  type DesignRuleSeverity,
+  type PCBDesignRuleSeverities,
   type RuleCheckResult,
 } from '../lib/design-rule-checks';
 import { readPCBDesignRuleSources } from '../lib/pcb-clearance-sources';
@@ -103,6 +107,531 @@ const zone = (board: PCB, points = rect(2, 2, 8, 8)): BoardZone => ({
 });
 const issues = (board: PCB, rule: string) =>
   runPCBDesignRules(board).issues.filter((issue) => issue.ruleId === rule);
+
+function ruleComponent(schematic: Circuit, x: number) {
+  const part = createPart(schematic, 'R', x, 0);
+  part.fields = { ...part.fields, Footprint: 'Test:Pad' };
+  schematic.parts.push(part);
+  return part;
+}
+
+test('DRC checks each configured component gap and combines reciprocal distance limits', () => {
+  const board = fixture();
+  const schematic = emptyCircuit();
+  const first = ruleComponent(schematic, 0);
+  const second = ruleComponent(schematic, 12.7);
+  const third = ruleComponent(schematic, 25.4);
+  const firstFootprint = pad(board, 0, 0);
+  firstFootprint.symbolId = first.id;
+  const secondFootprint = pad(board, 3, 4);
+  secondFootprint.symbolId = second.id;
+  secondFootprint.side = 'back';
+  const thirdFootprint = pad(board, 7, 0);
+  thirdFootprint.symbolId = third.id;
+  const distances: ComponentRuleDocument = {
+    version: 1,
+    bounds: { clearanceMm: 1 },
+    rules: [
+      { componentId: first.id, targetId: second.id, minimumMm: 3 },
+      { componentId: second.id, targetId: first.id, maximumMm: 7 },
+      { componentId: first.id, targetId: third.id, maximumMm: 5 },
+    ],
+  };
+  const settings = {
+    scopes: ['placement'] as const,
+    severities: { 'pcb.component-distance': 'warning' } as const,
+  };
+  const check = () => runPCBDesignRules(board, settings, schematic, undefined, distances);
+  let report = check();
+  assert.deepEqual(report.checkedRules, [
+    'pcb.component-clearance',
+    'pcb.component-distance',
+    'pcb.pad-distance',
+  ]);
+  assert.equal(report.issues.length, 1);
+  assert.deepEqual(
+    new Set(report.issues[0].objectIds),
+    new Set([firstFootprint.id, secondFootprint.id]),
+  );
+  assert.deepEqual(report.issues[0].location, { x: 1.5, y: 2 });
+  assert.equal(report.issues[0].severity, 'warning');
+  assert.match(report.issues[0].message, /2\.2361 mm gap\. Keep away requires at least 3 mm/);
+  secondFootprint.x = 6;
+  secondFootprint.y = 0;
+  thirdFootprint.x = 9;
+  report = check();
+  assert.equal(report.issues.length, 1);
+  assert.match(report.issues[0].message, /7 mm gap\. Keep close requires at most 5 mm/);
+  assert.ok(report.issues[0].objectIds.includes(thirdFootprint.id));
+});
+
+test('blank Keep away enforces project clearance even when the project-wide check is off', () => {
+  const board = fixture();
+  const schematic = emptyCircuit();
+  const first = ruleComponent(schematic, 0);
+  const second = ruleComponent(schematic, 12.7);
+  const firstFootprint = pad(board, 0, 0);
+  firstFootprint.symbolId = first.id;
+  const secondFootprint = pad(board, 4, 0);
+  secondFootprint.symbolId = second.id;
+  const distances: ComponentRuleDocument = {
+    version: 1,
+    bounds: { clearanceMm: 3 },
+    rules: [{ componentId: first.id, targetId: second.id, minimumMm: null }],
+  };
+  const check = (severities: PCBDesignRuleSeverities = {}) =>
+    runPCBDesignRules(
+      board,
+      { scopes: ['placement'], severities },
+      schematic,
+      undefined,
+      distances,
+    );
+  const local = check({ 'pcb.component-clearance': 'ignore', 'pcb.component-distance': 'warning' });
+  assert.deepEqual(local.checkedRules, ['pcb.component-distance', 'pcb.pad-distance']);
+  assert.equal(local.issues.length, 1);
+  const [finding] = local.issues;
+  assert.equal(finding.ruleId, 'pcb.component-distance');
+  assert.equal(finding.severity, 'warning');
+  assert.deepEqual(new Set(finding.objectIds), new Set([firstFootprint.id, secondFootprint.id]));
+  assert.match(finding.message, /2 mm gap\. Keep away requires at least 3 mm/);
+  assert.deepEqual(
+    check().issues.map(({ ruleId }) => ruleId),
+    ['pcb.component-distance'],
+  );
+  assert.deepEqual(
+    check({ 'pcb.component-distance': 'ignore' }).issues.map(({ ruleId }) => ruleId),
+    ['pcb.component-clearance'],
+  );
+});
+
+test('project component clearance checks rotated courtyards across board faces without local rules', () => {
+  const board = fixture();
+  const first = pad(board, 0, 0);
+  const second = pad(board, 3.5, 0);
+  first.reference = 'J1';
+  second.reference = 'J2';
+  first.rotation = 90;
+  second.side = 'back';
+  const courtyard = (layer: 'F.CrtYd' | 'B.CrtYd', points: Point[]) => ({
+    id: uid(),
+    layer,
+    kind: 'polygon' as const,
+    start: points[0],
+    end: points.at(-1)!,
+    points: points.slice(1, -1),
+    width: 0.1,
+  });
+  first.graphics = [courtyard('F.CrtYd', rect(-2, -1, 2, 1))];
+  second.graphics = [courtyard('B.CrtYd', rect(-1, -1, 1, 1))];
+  const check = (clearanceMm?: number, severity: DesignRuleSeverity = 'error') =>
+    runPCBDesignRules(
+      board,
+      { severities: { 'pcb.component-clearance': severity } },
+      undefined,
+      undefined,
+      { version: 1, bounds: clearanceMm === undefined ? {} : { clearanceMm }, rules: [] },
+    );
+  assert.ok(!check().issues.some(({ ruleId }) => ruleId === 'pcb.component-clearance'));
+  assert.ok(!check(1.5).issues.some(({ ruleId }) => ruleId === 'pcb.component-clearance'));
+  const report = check(1.6);
+  const violations = report.issues.filter(({ ruleId }) => ruleId === 'pcb.component-clearance');
+  assert.equal(violations.length, 1);
+  assert.equal(violations[0].severity, 'error');
+  assert.deepEqual(new Set(violations[0].objectIds), new Set([first.id, second.id]));
+  assert.deepEqual(violations[0].location, { x: 1.75, y: 0 });
+  assert.match(violations[0].message, /1\.5 mm gap and require at least 1\.6 mm/);
+  assert.equal(report.complete, true);
+  assert.equal(
+    check(1.6, 'warning').issues.find(({ ruleId }) => ruleId === 'pcb.component-clearance')
+      ?.severity,
+    'warning',
+  );
+  const disabled = check(1.6, 'ignore');
+  assert.ok(!disabled.checkedRules.includes('pcb.component-clearance'));
+  assert.ok(!disabled.issues.some(({ ruleId }) => ruleId === 'pcb.component-clearance'));
+
+  second.graphics = [
+    {
+      id: uid(),
+      layer: 'B.CrtYd',
+      start: { x: 0, y: 0 },
+      end: { x: 1, y: 0 },
+      width: 0.1,
+    },
+  ];
+  const partial = check(1.6);
+  assert.equal(partial.complete, false);
+  assert.match(
+    partial.issues.find(({ ruleId }) => ruleId === 'pcb.coverage')?.message ?? '',
+    /Component clearance for J2 requires a measurable footprint outline/,
+  );
+  assert.ok(!partial.issues.some(({ ruleId }) => ruleId === 'pcb.component-clearance'));
+});
+
+test('DRC marks unquantified and unplaced component distance rules incomplete', () => {
+  const board = fixture();
+  const schematic = emptyCircuit();
+  const first = ruleComponent(schematic, 0);
+  const second = ruleComponent(schematic, 12.7);
+  const distances: ComponentRuleDocument = {
+    version: 1,
+    bounds: {},
+    rules: [{ componentId: first.id, targetId: second.id, maximumMm: null }],
+  };
+  const firstFootprint = pad(board, 0, 0);
+  firstFootprint.symbolId = first.id;
+  const check = () => runPCBDesignRules(board, {}, schematic, undefined, distances);
+  let report = check();
+  assert.equal(report.complete, false);
+  assert.match(
+    report.issues.find(({ ruleId }) => ruleId === 'pcb.coverage')?.message ?? '',
+    /requires two uniquely placed footprints/,
+  );
+  const secondFootprint = pad(board, 3, 4);
+  secondFootprint.symbolId = second.id;
+  report = check();
+  assert.equal(report.complete, false);
+  const coverage = report.issues.filter(({ ruleId }) => ruleId === 'pcb.coverage');
+  assert.equal(coverage.length, 1);
+  assert.match(coverage[0].message, /Set the maximum distance limit/);
+  assert.deepEqual(
+    new Set(coverage[0].objectIds),
+    new Set([firstFootprint.id, secondFootprint.id]),
+  );
+  assert.ok(!report.issues.some(({ ruleId }) => ruleId === 'pcb.component-distance'));
+});
+
+test('pad placement DRC checks reciprocal XY copper gaps across board faces and honors severity', () => {
+  const board = fixture();
+  const first = pad(board, 0, 0);
+  const second = pad(board, 4, 0, 1);
+  second.reference = 'J2';
+  second.side = 'back';
+  second.pads[0].shape = 'circle';
+  second.pads[0].locked = true;
+  const padId = first.pads[0].id;
+  const targetId = second.pads[0].id;
+  const distances: PadPlacementRuleDocument = {
+    version: 1,
+    rules: [
+      { padId, targetId, targetKind: 'pad', minimumMm: 3 },
+      { padId: targetId, targetId: padId, targetKind: 'pad', maximumMm: 5 },
+    ],
+  };
+  const check = (severity: DesignRuleSeverity = 'warning') =>
+    runPCBDesignRules(
+      board,
+      { scopes: ['placement'], severities: { 'pcb.pad-distance': severity } },
+      undefined,
+      undefined,
+      undefined,
+      distances,
+    );
+  const firstReport = check();
+  assert.equal(firstReport.issues.length, 1);
+  const [firstIssue] = firstReport.issues;
+  assert.equal(firstIssue.ruleId, 'pcb.pad-distance');
+  assert.equal(firstIssue.severity, 'warning');
+  assert.deepEqual(new Set(firstIssue.objectIds), new Set([padId, targetId]));
+  assert.deepEqual(firstIssue.location, { x: 2, y: 0 });
+  assert.match(firstIssue.message, /2 mm gap\. Keep away requires at least 3 mm/);
+  second.x = 5;
+  assert.deepEqual(check().issues, []);
+  second.x = 8;
+  const secondReport = check('error');
+  assert.equal(secondReport.issues.length, 1);
+  const [secondIssue] = secondReport.issues;
+  assert.equal(secondIssue.severity, 'error');
+  assert.match(secondIssue.message, /6 mm gap\. Keep close requires at most 5 mm/);
+  const ignored = check('ignore');
+  assert.equal(ignored.checkedRules.includes('pcb.pad-distance'), false);
+  assert.deepEqual(ignored.issues, []);
+});
+
+test('pad placement DRC uses the rotated component envelope and its body fallback', () => {
+  const board = fixture();
+  const first = pad(board, 0, 0);
+  const second = pad(board, 5, 0, 1);
+  second.reference = 'J2';
+  second.rotation = 90;
+  const courtyard = rect(-1, -2, 1, 2);
+  const padId = first.pads[0].id;
+  second.graphics = [
+    {
+      id: uid(),
+      layer: 'F.CrtYd',
+      kind: 'polygon',
+      start: courtyard[0],
+      end: courtyard.at(-1)!,
+      points: courtyard.slice(1, -1),
+      width: 0.1,
+    },
+  ];
+  const distances: PadPlacementRuleDocument = {
+    version: 1,
+    rules: [
+      { padId, targetId: second.id, targetKind: 'footprint', minimumMm: 2.5 },
+      { padId, targetId: first.id, targetKind: 'footprint', maximumMm: 0 },
+    ],
+  };
+  const check = () =>
+    runPCBDesignRules(board, { scopes: ['placement'] }, undefined, undefined, undefined, distances);
+  const issues = check().issues;
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].ruleId, 'pcb.pad-distance');
+  assert.deepEqual(issues[0].objectIds, [padId, second.id]);
+  assert.match(issues[0].message, /J1 pad 1 and J2 have a 2 mm gap/);
+  second.graphics = [];
+  assert.deepEqual(check().issues, []);
+  second.graphics = [
+    { id: uid(), layer: 'F.CrtYd', start: { x: 0, y: 0 }, end: { x: 1, y: 0 }, width: 0.1 },
+  ];
+  const partial = check();
+  assert.equal(partial.issues.length, 1);
+  assert.equal(partial.issues[0].ruleId, 'pcb.coverage');
+  assert.deepEqual(partial.issues[0].objectIds, [padId, second.id]);
+  assert.match(
+    partial.issues[0].message,
+    /J1 pad 1 and J2 requires a measurable copper land and footprint outline/,
+  );
+});
+
+test('component-to-pad limits share a physical check with reciprocal pad-to-component rules', () => {
+  const board = fixture();
+  const schematic = emptyCircuit();
+  const component = ruleComponent(schematic, 0);
+  const footprint = pad(board, 0, 0);
+  footprint.symbolId = component.id;
+  const targetFootprint = pad(board, 4, 0, 1);
+  targetFootprint.reference = 'J2';
+  targetFootprint.side = 'back';
+  const targetPad = targetFootprint.pads[0];
+  const componentRules: ComponentRuleDocument = {
+    version: 1,
+    bounds: {},
+    rules: [{ componentId: component.id, targetKind: 'pad', targetId: targetPad.id, minimumMm: 3 }],
+  };
+  const padRules: PadPlacementRuleDocument = {
+    version: 1,
+    rules: [
+      {
+        padId: targetPad.id,
+        targetKind: 'footprint',
+        targetId: footprint.id,
+        minimumMm: 2.5,
+        maximumMm: 5,
+      },
+    ],
+  };
+  const check = (severity: DesignRuleSeverity = 'warning') =>
+    runPCBDesignRules(
+      board,
+      {
+        scopes: ['placement'],
+        severities: { 'pcb.component-distance': 'ignore', 'pcb.pad-distance': severity },
+      },
+      schematic,
+      undefined,
+      componentRules,
+      padRules,
+    );
+  const minimum = check().issues;
+  assert.equal(minimum.length, 1);
+  assert.equal(minimum[0].ruleId, 'pcb.pad-distance');
+  assert.equal(minimum[0].severity, 'warning');
+  assert.deepEqual(minimum[0].objectIds, [targetPad.id, footprint.id]);
+  assert.deepEqual(minimum[0].location, { x: 2, y: 0 });
+  assert.match(minimum[0].message, /2 mm gap\. Keep away requires at least 3 mm/);
+  targetFootprint.x = 6;
+  assert.deepEqual(check().issues, []);
+  targetFootprint.x = 8;
+  const maximum = check().issues;
+  assert.equal(maximum.length, 1);
+  assert.match(maximum[0].message, /6 mm gap\. Keep close requires at most 5 mm/);
+  assert.deepEqual(check('ignore').issues, []);
+});
+
+test('DRC checks reciprocal component routed limits independently of the Euclidean gap', () => {
+  const board = fixture();
+  const schematic = emptyCircuit();
+  const first = ruleComponent(schematic, 0);
+  const second = ruleComponent(schematic, 12.7);
+  const firstFootprint = pad(board, 0, 0);
+  const secondFootprint = pad(board, 6, 0);
+  firstFootprint.symbolId = first.id;
+  secondFootprint.symbolId = second.id;
+  board.tracks.push(
+    track(board, { x: 0, y: 0 }, { x: 0, y: 4 }),
+    track(board, { x: 0, y: 4 }, { x: 6, y: 4 }),
+    track(board, { x: 6, y: 4 }, { x: 6, y: 0 }),
+  );
+  const rules: ComponentRuleDocument = {
+    version: 1,
+    bounds: {},
+    rules: [
+      { componentId: first.id, targetId: second.id, minimumMm: 5, maximumRoutedMm: 10 },
+      { componentId: second.id, targetId: first.id, maximumRoutedMm: 12 },
+    ],
+  };
+  const check = (severity: DesignRuleSeverity = 'warning') =>
+    runPCBDesignRules(
+      board,
+      { scopes: ['placement'], severities: { 'pcb.component-distance': severity } },
+      schematic,
+      undefined,
+      rules,
+    );
+  const findings = check().issues;
+  assert.equal(findings.length, 2);
+  assert.ok(
+    findings.every(
+      ({ ruleId, severity, location }) =>
+        ruleId === 'pcb.component-distance' &&
+        severity === 'warning' &&
+        location?.x === 3 &&
+        location.y === 0,
+    ),
+  );
+  assert.ok(findings.some(({ message }) => /4 mm gap.*at least 5 mm/.test(message)));
+  assert.ok(findings.some(({ message }) => /14 mm routed distance.*at most 10 mm/.test(message)));
+  assert.deepEqual(check('ignore').issues, []);
+});
+
+test('DRC shares mixed routed limits and reports disconnected copper as unmeasurable', () => {
+  const board = fixture();
+  const schematic = emptyCircuit();
+  const component = ruleComponent(schematic, 0);
+  const footprint = pad(board, 0, 0);
+  footprint.symbolId = component.id;
+  const targetFootprint = pad(board, 6, 0);
+  targetFootprint.reference = 'J2';
+  const targetPad = targetFootprint.pads[0];
+  board.tracks.push(track(board, { x: 0, y: 0 }, { x: 6, y: 0 }));
+  const componentRules: ComponentRuleDocument = {
+    version: 1,
+    bounds: {},
+    rules: [
+      {
+        componentId: component.id,
+        targetId: targetPad.id,
+        targetKind: 'pad',
+        minimumRoutedMm: 8,
+      },
+    ],
+  };
+  const padRules: PadPlacementRuleDocument = {
+    version: 1,
+    rules: [
+      {
+        padId: targetPad.id,
+        targetId: footprint.id,
+        targetKind: 'footprint',
+        minimumRoutedMm: 7,
+        maximumRoutedMm: null,
+      },
+    ],
+  };
+  const check = () => runPCBDesignRules(board, {}, schematic, undefined, componentRules, padRules);
+  const connected = check().issues;
+  assert.equal(connected.length, 1);
+  assert.equal(connected[0].ruleId, 'pcb.pad-distance');
+  assert.deepEqual(connected[0].objectIds, [targetPad.id, footprint.id]);
+  assert.match(connected[0].message, /6 mm routed distance.*at least 8 mm/);
+
+  board.tracks = [];
+  const disconnected = check();
+  assert.equal(disconnected.complete, false);
+  assert.ok(!disconnected.issues.some(({ ruleId }) => ruleId === 'pcb.pad-distance'));
+  const measurements = disconnected.issues.filter(({ ruleId }) => ruleId === 'pcb.coverage');
+  assert.equal(measurements.length, 1);
+  assert.deepEqual(measurements[0].objectIds, [targetPad.id, footprint.id]);
+  assert.match(measurements[0].message, /Routed distance .* cannot be measured/);
+
+  componentRules.rules[0].minimumRoutedMm = null;
+  padRules.rules[0].minimumRoutedMm = null;
+  assert.deepEqual(check(), runPCBDesignRules(board, {}, schematic));
+});
+
+test('component-to-pad preferences carry no threshold and numeric rules require both endpoints', () => {
+  const board = fixture();
+  const schematic = emptyCircuit();
+  const component = ruleComponent(schematic, 0);
+  const target = pad(board, 4, 0).pads[0];
+  const check = (minimumMm: number | null, targetId = target.id) =>
+    runPCBDesignRules(board, {}, schematic, undefined, {
+      version: 1,
+      bounds: {},
+      rules: [
+        { componentId: component.id, targetKind: 'pad', targetId, minimumMm, maximumMm: null },
+      ],
+    });
+  assert.deepEqual(check(null), runPCBDesignRules(board, {}, schematic));
+  const unplaced = check(3);
+  assert.equal(unplaced.complete, false);
+  assert.equal(unplaced.issues.length, 1);
+  assert.equal(unplaced.issues[0].ruleId, 'pcb.coverage');
+  assert.deepEqual(unplaced.issues[0].objectIds, [target.id]);
+  assert.match(unplaced.issues[0].message, /requires a uniquely placed footprint/);
+  const placed = pad(board, 0, 0, 1);
+  placed.symbolId = component.id;
+  const missing = check(3, uid());
+  assert.equal(missing.complete, false);
+  assert.equal(missing.issues.length, 1);
+  assert.match(
+    missing.issues[0].message,
+    /requires a measurable copper land and footprint outline/,
+  );
+  const self = check(3, placed.pads[0].id);
+  assert.equal(self.complete, false);
+  assert.equal(self.issues.length, 1);
+  assert.match(self.issues[0].message, /a pad on another footprint/);
+});
+
+test('blank pad rules remain preferences and numeric pad rules require measurable copper', () => {
+  const board = fixture();
+  const first = pad(board, 0, 0);
+  const second = pad(board, 4, 0, 1);
+  second.reference = 'J2';
+  second.pads[0].layers = ['F.Mask'];
+  const padId = first.pads[0].id;
+  const targetId = second.pads[0].id;
+  const base = runPCBDesignRules(board);
+  assert.equal(base.complete, true);
+  const check = (minimumMm: number | null) =>
+    runPCBDesignRules(board, {}, undefined, undefined, undefined, {
+      version: 1,
+      rules: [{ padId, targetId, targetKind: 'pad', minimumMm, maximumMm: null }],
+    });
+  assert.deepEqual(check(null), base);
+  const numeric = check(3);
+  assert.equal(numeric.complete, false);
+  assert.equal(numeric.issues.length, 1);
+  const [coverage] = numeric.issues;
+  assert.equal(coverage.ruleId, 'pcb.coverage');
+  assert.deepEqual(new Set(coverage.objectIds), new Set([padId, targetId]));
+  assert.match(coverage.message, /requires two measurable copper lands/);
+});
+
+test('numeric pad placement bounds near a rounded contour report uncertain coverage', () => {
+  const board = fixture();
+  const first = pad(board, 0, 0);
+  const second = pad(board, 4, 0, 1);
+  first.pads[0].shape = 'roundrect';
+  first.pads[0].roundrectRatio = 0.25;
+  const report = runPCBDesignRules(board, {}, undefined, undefined, undefined, {
+    version: 1,
+    rules: [
+      { padId: first.pads[0].id, targetId: second.pads[0].id, targetKind: 'pad', minimumMm: 2 },
+    ],
+  });
+  assert.equal(report.complete, false);
+  assert.deepEqual(
+    report.issues.map(({ ruleId }) => ruleId),
+    ['pcb.geometry-limit'],
+  );
+  assert.match(report.issues[0].message, /too close to the minimum to resolve/);
+});
 
 test('DRC and checked routing use a footprint clearance unless the pad explicitly overrides it', () => {
   const board = fixture();

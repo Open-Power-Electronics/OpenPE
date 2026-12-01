@@ -245,6 +245,20 @@ test('spatial PCB connectivity preserves exhaustive geometry and owned cache res
   }));
   assert.throws(() => schematicPCBNets(bounded), /connectivity update limit/);
 });
+
+test('sparse same-sheet wiring stays within the indexed PCB connectivity budget', () => {
+  const { circuit } = fixture();
+  const original = schematicPCBNets(circuit);
+  const board = updatePCBFromSchematic(circuit, undefined, sources).board;
+  circuit.wires = Array.from({ length: 1600 }, (_, index) => {
+    const x = 100 + (index % 40) * 20;
+    const y = 100 + Math.floor(index / 40) * 20;
+    return { id: uid(), a: { x, y }, b: { x: x + 1, y } };
+  });
+  assert.deepEqual(schematicPCBNets(circuit), original);
+  assert.equal(updatePCBFromSchematic(circuit, board, sources).board, board);
+});
+
 test('virtual components create no packages or missing-package warnings; clearing an assignment removes only its package', () => {
   const { circuit, p } = fixture();
   const board = updatePCBFromSchematic(circuit, undefined, sources).board;
@@ -512,11 +526,9 @@ test('multiple units share one footprint and map all physical pin numbers', () =
   assert.throws(() => pcbUpdateFootprintIds(circuit), /different footprint assignments/);
 });
 
-test('automatic materialization preserves additional schematics, extensions and the complete original on failure', async () => {
+test('automatic materialization preserves schematic data, extensions and the complete original on failure', async () => {
   const { circuit } = fixture();
   const project = createProject(circuit);
-  project.additionalSchematics = [emptyCircuit()];
-  project.additionalSchematics[0].title = 'Independent';
   project.extensions = { 'org.openpe.test': { retained: [1, 2, 3] } };
   const before = serializeProject(project);
   const sync = new PCBProjectSync();
@@ -532,7 +544,7 @@ test('automatic materialization preserves additional schematics, extensions and 
   );
   assert.equal(serializeProject(project), before);
   const result = await sync.resolve(project, async () => detail, new AbortController().signal);
-  assert.deepEqual(result.project.additionalSchematics, project.additionalSchematics);
+  assert.equal(result.project.schematic.title, project.schematic.title);
   assert.deepEqual(result.project.extensions, project.extensions);
   assert.equal(serializeProject(project), before);
 });

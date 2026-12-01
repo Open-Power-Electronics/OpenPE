@@ -761,7 +761,7 @@ export function createPCBFootprint(
   at: Point,
 ): Footprint {
   const symbol = circuit.parts.find((p) => p.id === symbolId);
-  if (!symbol) fail('Choose a component in the primary schematic before placing a footprint.');
+  if (!symbol) fail('Choose a component in the schematic before placing a footprint.');
   const library = circuit.libraries[symbol.libId];
   if (!library) fail('The schematic component has no embedded symbol.');
   const geometry = readLibraryFootprint(detail);

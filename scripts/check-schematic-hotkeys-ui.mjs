@@ -21,9 +21,12 @@ const { partFields } = await tsImport('../lib/library.ts', import.meta.url);
 const { projectNativeFiles } = await tsImport('../lib/kicad-project.ts', import.meta.url);
 const { fieldId, objectPosition } = await tsImport('../lib/schematic-edit.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
-const { defaultAppearance } = await tsImport('../lib/appearance.ts', import.meta.url);
+const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
+  '../lib/appearance.ts',
+  import.meta.url,
+);
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
-const { child, children, parseSExpr, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
+const { child, children, num, parseSExpr, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
 
 // Full DesktopWorkspace, with in-memory recovery/native/API fixtures only.
 // No Electron, real service, Agent, library download, solver or user file is opened.
@@ -56,6 +59,15 @@ const note = [
   ['effects', ['font', ['size', '1.27', '1.27']]],
   ['uuid', JSON.stringify(noteId)],
 ];
+const rectangleId = uid();
+const rectangle = parseSExpr(`(rectangle (start 48 51) (end 63.24 62.6)
+  (stroke (width 0.2) (type dash)) (fill (type none)) (uuid "${rectangleId}"))`);
+const polyline = parseSExpr(`(polyline (pts (xy 71 51) (xy 79 51) (xy 79 58) (xy 71 58) (xy 71 51))
+  (stroke (width 0.2) (type dash)) (fill (type none)) (uuid "${uid()}"))`);
+const textBoxId = uid();
+const textBox = parseSExpr(`(text_box "Boxed note" (at 24.5 50.8 0) (size 20 10.5)
+  (margins 1 1 1 1) (stroke (width 0.15) (type dash)) (fill (type none))
+  (effects (font (size 1.27 1.27)) (justify left top)) (uuid "${textBoxId}"))`);
 const native = parseSExpr(serializeCircuit(seed));
 for (const [index, part] of seed.parts.entries()) {
   part.raw = children(native, 'symbol').find((symbol) => val(child(symbol, 'uuid')) === part.id);
@@ -73,7 +85,7 @@ for (const [index, part] of seed.parts.entries()) {
     }
   }
 }
-seed.original = [...parseSExpr(serializeCircuit(seed)), note];
+seed.original = [...parseSExpr(serializeCircuit(seed)), note, rectangle, polyline, textBox];
 const fixture = createProject(seed);
 fixture.extensions = { 'fixture:hotkeys': { retained: true, numbers: [1, 2, 3] } };
 fixture.pcb = createEmptyPCB();
@@ -219,6 +231,7 @@ async function run(name, check, appearance = defaultAppearance) {
       listExamples: async () => ({ entries: [], warnings: [] }),
       listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
       onRecentChanged: () => () => {},
+      projectDirectory: async () => ({ entries: [], truncated: false }),
       releaseFile: async () => {},
       setDirty: async (value) => {
         window.dirtyWrites.push(Boolean(value));
@@ -242,6 +255,8 @@ async function run(name, check, appearance = defaultAppearance) {
       if (route.request().method() === 'POST') appearance = route.request().postDataJSON();
       return route.fulfill({ json: appearance });
     }
+    if (url.pathname === '/api/layout-preferences')
+      return route.fulfill({ json: defaultLayoutPreferences });
     if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
     if (url.pathname === '/api/models')
       return route.fulfill({ json: { models: [], defaultModel: '' } });
@@ -992,7 +1007,7 @@ try {
     );
 
   await run(
-    'parts search fresh reopen resets the query and stays scoped to the active sheet',
+    'parts search fresh reopen resets the query',
     async (t) => {
       let { panel, input } = await openPartsSearch(t);
       await input.fill(first.ref);
@@ -1004,47 +1019,6 @@ try {
       await expectPartsSearchRows(panel, [first.ref, second.ref]);
       await t.page.keyboard.press('Escape');
       await panel.waitFor({ state: 'detached' });
-      await t.expectClean();
-      const secondary = await t.page.evaluate(() => {
-        const core = window.schematicHotkeysCore;
-        core.execute('schematic.add');
-        return core.getSnapshot().project.additionalSchematics.at(-1);
-      });
-      const secondaryTab = t.page.getByRole('tab', {
-        name: new RegExp('^' + secondary.title),
-        exact: false,
-      });
-      await secondaryTab.waitFor();
-      await secondaryTab.click();
-      const before = await partsSearchState(t);
-      ({ panel, input } = await openPartsSearch(t));
-      assert.equal(await input.inputValue(), '');
-      await panel.getByText('No components', { exact: true }).waitFor();
-      await expectPartsSearchRows(panel, []);
-      await input.fill(first.ref);
-      await panel.getByText('No components', { exact: true }).waitFor();
-      assert.equal(await panel.getByText('No matching components', { exact: true }).count(), 0);
-      await t.page.keyboard.press('Enter');
-      assert.equal(
-        await panel.isVisible(),
-        true,
-        'An empty sheet cannot locate a component on another sheet.',
-      );
-      assert.equal(await secondaryTab.getAttribute('aria-selected'), 'true');
-      await t.page.keyboard.press('Escape');
-      await panel.waitFor({ state: 'detached' });
-      await t.page.getByRole('tab', { name: new RegExp('^' + doc.title), exact: false }).click();
-      ({ panel, input } = await openPartsSearch(t));
-      assert.equal(await input.inputValue(), '');
-      await expectPartsSearchRows(panel, [first.ref, second.ref]);
-      await t.page.keyboard.press('Escape');
-      await panel.waitFor({ state: 'detached' });
-      assert.deepEqual(
-        await partsSearchState(t),
-        before,
-        'Query and navigation add no edit after sheet creation.',
-      );
-      await t.undo();
       await t.expectClean();
     },
   );
@@ -1412,63 +1386,6 @@ try {
       assert.equal(await t.canvas.evaluate((node) => document.activeElement === node), false);
       await t.expectClean();
       await locateInspectionTarget(t);
-    },
-  );
-
-  await run(
-    'inspection continuity switching sheets rejects the previous sheet Locate request',
-    async (t) => {
-      const secondary = await t.page.evaluate(() => {
-        const core = window.schematicHotkeysCore;
-        core.execute('schematic.add');
-        return core.getSnapshot().project.additionalSchematics.at(-1);
-      });
-      const secondaryTab = t.page.getByRole('tab', {
-        name: new RegExp('^' + secondary.title),
-        exact: false,
-      });
-      await secondaryTab.waitFor();
-      const secondaryButton = await secondaryTab.elementHandle();
-      await panInspectionTargetAway(t);
-      const before = await inspectionView(t.canvas);
-      const unchanged = await t.page.evaluate(() => {
-        const snapshot = window.schematicHotkeysCore.getSnapshot();
-        return { source: snapshot.source, undoDepth: snapshot.undoDepth };
-      });
-      const panel = await openSchematicPanel(t.page, 'List');
-      await panel
-        .getByRole('button', { name: `Locate ${first.ref}`, exact: true })
-        .evaluate(async (button, secondaryButton) => {
-          button.click();
-          await Promise.resolve();
-          secondaryButton.click();
-        }, secondaryButton);
-      await t.page.waitForFunction(
-        (name) =>
-          document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === name,
-        secondary.title,
-      );
-      await settleInspection(t.page);
-      await t.page.getByRole('tab', { name: new RegExp('^' + doc.title), exact: false }).click();
-      await settleInspection(t.page);
-      expectInspectionViewUnchanged(
-        await inspectionView(t.canvas),
-        before,
-        'Returning to the originating sheet preserves its resident camera without stale navigation.',
-      );
-      assert.equal(await t.canvas.evaluate((node) => document.activeElement === node), false);
-      assert.deepEqual(
-        await t.page.evaluate(() => {
-          const snapshot = window.schematicHotkeysCore.getSnapshot();
-          return { source: snapshot.source, undoDepth: snapshot.undoDepth };
-        }),
-        unchanged,
-        'Locate and tab changes do not add another edit to the explicit sheet creation.',
-      );
-      await t.button('Undo').click();
-      assert.equal(await t.button('Undo').isDisabled(), true);
-      assert.equal(serializeProject(await t.currentProject()), t.nativeBaselineSource);
-      assert.equal(await t.page.locator('.project-navigation .dirty-dot').count(), 0);
     },
   );
 
@@ -2049,26 +1966,228 @@ try {
           },
         );
 
-  await run('E opens the hovered note in the annotation dialog', async (t) => {
-    await t.move(await t.glyph(`schematic-text-${noteId}`));
-    await t.canvas.press('e');
-    const dialog = t.page.getByRole('dialog', { name: 'Edit annotation', exact: true });
-    const input = dialog.getByLabel('Annotation text', { exact: true });
+  await run('native note Properties edits multiline annotation text in the dock', async (t) => {
+    const point = await t.glyph(`schematic-text-${noteId}`);
+    const undoDepth = () =>
+      t.page.evaluate(() => window.schematicHotkeysCore.getSnapshot().undoDepth);
+    await t.click(point);
+    const input = t.inspector().getByLabel('Annotation text', { exact: true });
     await input.waitFor();
     assert.equal(await input.inputValue(), 'Editable note');
-    await t.expectClean();
-    await input.fill('Edited note');
-    await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
-    const next = await t.currentProject();
-    assert.equal(
-      val(
-        children(next.schematic.original, 'text').find(
-          (node) => val(child(node, 'uuid')) === noteId,
-        ),
-      ),
-      'Edited note',
+    await t.canvas.press('e');
+    await t.page.waitForFunction(
+      () => document.activeElement?.getAttribute('aria-label') === 'Annotation text',
     );
+    assert.equal(await t.page.getByRole('dialog').count(), 0);
+    assert.equal(
+      await t.inspector().getByRole('button', { name: 'Apply', exact: true }).count(),
+      0,
+    );
+    await t.expectClean();
+
+    await input.fill('   ');
+    const toggle = t.button('Toggle right sidebar');
+    await toggle.click();
+    await input.waitFor({ state: 'hidden' });
+    await toggle.click();
+    await input.waitFor();
+    assert.equal(await input.inputValue(), '   ', 'Hiding Properties retains an invalid draft.');
+    await t.click({ x: 53.5, y: 56 });
+    await input.waitFor({ state: 'hidden' });
+    await t.click(point);
+    await input.waitFor();
+    assert.equal(await input.inputValue(), '   ', 'Reselecting a note restores its invalid draft.');
+    await t.expectClean();
+
+    await input.fill('Edited note');
+    await input.press('End');
+    await input.press('Enter');
+    await t.page.keyboard.insertText('Second line');
+    const nextText = 'Edited note\nSecond line';
+    assert.equal(await input.inputValue(), nextText);
+    for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const key of ['Escape', 'Enter', 's'])
+        await input.dispatchEvent('keydown', {
+          key,
+          ctrlKey: key !== 'Escape',
+          bubbles: true,
+          cancelable: true,
+          ...composing,
+        });
+      assert.equal(await input.inputValue(), nextText);
+      assert.equal(await input.evaluate((node) => document.activeElement === node), true);
+      assert.equal(await t.page.evaluate(() => window.hotkeySaveRequests.length), 0);
+      await t.expectClean();
+    }
+    await input.press('ControlOrMeta+Enter');
+    assert.equal(await undoDepth(), 1);
+
+    const x = t.inspector().getByLabel('X', { exact: true });
+    const size = t.inspector().getByLabel('Text size', { exact: true });
+    assert.equal(Number(await x.inputValue()), 85.09);
+    assert.equal(Number(await size.inputValue()), 1.27);
+    await x.focus();
+    await x.fill('87.15');
+    await size.focus();
+    await size.fill('1.5');
+    await size.press('Enter');
+    assert.equal(await undoDepth(), 3);
+    const next = await t.currentProject();
+    const readNote = (project) =>
+      children(project.schematic.original, 'text').find(
+        (node) => val(child(node, 'uuid')) === noteId,
+      );
+    const editedNote = readNote(next);
+    const originalNote = readNote(t.nativeBaseline);
+    assert.equal(val(editedNote), nextText);
+    assert.equal(num(child(editedNote, 'at')), 87.15);
+    assert.deepEqual(child(editedNote, 'at').slice(2), child(originalNote, 'at').slice(2));
+    const font = child(child(editedNote, 'effects'), 'font');
+    assert.deepEqual(child(font, 'size').slice(1).map(Number), [1.5, 1.5]);
+    assert.deepEqual(child(editedNote, 'uuid'), child(originalNote, 'uuid'));
+    await t.button('Undo').click();
+    await t.button('Undo').click();
     await t.undo();
+  });
+
+  await run('dashed drawing Properties edits rectangle and text box values inline', async (t) => {
+    const edge = { x: 53.5, y: 51 };
+    const boxEdge = { x: 33, y: 50.8 };
+    const inspector = t.inspector();
+    const field = (name) => inspector.getByLabel(name, { exact: true });
+    const undoDepth = () =>
+      t.page.evaluate(() => window.schematicHotkeysCore.getSnapshot().undoDepth);
+    const expectField = async (name, value) =>
+      assert.equal(Number(await field(name).inputValue()), value);
+    const fillField = async (name, value) => {
+      const input = field(name);
+      // The shared quantity control can reformat the number on initial focus.
+      await input.focus();
+      await input.fill(value);
+    };
+    const readDrawing = (project, kind, id) =>
+      children(project.schematic.original, kind).find((node) => val(child(node, 'uuid')) === id);
+    const style = inspector.getByRole('combobox', { name: 'Line style', exact: true });
+    const expectOutlineColumns = async () => {
+      const [styleBox, stroke, width, height, x, y] = await Promise.all(
+        [style, ...['Stroke thickness', 'Width', 'Height', 'X', 'Y'].map(field)].map((control) =>
+          control.boundingBox(),
+        ),
+      );
+      assert.ok(styleBox && stroke && width && height && x && y);
+      assert.ok(styleBox.y + styleBox.height <= stroke.y, 'Stroke thickness follows Line style.');
+      assert.ok(stroke.y + stroke.height <= width.y, 'Dimensions follow the stroke settings.');
+      assert.ok(Math.abs(width.y - height.y) < 1 && width.x < height.x);
+      assert.ok(width.y + width.height <= x.y, 'Position follows dimensions.');
+      assert.ok(Math.abs(x.y - y.y) < 1 && x.x < y.x);
+    };
+    await t.click(edge);
+    const rectangleHeading = inspector.getByRole('heading', { name: 'Rectangle', exact: true });
+    await rectangleHeading.waitFor();
+    assert.equal(await inspector.getByRole('button', { name: 'Apply', exact: true }).count(), 0);
+    await expectField('X', 48);
+    await expectField('Y', 51);
+    await expectField('Width', 15.24);
+    await expectField('Height', 11.6);
+    await expectField('Stroke thickness', 0.2);
+    assert.match(await style.innerText(), /\bDash\b/);
+    await expectOutlineColumns();
+    const fontSize = (control) => control.evaluate((node) => getComputedStyle(node).fontSize);
+    const widthFontSize = await fontSize(field('Width'));
+    assert.deepEqual(
+      await Promise.all([
+        fontSize(rectangleHeading),
+        fontSize(inspector.getByText('Line style', { exact: true })),
+        fontSize(style),
+        field('Width').evaluate((node) => getComputedStyle(node.labels[0]).fontSize),
+        fontSize(inspector.getByRole('combobox', { name: 'Width unit', exact: true })),
+      ]),
+      Array(5).fill(widthFontSize),
+      'The heading, captions, controls, and unit use the same font size.',
+    );
+    await t.canvas.press('Shift+F10');
+    const menu = t.page.getByRole('menu');
+    const properties = menu.getByRole('menuitem', { name: 'Properties', exact: true });
+    await properties.waitFor();
+    assert.equal(await menu.getByRole('menuitem').count(), 1);
+    await properties.click();
+    await inspector.getByText('Rectangle', { exact: true }).waitFor();
+    assert.equal(await t.page.getByRole('dialog').count(), 0);
+    await t.canvas.press('Delete');
+    await t.canvas.press('ArrowRight');
+    await t.expectClean();
+
+    await fillField('Width', '-2');
+    await field('Width').press('Enter');
+    await inspector.getByRole('alert').waitFor();
+    await expectField('Width', -2);
+    await t.expectClean();
+    await fillField('Width', '16.75');
+    await field('Width').press('Enter');
+    await expectField('Width', 16.75);
+    assert.equal(await undoDepth(), 1, 'Enter commits a corrected width.');
+    await fillField('X', '49.5');
+    await fillField('Stroke thickness', '0.4');
+    await style.click();
+    const dashDot = t.page.getByRole('option', { name: 'Dash dot', exact: true });
+    await dashDot.click();
+    await dashDot.waitFor({ state: 'hidden' });
+    assert.equal(await undoDepth(), 4, 'Selecting a line style commits it immediately.');
+    const rectangleProject = await t.currentProject();
+    const editedRectangle = readDrawing(rectangleProject, 'rectangle', rectangleId);
+    const originalRectangle = readDrawing(t.nativeBaseline, 'rectangle', rectangleId);
+    assert.deepEqual(child(editedRectangle, 'start').slice(1).map(Number), [49.5, 51]);
+    assert.deepEqual(child(editedRectangle, 'end').slice(1).map(Number), [66.25, 62.6]);
+    assert.equal(num(child(child(editedRectangle, 'stroke'), 'width')), 0.4);
+    assert.equal(val(child(child(editedRectangle, 'stroke'), 'type')), 'dash_dot');
+    assert.deepEqual(child(editedRectangle, 'fill'), child(originalRectangle, 'fill'));
+    for (let edit = 0; edit < 3; edit++) await t.button('Undo').click();
+    await t.undo();
+
+    await t.click({ x: 75, y: 51 });
+    await inspector.getByRole('heading', { name: 'Polyline' }).waitFor();
+    await expectField('Width', 8);
+    await expectOutlineColumns();
+
+    await t.click({ x: 53.5, y: 56 });
+    await inspector.waitFor({ state: 'hidden' });
+    await t.doubleClick(boxEdge);
+    await inspector.getByText('Text box', { exact: true }).waitFor();
+    const boxText = field('Text box text');
+    assert.equal(await boxText.inputValue(), 'Boxed note');
+    assert.equal(await t.page.getByRole('dialog').count(), 0);
+    await boxText.fill('Edited boxed note');
+    await fillField('Height', '12.15');
+    await field('Width').focus();
+    assert.equal(await undoDepth(), 2, 'Each edited text-box field commits on blur.');
+    const boxProject = await t.currentProject();
+    const editedBox = readDrawing(boxProject, 'text_box', textBoxId);
+    const originalBox = readDrawing(t.nativeBaseline, 'text_box', textBoxId);
+    assert.equal(val(editedBox), 'Edited boxed note');
+    assert.deepEqual(child(editedBox, 'size').slice(1).map(Number), [20, 12.15]);
+    for (const record of ['margins', 'stroke', 'fill', 'effects'])
+      assert.deepEqual(child(editedBox, record), child(originalBox, record));
+    await t.button('Undo').click();
+    await t.undo();
+
+    await t.click(edge);
+    const filters = await openSchematicPanel(t.page, 'Selection');
+    const text = filters.getByRole('checkbox', { name: 'Text', exact: true });
+    await text.uncheck();
+    await inspector.waitFor({ state: 'hidden' });
+    await t.click(edge);
+    assert.equal(await inspector.isVisible(), false);
+    assert.equal(await t.canvas.getByTestId(`schematic-polyline-${rectangleId}`).isVisible(), true);
+    await text.check();
+
+    const layers = await openSchematicPanel(t.page, 'Visualization');
+    await layers.getByRole('checkbox', { name: 'Notes', exact: true }).uncheck();
+    await t.canvas.getByTestId(`schematic-polyline-${rectangleId}`).waitFor({ state: 'hidden' });
+    await t.click(edge);
+    assert.equal(await inspector.isVisible(), false);
+    assert.equal(await t.button('Undo').isDisabled(), true);
+    assert.equal(await t.page.locator('.project-navigation .dirty-dot').count(), 0);
+    assert.equal(serializeProject(await t.currentProject()), t.nativeBaselineSource);
   });
 
   await run(

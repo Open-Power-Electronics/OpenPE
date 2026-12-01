@@ -17,7 +17,6 @@ import { agentProviders } from '@/lib/agent-providers';
 import { useAgentSettings } from './AgentSettings';
 import Select from './Select';
 import type { FollowUpMode } from '@/lib/agent-settings';
-import WorkspaceModeSelect from './WorkspaceModeSelect';
 
 export default function SettingsDialog({
   appearance,
@@ -122,35 +121,6 @@ export default function SettingsDialog({
             <div className="settings-section-header">
               <h3 className="settings-section-heading">Workspace</h3>
             </div>
-            {onEnterRawMode && (
-              <>
-                <div className="settings-field">
-                  <span>Workspace mode</span>
-                  <WorkspaceModeSelect
-                    mode="workbench"
-                    disabled={switchingMode}
-                    onChange={async () => {
-                      if (switchingMode) return;
-                      setSwitchingMode(true);
-                      setModeError('');
-                      try {
-                        await onEnterRawMode();
-                        onClose();
-                      } catch (error) {
-                        setModeError((error as Error).message);
-                      } finally {
-                        setSwitchingMode(false);
-                      }
-                    }}
-                  />
-                </div>
-                {modeError && (
-                  <p className="dialog-error" role="alert">
-                    {modeError}
-                  </p>
-                )}
-              </>
-            )}
             <div className="settings-field">
               <span>Messages sent while the Agent is running</span>
               <Select
@@ -169,6 +139,34 @@ export default function SettingsDialog({
                 </p>
               )}
             </div>
+            {onEnterRawMode && (
+              <>
+                <ToggleSetting
+                  className="settings-field"
+                  label="OpenPE harness"
+                  checked
+                  disabled={switchingMode}
+                  onChange={async () => {
+                    if (switchingMode) return;
+                    setSwitchingMode(true);
+                    setModeError('');
+                    try {
+                      await onEnterRawMode();
+                      onClose();
+                    } catch (error) {
+                      setModeError((error as Error).message);
+                    } finally {
+                      setSwitchingMode(false);
+                    }
+                  }}
+                />
+                {modeError && (
+                  <p className="dialog-error" role="alert">
+                    {modeError}
+                  </p>
+                )}
+              </>
+            )}
             <ToggleSetting
               className="settings-field"
               label="Layout shadow suggestions"

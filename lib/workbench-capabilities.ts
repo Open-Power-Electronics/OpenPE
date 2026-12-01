@@ -21,7 +21,6 @@ export type WorkbenchCapabilityPorts = {
     view: 'canvas' | 'source' | 'layout' | '3d',
     signal?: AbortSignal,
   ) => boolean | Promise<boolean>;
-  sheet: (id: string, signal?: AbortSignal) => void | Promise<void>;
   sourceFile?: {
     available: () => boolean | string;
     select: (name: string) => void;
@@ -184,16 +183,6 @@ export function registerWorkbenchCapabilities(
       },
     );
   }
-  command(
-    'workbench.sheet',
-    'Open and select a schematic file in this project.',
-    object({ id: { type: 'string', maxLength: 100 } }),
-    async ({ id }, signal) => {
-      await ports().sheet(id, signal);
-      signal.throwIfAborted();
-      return { id };
-    },
-  );
   if (ports().sourceFile) {
     command(
       'workbench.sourceFile',

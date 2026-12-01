@@ -88,21 +88,17 @@ test('missing or removed footprints never fall back to a matching reference', ()
   );
 });
 
-test('independent sheets and ambiguous native links cannot highlight an unrelated footprint', () => {
+test('stale schematic identities and ambiguous native links cannot highlight an unrelated footprint', () => {
   const { project, part, footprint } = fixture();
   const extra = emptyCircuit();
-  const secondary = createPart(extra, 'R', 1, 2);
-  secondary.ref = part.ref;
-  extra.parts.push(secondary);
-  project.additionalSchematics = [extra];
   assert.throws(
     () =>
       resolveComponentHighlight(
         project,
-        { view: 'canvas', sheetId: extra.id, id: secondary.id },
+        { view: 'canvas', sheetId: extra.id, id: part.id },
         'layout',
       ),
-    /sheet has no linked PCB/,
+    /no longer available/,
   );
   project.pcb!.footprints.push({ ...footprint, id: 'duplicate-link' });
   assert.throws(

@@ -83,8 +83,7 @@
 .layout-canvas.is-point-probing > svg {
   cursor: crosshair;
 }
-.layout-sidebar,
-.layout-analysis-dock {
+.layout-sidebar {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -96,8 +95,6 @@
   overflow: hidden;
   border-radius: var(--radius);
   font-size: var(--font-small);
-}
-.layout-sidebar {
   border: 1px solid var(--line-soft);
   background: var(--surface);
 }
@@ -272,7 +269,7 @@
   flex: 0 0 auto;
   flex-direction: column;
   width: var(--editor-sidebar-default-width);
-  min-width: min(var(--editor-sidebar-default-width), var(--editor-dock-available-width));
+  min-width: min(var(--editor-sidebar-min-width), var(--editor-dock-available-width));
   max-width: min(var(--editor-sidebar-max-width), var(--editor-dock-available-width));
   min-height: 0;
   border: 1px solid var(--line-soft);
@@ -459,7 +456,7 @@
   text-align: center;
   color: var(--muted);
 }
-.layout-canvas.tool-select:not(.is-analysis-probing) .layout-footprint {
+.layout-canvas.tool-select:not(.is-analysis-probing) > svg:not([data-rule-target-pick]) .layout-footprint {
   cursor: move;
 }
 .layout-footprint.is-placement {
@@ -974,7 +971,13 @@
   > input {
   font-size: var(--font-small);
 }
-@container properties (max-width: 21em) {
+:is(.geometry-fields.component-geometry, .layout-property-grid[data-columns='3'])
+  .quantity-input.quantity-input
+  > .select-trigger {
+  min-width: max(28px, 2em);
+  padding-inline: 4px;
+}
+@container properties (max-width: max(285px, 19em)) {
   :is(.geometry-fields.component-geometry, .layout-property-grid[data-columns='3'])
     .quantity-input {
     flex-direction: column;
@@ -1197,16 +1200,6 @@
   background: var(--surface);
 }
 
-.layout-parasitics-panel > .editor-dock-header {
-  min-height: 44px;
-  padding: 6px 8px 6px 12px;
-  border-top: 0;
-}
-
-.layout-parasitics-panel > .editor-dock-header h2 {
-  overflow-wrap: anywhere;
-}
-
 .layout-parasitics-body {
   display: grid;
   flex: 1;
@@ -1275,7 +1268,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-.layout-parasitics-actions .copy-action > button {
+.layout-parasitics-actions > .copy-action {
+  display: contents;
+}
+
+.layout-parasitics-actions > .copy-action > [role='status'] {
+  order: -1;
+  margin-inline-end: auto;
+}
+
+.layout-parasitics-actions > .copy-action > button {
   width: var(--editor-footer-control-height);
   height: var(--editor-footer-control-height);
 }
@@ -1328,6 +1330,10 @@
 
 .layout-parasitics-topology circle {
   fill: var(--text);
+}
+
+.layout-parasitics-topology [data-copper-junction] rect {
+  stroke-dasharray: 3 2;
 }
 
 .layout-parasitics-topology text {

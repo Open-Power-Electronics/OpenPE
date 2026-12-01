@@ -4,7 +4,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createPart, emptyCircuit, parseCircuit, serializeCircuit } from '../lib/circuit';
 import {
-  appendSchematic,
   createProject,
   exportKiCad,
   importDocument,
@@ -52,17 +51,12 @@ test('native import removes standard and custom paper settings while retaining e
   }
 });
 
-test('canonical paper metadata is rejected in primary and additional schematics by renderer and service', () => {
-  const project = appendSchematic(createProject()).project;
-  const canonical = JSON.parse(serializeProject(project));
-  for (const extra of [false, true]) {
-    const data = structuredClone(canonical);
-    const schematic = extra ? data.additionalSchematics[0].schematic : data.schematic;
-    schematic.kicad = [...(schematic.kicad || []), ['paper', '"A4"']];
-    const source = JSON.stringify(data);
-    assert.throws(() => parseProject(source), /Invalid OpenPE project/);
-    assert.throws(() => parseServiceProject(source), /Invalid OpenPE project/);
-  }
+test('canonical schematic paper metadata is rejected by renderer and service', () => {
+  const document = JSON.parse(serializeProject(createProject()));
+  document.schematic.kicad = [...(document.schematic.kicad || []), ['paper', '"A4"']];
+  const source = JSON.stringify(document);
+  assert.throws(() => parseProject(source), /Invalid OpenPE project/);
+  assert.throws(() => parseServiceProject(source), /Invalid OpenPE project/);
   const circuit = parseCircuit(serializeCircuit(emptyCircuit()));
   circuit.original!.push(['paper', '"A3"']);
   assert.throws(() => serializeProject(createProject(circuit)), /infinite canvas/);

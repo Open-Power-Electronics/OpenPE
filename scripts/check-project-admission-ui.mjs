@@ -6,12 +6,20 @@ import { chromium } from 'playwright';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 import { defaultAgentPreferences } from '../server/workspace-format.mjs';
 import { parseProject, projectNativeFiles } from '../server/project-format.mjs';
-import { readNativeFiles } from './source-editor-test-helpers.mjs';
+import { fileMenuAction } from './file-menu-test-helpers.mjs';
+import {
+  fillSource,
+  readNativeFiles,
+  readSource,
+  selectSourceFile,
+} from './source-editor-test-helpers.mjs';
 
 // Real development Strict Mode workspace/Core with in-memory native/service
 // adapters. No desktop profile, provider, solver or project file is touched.
 const source = await readFile('lib/emc-flyback-example.json', 'utf8');
-const native = projectNativeFiles(parseProject(source), 'project.kicad_pro');
+const project = parseProject(source);
+const projectName = project.name ?? project.schematic.title;
+const native = projectNativeFiles(project, 'project.kicad_pro');
 // Source tree display order is presentation; compare exact filenames and bytes.
 const byName = (bundle) => ({
   ...bundle,
@@ -22,7 +30,7 @@ const bundle = await build({
   stdin: {
     contents: `import React from 'react';import{createRoot}from'react-dom/client';
       import Workspace from './components/DesktopWorkspace';
-      window.admissionMetrics={imports:0,stages:0,reads:0,hits:0,releases:0,fallbacks:0,savedFallbacks:0};
+      window.admissionMetrics={imports:0,stages:0,reads:0,hits:0,releases:0,fallbacks:0};
       createRoot(document.getElementById('root')).render(<React.StrictMode><Workspace/></React.StrictMode>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -67,10 +75,6 @@ const bundle = await build({
                 'importDocument(initialState.source)',
                 '(window.admissionMetrics.fallbacks++, importDocument(initialState.source))',
               );
-              replace(
-                'parseProject(cleanSource)',
-                '(window.admissionMetrics.savedFallbacks++, parseProject(cleanSource))',
-              );
             }
             return {
               contents: code,
@@ -102,7 +106,8 @@ async function mount(recover) {
   await page.addInitScript(
     ({ source, id }) => {
       window.openpe = {
-        titleBarOverlay: false,
+        titleBarOverlay: true,
+        titleBarInset: false,
         writeWorkspaceRecovery: async (content) => {
           await fetch('http://localhost/api/state', {
             method: content === null ? 'DELETE' : 'POST',
@@ -130,8 +135,24 @@ async function mount(recover) {
         releaseFile: async () => {},
         setDirty: async () => {},
         onCloseRequested: () => () => {},
+        open: (onProgress) =>
+          new Promise((resolve) => {
+            window.emitNativeOpenProgress = onProgress;
+            window.cancelNativeOpen = () => {
+              delete window.emitNativeOpenProgress;
+              delete window.cancelNativeOpen;
+              resolve(null);
+            };
+          }),
         openDefaultExample: async (key) => {
           if (key !== 'example:emc-flyback-demo') throw new Error('Unexpected example.');
+          await new Promise((resolve, reject) => {
+            window.finishExampleOpen = (failure) => {
+              delete window.finishExampleOpen;
+              if (failure) reject(new Error(failure));
+              else resolve();
+            };
+          });
           return { id, source, fileId: 'native-admission-emc', filename: 'project.kicad_pro' };
         },
       };
@@ -172,7 +193,7 @@ async function mount(recover) {
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
-  for (const file of ['app/globals.css', 'app/workspace.css'])
+  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
     await page.addStyleTag({ content: file.text });
@@ -183,9 +204,120 @@ async function mount(recover) {
 }
 try {
   const page = await mount(false);
-  await page.getByRole('button', { name: 'Open EMC Flyback example', exact: true }).click();
+  const example = page.getByRole('button', { name: 'Open EMC Flyback example', exact: true });
+  const loading = page.locator('.loading-screen[role="status"]');
   const canvas = page.getByTestId('schematic-canvas');
+  const nativeOpen = page.getByRole('button', { name: 'Open project', exact: true });
+  const readBackdrop = (backdrop) =>
+    backdrop.evaluate((element) => {
+      const texture = getComputedStyle(element, '::before');
+      return {
+        hidden: element.getAttribute('aria-hidden'),
+        pointerEvents: getComputedStyle(element).pointerEvents,
+        mask: texture.maskImage,
+        color: texture.backgroundColor,
+        routes: Array.from(element.querySelectorAll('.home-signal-current'), (route) =>
+          route.getAttribute('d'),
+        ),
+      };
+    });
+  const homeBackdrop = await readBackdrop(page.locator('.home-surface .home-backdrop'));
+  assert.equal(homeBackdrop.hidden, 'true');
+  assert.equal(homeBackdrop.pointerEvents, 'none');
+  assert.match(homeBackdrop.mask, /\/brand\/site-circuit\.svg/);
+  assert.equal(homeBackdrop.routes.length, 4);
+  const expectOpeningBackdrop = async (stage, target) => {
+    await loading.waitFor();
+    const header = page.locator('.app-header:visible');
+    const titlebar = page.locator('.desktop-titlebar[data-loading]:visible');
+    assert.equal(await header.locator('.brand strong').innerText(), 'OpenPE');
+    const [titlebarBox, headerBox, loadingBox] = await Promise.all([
+      titlebar.boundingBox(),
+      header.boundingBox(),
+      loading.boundingBox(),
+    ]);
+    assert.ok(titlebarBox && headerBox && loadingBox);
+    assert.deepEqual(await titlebar.locator('.caption-menus button').allTextContents(), [
+      'File',
+      'Edit',
+      'View',
+      'Help',
+    ]);
+    assert.ok(
+      Math.abs(titlebarBox.y + titlebarBox.height - headerBox.y) <= 1 &&
+        Math.abs(titlebarBox.width - headerBox.width) <= 1,
+      'The complete desktop caption stays above the branded application header.',
+    );
+    assert.ok(
+      Math.abs(headerBox.y + headerBox.height - loadingBox.y) <= 1 &&
+        Math.abs(headerBox.width - loadingBox.width) <= 1,
+      'The full application header stays visible above the project loader.',
+    );
+    const details = loading.locator('.loading-details');
+    const heading = details.locator(':scope > .loading-title');
+    const caption = details.locator(':scope > .loading-caption').filter({ hasText: stage });
+    await heading.waitFor();
+    await caption.waitFor();
+    assert.equal(await caption.innerText(), stage);
+    assert.equal((await heading.innerText()).replace(/\s+/g, ' ').trim(), `Opening ${target}`);
+    const hierarchy = await heading.evaluate((element) => {
+      const step = element.nextElementSibling;
+      return (
+        step?.matches('.loading-caption') &&
+        parseFloat(getComputedStyle(element).fontSize) >
+          parseFloat(getComputedStyle(step).fontSize) &&
+        step.getBoundingClientRect().top >= element.getBoundingClientRect().bottom
+      );
+    });
+    assert.ok(hierarchy, 'The smaller current step sits below the overall loading title.');
+    const backdrop = loading.locator('.home-backdrop');
+    await backdrop.waitFor();
+    assert.deepEqual(
+      await readBackdrop(backdrop),
+      homeBackdrop,
+      'Project opening uses the same decorative circuit backdrop as Home.',
+    );
+  };
+  const nativeFilename = 'power-stage.kicad_pro';
+  await nativeOpen.click();
+  await page.waitForFunction(() => typeof window.emitNativeOpenProgress === 'function');
+  assert.equal(await loading.isVisible(), false, 'The native picker owns the selection step.');
+  await page.evaluate(
+    (name) => window.emitNativeOpenProgress({ stage: 'reading', name }),
+    nativeFilename,
+  );
+  await expectOpeningBackdrop('Reading project files', nativeFilename);
+  await page.evaluate(
+    (name) => window.emitNativeOpenProgress({ stage: 'validating', name }),
+    nativeFilename,
+  );
+  await expectOpeningBackdrop('Validating project files', nativeFilename);
+  assert.ok(await nativeOpen.evaluate((button) => button.closest('[inert]') !== null));
+  await page.evaluate(() => window.cancelNativeOpen());
+  await loading.waitFor({ state: 'hidden' });
+  await nativeOpen.waitFor();
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute('aria-label') === 'Open project',
+  );
+  assert.equal(await canvas.isVisible(), false);
+  const beginExampleOpen = async () => {
+    await example.click();
+    await page.waitForFunction(() => typeof window.finishExampleOpen === 'function');
+    await expectOpeningBackdrop('Preparing example', 'EMC Flyback');
+    assert.equal(await canvas.isVisible(), false);
+  };
+  const failure = 'Example temporarily unavailable.';
+  await beginExampleOpen();
+  await page.evaluate((message) => window.finishExampleOpen(message), failure);
+  await loading.waitFor({ state: 'hidden' });
+  await example.waitFor();
+  await page.getByText(failure, { exact: true }).waitFor();
+  assert.equal(await canvas.isVisible(), false);
+
+  await beginExampleOpen();
+  await page.evaluate(() => window.finishExampleOpen());
   await canvas.waitFor();
+  await loading.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => window.admissionMetrics.releases === 1);
   const admitted = await page.evaluate(() => window.admissionMetrics);
   assert.deepEqual(admitted, {
@@ -195,9 +327,74 @@ try {
     hits: 2,
     releases: 1,
     fallbacks: 0,
-    savedFallbacks: 0,
   });
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
+  const editorMode = (name) =>
+    page.locator('.editor-mode-bar').getByRole('button', { name, exact: true });
+  await editorMode('Layout').click();
+  await page.getByTestId('layout-canvas').waitFor();
+  await editorMode('Schematic').click();
+  await canvas.waitFor();
+  const stageSelector = '.editor-body [data-editor-mode-loading]';
+  const expectModeLoading = async (mode, view) => {
+    const capture = await page.evaluateHandle((selector) => {
+      const stages = [];
+      const observer = new MutationObserver(() => {
+        const stage = document.querySelector(selector);
+        if (!stage) return;
+        const bounds = stage.getBoundingClientRect();
+        const backdrop = stage.querySelector('.home-backdrop');
+        stages.push({
+          title: stage.querySelector('.loading-title')?.textContent?.replace(/\s+/g, ' ').trim(),
+          step: stage.querySelector('.loading-caption')?.textContent,
+          mask: backdrop && getComputedStyle(backdrop, '::before').maskImage,
+          visible:
+            bounds.width > 0 &&
+            bounds.height > 0 &&
+            getComputedStyle(stage).visibility === 'visible',
+        });
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      return { observer, stages };
+    }, stageSelector);
+    try {
+      await editorMode(mode).click();
+      await page.locator(`.editor-body[data-view="${view}"]`).waitFor();
+      await page.locator(stageSelector).waitFor({ state: 'hidden' });
+      const stages = await capture.evaluate(({ stages }) => stages);
+      assert.ok(
+        stages.some(
+          ({ title, step, mask, visible }) =>
+            visible &&
+            title === `Opening ${mode} for ${projectName}` &&
+            step === 'Preparing editor' &&
+            mask === homeBackdrop.mask,
+        ),
+        `Switching to the ${mode} editor shows the named circuit-texture loader.`,
+      );
+    } finally {
+      await capture.evaluate(({ observer }) => observer.disconnect());
+      await capture.dispose();
+    }
+  };
+  await expectModeLoading('Layout', 'layout');
+  await expectModeLoading('Schematic', 'canvas');
+  await expectModeLoading('Model', '3d');
+  await expectModeLoading('Schematic', 'canvas');
+  assert.equal(
+    await editorMode('Layout').evaluate((button) =>
+      button.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          keyCode: 229,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    ),
+    false,
+    'An IME key cannot activate an editor mode.',
+  );
   await page.getByRole('button', { name: 'Source', exact: true }).click();
   const opened = await readNativeFiles(page);
   assert.deepEqual(byName(opened), byName(native));
@@ -210,6 +407,37 @@ try {
   await page.waitForFunction(() => !document.querySelector('.dirty-dot'));
   await page.getByRole('button', { name: 'Source', exact: true }).click();
   assert.deepEqual(await readNativeFiles(page), opened);
+
+  await selectSourceFile(page, opened.entry);
+  const nativeSource = page.getByRole('region', { name: 'Project source', exact: true });
+  const pendingSource = '{unfinished project settings';
+  await fillSource(page, pendingSource);
+  await page.locator('.project-navigation .dirty-dot').first().waitFor();
+  await nativeSource.evaluate((element) => {
+    window.sourceBeforeOpen = element;
+  });
+  await fileMenuAction(page, 'Open project');
+  await page.waitForFunction(() => typeof window.emitNativeOpenProgress === 'function');
+  assert.equal(await loading.isVisible(), false);
+  assert.ok(await nativeSource.evaluate((region) => region.closest('[inert]') !== null));
+  await page.evaluate(
+    (name) => window.emitNativeOpenProgress({ stage: 'reading', name }),
+    nativeFilename,
+  );
+  await expectOpeningBackdrop('Reading project files', nativeFilename);
+  await page.evaluate(() => window.cancelNativeOpen());
+  await loading.waitFor({ state: 'hidden' });
+  await nativeSource.waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'File');
+  const retainedSourceView = await nativeSource.evaluate((element) => {
+    const retained = element === window.sourceBeforeOpen;
+    delete window.sourceBeforeOpen;
+    return retained;
+  });
+  assert.ok(retainedSourceView, 'Canceling Open project returns to the same Source editor.');
+  assert.equal(await readSource(page), pendingSource);
+  await fillSource(page, opened.files.find((file) => file.name === opened.entry).source);
+  assert.deepEqual(await readNativeFiles(page), opened);
   await page.close();
   const recovered = await mount(true);
   await recovered.getByTestId('schematic-canvas').waitFor();
@@ -219,12 +447,11 @@ try {
   assert.equal(fallback.reads, 2);
   assert.equal(fallback.hits, 0);
   assert.equal(fallback.fallbacks, 2);
-  assert.equal(fallback.savedFallbacks, 0);
   assert.equal(await recovered.locator('.project-navigation .dirty-dot').count(), 0);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ admitted, fallback }));
   console.log(
-    'Project admission passed: one native import, exact Source handoff through Strict Mode, release after registration, native bytes/undo and independent recovery fallback.',
+    'Project admission passed: named loading stages, complete caption and header, editor switching, cancellation from Home and Source, failure and retry, exact Source handoff through Strict Mode, native bytes/undo and independent recovery fallback.',
   );
 } finally {
   await browser.close();

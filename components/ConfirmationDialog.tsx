@@ -1,11 +1,9 @@
-import { FileText, LoaderCircle, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { FileText, LoaderCircle, RotateCcw, Save } from 'lucide-react';
 import Dialog from './Dialog';
 
-export type ConfirmationKind =
-  'close' | 'close-project' | 'remove-schematic' | 'discard-source' | 'discard-file';
+export type ConfirmationKind = 'close' | 'close-project' | 'discard-source' | 'discard-file';
 
 const draftActions = {
-  'remove-schematic': { title: 'Remove schematic?', label: 'Remove', Icon: Trash2 },
   'discard-source': { title: 'Discard Source changes?', label: 'Discard', Icon: RotateCcw },
   'discard-file': { title: 'Discard file changes?', label: 'Discard', Icon: RotateCcw },
 } as const;
@@ -81,7 +79,6 @@ export default function ConfirmationDialog({
           <strong>{documentTitle}</strong>
         </span>
       </div>
-      {kind === 'remove-schematic' && <p>You can restore this schematic with Undo.</p>}
       {kind === 'discard-source' && <p>This discards pending edits in all native Source files.</p>}
       {error && (
         <p className="dialog-error" role="alert">

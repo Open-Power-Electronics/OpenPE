@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { appendSchematic, createProject, serializeProject } from '../lib/project';
+import { createProject, serializeProject } from '../lib/project';
 import { createPart, emptyCircuit } from '../lib/circuit';
 import { restoreWorkspace as restoreServiceWorkspace } from '../server/workspace-format.mjs';
 import { createSession } from '../lib/chat-sessions';
@@ -145,36 +145,33 @@ test('workspace restoration accepts typed simulation settings and rejects retire
     ['initialVoltage', 'OpenPE.InitialVoltage'],
     ['coupling', 'OpenPE.Coupling'],
   ] as const;
-  for (const additional of [false, true])
-    for (const [canonical, native] of settings) {
-      const project = additional ? appendSchematic(createProject()).project : createProject();
-      const schematic = additional ? project.additionalSchematics![0] : project.schematic;
-      const part = createPart(schematic, 'C', 0, 0);
-      part.fields = { ...part.fields, [native]: '50m', 'OpenPE.Note': 'Keep this note.' };
-      schematic.parts.push(part);
-      const recovered = { ...document('Simulation'), source: serializeProject(project) };
-      const workspace = {
-        version: 2,
-        documents: [recovered],
-        activeDocumentId: recovered.id,
-        ...defaultAgentPreferences,
+  for (const [canonical, native] of settings) {
+    const project = createProject();
+    const part = createPart(project.schematic, 'C', 0, 0);
+    part.fields = { ...part.fields, [native]: '50m', 'OpenPE.Note': 'Keep this note.' };
+    project.schematic.parts.push(part);
+    const recovered = { ...document('Simulation'), source: serializeProject(project) };
+    const workspace = {
+      version: 2,
+      documents: [recovered],
+      activeDocumentId: recovered.id,
+      ...defaultAgentPreferences,
+    };
+    assert.equal(restoreWorkspace(workspace).documents[0].source, recovered.source);
+    for (const duplicate of [false, true]) {
+      const source = JSON.parse(recovered.source);
+      const component = source.schematic.components[0];
+      component.fields = { ...component.fields, [native]: '50m' };
+      if (!duplicate) delete component.simulation[canonical];
+      const invalid = {
+        ...workspace,
+        documents: [{ ...recovered, source: JSON.stringify(source), sourceDraft: '{pending' }],
       };
-      assert.equal(restoreWorkspace(workspace).documents[0].source, recovered.source);
-      for (const duplicate of [false, true]) {
-        const source = JSON.parse(recovered.source);
-        const sheet = additional ? source.additionalSchematics[0].schematic : source.schematic;
-        const component = sheet.components[0];
-        component.fields = { ...component.fields, [native]: '50m' };
-        if (!duplicate) delete component.simulation[canonical];
-        const invalid = {
-          ...workspace,
-          documents: [{ ...recovered, source: JSON.stringify(source), sourceDraft: '{pending' }],
-        };
-        const before = structuredClone(invalid);
-        assert.throws(() => restoreWorkspace(invalid), /Invalid OpenPE project/);
-        assert.deepEqual(invalid, before, 'Rejected recovery is not converted or rewritten.');
-      }
+      const before = structuredClone(invalid);
+      assert.throws(() => restoreWorkspace(invalid), /Invalid OpenPE project/);
+      assert.deepEqual(invalid, before, 'Rejected recovery is not converted or rewritten.');
     }
+  }
 });
 test('recovery validates local example flags without storing native paths', () => {
   const a = document('Example');
@@ -198,42 +195,26 @@ test('recovery validates local example flags without storing native paths', () =
   assert.equal('path' in restoreWorkspace(state).documents[0], false);
 });
 
-test('closed tabs recover independently of project content and reject broken links', () => {
+test('workspace restoration rejects retired schematic tab fields without rewriting them', () => {
   const a = document('Tabs');
-  const project = appendSchematic(createProject());
-  a.source = serializeProject(project.project);
-  a.activeSchematicId = project.schematic.id;
-  a.closedSchematicIds = [project.project.schematic.id];
-  const state = {
-    version: 2,
-    documents: [a],
-    activeDocumentId: a.id,
-    ...defaultAgentPreferences,
-  };
-  const recovered = restoreWorkspace(state).documents[0];
-  assert.deepEqual(recovered.closedSchematicIds, a.closedSchematicIds);
-  assert.equal(recovered.source, a.source);
-  assert.equal(recovered.dirty, false);
-  for (const invalid of [
-    [a.activeSchematicId],
-    [crypto.randomUUID()],
-    [project.project.schematic.id, project.project.schematic.id],
-    'all',
-  ])
-    assert.throws(() =>
-      restoreWorkspace({
-        ...state,
-        documents: [{ ...a, closedSchematicIds: invalid }],
-      }),
-    );
+  for (const field of [
+    { activeSchematicId: JSON.parse(a.source).schematic.id },
+    { closedSchematicIds: [] },
+  ]) {
+    const state = {
+      version: 2,
+      documents: [{ ...a, ...field }],
+      activeDocumentId: a.id,
+      ...defaultAgentPreferences,
+    };
+    const original = structuredClone(state);
+    assert.throws(() => restoreWorkspace(state), /Unsupported project recovery field/);
+    assert.deepEqual(state, original);
+  }
 });
 
-test('repeated recovery reuses validated project metadata while checking every live envelope', () => {
+test('repeated recovery reuses source validation while checking every live envelope', () => {
   const a = document('Cached recovery');
-  const sheets = appendSchematic(createProject());
-  a.source = serializeProject(sheets.project);
-  a.activeSchematicId = sheets.schematic.id;
-  a.closedSchematicIds = [sheets.project.schematic.id];
   const state = {
     version: 2,
     documents: [a],
@@ -248,7 +229,6 @@ test('repeated recovery reuses validated project metadata while checking every l
   });
   try {
     const first = restoreWorkspace(structuredClone(state));
-    first.documents[0].closedSchematicIds!.push('changed-returned-array');
     first.documents[0].sessions[0].draft = 'changed-returned-session';
     const updated = structuredClone(state);
     updated.documents[0].sessions[0].draft = 'new composer draft';
@@ -256,11 +236,8 @@ test('repeated recovery reuses validated project metadata while checking every l
     const next = restoreWorkspace(updated).documents[0];
     assert.equal(next.sessions[0].draft, 'new composer draft');
     assert.equal(next.sourceDraft, '{unfinished');
-    assert.deepEqual(next.closedSchematicIds, a.closedSchematicIds);
     assert.equal(imports, 1, 'Identical validated source is imported only once.');
     for (const change of [
-      { activeSchematicId: crypto.randomUUID() },
-      { closedSchematicIds: [a.activeSchematicId] },
       { dirty: 'false' },
       { sourceDraft: 42 },
       { exampleKey: 'example:unregistered' },

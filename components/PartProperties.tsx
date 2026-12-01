@@ -11,7 +11,15 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Activity, Check, FolderSearch, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
+import {
+  Activity,
+  Check,
+  ClipboardCheck,
+  FolderSearch,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
 import { type Part, type Circuit } from '@/lib/circuit';
 import { displayPartValue, footprintSearchTerm, onlineFootprintLibrary, partFields, partFootprint } from '@/lib/library';
 import {
@@ -29,6 +37,8 @@ import {
   simulationComponentPresentation,
 } from '@/lib/simulation-model-presentation';
 import type { FootprintDetail } from './LibraryChooser';
+import ComponentRules from './ComponentRules';
+import type { StartComponentRuleTargetPick } from './component-rule-target';
 import DeferredDialog from './DeferredDialog';
 import Select from './Select';
 import { PropertyTab, PropertyTabs } from './PropertyTabs';
@@ -152,6 +162,8 @@ function PartProperties({
   fileId,
   projectSource,
   getRevision,
+  onEditProjectClearance,
+  onPickRuleTarget,
   onDraftPendingChange,
 }: {
   part: Part;
@@ -166,6 +178,8 @@ function PartProperties({
   fileId?: string;
   projectSource?: string;
   getRevision?: () => number;
+  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
+  onPickRuleTarget?: StartComponentRuleTargetPick;
   onDraftPendingChange?: (pending: boolean) => void;
   onRequestSave?: (saveAs: boolean) => void;
   capabilityHost?: CapabilityHost;
@@ -1052,6 +1066,22 @@ function PartProperties({
             </div>
             {geometryFields && <div ref={geometryContainer}>{geometryFields}</div>}
           </PropertyTab>
+          <PropertyTab label="Rule" icon={ClipboardCheck}>
+            {(visible) => (
+              <ComponentRules
+                key={`${circuit?.id}:${part.id}`}
+                fileId={circuit?.id}
+                partId={part.id}
+                active={active && visible}
+                locked={locked}
+                host={capabilityHost}
+                getRevision={getRevision}
+                onEditProjectClearance={onEditProjectClearance}
+                onPickTarget={onPickRuleTarget}
+                onRequestSave={onRequestSave}
+              />
+            )}
+          </PropertyTab>
           {spiceAvailable && (
             <PropertyTab label="SPICE" icon={Activity}>
               <div className="property-simulation">
@@ -1129,6 +1159,8 @@ export default memo(
     previous.fileId === next.fileId &&
     previous.projectSource === next.projectSource &&
     previous.getRevision === next.getRevision &&
+    previous.onEditProjectClearance === next.onEditProjectClearance &&
+    previous.onPickRuleTarget === next.onPickRuleTarget &&
     previous.capabilityHost === next.capabilityHost &&
     previous.part.id === next.part.id &&
     previous.part.libId === next.part.libId &&

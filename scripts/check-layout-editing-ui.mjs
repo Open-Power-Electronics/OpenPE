@@ -801,7 +801,7 @@ try {
         await page.waitForFunction(() =>
           document
             .querySelector('.layout-placement-target')
-            ?.textContent?.includes('No unplaced components in the primary schematic.'),
+            ?.textContent?.includes('No unplaced components in the schematic.'),
         );
         assert.equal(await dialog.isVisible(), true);
         assert.equal(

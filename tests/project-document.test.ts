@@ -2,12 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createReferenceExample, referenceExamples } from '../lib/reference-examples';
 import {
-  appendSchematic,
   createProject,
   exportKiCad,
   parseProject,
   projectFilename,
-  schematicFileFingerprint,
   schematicDocumentItems,
   serializeProject,
 } from '../lib/project';
@@ -63,23 +61,21 @@ test('project files contain design sections, with no editor snapshots or applica
 });
 
 test('empty projects omit empty sections and accept explicit defaults without changing content', () => {
-  const project = appendSchematic(createProject()).project;
+  const project = createProject();
   const source = serializeProject(project);
   const document = JSON.parse(source);
   for (const key of ['pcb', 'libraries', 'extensions']) assert.ok(!(key in document));
-  for (const file of [document, ...document.additionalSchematics]) {
-    for (const key of ['components', 'nets', 'noConnects', 'texts']) {
-      assert.ok(!(key in file.schematic));
-      file.schematic[key] = [];
-    }
-    file.libraries = { symbols: {} };
+  for (const key of ['components', 'nets', 'noConnects', 'texts']) {
+    assert.ok(!(key in document.schematic));
+    document.schematic[key] = [];
   }
+  document.libraries = { symbols: {} };
   document.pcb = null;
   document.extensions = {};
   const reopened = parseProject(JSON.stringify(document));
   assert.equal(serializeProject(reopened), source);
   assert.equal(exportKiCad(reopened, 'schematic'), exportKiCad(parseProject(source), 'schematic'));
-  assert.equal(reopened.additionalSchematics![0].id, project.additionalSchematics![0].id);
+  assert.equal(reopened.schematic.id, project.schematic.id);
 });
 
 test('omitted component and label defaults equal explicit values, including file fingerprints', () => {
@@ -109,10 +105,6 @@ test('omitted component and label defaults equal explicit values, including file
   }
   const reopened = parseProject(JSON.stringify(document));
   assert.equal(serializeProject(reopened), source);
-  assert.equal(
-    schematicFileFingerprint(reopened, project.schematic.id),
-    schematicFileFingerprint(project, project.schematic.id),
-  );
   assert.deepEqual(reopened.extensions, project.extensions);
   assert.deepEqual(reopened.pcb, project.pcb);
   assert.equal(exportKiCad(reopened, 'schematic'), exportKiCad(parseProject(source), 'schematic'));
@@ -179,42 +171,36 @@ test('compact JSON keeps Unicode, escaped strings, arrays and coordinates lossle
   assert.equal(serializeProject(parseProject(source)), source);
 });
 
-test('instance defaults compact identically across files without changing libraries or board data', () => {
+test('instance defaults compact without changing libraries or board data', () => {
   const project = exampleProject();
-  project.additionalSchematics = [
-    createReferenceExample('reference-lm2596-to220-5-buck').schematic,
-  ];
   const before = structuredClone(project);
   const source = serializeProject(project);
   const document = JSON.parse(source);
-  for (const file of [document, ...document.additionalSchematics]) {
-    for (const component of file.schematic.components) {
-      const native = (component.kicad ??= []);
-      for (const node of [
-        ['body_style', '1'],
-        ['exclude_from_sim', 'no'],
-        ['in_bom', 'yes'],
-        ['on_board', 'yes'],
-        ['in_pos_files', 'yes'],
-        ['dnp', 'no'],
-      ]) {
-        if (node[0] === 'exclude_from_sim' && component.simulation?.excluded !== undefined)
-          continue;
-        if (!native.some((n: string[]) => n[0] === node[0])) native.push(node);
-      }
-      for (const layout of Object.values(component.fieldLayout ?? {}) as string[][][])
-        layout.push(['show_name', 'no'], ['do_not_autoplace', 'no']);
+  for (const component of document.schematic.components) {
+    const native = (component.kicad ??= []);
+    for (const node of [
+      ['body_style', '1'],
+      ['exclude_from_sim', 'no'],
+      ['in_bom', 'yes'],
+      ['on_board', 'yes'],
+      ['in_pos_files', 'yes'],
+      ['dnp', 'no'],
+    ]) {
+      if (node[0] === 'exclude_from_sim' && component.simulation?.excluded !== undefined) continue;
+      if (!native.some((n: string[]) => n[0] === node[0])) native.push(node);
     }
-    for (const wire of schematicDocumentItems(file.schematic, 'wires') ?? [])
-      wire.kicad ??= [['stroke', ['width', '0'], ['type', 'default']]];
-    for (const junction of schematicDocumentItems(file.schematic, 'junctions') ?? []) {
-      const native = (junction.kicad ??= []);
-      for (const node of [
-        ['diameter', '0'],
-        ['color', '0', '0', '0', '0'],
-      ])
-        if (!native.some((n) => n[0] === node[0])) native.push(node);
-    }
+    for (const layout of Object.values(component.fieldLayout ?? {}) as string[][][])
+      layout.push(['show_name', 'no'], ['do_not_autoplace', 'no']);
+  }
+  for (const wire of schematicDocumentItems(document.schematic, 'wires') ?? [])
+    wire.kicad ??= [['stroke', ['width', '0'], ['type', 'default']]];
+  for (const junction of schematicDocumentItems(document.schematic, 'junctions') ?? []) {
+    const native = (junction.kicad ??= []);
+    for (const node of [
+      ['diameter', '0'],
+      ['color', '0', '0', '0', '0'],
+    ])
+      if (!native.some((n) => n[0] === node[0])) native.push(node);
   }
   const explicit = JSON.stringify(document);
   const reopened = parseProject(explicit);
@@ -222,17 +208,11 @@ test('instance defaults compact identically across files without changing librar
   assert.deepEqual(project, before, 'Serialization must not mutate the live editor.');
   assert.deepEqual(reopened.pcb, before.pcb);
   assert.deepEqual(reopened.extensions, before.extensions);
-  for (const [index, schematic] of [
-    reopened.schematic,
-    ...reopened.additionalSchematics!,
-  ].entries()) {
-    const original = [before.schematic, ...before.additionalSchematics!][index];
-    assert.deepEqual(schematic.libraries, original.libraries);
-    assert.equal(
-      schematicFileFingerprint(reopened, schematic.id),
-      schematicFileFingerprint(before, schematic.id),
-    );
-  }
+  assert.deepEqual(reopened.schematic.libraries, before.schematic.libraries);
+  assert.deepEqual(
+    JSON.parse(serializeProject(reopened)).schematic,
+    JSON.parse(serializeProject(before)).schematic,
+  );
 });
 
 test('hidden default field layouts are derived while custom and explicitly empty layouts survive', () => {
@@ -323,7 +303,7 @@ test('default cleanup preserves repeated metadata and complete stroke attributes
 });
 
 test('current private project snapshots preserve the complete project and reject legacy format markers', () => {
-  const project = appendSchematic(exampleProject()).project;
+  const project = exampleProject();
   project.name = 'Controller design';
   project.extensions.roundTrip = {
     labels: ['温度 Ω', 'line\nfeed', '"quoted"'],
@@ -333,14 +313,13 @@ test('current private project snapshots preserve the complete project and reject
   const document = JSON.parse(source);
   assert.equal(document.format, 'openpe');
   assert.equal(projectFilename(project.name), 'Controller design.kicad_pro');
-  assert.equal(document.additionalSchematics.length, 1);
   assert.match(source, /"position": \{ "x":/);
   const reopened = parseProject(source);
   assert.equal(serializeProject(reopened), source);
   assert.deepEqual(reopened.pcb, project.pcb);
   assert.deepEqual(reopened.extensions, project.extensions);
   assert.deepEqual(reopened.schematic.libraries, project.schematic.libraries);
-  assert.equal(reopened.additionalSchematics![0].id, project.additionalSchematics![0].id);
+  assert.equal(reopened.schematic.id, project.schematic.id);
   const oldDocument = { ...document, format: 'unsupported-format' };
   assert.throws(
     () => parseProject(JSON.stringify(oldDocument)),

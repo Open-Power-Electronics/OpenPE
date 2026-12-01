@@ -215,7 +215,7 @@ try {
       requests++;
       const payload = route.request().postDataJSON();
       if (requests === 1)
-        assert.equal(payload.config.meshSizeMm, 1, 'Run submits the selected mesh resolution.');
+        assert.equal(payload.config.meshSizeMm, 1, 'Run submits the entered mesh size.');
       assert.equal(route.request().headers()['x-openpe-token'], 'thermal-test');
       assert.equal(payload.fileId, '00000000-0000-4000-8000-000000000001');
       assert.equal(
@@ -293,58 +293,83 @@ try {
   assert.equal(requests, 0, 'Opening Thermal never runs a solver.');
   await initialLookup;
   assert.ok(resultRequests >= 1, 'Saved projects load previous results.');
-  const resolution = page.getByRole('combobox', { name: 'Mesh resolution', exact: true });
-  const meshSize = page.getByRole('textbox', { name: 'Mesh size (mm)', exact: true });
-  assert.equal(await resolution.innerText(), 'Standard · 2 mm');
-  await resolution.click();
-  const popup = page.getByRole('listbox', { name: 'Mesh resolution', exact: true });
-  const triggerBox = await resolution.boundingBox();
-  const popupBox = await popup.boundingBox();
-  assert.ok(Math.abs(triggerBox.width - popupBox.width) < 2, 'Mesh popup matches field width.');
+  const meshSize = panel.getByRole('textbox', { name: 'Mesh size (mm)', exact: true });
+  const meshUnit = panel.getByRole('combobox', { name: 'Mesh size (mm) unit', exact: true });
+  async function expectMesh(size) {
+    await waitForAsync(
+      page,
+      async (expected) =>
+        (await window.thermalTest.host.query('thermal.status')).settings?.meshSizeMm === expected,
+      size,
+    );
+    assert.equal(Number(await meshSize.inputValue()), size);
+  }
+  await expectMesh(2);
+  assert.equal(await meshUnit.innerText(), 'mm');
+  assert.equal(await panel.getByText('Resolution', { exact: true }).count(), 0);
+  assert.equal(await panel.getByRole('slider').count(), 0);
   await page.screenshot({ path: 'test-results/thermal-mesh-settings-ui.png' });
-  await page.getByRole('option', { name: 'Fine · 1 mm', exact: true }).click();
-  await waitForAsync(
-    page,
-    async () => (await window.thermalTest.host.query('thermal.status')).settings?.meshSizeMm === 1,
+  await panel.evaluate((element) => {
+    element.style.width = '224px';
+  });
+  const [meshBounds, unitBounds, panelBounds] = await Promise.all([
+    meshSize.boundingBox(),
+    meshUnit.boundingBox(),
+    panel.boundingBox(),
+  ]);
+  assert.ok(
+    meshBounds &&
+      unitBounds &&
+      panelBounds &&
+      meshBounds.width >= 32 &&
+      meshBounds.x + meshBounds.width <= unitBounds.x + 1 &&
+      unitBounds.x + unitBounds.width <= panelBounds.x + panelBounds.width,
+    'The numeric value and its unit fit on one row at 224 px.',
   );
-  assert.equal(await meshSize.inputValue(), '1');
-  assert.equal(requests, 0, 'Selecting mesh resolution does not run a solver.');
-  await meshSize.fill('0.75');
+  await panel.evaluate((element) => {
+    element.style.removeProperty('width');
+  });
+  await meshSize.fill('.75');
   await meshSize.blur();
-  await waitForAsync(
-    page,
-    async () =>
-      (await window.thermalTest.host.query('thermal.status')).settings?.meshSizeMm === 0.75,
+  await expectMesh(0.75);
+  const externalMeshSize = 0.73123456789;
+  await page.evaluate(
+    (meshSizeMm) =>
+      window.thermalTest.host.execute('thermal.configure', { config: { meshSizeMm } }),
+    externalMeshSize,
   );
-  assert.equal(await resolution.innerText(), 'Custom');
-  await page.evaluate(() =>
-    window.thermalTest.host.execute('thermal.configure', {
-      config: { meshSizeMm: 0.5 },
-    }),
+  await expectMesh(externalMeshSize);
+  for (const pending of [true, false]) {
+    await page.evaluate((blocked) => window.thermalTest.setPending(blocked), pending);
+    await waitForAsync(
+      page,
+      (blocked) =>
+        ['Mesh size (mm)', 'Mesh size (mm) unit'].every(
+          (label) => document.querySelector(`[aria-label="${label}"]`)?.disabled === blocked,
+        ),
+      pending,
+    );
+  }
+  await meshSize.fill('1');
+  const imeEnterAllowed = await meshSize.evaluate((input) => {
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'keyCode', { value: 229 });
+    return input.dispatchEvent(event);
+  });
+  assert.equal(imeEnterAllowed, false, 'IME Enter is blocked before applying the mesh draft.');
+  assert.equal(
+    (await page.evaluate(() => window.thermalTest.host.query('thermal.status'))).settings
+      .meshSizeMm,
+    externalMeshSize,
   );
-  assert.equal(await resolution.innerText(), 'Very fine · 0.5 mm');
-  await resolution.focus();
-  await resolution.press('ArrowDown');
-  await resolution.press('Home');
-  await resolution.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
-  assert.equal(await meshSize.inputValue(), '0.5', 'IME Enter does not select a mesh preset.');
-  await resolution.press('Escape');
-  await page.evaluate(() => window.thermalTest.setPending(true));
-  await waitForAsync(
-    page,
-    () => document.querySelector('[aria-label="Mesh resolution"]')?.disabled,
-  );
-  await page.evaluate(() => window.thermalTest.setPending(false));
-  await waitForAsync(
-    page,
-    () => !document.querySelector('[aria-label="Mesh resolution"]')?.disabled,
-  );
-  await page.evaluate(() =>
-    window.thermalTest.host.execute('thermal.configure', {
-      config: { meshSizeMm: 1 },
-    }),
-  );
-  const heatInput = page.getByRole('combobox', { name: 'Thermal heat input', exact: true });
+  await meshSize.press('Enter');
+  await expectMesh(1);
+  assert.equal(requests, 0, 'Editing the mesh size does not run a solver.');
+  const heatSection = panel.getByRole('region', { name: 'Heat resource', exact: true });
+  const heatInput = heatSection.getByRole('combobox', { name: 'Thermal heat input', exact: true });
+  const componentList = heatSection.getByRole('region', { name: 'Components', exact: true });
+  const powerInput = componentList.getByRole('textbox', { name: 'U1 (W)', exact: true });
+  const powerUnit = componentList.getByRole('combobox', { name: 'U1 (W) unit', exact: true });
   async function chooseHeatInput(value) {
     await heatInput.scrollIntoViewIfNeeded();
     await page.evaluate(
@@ -355,6 +380,12 @@ try {
     await heatInput.press('Enter');
   }
   assert.equal(await heatInput.innerText(), 'SPICE');
+  assert.equal(await componentList.count(), 0);
+  assert.equal(await panel.getByRole('textbox', { name: 'U1 (W)', exact: true }).count(), 0);
+  assert.equal(
+    await heatSection.getByRole('button', { name: 'Load SPICE heat sources', exact: true }).count(),
+    0,
+  );
   assert.equal(spiceRequests, 0, 'Opening Thermal does not import or solve automatically.');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await waitForAsync(
@@ -364,26 +395,20 @@ try {
   await panel.getByRole('img', { name: /board temperature map/ }).waitFor();
   assert.equal(spiceRequests, 1, 'Default Run imports verified current SPICE heat sources.');
   assert.equal(requests, 1, 'Default Run starts Thermal after importing verified power.');
+  assert.equal(await componentList.count(), 0);
   assert.equal(
-    await page.getByRole('textbox', { name: 'U1 (W)', exact: true }).inputValue(),
-    '3.75',
+    (await page.evaluate(() => window.thermalTest.host.query('thermal.status'))).settings
+      .heatSources[0].powerW,
+    importedPower,
+    'The hidden Manual fields do not affect the exact imported watts.',
   );
-  assert.equal(
-    await page
-      .getByRole('combobox', { name: 'U1 (W) unit', exact: true })
-      .getAttribute('aria-description'),
-    'mW',
-    'SPICE import updates the initially zero-W control to a readable power unit.',
-  );
-  assert.equal(await page.getByRole('textbox', { name: 'U1 (W)', exact: true }).isDisabled(), true);
   assert.match(
-    await panel.getByText('Heat input', { exact: true }).getAttribute('aria-description'),
+    await heatSection
+      .getByRole('heading', { name: 'Heat resource', exact: true })
+      .getAttribute('aria-description'),
     /8 to 10 ms.*original sampling resolution/,
   );
-  await page.screenshot({ path: 'test-results/thermal-spice-ui.png' });
-  await panel.locator('.simulation-components').screenshot({
-    path: 'test-results/thermal-component-power-units.png',
-  });
+  await heatSection.screenshot({ path: 'test-results/thermal-spice-ui.png' });
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await panel.getByRole('img', { name: /board temperature map/ }).waitFor();
   assert.equal(
@@ -402,13 +427,26 @@ try {
     page,
     async () => !(await window.thermalTest.host.query('thermal.status')).settings?.spiceSource,
   );
+  await componentList.waitFor();
   assert.equal(
-    await page.getByRole('textbox', { name: 'U1 (W)', exact: true }).isDisabled(),
+    await componentList.getByRole('heading', { name: 'Components', exact: true }).count(),
+    0,
+  );
+  assert.equal(
+    await powerInput.isDisabled(),
     false,
     'Manual keeps the imported watts editable and clears electrical provenance.',
   );
+  assert.equal(await powerInput.inputValue(), '3.75');
+  assert.equal(await powerUnit.getAttribute('aria-description'), 'mW');
+  await heatSection.screenshot({ path: 'test-results/thermal-component-power-units.png' });
+  await powerUnit.click();
+  await page.getByRole('option', { name: 'W', exact: true }).click();
   await chooseHeatInput('spice');
-  await page.getByRole('button', { name: 'Load SPICE heat sources', exact: true }).click();
+  await componentList.waitFor({ state: 'hidden' });
+  await page.evaluate(() =>
+    window.thermalTest.host.execute('thermal.importSpice', {}, { actor: 'agent' }),
+  );
   await waitForAsync(
     page,
     async () => !!(await window.thermalTest.host.query('thermal.status')).settings?.spiceSource,
@@ -447,19 +485,19 @@ try {
   );
   await chooseHeatInput('manual');
   await page.evaluate(() => window.thermalTest.setSpiceAvailable(true));
+  await componentList.waitFor();
   assert.equal(
-    await page.getByRole('textbox', { name: 'U1 (W)', exact: true }).isDisabled(),
-    false,
+    await powerUnit.getAttribute('aria-description'),
+    'W',
+    'Manual keeps the selected display unit when switching heat sources.',
   );
   assert.equal(
     await page.evaluate(() => window.thermalTest.source()),
     originalSource,
     'SPICE heat import remains outside design data.',
   );
-  await page.getByRole('combobox', { name: 'U1 (W) unit', exact: true }).click();
-  await page.getByRole('option', { name: 'W', exact: true }).click();
-  await page.getByRole('textbox', { name: 'U1 (W)', exact: true }).fill('1');
-  await page.getByRole('textbox', { name: 'U1 (W)', exact: true }).blur();
+  await powerInput.fill('1');
+  await powerInput.blur();
   await page.getByRole('textbox', { name: 'Ambient (°C)', exact: true }).fill('40');
   await page.getByRole('textbox', { name: 'Ambient (°C)', exact: true }).blur();
   assert.equal(
@@ -512,11 +550,7 @@ try {
   await page.evaluate(() => window.thermalTest.remount());
   await map.waitFor();
   assert.equal(requests, completedRuns, 'Restoring a result never starts a solver.');
-  assert.equal(
-    await resolution.innerText(),
-    'Fine · 1 mm',
-    'Saved mesh settings restore the preset.',
-  );
+  assert.equal(await meshSize.inputValue(), '1', 'Saved results restore their mesh size.');
   assert.equal(
     await page.getByRole('textbox', { name: 'Ambient (°C)', exact: true }).inputValue(),
     '40',
@@ -607,7 +641,8 @@ try {
     page,
     async () => (await window.thermalTest.host.query('thermal.status')).status === 'running',
   );
-  assert.equal(await resolution.isDisabled(), true, 'Mesh settings are locked during a run.');
+  assert.equal(await meshSize.isDisabled(), true, 'Mesh settings are locked during a run.');
+  assert.equal(await meshUnit.isDisabled(), true, 'The mesh unit is locked during a run.');
   await page.evaluate(() => window.thermalTest.setPending(true));
   await page.waitForFunction(() => window.thermalAborts >= 1);
   assert.equal(await map.count(), 0, 'Pending Source clears old board-temperature evidence.');

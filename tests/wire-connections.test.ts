@@ -35,10 +35,7 @@ const ids = (doc: Circuit) => doc.wires.map((wire) => wire.id);
 test('off-grid branch joins preserve every split wire style, fresh raw UUIDs and unique native order', () => {
   const source = fixture(),
     before = structuredClone(source),
-    project = createProject(source),
-    otherSheet = emptyCircuit();
-  otherSheet.title = 'Independent schematic';
-  project.additionalSchematics = [otherSheet];
+    project = createProject(source);
   const canonicalBefore = serializeProject(project),
     join = { x: 5.3, y: 2.343 },
     branchStart = { x: join.x, y: -3.81 },
@@ -55,7 +52,6 @@ test('off-grid branch joins preserve every split wire style, fresh raw UUIDs and
     canonicalBefore,
     'Joining cannot mutate canonical source bytes.',
   );
-  assert.deepEqual(committedProject.additionalSchematics, project.additionalSchematics);
   assert.equal(next.wires.length, 4);
   assert.equal(horizontal.length, 2);
   assert.equal(

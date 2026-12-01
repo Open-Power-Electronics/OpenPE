@@ -29,6 +29,9 @@ export type Label = Point & {
   shape?: (typeof labelShapes)[number];
   raw?: SExpr;
 };
+export function localLabelFacesLeft({ rotation = 0, scope }: Pick<Label, 'rotation' | 'scope'>) {
+  return scope !== 'global' && Math.abs(rotation % 360) === 180;
+}
 export type Circuit = {
   id: string;
   title: string;
@@ -215,18 +218,24 @@ function serializeCircuitContent(d: Circuit): SExpr {
       root.push(cached);
       continue;
     }
+    const at: SExpr = ['at', fmt(l.x), fmt(l.y), String(l.rotation || 0)];
     const n = l.raw
       ? structuredClone(l.raw)
       : ([
           'label',
           quote(l.text),
-          ['effects', ['font', ['size', '1.27', '1.27']], ['justify', 'left', 'bottom']],
+          at,
+          [
+            'effects',
+            ['font', ['size', '1.27', '1.27']],
+            ['justify', localLabelFacesLeft(l) ? 'right' : 'left', 'bottom'],
+          ],
           ['uuid', quote(l.id)],
         ] as SExpr);
     n[1] = quote(l.text);
     n[0] = l.scope === 'global' ? 'global_label' : 'label';
     if (l.scope === 'global') replace(n, 'shape', ['shape', l.shape || 'input']);
-    replace(n, 'at', ['at', fmt(l.x), fmt(l.y), String(l.rotation || 0)]);
+    replace(n, 'at', at);
     root.push(rememberMaterializedObject(l, n));
   }
   for (const p of d.parts) {

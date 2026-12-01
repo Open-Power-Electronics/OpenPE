@@ -12,6 +12,7 @@ import {
 } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spiceProjectDirectory } from '../plugins/runtime/project-data.mjs';
 import homeManifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
 
 const nativeExampleDirectory = ({ root, directory }) =>
@@ -78,6 +79,7 @@ const defaultOutputs = [
 ];
 // Generated solver records belong to the saved project, not Home preparation.
 const resultDirectories = nativeExampleDirectories.flatMap((directory) => [
+  `${directory}/${spiceProjectDirectory}`,
   `${directory}/spice-simulation`,
   `${directory}/layout-thermal`,
 ]);

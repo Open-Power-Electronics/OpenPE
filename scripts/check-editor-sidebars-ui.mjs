@@ -1533,8 +1533,6 @@ try {
         sourceDraft: null,
         dirty: false,
         filename: 'emc-flyback.kicad_pro',
-        activeSchematicId: emc.schematic.id,
-        closedSchematicIds: [],
       },
     ],
   };

@@ -16,9 +16,10 @@ export function pluginProjectDirectory(id) {
 export const spiceProjectDirectory = pluginProjectDirectory(SPICE_PLUGIN_ID);
 const directories = new Set(bundledPlugins.map((plugin) => plugin.projectDirectory));
 
-/** Plugin-owned artifacts stay outside native project files. Shared models are project assets. */
+/** Keep generated artifacts outside native and Agent files, including retired SPICE output. */
 export function isPluginProjectData(name) {
-  return isPluginProjectDirectory(name.split('/')[0]);
+  const root = name.split('/')[0].toLowerCase();
+  return root === 'spice-simulation' || isPluginProjectDirectory(root);
 }
 
 export function isPluginProjectDirectory(name) {

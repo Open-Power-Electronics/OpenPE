@@ -6,15 +6,15 @@ import {
   polygonEdges,
   segmentDistance,
   squaredDistance,
-  trackTouchesPolygon,
 } from '../../../lib/pcb-collision';
+import { intersectPolygons, polygonArea } from '../../../lib/pcb-polygons';
 import {
   preparePCBTrackAnchors,
   type CenteredPCBTrackAnchor,
 } from '../../../lib/pcb-track-anchors';
 import { segmentSelfPartialInductanceNh } from '../../../lib/pcb-partial-inductance';
 import { copperBranchImpedance, copperResistivityOhmMm } from './copper-impedance';
-import { prepareCopperSheets } from './copper-sheet';
+import { copperSheetZones, prepareCopperSheets } from './copper-sheet';
 import { seriesPartialInductanceNh, type CopperInductanceSegment } from './path-inductance';
 
 export const PARASITICS_DEFAULTS = {
@@ -43,6 +43,7 @@ type Edge = CopperSource & {
   layers: [CopperLayer, CopperLayer];
 };
 export type CopperGraph = Edge[][];
+export type CopperJunction = Point & { layer: CopperLayer };
 type TrackContact = { t: number; point: Point; anchor: CenteredPCBTrackAnchor };
 const coordinateTolerance = 0.000001; // Millimetres.
 const maxAnchors = 256;
@@ -78,11 +79,12 @@ function mayTouch(a: ReturnType<typeof bounds>, b: ReturnType<typeof bounds>) {
 function checkContacts(
   tracks: Track[],
   anchors: CenteredPCBTrackAnchor[],
-  meshedLayers: ReadonlySet<CopperLayer>,
+  meshedLayers: Set<CopperLayer>,
 ) {
   let operations = 0;
-  const spend = () => {
-    if (++operations > 2_000_000) throw new Error(limitMessage);
+  const spend = (amount = 1) => {
+    operations += amount;
+    if (operations > 2_000_000) throw new Error(limitMessage);
   };
   const trackBounds = tracks.map(({ start, end, width }) => bounds([start, end], width / 2));
   const anchorBounds = anchors.map(({ polygon }) => bounds(polygon.outer));
@@ -108,8 +110,10 @@ function checkContacts(
     return { t, point: { x: track.start.x + t * dx, y: track.start.y + t * dy } };
   };
   for (const [index, track] of tracks.entries()) {
+    if (meshedLayers.has(track.layer)) continue;
     let containedInHole = false;
     for (const [anchorIndex, anchor] of anchors.entries()) {
+      if (meshedLayers.has(track.layer)) break;
       spend();
       if (!anchor.layers.includes(track.layer)) continue;
       const joinsCenter =
@@ -154,10 +158,9 @@ function checkContacts(
           containedInHole = true;
           continue;
         }
-        if (trackTouchesPolygon(track, anchor.polygon, spend))
-          throw new Error('A track must have a positive-area copper contact with its pad or via.');
-        if (ends.length)
-          throw new Error('A track endpoint has no copper contact at its pad or via.');
+        // Tangency does not conduct. A centerline endpoint naming a land
+        // without reaching copper needs the actual drilled sheet geometry.
+        if (ends.length) meshedLayers.add(track.layer);
         continue;
       }
       const contact = contacts.get(track.id) ?? [];
@@ -172,18 +175,18 @@ function checkContacts(
           spend();
           return pointsMatch(previous.point, point.point);
         });
-        if (same && same.anchor !== anchor)
-          throw new Error('A copper junction contacts multiple pads or vias.');
+        if (same && same.anchor !== anchor) {
+          meshedLayers.add(track.layer);
+          break;
+        }
         if (!same) contact.push({ ...point, anchor });
       }
       contacts.set(track.id, contact);
     }
     if (containedInHole && !contacts.has(track.id)) erased.add(track.id);
   }
-  const trackContactMessage =
-    'Track copper must join at a shared endpoint without overlapping segments.';
   for (const [index, track] of tracks.entries()) {
-    if (erased.has(track.id)) continue;
+    if (erased.has(track.id) || meshedLayers.has(track.layer)) continue;
     for (let next = index + 1; next < tracks.length; next++) {
       spend();
       const other = tracks[next];
@@ -192,7 +195,8 @@ function checkContacts(
       const b = trackBounds[next];
       if (track.layer !== other.layer || !mayTouch(a, b)) continue;
       const distance = segmentDistance(track.start, track.end, other.start, other.end);
-      if (distance > ((track.width + other.width) / 2 + coordinateTolerance) ** 2) continue;
+      const reach = Math.max(0, (track.width + other.width) / 2 - coordinateTolerance);
+      if (distance >= reach ** 2) continue;
       const sharedStart =
         pointsMatch(track.start, other.start) || pointsMatch(track.start, other.end);
       const sharedEnd = pointsMatch(track.end, other.start) || pointsMatch(track.end, other.end);
@@ -225,41 +229,41 @@ function checkContacts(
           })
         )
           continue;
+        meshedLayers.add(track.layer);
+        break;
       }
-      if (sharedStart === sharedEnd) throw new Error(trackContactMessage);
       const freeEnd = sharedStart ? track.end : track.start;
       const joint = sharedStart ? track.start : track.end;
       const otherFree = pointsMatch(joint, other.start) ? other.end : other.start;
       if (
+        (sharedStart && sharedEnd) ||
         Math.min(
           pointSegmentDistance(freeEnd, other.start, other.end),
           pointSegmentDistance(otherFree, track.start, track.end),
         ) <=
-        coordinateTolerance ** 2
-      )
-        throw new Error(trackContactMessage);
+          coordinateTolerance ** 2
+      ) {
+        meshedLayers.add(track.layer);
+        break;
+      }
     }
   }
   for (const [index, anchor] of anchors.entries()) {
     for (let next = index + 1; next < anchors.length; next++) {
       spend();
       const other = anchors[next];
-      if (!anchor.layers.some((layer) => !meshedLayers.has(layer) && other.layers.includes(layer)))
-        continue;
-      if (pointsMatch(anchor.center, other.center))
-        throw new Error('Overlapping pads or vias are outside the Layout Parasitics model.');
-      if (!mayTouch(anchorBounds[index], anchorBounds[next])) continue;
-      const touches =
-        insidePolygon(anchor.polygon.outer[0], other.polygon, spend) ||
-        insidePolygon(other.polygon.outer[0], anchor.polygon, spend) ||
-        contours[index].some(([a, b]) =>
-          contours[next].some(([c, d]) => {
-            spend();
-            return segmentDistance(a, b, c, d) <= coordinateTolerance ** 2;
-          }),
-        );
-      if (touches)
-        throw new Error('Overlapping pads or vias are outside the Layout Parasitics model.');
+      const analytic = anchor.layers.filter(
+        (layer) => !meshedLayers.has(layer) && other.layers.includes(layer),
+      );
+      if (!analytic.length || !mayTouch(anchorBounds[index], anchorBounds[next])) continue;
+      spend(contours[index].length * contours[next].length);
+      // A coincident center cannot safely name two analytic nodes, even if
+      // their drilled lands do not overlap. Mesh contact still needs area.
+      if (
+        pointsMatch(anchor.center, other.center) ||
+        intersectPolygons([anchor.polygon], [other.polygon]).some((piece) => polygonArea(piece) > 0)
+      )
+        for (const layer of analytic) meshedLayers.add(layer);
     }
   }
   return { contacts, erased, spend };
@@ -351,13 +355,14 @@ export function prepareCopperGraph(
     throw new Error(limitMessage);
   const anchors = preparePCBTrackAnchors(board, { netId, centers: true, limitMessage });
   if (anchors.length > maxAnchors) throw new Error(limitMessage);
-  const sheets = prepareCopperSheets(board, netId, tracks, anchors);
-  const meshedLayers = new Set(sheets.layers.map(({ layer }) => layer));
+  const zones = copperSheetZones(board, netId);
+  const meshedLayers = new Set(zones.map(({ layer }) => layer as CopperLayer));
+  const { contacts, erased, spend } = checkContacts(tracks, anchors, meshedLayers);
+  const sheets = prepareCopperSheets(board, netId, tracks, anchors, zones, meshedLayers);
   const centerlineTracks = tracks.filter(({ layer }) => !meshedLayers.has(layer));
-  const { contacts, erased, spend } = checkContacts(centerlineTracks, anchors, meshedLayers);
 
   const graph: CopperGraph = [];
-  const nodesByLayer = new Map<string, { point: Point; node: number }[]>(
+  const nodesByLayer = new Map<CopperLayer, { point: Point; node: number }[]>(
     board.layers.map((layer) => [layer, []]),
   );
   const addNode = () => {
@@ -545,16 +550,32 @@ export function prepareCopperGraph(
       );
     }
   }
+  const anchorNodeIds = new Set(
+    [...anchorNodes.values()].flatMap((layers) => [...layers.values()]),
+  );
+  const junctions = new Map<number, CopperJunction>();
+  for (const [layer, locations] of nodesByLayer)
+    for (const { point, node } of locations) {
+      if (anchorNodeIds.has(node) || graph[node].length < 3) continue;
+      const routes = new Set(
+        graph[node].filter(({ kind }) => kind === 'track').map(({ to }) => to),
+      );
+      if (routes.size >= 3) junctions.set(node, { ...point, layer });
+    }
   const firstMeshNode = graph.length;
   sheets.append({
     addNode,
     landNode: (layer, anchor) => anchorNodes.get(anchor.id)!.get(layer)!,
     connect: (layer, from, to, length, width) =>
       planarEdge(layer, from, to, length, width, { id: null, kind: 'zone' }),
+    markJunction: (layer, node, point) => {
+      if (new Set(graph[node].map(({ to }) => to)).size >= 3)
+        junctions.set(node, { ...point, layer });
+    },
   });
   for (let node = firstMeshNode; node < graph.length; node++)
     if (!graph[node].length)
       throw new Error('A copper mesh fragment is too small to form a modeled branch.');
   applySeriesInductance(graph, reverseEdges, terminals, frequencyHz);
-  return { graph, padNodes, anchorNodes, meshLayers: sheets.layers };
+  return { graph, padNodes, anchorNodes, junctions, meshLayers: sheets.layers };
 }

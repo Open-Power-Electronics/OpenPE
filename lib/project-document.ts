@@ -65,10 +65,6 @@ export type EditorDocument = {
   extensions?: Project['extensions'];
   simulationModels?: Project['simulationModels'];
   nativeFiles?: Project['nativeFiles'];
-  additionalSchematics?: {
-    schematic: EditorDocument['schematic'];
-    libraries?: EditorDocument['libraries'];
-  }[];
 };
 
 const details = (node: SExpr, excluded: string[]): SExpr[] => {
@@ -179,17 +175,6 @@ function projectDocumentFields(
           simulationModels: reuseOwnedGeometry
             ? project.simulationModels
             : structuredClone(project.simulationModels),
-        }
-      : {}),
-    ...(project.additionalSchematics?.length
-      ? {
-          additionalSchematics: project.additionalSchematics.map((schematic) => {
-            const file = toEditorDocument(
-              { ...project, schematic, additionalSchematics: undefined, pcb: null },
-              reuseOwnedGeometry,
-            );
-            return { schematic: file.schematic, libraries: file.libraries };
-          }),
         }
       : {}),
   };
@@ -357,22 +342,6 @@ function toEditorDocument(project: Project, reuseOwnedGeometry = false): EditorD
           simulationModels: reuseOwnedGeometry
             ? project.simulationModels
             : structuredClone(project.simulationModels),
-        }
-      : {}),
-    ...(project.additionalSchematics?.length
-      ? {
-          additionalSchematics: project.additionalSchematics.map((schematic) => {
-            const file = toEditorDocument(
-              {
-                ...project,
-                schematic,
-                additionalSchematics: undefined,
-                pcb: null,
-              },
-              reuseOwnedGeometry,
-            );
-            return { schematic: file.schematic, libraries: file.libraries };
-          }),
         }
       : {}),
   };
@@ -640,20 +609,6 @@ function fromEditorDocument(document: EditorDocument): Project {
     ...(document.nativeFiles ? { nativeFiles: structuredClone(document.nativeFiles) } : {}),
     ...(document.simulationModels?.length
       ? { simulationModels: structuredClone(document.simulationModels) }
-      : {}),
-    ...(document.additionalSchematics?.length
-      ? {
-          additionalSchematics: document.additionalSchematics.map(
-            (file) =>
-              fromEditorDocument({
-                ...document,
-                schematic: file.schematic,
-                libraries: file.libraries,
-                additionalSchematics: undefined,
-                pcb: null,
-              }).schematic,
-          ),
-        }
       : {}),
   };
 }

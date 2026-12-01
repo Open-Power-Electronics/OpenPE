@@ -198,8 +198,12 @@ import LibraryChooser, { type FootprintDetail } from './LibraryChooser';
 import Select from './Select';
 import { NumberField } from './LayoutPropertyFields';
 import LayoutProperties from './LayoutProperties';
+import type {
+  ComponentRuleTargetPicker,
+  StartComponentRuleTargetPick,
+} from './component-rule-target';
 import EditorStatusBar from './EditorStatusBar';
-import { padLabel, viaLabel } from '../plugins/layout-parasitics/renderer/terminal-labels';
+import { padLabel, viaLabel } from '../plugins/layout-parasitics/domain/terminal-labels';
 import ThermalComponentOutlines from '../plugins/layout-thermal/renderer/ThermalComponentOutlines';
 import CanvasCoordinates, { createCanvasCoordinates } from './CanvasCoordinates';
 import {
@@ -225,6 +229,7 @@ import {
 } from './pcbPresentationAnalysis';
 import { isOwnedProjectNode } from '@/lib/immutable-project';
 import LayoutAppearancePanel, { type LayoutAppearanceTab } from './LayoutAppearancePanel';
+import useEditorSidebarSections from './useEditorSidebarSections';
 import EditorDisplayDrawer from './EditorDisplayDrawer';
 import InspectorResize, { type InspectorSize } from './InspectorResize';
 import { hasOpenOverlay } from './Dialog';
@@ -375,12 +380,14 @@ type Props = {
   visible?: boolean;
   sidebarVisible?: boolean;
   onShowSidebar?: () => void;
-  onToggleSidebar?: () => void;
   onCommit: (board: PCB, source?: FootprintSource, edit?: 'footprint-position') => boolean;
   fileId?: string;
   projectSource?: string;
   fillRules?: PCBFillRuleContext;
   getRevision?: () => number;
+  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
+  onPickRuleTarget?: StartComponentRuleTargetPick;
+  ruleTargetPicker?: ComponentRuleTargetPicker;
   spiceAvailable?: boolean;
   onSavePartProperties?: ComponentProps<typeof LayoutProperties>['onSavePartProperties'];
   onEditFootprintText?: ComponentProps<typeof LayoutProperties>['onEditFootprintText'];
@@ -400,7 +407,7 @@ type Props = {
   onAnalysisComponentChange?: (footprint: Footprint | null) => void;
   analysisReadout?: ReactNode;
   analysisPanel?: ReactNode;
-  analysisPanelVisible?: boolean;
+  analysisPanelMode?: string | null;
   onAnalysisProbe?: (point: Point | null) => void;
   analysisComposing?: RefObject<boolean>;
   analysisNetId?: string;
@@ -462,6 +469,9 @@ function LayoutEditor({
   projectSource,
   fillRules,
   getRevision,
+  onEditProjectClearance,
+  onPickRuleTarget,
+  ruleTargetPicker,
   spiceAvailable,
   onSavePartProperties,
   onEditFootprintText,
@@ -481,7 +491,7 @@ function LayoutEditor({
   onAnalysisComponentChange,
   analysisReadout,
   analysisPanel,
-  analysisPanelVisible = false,
+  analysisPanelMode = null,
   onAnalysisProbe,
   analysisComposing,
   analysisNetId,
@@ -621,12 +631,18 @@ function LayoutEditor({
   const nativeTables = useMemo(() => pcbTableDrawings(pcb.nativeTables), [pcb.nativeTables]);
   const barcodes = useMemo(() => pcbBarcodes(pcb.barcodes), [pcb.barcodes]);
   const analysisProbing = Boolean(onAnalysisProbe);
+  const analysisPanelVisible = Boolean(analysisPanelMode && sidebarVisible);
   const [appearanceTab, setAppearanceTab] = useState<LayoutAppearanceTab>('layers');
-  const [visualizationExpanded, setVisualizationExpanded] = useState(true);
-  const [selectionFiltersOpen, setSelectionFiltersOpen] = useState(true);
+  const [
+    {
+      properties: propertiesExpanded,
+      visualization: visualizationExpanded,
+      selection: selectionFiltersOpen,
+    },
+    setSidebarSectionOpen,
+  ] = useEditorSidebarSections(analysisPanelMode);
   const [sidebarSize, setSidebarSize] = useState<InspectorSize>({});
   const sidebarDock = useRef<HTMLElement>(null);
-  const analysisDock = useRef<HTMLDivElement>(null);
   const appearancePanel = useRef<HTMLElement>(null);
   const [hiddenNets, setHiddenNets] = useState<Set<string>>(new Set());
   const [manualHighlightNets, writeHighlightNets] = useState<Set<string>>(new Set());
@@ -681,7 +697,6 @@ function LayoutEditor({
   const [exporting, setExporting] = useState(false);
   const [imageStatus, setImageStatus] = useState('');
   const [inspector, writeInspector] = useState(false);
-  const [propertiesExpanded, setPropertiesExpanded] = useState(true);
   const [inspectorMounted, setInspectorMounted] = useState(false);
   const setInspector = useCallback((next: boolean) => {
     if (next) setInspectorMounted(true);
@@ -919,6 +934,7 @@ function LayoutEditor({
     id?: string;
   } | null>(null);
   const pointer = useRef<number | null>(null);
+  const ruleTargetPress = useRef<{ picker: ComponentRuleTargetPicker; board: PCB } | null>(null);
   const pointerStart = useRef<Point | null>(null);
   const pointerMoved = useRef(false);
   const pointerSelection = useRef<{
@@ -939,6 +955,38 @@ function LayoutEditor({
   const previousBoard = useRef(pcb);
   const fitted = useRef(false);
   const latestBoard = useRef(pcb);
+  const canPickRuleTarget =
+    active &&
+    visible &&
+    tool === 'select' &&
+    !annotationDisabled &&
+    !analysisPicking &&
+    !analysisProbing &&
+    !analysisComponentDetail &&
+    !drag &&
+    !trackDrag &&
+    !marquee &&
+    !outlineResize &&
+    !gesture &&
+    !fillBusy &&
+    !syncStatus?.pending &&
+    !syncStatus?.error;
+  const pickingRuleTarget = canPickRuleTarget && !!ruleTargetPicker;
+  const ruleTargetFootprints = useMemo(() => {
+    const byObject = new Map<string, Footprint>();
+    if (pickingRuleTarget) {
+      for (const footprint of pcb.footprints) {
+        byObject.set(footprint.id, footprint);
+        for (const { id } of footprint.pads) byObject.set(id, footprint);
+        for (const { id } of footprint.graphics) byObject.set(id, footprint);
+      }
+    }
+    return byObject;
+  }, [pcb.footprints, pickingRuleTarget]);
+  useLayoutEffect(() => {
+    if (!canPickRuleTarget) ruleTargetPicker?.cancel();
+    updateRuleTargetCursor('');
+  }, [canPickRuleTarget, ruleTargetPicker]);
   latestBoard.current = pcb;
   const selected = selection.length === 1 ? selection[0] : null;
   const selectedFootprint =
@@ -1915,7 +1963,6 @@ function LayoutEditor({
   useEffect(() => {
     if (active && viaTarget) svg.current?.focus({ preventScroll: true });
   }, [active, viaTarget]);
-  useLayoutEffect(() => setPropertiesExpanded(true), [inspectorFocus]);
   useEffect(() => {
     if (!propertiesActive || inspectorFocus === focusedInspectorRequest.current) return;
     focusedInspectorRequest.current = inspectorFocus;
@@ -2201,6 +2248,7 @@ function LayoutEditor({
     pointerStart.current = null;
     pointerMoved.current = false;
     pointerSelection.current = null;
+    ruleTargetPress.current = null;
     pan.current = null;
     host.current?.classList.remove('is-panning');
     panning?.cameraLease?.release();
@@ -2223,6 +2271,7 @@ function LayoutEditor({
   function beginOutlineResize(e: React.PointerEvent<SVGRectElement>, handle: PCBRectangleHandle) {
     if (
       !active ||
+      pickingRuleTarget ||
       analysisPicking ||
       tool !== 'select' ||
       !selectedRectangle ||
@@ -2791,6 +2840,36 @@ function LayoutEditor({
       footprintTextValues,
     });
   }
+  function ruleTargetAt(e: React.PointerEvent<SVGSVGElement>, picker: ComponentRuleTargetPicker) {
+    if (!selectionLayers.footprints) return;
+    const hits = selectionCandidates(e, { excludeOutlineInteriors: true });
+    const pads = hits.filter(
+      ({ padId }) => padId && (picker.kind === 'pad' || picker.accepts(padId)),
+    );
+    if (pads.length) {
+      const pad = pointCandidate(e, pads);
+      return pad?.padId && picker.accepts(pad.padId)
+        ? { id: pad.padId, cursor: 'crosshair' as const }
+        : undefined;
+    }
+    if (!filters.footprint) return;
+    const candidates = hits.flatMap((hit) => {
+      const footprint = ruleTargetFootprints.get(hit.selection?.id ?? hit.padId ?? '');
+      if (
+        !footprint ||
+        !pcbSelectionEligible(pcb, { kind: 'footprint', id: footprint.id }, filters)
+      )
+        return [];
+      return [{ ...hit, targetId: picker.kind === 'pad' ? footprint.id : footprint.symbolId }];
+    });
+    const target = pointCandidate(e, candidates);
+    if (target?.targetId && picker.accepts(target.targetId))
+      return { id: target.targetId, cursor: 'pointer' as const };
+  }
+  function updateRuleTargetCursor(cursor: '' | 'crosshair' | 'pointer') {
+    const canvas = svg.current;
+    if (canvas && canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+  }
   function analysisPickCurrent() {
     return (
       active &&
@@ -3176,14 +3255,17 @@ function LayoutEditor({
     if (drag) setDrag({ ...drag, preview: next });
     else if (commit(next)) setSelection(ids);
   }
+  function revealInspector() {
+    onShowSidebar?.();
+    setSidebarSectionOpen('properties', true);
+    setInspector(true);
+  }
   function inspect(targets?: Selection[], padId?: string) {
     if (tool !== 'select' || drag || trackDrag || marquee) return;
     if (padId) {
-      onShowSidebar?.();
-      setPropertiesExpanded(true);
       setInspectedPadId(padId);
       setSelection([]);
-      setInspector(true);
+      revealInspector();
       setInspectorFocus((value) => value + 1);
       return;
     }
@@ -3195,11 +3277,9 @@ function LayoutEditor({
         true,
       );
     if (ids?.length) {
-      onShowSidebar?.();
-      setPropertiesExpanded(true);
       setSelection(ids);
       setInspectedPadId('');
-      setInspector(true);
+      revealInspector();
       setInspectorFocus((value) => value + 1);
     }
   }
@@ -3508,6 +3588,7 @@ function LayoutEditor({
     pointerMoved.current = false;
     svg.current?.setPointerCapture(e.pointerId);
     if (e.button === 1 || e.button === 2 || tool === 'hand') {
+      if (pickingRuleTarget) updateRuleTargetCursor('');
       pan.current = {
         x: e.clientX,
         y: e.clientY,
@@ -3516,6 +3597,10 @@ function LayoutEditor({
         cameraLease: committedCameraBinding.current?.beginPan() ?? null,
       };
       host.current?.classList.add('is-panning');
+      return;
+    }
+    if (canPickRuleTarget && ruleTargetPicker) {
+      ruleTargetPress.current = { picker: ruleTargetPicker, board: pcb };
       return;
     }
     if (analysisPicking) return;
@@ -3823,6 +3908,15 @@ function LayoutEditor({
     // Idle pointer motion only updates the coordinate subscriber. Tools keep
     // their live cursor preview without rebuilding the entire board on hover.
     updateCursor(p, !overlayOpen && tool !== 'select' && tool !== 'hand' && tool !== 'annotate');
+    if (pickingRuleTarget && ruleTargetPicker) {
+      const target =
+        !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ruleTargetAt(e, ruleTargetPicker);
+      updateRuleTargetCursor(target ? target.cursor : '');
+      if (pointer.current === e.pointerId && pointerStart.current)
+        pointerMoved.current ||=
+          Math.hypot(e.clientX - pointerStart.current.x, e.clientY - pointerStart.current.y) > 4;
+      return;
+    }
     if (
       analysisPicking ||
       analysisProbing ||
@@ -3941,8 +4035,32 @@ function LayoutEditor({
       );
     const panning = pan.current;
     const picked = pointerSelection.current;
+    const rulePress = ruleTargetPress.current;
     releasePointer();
     if (panning) return;
+    if (rulePress) {
+      if (
+        canPickRuleTarget &&
+        rulePress.picker === ruleTargetPicker &&
+        rulePress.board === latestBoard.current &&
+        !hasOpenOverlay() &&
+        !analysisComposing?.current &&
+        !moved &&
+        e.button === 0 &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey
+      ) {
+        try {
+          const target = ruleTargetAt(e, rulePress.picker);
+          if (target) rulePress.picker.select(target.id);
+        } catch (error) {
+          setError((error as Error).message);
+        }
+      }
+      return;
+    }
     if (!active || hasOpenOverlay()) {
       setOutlineResize(null);
       setDrag(null);
@@ -4169,6 +4287,7 @@ function LayoutEditor({
       return;
     flushLayoutCamera(svg.current);
     const key = e.key.toLowerCase();
+    if (pickingRuleTarget) return;
     const layerKey = ['pageup', 'pagedown', '+', '-'].includes(key);
     const layerFromKey = (current: CopperLayer) =>
       key === 'pageup'
@@ -5261,11 +5380,11 @@ function LayoutEditor({
         tab={appearanceTab}
         onTabChange={setAppearanceTab}
         visualizationExpanded={visualizationExpanded}
-        onVisualizationExpandedChange={setVisualizationExpanded}
+        onVisualizationExpandedChange={(open) => setSidebarSectionOpen('visualization', open)}
         filters={filters}
         onFiltersChange={setFilters}
         filtersExpanded={selectionFiltersOpen}
-        onFiltersExpandedChange={setSelectionFiltersOpen}
+        onFiltersExpandedChange={(open) => setSidebarSectionOpen('selection', open)}
         hiddenNets={hiddenNets}
         onHiddenNetsChange={setHiddenNets}
         highlightNets={highlightNets}
@@ -5285,6 +5404,7 @@ function LayoutEditor({
       focusedLayer,
       appearanceTab,
       visualizationExpanded,
+      setSidebarSectionOpen,
       filters,
       selectionFiltersOpen,
       hiddenNets,
@@ -5721,11 +5841,13 @@ function LayoutEditor({
               aria-label="PCB layout editor"
               data-testid="layout-canvas"
               data-layout-active={active ? 'true' : 'false'}
+              data-rule-target-pick={pickingRuleTarget || undefined}
               data-layout-net-pick={analysisPickMode === 'net' ? 'true' : undefined}
               data-layout-selected-net={analysisPickMode === 'net' ? analysisNetId : undefined}
               data-layout-terminal-pick={analysisPickMode === 'terminal' ? 'true' : undefined}
               data-layout-edit={
                 tool === 'select' &&
+                !pickingRuleTarget &&
                 !analysisPicking &&
                 !analysisProbing &&
                 !drag &&
@@ -5761,19 +5883,20 @@ function LayoutEditor({
                   (under !== viewport && !(under && svg.current?.contains(under)))
                 ) {
                   pointerPosition.current = null;
+                  if (pickingRuleTarget) updateRuleTargetCursor('');
                   if (tool === 'measure') measurement.move(null);
                 }
               }}
               onContextMenu={(e) => e.preventDefault()}
               onKeyDown={key}
               onDoubleClick={(e) => {
-                if (!active || hasOpenOverlay()) return;
+                if (!active || pickingRuleTarget || hasOpenOverlay()) return;
                 e.preventDefault();
                 if (analysisPicking || analysisProbing) return;
                 if (trackDrag || drag?.mode === 'move') return;
                 if (route) finishRoute();
                 else if (drawing) finishShape();
-                else setInspector(true);
+                else revealInspector();
               }}
               onWheel={(e) => {
                 if (!active || hasOpenOverlay() || e.deltaY === 0) return;
@@ -6543,7 +6666,7 @@ function LayoutEditor({
               )}
             <CanvasContextMenu
               target={svg}
-              active={active && !selectionChoice && !analysisPicking}
+              active={active && !selectionChoice && !analysisPicking && !pickingRuleTarget}
               identity={contextIdentity}
               onError={setError}
               onOpen={(_target, position) => {
@@ -6735,26 +6858,6 @@ function LayoutEditor({
           />
         </div>
         <InspectorResize
-          target={analysisDock}
-          size={sidebarSize}
-          onResize={setSidebarSize}
-          label="layout sidebar"
-          axes={['width']}
-          gutter
-          hidden={!analysisPanelVisible}
-          minWidth={224}
-          bounds={() => ({
-            width: Math.min(
-              480,
-              Math.max(0, (analysisDock.current?.parentElement?.clientWidth ?? 480) - 172),
-            ),
-            height: analysisDock.current?.parentElement?.clientHeight ?? 0,
-          })}
-        />
-        <div ref={analysisDock} className="layout-analysis-dock" hidden={!analysisPanelVisible}>
-          {analysisPanel}
-        </div>
-        <InspectorResize
           target={sidebarDock}
           size={sidebarSize}
           onResize={setSidebarSize}
@@ -6775,13 +6878,17 @@ function LayoutEditor({
           ref={sidebarDock}
           className="layout-sidebar editor-sidebar-sections"
           aria-label="Layout sidebar"
+          data-analysis-open={analysisPanelVisible || undefined}
           hidden={!sidebarVisible}
         >
+          <div className="layout-analysis-dock editor-sidebar-plugin" hidden={!analysisPanelMode}>
+            {analysisPanel}
+          </div>
           <EditorDisplayDrawer
             label="Properties"
             className="editor-properties-drawer"
             open={propertiesExpanded}
-            onOpenChange={setPropertiesExpanded}
+            onOpenChange={(open) => setSidebarSectionOpen('properties', open)}
           >
             {inspectorMounted && (
               <RetainedLayoutProperties visible={propertiesActive} shown={propertiesShown}>
@@ -6839,6 +6946,8 @@ function LayoutEditor({
                         fileId={fileId}
                         projectSource={projectSource}
                         getRevision={getRevision}
+                        onEditProjectClearance={onEditProjectClearance}
+                        onPickRuleTarget={canPickRuleTarget ? onPickRuleTarget : undefined}
                         spiceAvailable={spiceAvailable}
                         onSavePartProperties={onSavePartProperties}
                         onEditFootprintText={onEditFootprintText}
@@ -6906,7 +7015,7 @@ function LayoutEditor({
                 </label>
               ) : (
                 <p className="layout-placement-empty">
-                  No unplaced components in the primary schematic.
+                  No unplaced components in the schematic.
                 </p>
               )}
             </div>

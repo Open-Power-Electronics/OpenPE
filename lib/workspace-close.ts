@@ -1,10 +1,7 @@
 import type { DocumentState } from './workspace-state';
 
 export type CloseSnapshot = {
-  native: Pick<
-    DocumentState,
-    'source' | 'sourceDraft' | 'dirty' | 'activeSchematicId' | 'closedSchematicIds'
-  >;
+  native: Pick<DocumentState, 'source' | 'sourceDraft' | 'dirty'>;
   ordinaryDraftRevision: number | null;
 };
 export type CloseChoice = 'save' | 'discard';

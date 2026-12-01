@@ -26,7 +26,7 @@ flowchart TB
     API --> EMC[Plugin: EMC Analysis · intent / geometric review / reports]
     API --> Ports[Host adapters: files / Git / libraries / CAD preparation]
     Plugin --> Ports
-    Parasitics -->|Read PCB / import net or route| Core
+    Parasitics -->|Read PCB / append R/L block| Core
     Ports --> Host[Electron / authenticated service]
     GUI -->|CAD preview HTTP| Host
     GUI -->|Recovery IPC / HTTP| Host
@@ -189,7 +189,7 @@ owns capture and native output bounds.
 
 Authenticated `/api/model-cad/preview` passes one validated object to `server/model-cad-kernel.mjs`. Fixed bundled Gmsh/OpenCASCADE construction produces analytical STEP, then the bundled STEP parser returns bounded local meshes. `server/enclosure-step.mjs` reuses the same construction for native STEP export, preserving independent bodies. Retired enclosure extensions are rejected. Preview cancellation/failure stays retryable. Meshes and preparation receipts stay outside native design and recovery. This host geometry service runs independently of simulation plugins. Explicit treatments resolve semantic base-edge bounds to exactly one current OCC curve. Ambiguous or missing edges fail. [Model CAD limits](LAYOUT.md#model-cad)
 
-ERC/DRC are pure, lazy Core queries. Workbench owns severity overrides, threshold drafts, quick-field selection, reports and locate markers. The Core settings command updates the project’s native board minima for both Workbench and Agent edits. The checks read accepted project rules through the same read-only capabilities. This path is independent of simulation lifecycle. [Design rules](DESIGN-RULES.md) defines supported coverage and partial-report semantics.
+ERC/DRC are pure, lazy Core queries. Workbench owns severity overrides, threshold drafts, quick-field selection, reports and locate markers. Workbench and Agent use the same Core commands for native board minima and placement rules. Properties reads eligible component and pad targets through Core. DRC reads accepted rules from the current native project and checks numerical gaps involving pads through the Pad distance rule. The PCB domain builds the routed-distance graph from accepted native copper when a DRC run needs routed measurements. Send captures bounded pad-owned rules for Agent guidance. Scoped Core queries expose rules from either owner. This path is independent of simulation lifecycle. [Design rules](DESIGN-RULES.md) defines supported coverage and partial-report semantics.
 
 Model's optional Render mode remains entirely within the GUI.
 `components/model-studio-renderer.ts` owns a progressive WebGL path
@@ -224,14 +224,18 @@ measurement and schematic import in
 `plugins/layout-parasitics/renderer/capabilities.ts` behind plugin, revision,
 Source and close gates. It reads accepted PCB geometry and linked component
 references from `ProjectCore`. The pure plugin domain constructs the copper graph
-from tracks, vias, pads and saved zone fills, then assembles the R/L branches and
-SPICE subcircuits. The measurement query evaluates the same copper graph
-between two pad or via anchors. Workbench drives the dock's Net and Terminal
-picking modes through shared canvas hit testing. Query results stay in the
-panel or scoped Agent response. Explicit import prepares an independent native
-schematic for a complete net or a two-terminal route through the pure plugin
-domain. Workbench passes the prepared project into one ProjectCore
-transaction. Browser development uses the renderer capabilities and bundled catalog.
+from analytic tracks, vias and pads plus bounded sheet meshes for saved zone
+fills or overlapping copper contacts. The extraction query assembles
+R/L branches for the net, while the measurement query evaluates the same graph
+between two pad or via anchors. Both queries use the pure plugin domain to
+prepare SPICE subcircuit text for the completed analysis. Workbench drives the
+dock's Net and Terminal picking modes through shared canvas hit testing. Query
+results stay in the panel or scoped Agent response. A shared domain reduction
+retains physical trace junctions and supplies the Net connection rows, Branches
+count and native import.
+The plugin prepares the
+R/L block and its adjacent placement on the project schematic. Workbench passes
+the prepared project into one ProjectCore transaction. Browser development uses the renderer capabilities and bundled catalog.
 [Layout](LAYOUT.md#copper-rl-networks) owns the model and its limits.
 
 EMC Analysis owns accepted-board measurements, intent-driven check geometry and
@@ -428,7 +432,7 @@ keyboard/IME-safe Pin/Unpin and removal from the list.
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Native design and supporting files    | User-selected KiCad directory; grant-bound Save                                                                                                                                                       |
 | Verified portable simulation models   | Separate immutable `models/<component>.lib`; available through plugin removal                                                                                                                         |
-| Completed desktop results             | Direct `spice-simulation/<native-stem>.*` / `layout-thermal/<native-stem>.*`; project-bound v2 manifest and current success                                                                           |
+| Completed desktop results             | Direct `schematic-spice/<native-stem>.*` / `layout-thermal/<native-stem>.*`; project-bound v2 manifest and current success                                                                           |
 | Workspace recovery                    | App data `openpe-workspace-v2.json`; no host destinations/grants/plugin results                                                                                                                       |
 | Recent native locations and pins      | App data `recent-projects.json` and `recent-pins.json`; bounded host-only path indexes, separate from recovery and live grants                                                                        |
 | Appearance and Layout preferences     | App data `appearance-v1.json` and `layout-preferences-v1.json`; independent settings                                                                                                                  |
@@ -455,7 +459,7 @@ transport, not Core or Uniform API permissions.
 
 Recovery retains optional `pinned: true` on each project and optional `pinned: true` and `archived: true` conversation flags; other flag values and an archived active conversation are rejected. DesktopWorkspace owns project pinning, while ProjectNavigation presents pinned project groups first without reordering mounted editors or selecting another project. Workbench updates preserve that workspace-owned flag. Archive retains conversation content, Delete removes only that conversation, and removing the last visible conversation creates an empty one. These GUI operations remain outside Core/undo/native dirty state.
 
-Recovery validates the full current envelope; exact-source import metadata uses a private 24-entry/eight-million-character LRU, without skipping envelope/session/draft/link checks or exposing cached objects. Malformed current recovery is preserved; retired `workspace.json` is deleted without migration. Replacement waits for grant release; quit pauses ordinary writes and removes discarded revisions only after all decisions succeed.
+Recovery validates the full current envelope; a private LRU retains up to 24 successfully validated exact Source strings and eight million characters. Envelope, session and draft checks still run on every write. Malformed current recovery is preserved; retired `workspace.json` is deleted without migration. Replacement waits for grant release; quit pauses ordinary writes and removes discarded revisions only after all decisions succeed.
 
 `scripts/example-native-files.ts` publishes the example converters' output to
 the Home catalog's explicit roots, directories and filenames. [Examples](EXAMPLES.md#regeneration-and-resource-preparation)

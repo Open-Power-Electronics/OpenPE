@@ -3,13 +3,18 @@ import type { Circuit, Label, Part, Point, Wire } from '@/lib/circuit';
 import type { SExpr } from '@/lib/sexpr';
 import type { SchematicLayers } from '@/lib/schematic-layers';
 import { fieldId, partTransform } from '@/lib/schematic-edit';
-import { globalLabelPath, schematicJunctionRadius, schematicWireWidth } from '@/lib/schematic-view';
+import {
+  globalLabelPath,
+  schematicJunctionRadius,
+  schematicLabelPose,
+  schematicWireWidth,
+} from '@/lib/schematic-view';
 import { symbolBodyBounds } from '@/lib/symbol-bounds';
 import { visibleSchematicPins } from '@/lib/schematic-wire-target';
 import SymbolGraphic from './SymbolGraphic';
 import SchematicSelectionPaint from './SchematicSelectionPaint';
 import SchematicPartAnnotations from './SchematicPartAnnotations';
-import SchematicText from './SchematicText';
+import SchematicText, { SchematicOutlineHits } from './SchematicText';
 import useRetainedElements from './useRetainedElements';
 
 type ObjectPoint = Point & { id: string };
@@ -127,13 +132,14 @@ const DrawingLabel = memo(function DrawingLabel({
   dy,
   onPointerDown,
 }: ObjectProps<Label>) {
+  const pose = schematicLabelPose(label);
   return (
     <g
       data-testid={`label-${label.text}`}
       data-selection-id={label.id}
       opacity={dimmed ? 0.25 : 1}
       className={`net-annotation${selected ? ' is-selected' : ''}`}
-      transform={`translate(${label.x + dx} ${label.y + dy}) rotate(${-(label.rotation || 0)})`}
+      transform={`translate(${label.x + dx} ${label.y + dy}) rotate(${pose.rotation})`}
       onPointerDown={(event) => onPointerDown(event, label.id)}
     >
       <SchematicSelectionPaint selected={selected}>
@@ -146,8 +152,9 @@ const DrawingLabel = memo(function DrawingLabel({
           />
         )}
         <text
-          x={label.scope === 'global' ? 2.5 : 0}
-          y={label.scope === 'global' ? 0.8 : -1.5}
+          x={pose.x}
+          y={pose.y}
+          textAnchor={pose.anchor}
           className={label.scope === 'global' ? 'net-label global-net-label' : 'net-label'}
         >
           {label.text}
@@ -282,6 +289,7 @@ type DrawingProps = {
   /** Objects outside the primary section remain displayed at reduced opacity. */
   sectionIds?: ReadonlySet<string>;
   hitPadding: number;
+  outlineHits?: boolean;
   offset: (id: string) => Point;
   onPointerDown: PointerDown;
   onPinPointerDown: PinPointerDown;
@@ -296,6 +304,7 @@ export default memo(function SchematicDrawing({
   layers,
   sectionIds,
   hitPadding,
+  outlineHits = false,
   offset,
   onPointerDown,
   onPinPointerDown,
@@ -479,6 +488,13 @@ export default memo(function SchematicDrawing({
   );
   return (
     <HitPadding.Provider value={hitPadding}>
+      {layers.notes && outlineHits && (
+        <SchematicOutlineHits
+          original={drawing.original}
+          hitPadding={hitPadding}
+          onPointerDown={onPointerDown}
+        />
+      )}
       {wires}
       {dots}
       {parts}
@@ -489,6 +505,7 @@ export default memo(function SchematicDrawing({
           selection={selection}
           offset={offset}
           onPointerDown={onPointerDown}
+          onOutlinePointerDown={outlineHits ? onPointerDown : undefined}
         />
       )}
       {labels}

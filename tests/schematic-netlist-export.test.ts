@@ -42,9 +42,6 @@ test('schematic XML carries canonical nets, escaped metadata and flags without a
   ];
   circuit.wires.push({ id: uid(), a: gnd, b: { x: gnd.x, y: gnd.y + 1.27 } });
   circuit.noConnects = [{ ...a[1], id: uid() }];
-  const secondary = emptyCircuit();
-  secondary.parts.push({ ...createPart(secondary, 'C', 0, 0), ref: 'C99' });
-  project.additionalSchematics = [secondary];
   const before = serializeProject(project);
   const output = exportSchematicNetlist(project);
   assert.match(output, /^<\?xml version="1.0" encoding="UTF-8"\?>\n<export version="E">/);
@@ -62,7 +59,7 @@ test('schematic XML carries canonical nets, escaped metadata and flags without a
     /name="Signal &amp; &quot;snow&quot; ☃">\n      <node ref="R1" pin="1"[^\n]*\n      <node ref="R2" pin="1"/,
   );
   assert.match(output, /name="GND">\n      <node ref="R2" pin="2"/);
-  assert.doesNotMatch(output, /#PWR|C99|<node ref="R1" pin="2"/);
+  assert.doesNotMatch(output, /#PWR|<node ref="R1" pin="2"/);
   assert.equal(serializeProject(project), before);
 });
 
@@ -96,7 +93,7 @@ test('schematic XML combines placed units into one physical reference', () => {
   assert.match(output, /<pin num="4" name="" type="passive"\/>/);
 });
 
-test('schematic XML names the native primary sheet even when it differs from the project entry', () => {
+test('schematic XML names the native schematic even when it differs from the project entry', () => {
   const project = createProject();
   project.name = 'Power supply';
   const native = projectNativeFiles(project);

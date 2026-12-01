@@ -7,6 +7,44 @@ import SchematicSelectionPaint from './SchematicSelectionPaint';
 import { schematicStrokeDasharray } from './schematic-stroke';
 import useRetainedElements from './useRetainedElements';
 
+type OutlinePointerDown = (event: React.PointerEvent<SVGElement>, id: string) => void;
+
+/** Pick the unfilled outlines beneath the ordinary drawing targets. */
+export const SchematicOutlineHits = memo(function SchematicOutlineHits({
+  original,
+  hitPadding,
+  onPointerDown,
+}: {
+  original?: SExpr;
+  hitPadding: number;
+  onPointerDown: OutlinePointerDown;
+}) {
+  const polylines = useMemo(() => schematicPolylines(original), [original]);
+  const boxes = useMemo(() => schematicTextBoxes(original), [original]);
+  return (
+    <g data-export-exclude fill="none" stroke="transparent" pointerEvents="stroke">
+      {polylines.map((line) => (
+        <polyline
+          key={line.id}
+          data-selection-id={line.id}
+          points={line.points.map(({ x, y }) => `${x},${y}`).join(' ')}
+          strokeWidth={Math.max(line.width || 0.15, hitPadding * 2)}
+          onPointerDown={(event) => onPointerDown(event, line.id)}
+        />
+      ))}
+      {boxes.map(({ id, x, y, width, height, lineWidth }) => (
+        <rect
+          key={id}
+          data-selection-id={id}
+          {...{ x, y, width, height }}
+          strokeWidth={Math.max(lineWidth || 0.15, hitPadding * 2)}
+          onPointerDown={(event) => onPointerDown(event, id)}
+        />
+      ))}
+    </g>
+  );
+});
+
 const DrawingNativeText = memo(function DrawingNativeText({
   id,
   text,
@@ -80,12 +118,14 @@ export default memo(function SchematicText({
   selection = [],
   offset,
   onPointerDown,
+  onOutlinePointerDown,
   changeKinds,
 }: {
   original?: SExpr;
   selection?: string[];
   offset?: (id: string) => Point;
   onPointerDown?: (e: React.PointerEvent<SVGTextElement>, id: string) => void;
+  onOutlinePointerDown?: OutlinePointerDown;
   changeKinds?: ReadonlyMap<string, string>;
 }) {
   const polylines = useMemo(() => schematicPolylines(original), [original]);
@@ -102,17 +142,18 @@ export default memo(function SchematicText({
   const lineElements = useMemo(
     () =>
       polylines.map((line) => (
-        <polyline
-          key={line.id}
-          data-testid={`schematic-polyline-${line.id}`}
-          points={line.points.map((p) => `${p.x},${p.y}`).join(' ')}
-          fill="none"
-          stroke="var(--schematic-note)"
-          strokeWidth={line.width || 0.15}
-          strokeDasharray={schematicStrokeDasharray(line.type)}
-        />
+        <SchematicSelectionPaint key={line.id} selected={selection.includes(line.id)}>
+          <polyline
+            data-testid={`schematic-polyline-${line.id}`}
+            points={line.points.map((p) => `${p.x},${p.y}`).join(' ')}
+            fill="none"
+            stroke="var(--schematic-note)"
+            strokeWidth={line.width || 0.15}
+            strokeDasharray={schematicStrokeDasharray(line.type)}
+          />
+        </SchematicSelectionPaint>
       )),
-    [polylines],
+    [polylines, selection],
   );
   const textElements = useMemo(
     () =>
@@ -156,17 +197,26 @@ export default memo(function SchematicText({
       {lineElements}
       {boxes.map((box) => (
         <g key={box.id} data-testid={`schematic-text-box-${box.id}`}>
-          <rect
+          <SchematicSelectionPaint selected={selection.includes(box.id)}>
+            <rect
+              x={box.x}
+              y={box.y}
+              width={box.width}
+              height={box.height}
+              fill="none"
+              stroke="var(--schematic-note)"
+              strokeWidth={box.lineWidth || 0.15}
+              strokeDasharray={schematicStrokeDasharray(box.lineType)}
+            />
+          </SchematicSelectionPaint>
+          <foreignObject
             x={box.x}
             y={box.y}
             width={box.width}
             height={box.height}
-            fill="none"
-            stroke="var(--schematic-note)"
-            strokeWidth={box.lineWidth || 0.15}
-            strokeDasharray={schematicStrokeDasharray(box.lineType)}
-          />
-          <foreignObject x={box.x} y={box.y} width={box.width} height={box.height}>
+            data-selection-id={onOutlinePointerDown ? box.id : undefined}
+            onPointerDown={(event) => onOutlinePointerDown?.(event, box.id)}
+          >
             <div
               style={{
                 display: 'flex',
@@ -192,7 +242,11 @@ export default memo(function SchematicText({
                 lineHeight: 1.15,
               }}
             >
-              {box.text}
+              <div>
+                <span style={onOutlinePointerDown ? { pointerEvents: 'auto' } : undefined}>
+                  {box.text}
+                </span>
+              </div>
             </div>
           </foreignObject>
         </g>

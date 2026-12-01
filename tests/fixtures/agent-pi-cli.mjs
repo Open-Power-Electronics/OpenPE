@@ -193,7 +193,7 @@ if (process.argv.includes('--help')) {
         const firstArgs = { name: 'core.state' };
         const installedArgs = [
           firstArgs,
-          { name: 'schematic.remove', input: { id: 'fixture' } },
+          { name: 'schematic.delete', input: { schematicId: 'fixture', ids: ['resistor'] } },
           {},
         ];
         globalThis.fetch = async () => assert.fail('Scoped OpenPE calls must bypass model fetch.');

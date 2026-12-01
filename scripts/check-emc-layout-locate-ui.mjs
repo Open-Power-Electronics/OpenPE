@@ -169,8 +169,8 @@ try {
   ]);
   assert.equal(await locate('front'), true);
   await frames();
-  // The analysis dock hides rather than discards the retained inspector. A
-  // numeric draft must block locating before activate/selection can reset it.
+  // A numeric Properties draft must block locating before activation or
+  // selection can reset it, including while the shared sidebar is hidden.
   await canvas.focus();
   await canvas.press('e');
   const widthField = page.locator('.layout-inspector input[aria-label="Width (mm)"]');

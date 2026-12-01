@@ -13,12 +13,18 @@ import {
 } from '../../../lib/workbench-plugins';
 import { LAYOUT_PARASITICS_PLUGIN_ID } from '../../catalog.mjs';
 import { createPluginScope } from '../../runtime/capabilities';
-import { measureLayoutParasitics, type ParasiticsMeasurementInput } from '../domain/measurement';
+import {
+  measureLayoutParasitics,
+  type ParasiticsMeasurementInput,
+  type ParasiticsTerminalResult,
+} from '../domain/measurement';
 import { extractLayoutParasiticsNetwork, type ParasiticsNetworkInput } from '../domain/network';
 import {
   prepareParasiticsSchematicImport,
   type ParasiticsSchematicImportInput,
 } from '../domain/schematic-import';
+import { terminalRouteSpice } from '../domain/spice';
+import { describeTerminal } from '../domain/terminal-labels';
 
 type NetworkRequest = ParasiticsNetworkInput & { boardId: string };
 
@@ -100,7 +106,7 @@ export function registerLayoutParasiticsCapability(
     id: 'parasitics.extractNetwork',
     kind: 'query',
     description:
-      'Extract a selected PCB net’s saved copper fills, tracks and via barrels as series R/L branches with pad ports, disconnected islands and SPICE subcircuits. Modeled L includes mutual inductance within analytic series runs. Frequency is in Hz and defaults to DC. Thicknesses are in mm. Inspect Layout for board and net IDs.',
+      'Extract a selected PCB net’s saved copper fills, tracks and via barrels as series R/L branches with pad ports, disconnected islands and SPICE subcircuits. Physical routed junctions have PCB coordinates and a copper layer. The result retains numerical mesh nodes internally. A valid net with no modeled branches returns empty SPICE. Modeled L includes mutual inductance within analytic series runs. Frequency is in Hz and defaults to DC. Thicknesses are in mm. Inspect Layout for board and net IDs.',
     inputSchema: netSchema,
     available: () => available(),
     handler: ({ boardId, ...input }, { expectedRevision, signal }) => {
@@ -118,12 +124,21 @@ export function registerLayoutParasiticsCapability(
     id: 'parasitics.measure',
     kind: 'query',
     description:
-      'Measure between two assigned pads or vias on the same PCB net at the specified frequency in Hz (default DC). Returns equivalent resistance across copper paths and shortest modeled route length, resistance and partial inductance. Route inductance includes mutual terms among its analytic tracks and via sections. Thicknesses are in mm.',
+      'Measure between two assigned pads or vias on the same PCB net at the specified frequency in Hz (default DC). Returns equivalent resistance across copper paths and the shortest modeled route length, R/L and SPICE subcircuit. Route inductance includes mutual terms among its analytic tracks and via sections. Thicknesses are in mm.',
     inputSchema: terminalSchema,
     available: () => available(),
     handler: ({ boardId, ...input }, { expectedRevision, signal }) => {
-      const { board, revision } = currentProject(boardId, expectedRevision, signal);
-      return { boardId, revision, ...measureLayoutParasitics(board, input) };
+      const { board, project, revision } = currentProject(boardId, expectedRevision, signal);
+      const measurement = measureLayoutParasitics(board, input);
+      const start = describeTerminal(board, project.schematic, input.startId);
+      const end = describeTerminal(board, project.schematic, input.endId);
+      if (start === undefined || end === undefined)
+        throw new Error('The selected terminal no longer exists on the PCB.');
+      const result: ParasiticsTerminalResult = {
+        ...measurement,
+        spice: terminalRouteSpice(measurement, start.label, end.label),
+      };
+      return { boardId, revision, ...result };
     },
   });
   scope.register<ParasiticsSchematicImportInput>({
@@ -135,14 +150,14 @@ export function registerLayoutParasiticsCapability(
     mutation: 'document',
     review: 'optional',
     description:
-      'Import the complete extracted copper topology for netId or a series R/L pair for the shortest copper route between startId and endId. Uses fixed values evaluated at frequencyHz (default DC). Creates one independent native schematic with virtual components and local labels as one undoable project edit.',
+      'Add reduced copper branches between pads and physical routed junctions for netId, or the shortest copper route between startId and endId, beside the existing schematic drawing. Each editable virtual series R/L pair uses values evaluated at frequencyHz (default DC) and rounded to two significant digits. The dashed native block is one undoable project edit.',
     inputSchema: { type: 'object', oneOf: [netSchema, terminalSchema] },
     available: () => available(),
     handler: (input, { expectedRevision, signal }) => {
       const { project } = currentProject(input.boardId, expectedRevision, signal);
       const { project: next, ...result } = prepareParasiticsSchematicImport(project, input);
       signal.throwIfAborted();
-      if (!commit(next)) throw new Error('The copper R/L schematic could not be added.');
+      if (!commit(next)) throw new Error('The copper R/L block could not be added.');
       return { ...result, revision: read().revision };
     },
   });

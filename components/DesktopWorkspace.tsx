@@ -16,8 +16,9 @@ import { createWorkspacePresentation, WorkspacePresentationContext } from './Wor
 import type { ProjectAction, ProjectFileAction, ProjectNavigationItem } from './ProjectNavigation';
 import { useAppearance } from './AppearanceSettings';
 import DesktopTitlebar from './DesktopTitlebar';
+import AppHeader from './AppHeader';
 import { watchDesktopUpdates } from './DesktopUpdateButton';
-import WorkspaceLoading from './WorkspaceLoading';
+import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
 import RawKiCadChat from './RawKiCadChat';
 import { loadAgentModelCatalog, resetAgentModelCatalogs } from './ModelSelect';
 import { api, writeWorkspaceRecovery } from '@/lib/bridge';
@@ -76,7 +77,17 @@ const updateRestartReason = 'OpenPE is restarting to apply an update.';
 // retain the current project-list getter without rendering an unchanged editor.
 const ProjectWorkbench = memo(Workbench);
 
-function ProjectSurface({ active, children }: { active: boolean; children: ReactNode }) {
+function ProjectSurface({
+  active,
+  opening,
+  title,
+  children,
+}: {
+  active: boolean;
+  opening: boolean;
+  title?: string;
+  children: ReactNode;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -94,6 +105,19 @@ function ProjectSurface({ active, children }: { active: boolean; children: React
   return (
     <>
       <div ref={host} hidden={!active} />
+      {active && opening && !container && (
+        <>
+          <DesktopTitlebar loading />
+          <main className="app-shell">
+            <AppHeader title={title} inert />
+            <WorkspaceLoading
+              heading={title ? 'Opening' : 'Opening project'}
+              label="Preparing editor"
+              detail={title}
+            />
+          </main>
+        </>
+      )}
       {container && createPortal(children, container)}
     </>
   );
@@ -157,6 +181,7 @@ export default function DesktopWorkspace() {
   const preferencesRef = useRef(preferences);
   preferencesRef.current = preferences;
   const [loaded, setLoaded] = useState(false);
+  const [startupLoading, setStartupLoading] = useState<LoadingStatus>();
   useEffect(() => {
     if (loaded && agents.some((agent) => agent.id === preferences.provider && agent.available))
       loadAgentModelCatalog(preferences.provider);
@@ -276,7 +301,12 @@ export default function DesktopWorkspace() {
           const items: OpenDocument[] = [];
           const restoredIds = new Map<string, string>();
           try {
-            for (const state of restored.documents) {
+            for (const [index, state] of restored.documents.entries()) {
+              setStartupLoading({
+                heading: state.filename ? 'Restoring' : 'Restoring workspace',
+                label: `Restoring project ${index + 1} of ${restored.documents.length}`,
+                detail: state.filename,
+              });
               const exampleKey = state.exampleKey ?? undefined;
               const unsaved =
                 state.dirty || (state.sourceDraft !== null && state.sourceDraft !== state.source);
@@ -296,8 +326,6 @@ export default function DesktopWorkspace() {
                     dirty: false,
                     localExample: true,
                     filename: local.filename,
-                    activeSchematicId: restoredProject.schematic.id,
-                    closedSchematicIds: [],
                   }
                 : detached
                   ? {
@@ -395,8 +423,6 @@ export default function DesktopWorkspace() {
                   filename: update.filename,
                   sessions: update.sessions,
                   activeSessionId: update.activeSessionId,
-                  activeSchematicId: update.activeSchematicId,
-                  closedSchematicIds: update.closedSchematicIds,
                   localExample: update.localExample,
                   exampleKey: update.localExample === false ? null : item.state.exampleKey,
                 },
@@ -432,6 +458,7 @@ export default function DesktopWorkspace() {
       fileId?: string,
       notice?: string,
       openKey?: string,
+      reportOpening?: (status: LoadingStatus) => void,
     ) => {
       const rejectRestarting = async (grant?: string) => {
         if (grant && !documentsRef.current.some((item) => item.fileId === grant))
@@ -470,6 +497,7 @@ export default function DesktopWorkspace() {
             : undefined;
         if (local?.id) id = local.id;
         if (local?.source) {
+          reportOpening?.({ label: 'Validating project files' });
           project = importDocument(local.source);
         } else await resolveProject();
         grant = fileId ?? local?.fileId ?? (await window.openpe?.newFile());
@@ -782,8 +810,11 @@ export default function DesktopWorkspace() {
   if (!loaded)
     return (
       <>
-        <DesktopTitlebar />
-        <WorkspaceLoading />
+        <DesktopTitlebar loading />
+        <main className="app-shell">
+          <AppHeader inert />
+          <WorkspaceLoading {...startupLoading} />
+        </main>
       </>
     );
   return (
@@ -792,7 +823,12 @@ export default function DesktopWorkspace() {
         const id = item?.state.id ?? 'home';
         const active = !rawMode && (item ? activeId === id : activeId === null);
         return (
-          <ProjectSurface key={id} active={active}>
+          <ProjectSurface
+            key={id}
+            active={active}
+            opening={!!item && !item.recovered}
+            title={item?.title || item?.state.filename}
+          >
             <ProjectWorkbench
               documentId={id}
               active={active}

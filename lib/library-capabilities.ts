@@ -626,7 +626,7 @@ export function registerLibraryCapabilities(
       mutation: 'document',
       review: 'optional',
       description:
-        'Place a validated KiCad, NextPCB or JLCPCB footprint for an unplaced primary-schematic component, sharing the Layout chooser preparation and assignment transaction.',
+        'Place a validated KiCad, NextPCB or JLCPCB footprint for an unplaced schematic component, sharing the Layout chooser preparation and assignment transaction.',
       inputSchema: object(
         {
           boardId: identity,

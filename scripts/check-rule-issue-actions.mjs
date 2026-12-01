@@ -325,6 +325,7 @@ try {
       React.createElement(RuleSettings, {
         erc: {},
         drc: workbenchPCBDesignRules,
+        componentBounds: {},
         retainedDraft: { current: null },
         blockedReason: '',
         onApply: () => true,
@@ -418,6 +419,7 @@ try {
       .filter(({ type, props }) => type === 'input' && props.type === 'number')
       .map(({ props }) => props['aria-label']),
     [
+      'Component clearance (mm)',
       'Minimum copper clearance (board-wide) (mm)',
       'Minimum track width (mm)',
       'Minimum through-hole diameter (mm)',
@@ -434,6 +436,7 @@ try {
   assert.deepEqual(
     ruleControls.filter(({ type }) => type === 'label').map(({ props }) => controlText(props)),
     [
+      'Component clearance',
       'Copper clearance',
       'Track width',
       'Drill diameter',
@@ -468,9 +471,16 @@ try {
     [
       ['Pin & net checks', 'Wiring & markers', 'Symbols & pins'],
       [],
-      ['Copper connectivity', 'Outline & keepouts', 'Footprint courtyards'],
-      ['Copper & tracks', 'Holes & vias', 'Board edge', 'Silkscreen'],
+      ['Copper connectivity', 'Outline & keepouts', 'Footprint courtyards', 'Component placement'],
+      ['Component placement', 'Copper & tracks', 'Holes & vias', 'Board edge', 'Silkscreen'],
     ],
+  );
+  const componentSeverity = /aria-label="Component clearance severity"/g;
+  assert.doesNotMatch(renderedColumns[2], componentSeverity);
+  assert.equal([...renderedColumns[3].matchAll(componentSeverity)].length, 1);
+  assert.match(
+    renderedColumns[3],
+    /aria-label="Component clearance \(mm\)"[\s\S]*?aria-label="Component clearance severity"/,
   );
   const severityStates = (controls) =>
     new Map(
@@ -488,7 +498,7 @@ try {
     );
   };
   const currentSeverities = severityStates(ruleControls);
-  assert.equal(currentSeverities.size, 31);
+  assert.equal(currentSeverities.size, 34);
   assertSeverityOrder(currentSeverities, [
     'Dangling label',
     'Connected no-connect marker',
@@ -503,6 +513,9 @@ try {
     'Keepout violations severity',
     'Malformed courtyards severity',
     'Courtyard overlap severity',
+    'Component clearance severity',
+    'Component distance severity',
+    'Pad distance severity',
   ]) {
     assert.equal(currentSeverities.get(name), 'Error');
   }
@@ -511,6 +524,21 @@ try {
   assert.equal(currentSeverities.get('Output conflict severity'), 'Error');
   assert.equal(currentSeverities.get('Misplaced no-connect marker severity'), 'Warning');
   assert.equal(currentSeverities.get('Connected no-connect marker severity'), 'Error');
+  for (const [override, label] of [
+    ['warning', 'Warning'],
+    ['ignore', 'Off'],
+  ]) {
+    const { controls } = renderRuleSettings({
+      componentBounds: { clearanceMm: 12 },
+      drc: { ...workbenchPCBDesignRules, severities: { 'pcb.component-clearance': override } },
+    });
+    assert.equal(severityStates(controls).get('Component clearance severity'), label);
+    const field = controls.find(
+      ({ type, props }) => type === 'input' && props['aria-label'] === 'Component clearance (mm)',
+    ).props;
+    assert.equal(field.disabled, override === 'ignore');
+    assert.equal(field.value, '12.00');
+  }
   const severityIcon = (name) =>
     ruleControls.find(({ props }) => props.role === 'combobox' && props['aria-label'] === name)
       .props.children[0]?.props;
@@ -630,6 +658,18 @@ try {
   assert.equal(applied.at(-1).drc.useKiCadClearance, true);
   assert.equal(applied.at(-1).drc.useZoneClearance, false);
 
+  let appliedBounds;
+  const retainedPlacement = renderRuleSettings({
+    componentBounds: { clearanceMm: 12 },
+    retainedDraft: { current: draft },
+    onApply: (_erc, _drc, bounds) => {
+      appliedBounds = bounds;
+      return true;
+    },
+  });
+  retainedPlacement.done.onClick();
+  assert.deepEqual(appliedBounds, { clearanceMm: 12 });
+
   const retainedReset = {
     current: { ...draft, limits: { ...draft.limits, clearance: '1000.1' } },
   };
@@ -681,6 +721,7 @@ try {
   retainedReset.current = {
     erc: {},
     limits: ruleLimitDrafts(workbenchPCBDesignRules),
+    componentClearance: '0',
     severities: {},
     resetToDefault: true,
   };

@@ -1,5 +1,11 @@
 import { useMemo } from 'react';
-import { CircuitBoard, PaintBucket, SlidersHorizontal, SquareDashed } from 'lucide-react';
+import {
+  CircuitBoard,
+  ClipboardCheck,
+  PaintBucket,
+  SlidersHorizontal,
+  SquareDashed,
+} from 'lucide-react';
 import PropertiesEmptyState from './PropertiesEmptyState';
 import type { ReactNode } from 'react';
 import type { Circuit } from '@/lib/circuit';
@@ -28,6 +34,8 @@ import { pcbViaCopperLayers, pcbViaHasTreatment } from '@/lib/pcb-native-via';
 import type { CapabilityHost } from '@/api/capabilities';
 import type { FootprintDetail } from './LibraryChooser';
 import ComponentProperties from './ComponentProperties';
+import ComponentRules from './ComponentRules';
+import type { StartComponentRuleTargetPick } from './component-rule-target';
 import PartIdentity from './PartIdentity';
 import FootprintIdentity from './FootprintIdentity';
 import { PropertySelect as Select } from './LayoutPropertyFields';
@@ -47,6 +55,8 @@ type Props = {
   fileId?: string;
   projectSource?: string;
   getRevision?: () => number;
+  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
+  onPickRuleTarget?: StartComponentRuleTargetPick;
   board: PCB;
   schematic: Circuit;
   active: boolean;
@@ -129,6 +139,8 @@ export default function LayoutProperties({
   fileId,
   projectSource,
   getRevision,
+  onEditProjectClearance,
+  onPickRuleTarget,
 }: Props) {
   const field = { active, resetKey };
   const locked =
@@ -487,6 +499,20 @@ export default function LayoutProperties({
                 )}
               </PropertySection>
             </PropertyTab>
+            <PropertyTab label="Rule" icon={ClipboardCheck}>
+              {(selected) => (
+                <ComponentRules
+                  key={pad.id}
+                  padId={pad.id}
+                  host={capabilityHost}
+                  active={active && selected}
+                  locked={locked}
+                  getRevision={getRevision}
+                  onPickTarget={onPickRuleTarget}
+                  onRequestSave={onRequestSave}
+                />
+              )}
+            </PropertyTab>
             {pad.shape === 'roundrect' && (
               <PropertyTab label="Corners" icon={SquareDashed}>
                 <NumberField
@@ -552,6 +578,8 @@ export default function LayoutProperties({
                 fileId={fileId}
                 projectSource={projectSource}
                 getRevision={getRevision}
+                onEditProjectClearance={onEditProjectClearance}
+                onPickRuleTarget={onPickRuleTarget}
                 spiceAvailable={spiceAvailable}
               />
             )}

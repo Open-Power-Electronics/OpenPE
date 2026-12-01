@@ -218,17 +218,17 @@ test('Home solver results never enter development preparation fingerprints', asy
     await writeFile(target, text);
   };
   await put('emc-flyback.kicad_pro', 'native input');
-  await put('spice-simulation/run/waveforms.txt', 'saved waveform');
+  await put('schematic-spice/run/waveforms.txt', 'saved waveform');
   await put('layout-thermal/run/thermal.vtu', 'saved field');
   assert.equal(await f.run({ paths }), false);
   const cached = await readFile(f.cache, 'utf8');
-  await put('spice-simulation/run/waveforms.txt', 'changed saved waveform');
-  await put('spice-simulation/another-run/results.json', 'new saved result');
+  await put('schematic-spice/run/waveforms.txt', 'changed saved waveform');
+  await put('schematic-spice/another-run/results.json', 'new saved result');
   await put('layout-thermal/new-run/mesh.nodes', 'new mesh');
   assert.equal(await f.run({ paths }), true);
   assert.equal(await readFile(f.cache, 'utf8'), cached);
   assert.equal(f.count(), 1);
-  for (const kind of ['spice-simulation', 'layout-thermal']) {
+  for (const kind of ['schematic-spice', 'layout-thermal']) {
     const target = path.resolve(project, kind);
     assert.equal(path.dirname(target), project);
     assert.ok(!(await lstat(target)).isSymbolicLink());

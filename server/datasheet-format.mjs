@@ -8411,7 +8411,7 @@ var manifest_default = {
       "simulation.presentation"
     ]
   },
-  projectDirectory: "spice-simulation"
+  projectDirectory: "schematic-spice"
 };
 
 // plugins/layout-thermal/manifest.json
@@ -8680,6 +8680,7 @@ var pcbDesignRuleScopes = {
     "pcb.silk-text-thickness"
   ],
   courtyards: ["pcb.courtyard-malformed", "pcb.courtyard-overlap"],
+  placement: ["pcb.component-clearance", "pcb.component-distance", "pcb.pad-distance"],
   keepouts: ["pcb.keepout"],
   connectivity: ["pcb.unrouted"]
 };
@@ -9175,6 +9176,13 @@ for (const definition of simulationModelDefinitions) {
   caseInsensitiveFiles.add(definition.file.toLowerCase());
   definitionsByFile.set(definition.file, { ...definition });
 }
+
+// lib/placement-distance.ts
+var placementDistanceDirections = [
+  ["minimumMm", "minimumRoutedMm"],
+  ["maximumMm", "maximumRoutedMm"]
+];
+var placementDistanceKeys = placementDistanceDirections.flat();
 
 // lib/kicad-project.ts
 var encoder = new TextEncoder();

@@ -8,6 +8,7 @@ export type DiscoveredExample = {
   section: 'project' | 'examples';
 };
 export type RecentProject = { id: string; title: string; description: string; pinned?: boolean };
+export type NativeProjectOpenProgress = { stage: 'reading' | 'validating'; name: string };
 export type RawKiCadSelection = { id: string; names: string[] };
 export type DesktopUpdate = Readonly<{
   version: string;
@@ -42,7 +43,9 @@ declare global {
       chooseRawKiCadFiles(): Promise<RawKiCadSelection | null>;
       openLibraryHomepage(site: 'jlceda' | 'easyeda'): Promise<void>;
       writeWorkspaceRecovery(content: string | null): Promise<void>;
-      open(): Promise<
+      open(
+        onProgress?: (progress: NativeProjectOpenProgress) => void,
+      ): Promise<
         | { source: string; name: string; native: boolean; openId: number }
         | { fileId: string }
         | null

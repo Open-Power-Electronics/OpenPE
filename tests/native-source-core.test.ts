@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ProjectCore, type ProjectCoreEvent } from '../core/project-core';
-import { emptyCircuit } from '../lib/circuit';
 import {
   projectFromNativeFiles,
   projectNativeFiles,
@@ -15,7 +14,6 @@ function fixture(withModels = false) {
   const project = createProject();
   project.name = 'Filter';
   project.schematic.title = 'Main schematic';
-  project.additionalSchematics = [{ ...emptyCircuit(), title: 'Control schematic' }];
   project.pcb = createEmptyPCB();
   if (withModels) project.simulationModels = [{ ...simulationModelDefinitions[0] }];
   const files = projectNativeFiles(project, 'Filter.kicad_pro');
@@ -75,15 +73,15 @@ test('registered native Source commands stage multiple files and apply one whole
   assert.deepEqual(fileMap(sourceFiles(core)), fileMap(appliedFiles));
 });
 
-test('invalid additional schematic blocks every staged edit atomically and survives recovery as exact draft text', () => {
+test('invalid project settings block every staged edit atomically and survives recovery as exact draft text', () => {
   const core = fixture();
   const baseline = core.getSnapshot();
-  const secondaryName = 'Control schematic.kicad_sch';
-  const secondary = sourceFile(core, secondaryName);
+  const settingsName = 'Filter.kicad_pro';
+  const settings = sourceFile(core, settingsName);
   const main = sourceFile(core, 'Filter.kicad_sch').replace('"Main schematic"', '"Pending main"');
-  const invalidSecondary = secondary + ')\n';
+  const invalidSettings = settings + ')\n';
   editFile(core, 'Filter.kicad_sch', main);
-  editFile(core, secondaryName, invalidSecondary);
+  editFile(core, settingsName, invalidSettings);
   const draft = core.getSnapshot().sourceDraft;
   assert.ok(draft);
   assert.throws(() => core.execute('source.apply'), /trailing|unexpected|invalid/i);
@@ -93,18 +91,18 @@ test('invalid additional schematic blocks every staged edit atomically and survi
   assert.equal(rejected.undoDepth, 0);
   assert.equal(rejected.sourceDraft, draft);
   assert.ok(rejected.sourceError);
-  assert.equal(sourceFile(core, secondaryName), invalidSecondary);
-  for (const command of ['history.undo', 'history.redo', 'schematic.add'])
+  assert.equal(sourceFile(core, settingsName), invalidSettings);
+  for (const command of ['history.undo', 'history.redo'])
     assert.throws(() => core.execute(command), /Apply the Source/);
   const recovered = new ProjectCore(importDocument(rejected.source), {
     draft: rejected.sourceDraft,
   });
   assert.equal(recovered.getSnapshot().sourceDraft, draft);
   assert.equal(sourceFile(recovered, 'Filter.kicad_sch'), main);
-  assert.equal(sourceFile(recovered, secondaryName), invalidSecondary);
+  assert.equal(sourceFile(recovered, settingsName), invalidSettings);
   assert.throws(() => recovered.execute('source.apply'), /trailing|unexpected|invalid/i);
   assert.equal(recovered.getSnapshot().source, baseline.source);
-  editFile(recovered, secondaryName, secondary);
+  editFile(recovered, settingsName, settings);
   recovered.execute('source.apply');
   assert.equal(recovered.getSnapshot().project!.schematic.title, 'Pending main');
   assert.equal(recovered.getSnapshot().sourceDraft, null);

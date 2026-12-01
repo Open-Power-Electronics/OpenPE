@@ -89,10 +89,11 @@ test('packaging keeps original designs and excludes vendor documents and model l
     assert.equal(includes(examples.filter, 'project/' + file), false, file);
   }
   for (const file of [
+    'schematic-spice/circuit.raw',
     'spice-simulation/circuit.raw',
     'layout-thermal/circuit.vtu',
-    'spice-simulation/circuit.example-model-0.lib',
-    'spice-simulation/other-results/circuit.cir',
+    'schematic-spice/circuit.example-model-0.lib',
+    'schematic-spice/other-results/circuit.cir',
     '.git/config',
     'history.git/config',
     'circuit.kicad_prl',

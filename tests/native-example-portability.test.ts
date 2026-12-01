@@ -83,13 +83,11 @@ for (const entry of homeExampleCatalog) {
     }
 
     const core = new ProjectCore(reopened);
-    for (const sheet of [reopened.schematic, ...(reopened.additionalSchematics ?? [])]) {
-      const erc = (await core.query('schematic.erc', {
-        schematicId: sheet.id,
-      })) as RuleCheckResult;
-      assert.equal(erc.complete, true);
-      assert.deepEqual(erc.issues, []);
-    }
+    const erc = (await core.query('schematic.erc', {
+      schematicId: reopened.schematic.id,
+    })) as RuleCheckResult;
+    assert.equal(erc.complete, true);
+    assert.deepEqual(erc.issues, []);
     const before = core.query('source.files');
     const settingsFile = reopenedFiles.files.find((file: { name: string }) =>
       file.name.endsWith('.kicad_pro'),

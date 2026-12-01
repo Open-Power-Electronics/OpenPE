@@ -1,10 +1,12 @@
 /* OpenPE workspace composition. Shared palette lives in globals.css.
    Reference: Open Design studio and its neutral product tokens. */
 :root {
+  --app-header-height: 52px;
   --workspace-header-height: max(44px, calc(var(--font-control) * 1.2 + 23px));
   --workbench-gutter: var(--space-3);
   --editor-drawing-min-width: 160px;
-  --editor-sidebar-default-width: 280px;
+  --editor-sidebar-default-width: 300px;
+  --editor-sidebar-min-width: 280px;
   --editor-sidebar-max-width: 480px;
   --editor-dock-available-width: max(
     0px,
@@ -39,11 +41,20 @@ body {
 body:has(.desktop-titlebar) {
   --desktop-titlebar-height: 30px;
 }
+body:has(.loading-screen):not(:has(.desktop-titlebar)) {
+  --desktop-titlebar-height: env(titlebar-area-height, 0px);
+}
+body:has(.loading-screen):not(:has(.desktop-titlebar))::before {
+  display: block;
+  height: var(--desktop-titlebar-height);
+  background: var(--caption-background);
+  content: '';
+}
 
 .chat-panel[hidden],
 .schematic-properties-dock[hidden],
 .layout-sidebar[hidden],
-.layout-analysis-dock[hidden] {
+.editor-sidebar-plugin[hidden] {
   display: none;
 }
 .session-picker {
@@ -156,6 +167,9 @@ body:has(.desktop-titlebar):has(.surface-dialog:modal:not(.surface-dialog-anchor
 }
 .caption-navigation button:disabled {
   opacity: 0.3;
+}
+.desktop-titlebar[data-loading] :is(.caption-navigation button, .caption-menus button):disabled {
+  opacity: 0.75;
 }
 .caption-drag-space {
   flex: 1;
@@ -323,6 +337,19 @@ body:has(.desktop-titlebar):has(.surface-dialog:modal:not(.surface-dialog-anchor
 .loading-screen {
   height: calc(100dvh - var(--desktop-titlebar-height, 0px));
 }
+.project-opening-screen {
+  position: fixed;
+  inset: calc(var(--desktop-titlebar-height, 0px) + var(--app-header-height)) 0 0;
+  z-index: 70;
+}
+.app-shell > .loading-screen {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.project-opening-screen > .loading-screen {
+  height: 100%;
+}
 
 button:disabled {
   opacity: 0.4;
@@ -333,7 +360,7 @@ button:disabled {
 }
 
 .app-header {
-  height: 52px;
+  height: var(--app-header-height);
   padding: 0 var(--workbench-gutter) 0 0;
   gap: var(--space-3);
   border-bottom: 0;
@@ -2594,10 +2621,6 @@ body[data-workspace-resizing='true'] * {
   border-bottom: 0;
   border-radius: var(--radius) var(--radius) 0 0;
 }
-.editor:is([data-editor-view='canvas'], [data-editor-view='layout'], [data-editor-view='3d'])
-  > .schematic-sheet-bar {
-  border-inline: 1px solid var(--line-soft);
-}
 .editor-mode-actions {
   display: flex;
   flex: 0 0 auto;
@@ -2617,67 +2640,24 @@ body[data-workspace-resizing='true'] * {
   isolation: isolate;
 }
 
-.editor
-  > .editor-body
-  :is(
-    .editor-drawing-region,
-    .editor-sidebar-sections,
-    .simulation-settings-host,
-    .layout-analysis-dock [data-docked]
-  ) {
+.editor-mode-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+}
+
+.editor > .editor-body :is(.editor-drawing-region, .editor-sidebar-sections) {
   border-top: 0;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
 
-.editor-body .editor-sidebar-sections > .editor-properties-drawer > .editor-dock-header {
+.editor-body
+  .editor-sidebar-sections:not([data-analysis-open])
+  > .editor-properties-drawer
+  > .editor-dock-header {
   border-top: 0;
-}
-
-.schematic-file-tabs {
-  display: flex;
-  align-items: flex-end;
-  min-width: 0;
-  flex: 0 1 auto;
-  gap: 6px;
-  padding-inline: var(--joined-tab-flare-width);
-  margin-bottom: -1px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.schematic-sheet-bar {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: flex-end;
-  min-height: 44px;
-  padding: 4px 8px 0 0;
-  gap: 8px;
-  border-bottom: 1px solid var(--line-soft);
-  background: var(--panel);
-}
-
-.schematic-sheet-bar[hidden] {
-  display: none;
-}
-
-.schematic-open-file {
-  display: inline-flex;
-  flex: none;
-}
-
-.schematic-open-file .select-trigger {
-  width: 34px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-}
-
-.schematic-open-file .select-trigger:is(:hover, [aria-expanded='true']) {
-  background: var(--tint);
 }
 
 .file-editor-surface:not([hidden]) {
@@ -2732,7 +2712,6 @@ body[data-workspace-resizing='true'] * {
 
 .editor-view-switch .reveal-button,
 .editor-dock-tabs > .editor-dock-tab,
-.file-tab,
 .preview-tabs > button,
 .settings-sidebar > button {
   position: relative;
@@ -2766,7 +2745,6 @@ body[data-workspace-resizing='true'] * {
 
 .editor-view-switch .reveal-button > svg,
 .editor-dock-tabs > .editor-dock-tab > svg,
-.file-tab-select > svg,
 .settings-sidebar > button > svg {
   width: 17px;
   height: 17px;
@@ -2774,7 +2752,6 @@ body[data-workspace-resizing='true'] * {
 
 .editor-view-switch .reveal-button:is(:hover, :focus-visible):where(:not(:disabled)),
 .editor-dock-tabs > .editor-dock-tab:is(:hover, :focus-visible):where(:not(:disabled)),
-.file-tab:is(:hover, :focus-within),
 .preview-tabs > button:is(:hover, :focus-visible):where(:not(:disabled)),
 .settings-sidebar > button:is(:hover, :focus-visible):where(:not(:disabled)) {
   background: var(--surface-hover);
@@ -2783,7 +2760,6 @@ body[data-workspace-resizing='true'] * {
 
 .editor-view-switch .reveal-button.active,
 .editor-dock-tabs > .editor-dock-tab[aria-selected='true'],
-.file-tab.active,
 .preview-tabs > button[aria-pressed='true'],
 .settings-sidebar > button[aria-selected='true'] {
   z-index: 1;
@@ -2844,7 +2820,6 @@ body[data-workspace-resizing='true'] * {
 .property-tabs-row:has(> .property-tabs),
 .editor-dock-tabs:not(.property-tabs),
 .preview-tabs,
-.schematic-sheet-bar,
 .editor-view-switch[role='tablist'] {
   position: relative;
   border-bottom-color: var(--line);
@@ -2853,7 +2828,6 @@ body[data-workspace-resizing='true'] * {
   .property-tabs-row:has(> .property-tabs),
   .editor-dock-tabs:not(.property-tabs),
   .preview-tabs,
-  .schematic-sheet-bar,
   .editor-view-switch[role='tablist']
 )::after {
   position: absolute;
@@ -2878,13 +2852,11 @@ body[data-workspace-resizing='true'] * {
 :is(
   .editor-view-switch > .reveal-button.active,
   .editor-dock-tabs > .editor-dock-tab[aria-selected='true'],
-  .file-tab.active,
   .preview-tabs > button[aria-pressed='true']
 )::before,
 :is(
   .editor-view-switch > .reveal-button.active,
   .editor-dock-tabs > .editor-dock-tab[aria-selected='true'],
-  .file-tab.active,
   .preview-tabs > button[aria-pressed='true']
 )::after {
   position: absolute;
@@ -2898,7 +2870,6 @@ body[data-workspace-resizing='true'] * {
 :is(
   .editor-view-switch > .reveal-button.active,
   .editor-dock-tabs > .editor-dock-tab[aria-selected='true'],
-  .file-tab.active,
   .preview-tabs > button[aria-pressed='true']
 )::before {
   right: 100%;
@@ -2911,7 +2882,6 @@ body[data-workspace-resizing='true'] * {
 :is(
   .editor-view-switch > .reveal-button.active,
   .editor-dock-tabs > .editor-dock-tab[aria-selected='true'],
-  .file-tab.active,
   .preview-tabs > button[aria-pressed='true']
 )::after {
   left: 100%;
@@ -2940,103 +2910,6 @@ body[data-workspace-resizing='true'] * {
 .editor-toolbar[hidden],
 .status-bar[hidden] {
   display: none;
-}
-
-.file-tab {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  min-height: 36px;
-  max-width: 220px;
-  flex: 0 0 auto;
-  background: transparent;
-  font-size: var(--font-control);
-}
-
-.file-tab-select {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  min-height: 34px;
-  padding: 4px 4px 4px 10px;
-  gap: 6px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-
-.file-tab-select:hover:not(:disabled) {
-  background: transparent;
-}
-
-.file-tab-select > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.file-tab-select:focus-visible > span {
-  color: var(--interface-green);
-}
-
-.file-tab-select > svg {
-  flex-shrink: 0;
-}
-
-.file-tab.active .file-tab-select > svg {
-  color: var(--interface-green);
-}
-
-.file-tab-action {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-}
-
-.file-tab-close {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-}
-
-.file-tab-close:hover:not(:disabled),
-.file-tab-close:focus-visible {
-  background: transparent;
-  color: var(--text-strong);
-}
-
-.file-tab-close::before {
-  position: absolute;
-  inset: 5px;
-  border-radius: var(--radius);
-  transition: background-color 180ms ease;
-  content: '';
-}
-
-.file-tab-close:is(:hover, :focus-visible):not(:disabled)::before {
-  background: var(--line);
-}
-
-.file-tab-close > svg {
-  position: relative;
-}
-
-.file-tab-action .dirty-dot {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  z-index: 1;
-  pointer-events: none;
 }
 
 .dirty-dot {
@@ -3137,7 +3010,9 @@ body[data-workspace-resizing='true'] * {
   display: contents;
 }
 
-.editor-sidebar-sections:not(:has(.editor-properties-drawer[data-expanded='true']))::before {
+.editor-sidebar-sections:not([data-analysis-open]):not(
+  :has(.editor-properties-drawer[data-expanded='true'])
+)::before {
   content: '';
   flex: 1 1 0;
   min-height: 0;
@@ -3165,6 +3040,14 @@ body[data-workspace-resizing='true'] * {
 .editor-dock-header > strong {
   margin: 0;
   font: inherit;
+}
+
+.editor-plugin-header {
+  border-top: 0;
+}
+
+.editor-plugin-header > h2 {
+  overflow-wrap: anywhere;
 }
 
 .editor-display-drawer {
@@ -3197,6 +3080,27 @@ body[data-workspace-resizing='true'] * {
 .editor-filters-drawer[data-expanded='true'] {
   flex: 0 1 auto;
   max-height: 60%;
+}
+
+.editor-sidebar-plugin:not([hidden]),
+.simulation-settings-host:not([hidden]) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.editor-sidebar-sections .editor-sidebar-plugin [data-docked] {
+  border: 0;
+  border-radius: 0;
+}
+
+.editor-sidebar-sections[data-analysis-open] .editor-display-drawer[data-expanded='true'] {
+  flex: 0 1 auto;
+  min-height: var(--editor-dock-header-height);
+  max-height: min(240px, 22%);
 }
 
 .editor-display-disclosure {
@@ -3555,6 +3459,15 @@ body[data-workspace-resizing='true'] * {
   color: var(--text);
   font: inherit;
   line-height: 1.5;
+}
+
+.schematic-note-properties,
+.schematic-note-properties :is(h3, .select-trigger) {
+  font-size: var(--font-small);
+}
+
+.schematic-note-properties .annotation-input textarea {
+  min-height: 0;
 }
 
 .canvas-annotations {
@@ -6084,7 +5997,7 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   background: var(--field-surface);
   color: var(--text);
   font-size: var(--font-control);
-  text-align: left;
+  text-align: center;
 }
 
 .select-trigger[aria-expanded='true'] {
@@ -6162,10 +6075,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   height: 12px;
   flex-shrink: 0;
   color: var(--muted);
-}
-
-.agent-settings-model {
-  text-align: start;
 }
 
 .agent-settings-effort {
@@ -6250,9 +6159,9 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   position: fixed;
   inset: auto;
   z-index: 60;
-  width: min(236px, calc(100vw - 16px));
+  width: min(208px, calc(100vw - 16px));
   margin: 0;
-  padding: 7px 10px 6px;
+  padding: 6px var(--space-2);
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line-soft);
@@ -6287,8 +6196,8 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 }
 
 .agent-effort-ruler {
-  --effort-thumb: 20px;
-  margin-top: 4px;
+  --effort-thumb: 18px;
+  --effort-track-height: 12px;
 }
 
 .agent-effort-label {
@@ -6299,6 +6208,7 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   color: var(--text-strong);
   font-size: var(--font-control);
   font-weight: 600;
+  line-height: 1.25;
   text-align: center;
 }
 
@@ -6319,7 +6229,7 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 }
 
 .agent-effort-track input::-webkit-slider-runnable-track {
-  height: 16px;
+  height: var(--effort-track-height);
   border-radius: 8px;
   background: linear-gradient(
     to right,
@@ -6332,7 +6242,7 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   appearance: none;
   width: var(--effort-thumb);
   height: var(--effort-thumb);
-  margin-top: -2px;
+  margin-top: calc((var(--effort-track-height) - var(--effort-thumb)) / 2);
   border: 2px solid var(--surface);
   border-radius: 50%;
   background: var(--brand-ink);
@@ -6586,31 +6496,22 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 }
 
 .permission-menu {
-  --menu-width: 300px;
   display: grid;
-  grid-auto-rows: auto;
   gap: 2px;
-  width: max-content;
-  padding: 6px;
-  overflow-x: hidden;
+  padding: var(--space-1);
 }
 .permission-menu .select-option {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 15px;
+  grid-template-columns: 16px minmax(0, 1fr) 15px;
   align-items: start;
-  gap: 10px;
-  min-height: 56px;
-  padding: 9px 10px;
+  padding: 6px var(--space-2);
+  line-height: 1.3;
 }
 .permission-menu .select-option > svg {
   margin-top: 1px;
 }
-.permission-menu .select-option strong {
-  line-height: 1.35;
-}
 .permission-menu .select-option small {
-  margin-top: 2px;
-  line-height: 1.35;
+  margin-top: 1px;
 }
 
 @media (max-width: 600px) {
@@ -6679,11 +6580,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 .home-agent .select-trigger {
   width: 100%;
   padding: 7px 10px;
-}
-
-.home-agent .select-value {
-  flex: 1;
-  text-align: left;
 }
 
 .project-navigation {
@@ -7682,11 +7578,9 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 }
 .library-pdf-page-input {
   min-height: calc(var(--control-height) - 2px);
-  padding: 0;
-  padding-inline-start: var(--space-1);
+  padding: 0 var(--space-1);
   border: 0;
   background: transparent;
-  text-align: end;
 }
 .library-pdf-total {
   color: var(--muted);
@@ -7922,6 +7816,164 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 .part-properties label {
   margin: 0;
   gap: 4px;
+}
+.component-rules,
+.component-rule-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--properties-group-gap);
+  min-width: 0;
+}
+.component-rule-section {
+  container: component-rules / inline-size;
+}
+.component-rule-row {
+  --rule-control-height: max(var(--control-height), calc(var(--font-small) * 1.25 + 10px));
+  --rule-button-width: var(--rule-control-height);
+  display: grid;
+  grid-template-columns: var(--rule-button-width) repeat(2, minmax(0, 1fr)) var(--rule-button-width);
+  align-items: center;
+  gap: var(--properties-row-gap);
+  min-width: 0;
+  max-inline-size: max(280px, calc(var(--font-control) * 20));
+}
+.component-rule-clearance + .component-rule-section,
+.component-rule-entry + .component-rule-entry {
+  padding-top: var(--properties-group-gap);
+  border-top: 1px solid var(--line-soft);
+}
+.component-rule-clearance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--properties-column-gap);
+  margin: 0;
+  font-size: var(--font-control);
+}
+.component-rule-clearance dd {
+  display: flex;
+  align-items: center;
+  gap: var(--properties-row-gap);
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.component-rule-clearance .icon-button {
+  flex: none;
+}
+.component-rule-message {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-control);
+}
+.component-rules .dialog-error {
+  margin: 0;
+}
+.component-rule-add {
+  justify-self: start;
+}
+.component-rule-section .icon-button {
+  width: var(--control-height);
+  height: var(--control-height);
+}
+.component-rule-row > .icon-button {
+  width: var(--rule-button-width);
+  height: var(--rule-control-height);
+  border: 1px solid var(--field-border);
+  background: var(--field-surface);
+}
+.component-rule-row > .icon-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.component-rule-row > .icon-button[aria-pressed='true'] {
+  color: var(--text-strong);
+  background: var(--tint);
+}
+.component-rule-row > .select-compact {
+  width: 100%;
+  min-height: 0;
+  height: var(--rule-control-height);
+}
+.component-rule-row > .select-compact.component-rule-target-picking {
+  background: var(--tint);
+}
+.component-rule-target-menu {
+  --menu-width: 88px;
+  padding-inline: var(--space-1);
+}
+.component-rule-target-menu.select-submenu {
+  --select-popup-width-limit: 128px;
+}
+.component-rule-distance {
+  display: grid;
+  grid-template-columns: max(24px, 1.65em) minmax(0, 1fr);
+  min-width: 0;
+  height: var(--rule-control-height);
+  overflow: hidden;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  background: var(--field-surface);
+  font-size: var(--font-small);
+}
+.component-rule-distance > button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-inline-end: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--muted);
+}
+.component-rule-distance > button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.component-rule-distance :is(button, input):focus-visible {
+  outline-offset: -2px;
+}
+.component-rule-distance > .quantity-input {
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.component-rule-distance > .quantity-input.quantity-input > :is(input, .select-trigger) {
+  min-width: 0;
+  min-height: 0;
+  padding: 0 2px;
+}
+.component-rule-remove {
+  color: var(--error-ink);
+}
+@container component-rules (max-width: 224px) {
+  .component-rule-row {
+    --rule-button-width: 24px;
+  }
+  .component-rule-distance {
+    grid-template-columns: max(20px, 1.45em) minmax(0, 1fr);
+  }
+  .component-rule-distance > .quantity-input {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .component-rule-distance > .quantity-input.quantity-input > :is(input, .select-trigger) {
+    width: 100%;
+    font-size: var(--font-caption);
+  }
+  .component-rule-distance > .quantity-input.quantity-input > .select-trigger {
+    border-top: 1px solid var(--line-soft);
+    border-left: 0;
+  }
+}
+@container component-rules (max-width: 200px) {
+  .component-rule-row > .select-compact {
+    padding-inline: var(--space-1);
+  }
+  .component-rule-row > .select-compact > svg {
+    display: none;
+  }
 }
 .property-primary {
   display: grid;
@@ -8346,7 +8398,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   gap: 0;
   min-width: 0;
   min-height: var(--control-height);
-  text-align: right;
 }
 .property-simulation-value .property-field-value {
   flex: 1;
@@ -8356,7 +8407,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   border: 0;
   border-radius: inherit;
   background: transparent;
-  text-align: right;
 }
 .property-simulation-library {
   grid-template-columns: minmax(0, 1fr);
@@ -8375,11 +8425,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
-.inspector-body > .dialog-button {
-  width: 100%;
-  margin-bottom: 8px;
-  font-size: var(--font-small);
-}
 /* Transient setup and measured solver waveforms share application colour tokens. */
 .schematic-surface:not([hidden]) {
   flex-direction: row;
@@ -8393,14 +8438,13 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   min-width: 0;
   min-height: 0;
 }
-.schematic-properties-dock,
-.simulation-settings-host:not([hidden]) {
+.schematic-properties-dock {
   position: relative;
   display: flex;
   flex-direction: column;
   flex: 0 0 auto;
   width: var(--editor-sidebar-default-width);
-  min-width: min(var(--editor-sidebar-default-width), var(--editor-dock-available-width));
+  min-width: min(var(--editor-sidebar-min-width), var(--editor-dock-available-width));
   max-width: min(var(--editor-sidebar-max-width), var(--editor-dock-available-width));
   min-height: 0;
   border: 1px solid var(--line-soft);
@@ -8455,25 +8499,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-}
-.simulation-settings-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 6px 8px 6px 12px;
-  flex-shrink: 0;
-  color: var(--text-strong);
-  border-bottom: 1px solid var(--line-soft);
-  background: var(--panel);
-}
-.simulation-settings-header h2 {
-  flex: 1 1 auto;
-  margin: 0;
-  font-size: var(--font-control);
-  font-weight: 600;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
 }
 .simulation-settings-body {
   flex: 1;
@@ -8636,7 +8661,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   font-family: var(--code-font);
   font-size: var(--font-small);
   font-variant-numeric: tabular-nums;
-  text-align: right;
 }
 .simulation-field > .select-trigger {
   width: max(112px, var(--properties-value-width));
@@ -9002,15 +9026,13 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   width: 0;
   min-width: 0;
   min-height: calc(var(--control-height) - 2px);
-  padding: 4px 12px 4px 6px;
+  padding: 4px 6px;
   border: 0;
   border-radius: inherit;
   background: transparent;
   color: var(--text-strong);
   font-family: var(--code-font);
   font-size: var(--font-small);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
   appearance: textfield;
 }
 .quantity-input > input::-webkit-inner-spin-button,
@@ -9031,9 +9053,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   background: transparent;
   color: var(--muted);
   font-size: var(--font-small);
-}
-.quantity-input > .select-trigger > .select-value {
-  text-align: center;
 }
 .quantity-input > .select-trigger:hover:not(:disabled),
 .quantity-input > .select-trigger[aria-expanded='true'] {
@@ -9711,11 +9730,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   gap: 4px 8px;
   pointer-events: none;
 }
-.schematic-compare-sheet {
-  min-width: 0;
-  max-width: min(260px, 100%);
-  pointer-events: auto;
-}
 .compare-legend,
 .compare-view-actions {
   display: flex;
@@ -9767,11 +9781,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 }
 .schematic-compare-pane > svg:active {
   cursor: grabbing;
-}
-.compare-sheet-missing {
-  margin: auto;
-  padding: 24px;
-  color: var(--muted);
 }
 .schematic-comparison .schematic-compare-pane > svg,
 .schematic-comparison .schematic-compare-pane [data-change] {

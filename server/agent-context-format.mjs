@@ -8975,6 +8975,7 @@ var pcbDesignRuleScopes = {
     "pcb.silk-text-thickness"
   ],
   courtyards: ["pcb.courtyard-malformed", "pcb.courtyard-overlap"],
+  placement: ["pcb.component-clearance", "pcb.component-distance", "pcb.pad-distance"],
   keepouts: ["pcb.keepout"],
   connectivity: ["pcb.unrouted"]
 };
@@ -9228,8 +9229,23 @@ function validateAgentThermalContext(value, boardId, sourcePending) {
   } else if (context.probe) fail2();
 }
 
-// context/agent-prompt-context.ts
-import { parseProject, projectSchematics } from "./project-format.mjs";
+// lib/placement-distance.ts
+var placementDistanceDirections = [
+  ["minimumMm", "minimumRoutedMm"],
+  ["maximumMm", "maximumRoutedMm"]
+];
+var placementDistanceKeys = placementDistanceDirections.flat();
+function hasConflictingPlacementDistances(rule) {
+  return placementDistanceDirections.some((keys2) => keys2.every((key) => Object.hasOwn(rule, key)));
+}
+
+// lib/placement-rule-targets.ts
+function placementFootprintReference(footprint, part) {
+  return part?.ref || footprint.reference || footprint.libraryId;
+}
+function placementPadReference(pad, footprintReference2) {
+  return `${footprintReference2} ${pad.number ? `pad ${pad.number}` : "unnumbered pad"}`;
+}
 
 // lib/project-net-groups.ts
 var ownedGroups = /* @__PURE__ */ new WeakMap();
@@ -9372,6 +9388,156 @@ function groupCircuit(circuit, joinNames = true) {
   pins.forEach((pin) => group(pin.index).pins.push(pin.key));
   return [...groups.values()];
 }
+
+// lib/simulation-fields.ts
+var simulationFieldNames = {
+  device: "Sim.Device",
+  type: "Sim.Type",
+  name: "Sim.Name",
+  library: "Sim.Library",
+  pins: "Sim.Pins",
+  parameters: "Sim.Params",
+  seriesResistance: "OpenPE.SeriesResistance",
+  initialVoltage: "OpenPE.InitialVoltage",
+  initialCurrent: "OpenPE.InitialCurrent",
+  coupling: "OpenPE.Coupling",
+  modelSource: "OpenPE.ModelSource",
+  passiveModel: "OpenPE.PassiveModel",
+  sourceType: "OpenPE.SourceType"
+};
+var nativeSimulationFields = new Set(Object.values(simulationFieldNames));
+
+// lib/component-rules.ts
+var MAX_COMPONENT_DISTANCE_MM = 1e3;
+function isComponentDistance(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= MAX_COMPONENT_DISTANCE_MM;
+}
+
+// lib/pad-placement-rules.ts
+var MAX_PAD_PLACEMENT_RULES = 1e3;
+function effectivePadPlacementPairs(document2, routed) {
+  const pairs = /* @__PURE__ */ new Map();
+  for (const rule of document2.rules) {
+    const { targetKind } = rule;
+    const minimumMm = routed ? rule.minimumRoutedMm : rule.minimumMm;
+    const maximumMm = routed ? rule.maximumRoutedMm : rule.maximumMm;
+    if (typeof minimumMm !== "number" && typeof maximumMm !== "number") continue;
+    const reciprocal = targetKind === "pad" && rule.padId > rule.targetId;
+    const padId = reciprocal ? rule.targetId : rule.padId;
+    const targetId = reciprocal ? rule.padId : rule.targetId;
+    const key = JSON.stringify([padId, targetKind, targetId]);
+    const pair = pairs.get(key) ?? { padId, targetId, targetKind };
+    if (typeof minimumMm === "number") pair.minimumMm = Math.max(pair.minimumMm ?? 0, minimumMm);
+    if (typeof maximumMm === "number")
+      pair.maximumMm = Math.min(pair.maximumMm ?? Infinity, maximumMm);
+    pairs.set(key, pair);
+  }
+  return [...pairs.values()];
+}
+function effectivePadPlacementRulePairs(document2) {
+  return effectivePadPlacementPairs(document2, false);
+}
+function effectivePadRoutedPlacementRulePairs(document2) {
+  return effectivePadPlacementPairs(document2, true);
+}
+function ruleObject(value, keys2) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key) => !keys2.includes(key)))
+    throw new Error("Invalid pad placement rule settings.");
+  return value;
+}
+function ruleId(value) {
+  if (typeof value !== "string" || !value.length || value.length > 200)
+    throw new Error("Choose a valid PCB pad or footprint for the distance rule.");
+  return value;
+}
+function validatePadPlacementRuleDocument(input) {
+  const doc = ruleObject(input, ["version", "rules"]);
+  if (doc.version !== 1 || !Array.isArray(doc.rules) || doc.rules.length > MAX_PAD_PLACEMENT_RULES)
+    throw new Error(`Use version 1 and at most ${MAX_PAD_PLACEMENT_RULES} pad placement rules.`);
+  const directed = /* @__PURE__ */ new Set();
+  const rules = doc.rules.map((input2) => {
+    const row = ruleObject(input2, ["padId", "targetId", "targetKind", ...placementDistanceKeys]);
+    if (row.targetKind !== "pad" && row.targetKind !== "footprint")
+      throw new Error("Choose a pad or a footprint as the rule target.");
+    const rule = {
+      padId: ruleId(row.padId),
+      targetId: ruleId(row.targetId),
+      targetKind: row.targetKind
+    };
+    if (rule.padId === rule.targetId)
+      throw new Error("Choose a different object from the rule\u2019s pad.");
+    const key = JSON.stringify([rule.padId, rule.targetKind, rule.targetId]);
+    if (directed.has(key)) throw new Error("Choose each pad placement rule target once.");
+    directed.add(key);
+    if (!placementDistanceKeys.some((field) => Object.hasOwn(row, field)))
+      throw new Error("Choose a minimum or maximum pad distance.");
+    if (hasConflictingPlacementDistances(row))
+      throw new Error("Choose one distance type for each pad rule direction.");
+    for (const field of placementDistanceKeys) {
+      if (!Object.hasOwn(row, field)) continue;
+      const value = row[field];
+      if (value !== null && !isComponentDistance(value))
+        throw new Error(
+          `Enter a pad distance from 0 to ${MAX_COMPONENT_DISTANCE_MM} mm or leave it blank.`
+        );
+      rule[field] = value;
+    }
+    return rule;
+  });
+  const result = { version: 1, rules };
+  for (const pair of [
+    ...effectivePadPlacementRulePairs(result),
+    ...effectivePadRoutedPlacementRulePairs(result)
+  ])
+    if ((pair.minimumMm ?? 0) > (pair.maximumMm ?? Infinity))
+      throw new Error("The minimum and maximum distances for a pad placement pair conflict.");
+  return result;
+}
+function boardObjects(board) {
+  const footprints = /* @__PURE__ */ new Map();
+  const pads = /* @__PURE__ */ new Map();
+  for (const footprint of board?.footprints ?? []) {
+    footprints.set(footprint.id, footprint);
+    for (const pad of footprint.pads) pads.set(pad.id, { pad, footprint });
+  }
+  return { pad: pads, footprint: footprints };
+}
+function partForFootprint(footprint, parts) {
+  return footprint.symbolId ? parts.get(footprint.symbolId) : void 0;
+}
+function footprintReference(footprint, parts) {
+  return placementFootprintReference(footprint, partForFootprint(footprint, parts));
+}
+var schematicParts = (schematic) => new Map(schematic?.parts.map((part) => [part.id, part]));
+function describePadPlacementRules(board, rules, schematic) {
+  if (!rules.length) return [];
+  const objects = boardObjects(board);
+  const parts = schematicParts(schematic);
+  const labelPad = (id) => {
+    const found = objects.pad.get(id);
+    return found ? placementPadReference(found.pad, footprintReference(found.footprint, parts)) : null;
+  };
+  return rules.map((rule) => {
+    const footprint = rule.targetKind === "footprint" ? objects.footprint.get(rule.targetId) : void 0;
+    return {
+      ...rule,
+      padReference: labelPad(rule.padId),
+      targetReference: rule.targetKind === "pad" ? labelPad(rule.targetId) : footprint ? footprintReference(footprint, parts) : null
+    };
+  });
+}
+
+// context/agent-pad-placement-context.ts
+var previewLimit = 32;
+function validateAgentPadPlacementContext(value, boardId) {
+  const context = value;
+  if (!context || !boardId || context.boardId !== boardId || Object.keys(context).some((key) => !["boardId", "total", "items"].includes(key)) || !Number.isSafeInteger(context.total) || context.total <= 0 || context.total > MAX_PAD_PLACEMENT_RULES || !Array.isArray(context.items) || context.items.length !== Math.min(context.total, previewLimit))
+    throw new Error("Invalid Agent pad placement context.");
+  validatePadPlacementRuleDocument({ version: 1, rules: context.items });
+}
+
+// context/agent-prompt-context.ts
+import { parseProject } from "./project-format.mjs";
 
 // lib/model-cad.ts
 var MODEL_CAD_EXTENSION = "org.openpe.model-cad";
@@ -9811,6 +9977,18 @@ function agentPromptContext(value, progressive = false, validatedProject) {
     };
   };
   const board = project.pcb;
+  const padPlacement = workspace.padPlacementRules;
+  const padPlacementRules = board && padPlacement?.boardId === board.id ? {
+    total: padPlacement.total,
+    items: describePadPlacementRules(board, padPlacement.items, project.schematic).map(
+      ({ padReference, targetReference, ...rule }) => ({
+        ...rule,
+        padReference: padReference?.slice(0, 96) ?? null,
+        targetReference: targetReference?.slice(0, 96) ?? null
+      })
+    ),
+    ...padPlacement.total > padPlacement.items.length ? { truncated: true } : {}
+  } : void 0;
   const model = modelCadFromProject(project);
   const layout = context.layout;
   const { projects: _projects, ...observedUI } = workspace.ui;
@@ -9827,7 +10005,7 @@ function agentPromptContext(value, progressive = false, validatedProject) {
         id: project.id,
         name: project.name,
         units: project.units,
-        schematics: projectSchematics(project).map(summarizeSheet),
+        schematics: [summarizeSheet(project.schematic)],
         nativeFileNames: project.nativeFiles?.files.map(({ name }) => name),
         pcb: board ? {
           id: board.id,
@@ -9838,6 +10016,7 @@ function agentPromptContext(value, progressive = false, validatedProject) {
               (key) => [key, board[key].length]
             )
           ),
+          ...padPlacementRules ? { padPlacementRules } : {},
           ...!progressive && workspace.ui.view === "layout" ? {
             footprints: bounded2(
               board.footprints.map(
@@ -9925,10 +10104,10 @@ function validateAgentWorkspaceContext(value, circuitId, basis) {
   if (context.project && typeof context.project === "object" && Object.hasOwn(context.project, "nativeFiles"))
     fail2();
   const project = parseProject2(JSON.stringify(context.project));
-  const active = [project.schematic, ...project.additionalSchematics ?? []].find(
-    (file) => file.id === circuitId
-  );
-  if (!active || context.ui.activeSchematicId !== circuitId) fail2();
+  if (context.padPlacementRules !== void 0)
+    validateAgentPadPlacementContext(context.padPlacementRules, project.pcb?.id);
+  const active = project.schematic;
+  if (active.id !== circuitId || context.ui.activeSchematicId !== circuitId) fail2();
   if (context.icDatasheet !== void 0) {
     const canonical2 = (item) => {
       if (Array.isArray(item)) return "[" + item.map(canonical2).join(",") + "]";

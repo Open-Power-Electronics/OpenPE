@@ -221,11 +221,11 @@ test('Core primitive edits, duplication and removal retain electrical identity a
   core.undo();
   assert.deepEqual(core.getNativeFiles(), initial);
   core.redo();
-  core.execute('schematic.add');
-  const secondary = core.query('schematic.get', {
-    schematicId: core.getSnapshot().project!.additionalSchematics![0].id,
-  });
-  assert.equal(modelCadFromProject(parseProject(JSON.stringify(secondary))), null);
+  const schematic = core.query('schematic.get', { schematicId: project.schematic.id });
+  assert.deepEqual(
+    modelCadFromProject(parseProject(JSON.stringify(schematic))),
+    modelCadFromProject(core.getSnapshot().project!),
+  );
 });
 
 test('invalid CAD proposals fail atomically and cannot reuse project or electrical UUIDs', () => {

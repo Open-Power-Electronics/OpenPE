@@ -1,14 +1,15 @@
-import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, useId, useState, type ReactElement, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
 type TabProps = {
   label: string;
   icon: LucideIcon;
-  children: ReactNode | (() => ReactNode);
+  selected?: boolean;
+  children: ReactNode | ((selected: boolean) => ReactNode);
 };
 
-export function PropertyTab({ children }: TabProps) {
-  return <>{typeof children === 'function' ? children() : children}</>;
+export function PropertyTab({ children, selected = true }: TabProps) {
+  return <>{typeof children === 'function' ? children(selected) : children}</>;
 }
 
 type Tab = ReactElement<TabProps>;
@@ -52,7 +53,7 @@ function PropertyTabPanel({
     >
       {(selected || visited) && (
         <fieldset className="property-tab-fields" disabled={locked}>
-          {tab}
+          {cloneElement(tab, { selected })}
         </fieldset>
       )}
     </div>

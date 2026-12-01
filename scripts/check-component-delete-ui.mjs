@@ -85,9 +85,12 @@ try {
   await reference.waitFor();
   const inspector = page.locator('.panel .inspector');
   const general = inspector.getByRole('tab', { name: 'General', exact: true });
+  const rule = inspector.getByRole('tab', { name: 'Rule', exact: true });
   const spice = inspector.getByRole('tab', { name: 'SPICE', exact: true });
   await general.focus();
   await general.press('ArrowRight');
+  assert.equal(await rule.getAttribute('aria-selected'), 'true');
+  await rule.press('ArrowRight');
   assert.equal(await spice.getAttribute('aria-selected'), 'true');
   await spice.press('Tab');
   assert.equal(await action.evaluate((element) => element === document.activeElement), true);
@@ -98,7 +101,8 @@ try {
   await disclosure.click();
   await page.evaluate(() => window.setSpiceAvailable(false));
   await reference.waitFor();
-  assert.equal(await inspector.getByRole('tablist').count(), 0);
+  assert.equal(await rule.count(), 1);
+  assert.equal(await spice.count(), 0);
   await checkComponentDeletePlacement(inspector);
   await page.evaluate(() => window.setSpiceAvailable(true));
   await general.waitFor();

@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCapabilityHost } from '../api/capabilities';
 import { createEmptyPCB } from '../lib/pcb-layout';
-import { createProject, findSchematic, type Project } from '../lib/project';
+import { createProject, type Project } from '../lib/project';
+import { schematicPolylines } from '../lib/schematic-text';
 import { emptyCircuit, uid } from '../lib/circuit';
 import {
   LAYOUT_PARASITICS_PLUGIN_ID,
@@ -11,6 +12,7 @@ import {
   PCB_DESIGN_PLUGIN_ID,
 } from '../plugins/catalog.mjs';
 import { registerLayoutParasiticsCapability } from '../plugins/layout-parasitics/renderer/capabilities';
+import type { ParasiticsTerminalResult } from '../plugins/layout-parasitics/domain/measurement';
 import {
   registerWorkbenchPluginCapabilities,
   workbenchPluginAvailability,
@@ -230,7 +232,7 @@ test('workbench plugin UI/Agent operations share refresh, lifecycle confirmation
     const measureInput = { boardId: pcb.id, startId: terminalIds[0], endId: terminalIds[1] };
     const measured = (await host.query('parasitics.measure', measureInput, {
       expectedRevision: '5',
-    })) as { revision: number; shortestLengthMm: number; equivalentResistanceOhm: number };
+    })) as ParasiticsTerminalResult & { revision: number };
     assert.equal(measured.revision, 5);
     assert.equal(measured.shortestLengthMm, 10);
     assert.ok(measured.equivalentResistanceOhm > 0);
@@ -242,18 +244,16 @@ test('workbench plugin UI/Agent operations share refresh, lifecycle confirmation
     const acInput = { ...extractionInput, frequencyHz };
     const acTerminalInput = { ...measureInput, frequencyHz };
     const acNetwork = (await host.query('parasitics.extractNetwork', acInput)) as typeof network;
-    const acMeasured = (await host.query(
-      'parasitics.measure',
-      acTerminalInput,
-    )) as typeof measured & {
-      frequencyHz: number;
-      routeSelfInductanceNh: number;
-    };
+    const acMeasured = (await host.query('parasitics.measure', acTerminalInput)) as typeof measured;
     assert.equal(acNetwork.frequencyHz, frequencyHz);
     assert.equal(acMeasured.frequencyHz, frequencyHz);
     assert.ok(acMeasured.equivalentResistanceOhm > measured.equivalentResistanceOhm);
     assert.equal(acMeasured.equivalentResistanceOhm, acNetwork.branches[0].resistanceOhm);
     assert.equal(acMeasured.routeSelfInductanceNh, acNetwork.branches[0].selfPartialInductanceNh);
+    assert.ok(acMeasured.spice.includes(`* R/L values evaluated at ${frequencyHz} Hz\n`));
+    assert.ok(acMeasured.spice.includes('* p1 = J1.1\n* p2 = J2.1\n'));
+    assert.ok(acMeasured.spice.includes(`R1 p1 rl1 ${acMeasured.shortestResistanceOhm}\n`));
+    assert.ok(acMeasured.spice.includes(`L1 rl1 p2 ${acMeasured.routeSelfInductanceNh * 1e-9}\n`));
     assert.deepEqual(state, basis);
     await assert.rejects(
       host.query('parasitics.measure', { ...measureInput, netId }),
@@ -264,11 +264,24 @@ test('workbench plugin UI/Agent operations share refresh, lifecycle confirmation
         const result = (await host.execute('parasitics.importSchematic', input, {
           actor,
           ...(actor === 'human' && { expectedRevision: '5' }),
-        })) as { branchCount: number; schematicId: string; revision: number; frequencyHz: number };
+        })) as {
+          blockId: string;
+          branchCount: number;
+          schematicId: string;
+          revision: number;
+          frequencyHz: number;
+        };
         assert.equal(result.branchCount, 1);
         assert.equal(result.frequencyHz, frequencyHz);
         assert.equal(result.revision, 6);
-        assert.equal(findSchematic(state.project, result.schematicId)?.parts.length, 2);
+        assert.equal(result.schematicId, basis.project.schematic.id);
+        assert.equal(state.project.schematic.parts.length, 2);
+        assert.equal(
+          schematicPolylines(state.project.schematic.original).find(
+            ({ id }) => id === result.blockId,
+          )?.type,
+          'dash',
+        );
         assert.equal(state.project.pcb, pcb);
         Object.assign(state, basis, { project: { ...basis.project, pcb } });
       }

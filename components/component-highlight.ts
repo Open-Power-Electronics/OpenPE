@@ -22,7 +22,6 @@ export function resolveComponentHighlight(
     const sheet = findSchematic(project, origin.sheetId);
     const part = sheet?.parts.find((part) => part.id === origin.id);
     if (!sheet || !part) throw new Error('The selected component is no longer available.');
-    if (sheet.id !== project.schematic.id) throw new Error('This sheet has no linked PCB.');
     const linked = project.pcb?.footprints.filter((item) => item.symbolId === part.id) ?? [];
     if (linked.length > 1) throw new Error('The component has more than one linked footprint.');
     footprint = linked[0];

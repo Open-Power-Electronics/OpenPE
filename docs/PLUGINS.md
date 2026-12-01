@@ -39,10 +39,10 @@ named by its built-in manifest's `projectDirectory`:
 
 | Plugin            | Project files                                                          |
 | ----------------- | ---------------------------------------------------------------------- |
-| SPICE Simulation  | `spice-simulation/<native-stem>.*` for completed results               |
+| SPICE Simulation  | `schematic-spice/<native-stem>.*` for completed results               |
 | Layout Thermal    | `layout-thermal/<native-stem>.*` for completed results                 |
 | PE Layout Skill   | `pe-layout-skill/` when project-owned data is needed; currently none   |
-| Layout Parasitics | Session-local R/L results and copyable SPICE subcircuits. An explicit import adds a native schematic. |
+| Layout Parasitics | Session-local R/L results and copyable SPICE subcircuits. An explicit import adds an editable R/L block to the project schematic. |
 | EMC Analysis | No project data; intent, review, checklist and exceptions stay in the panel session; explicit report downloads are separate artifacts |
 
 The shared `plugins/runtime/project-data.mjs` maps plugin identities to these
@@ -156,9 +156,8 @@ loading, warnings and recoverable errors.
 ## Analysis docks and footers
 
 SPICE settings, Layout Thermal and Layout Parasitics keep their headers and
-footers fixed around a scrolling settings body. Layout dock replacement,
-resizing and sidebar restoration follow the
-[editor dock contract](../DESIGN.md#analysis-dock).
+footers fixed around a scrolling settings body. Their panels share the right
+sidebar with the [editor disclosures](../DESIGN.md#properties-visualization-and-selection).
 
 EMC Analysis keeps its header and Check/Recheck/Retry footer fixed. Setup,
 Findings and Checklist share the scrolling body. Setup declares native intent
@@ -170,17 +169,17 @@ Use Properties surfaces, 10 px exposed corners and 8/12 px body insets for
 SPICE and Thermal. Settings rows have 4 px gaps and 64% value columns with a
 112 px minimum. Action footers have a surface background, soft top divider,
 2/12 px insets and a shared 35 px minimum height that grows with interface
-text. Align their resting top and bottom edges with the drawing status bar.
-Wrapping feedback can expand the footer.
+text. Each footer sits directly above the editor disclosures. Wrapping feedback
+can expand the footer.
 
 Footer actions use 14 px icons in square targets matching the adjacent Grid
 button's height at each text size. Keep resting backgrounds transparent and
 retain hover and keyboard-focus feedback, accessible action names and hover
 titles. Use Play for Run, Square for Stop and a circular arrow for Reset.
 Parasitics automatically extracts the selected net or measures a selected
-terminal pair in the shared results presentation. Both tabs offer Import into
-Schematic. Net also offers Copy SPICE subcircuits. Terminal offers Clear
-terminals.
+terminal pair in the shared results presentation. Both tabs offer Clear
+selection, Copy SPICE subcircuits and Import into Schematic, with Retry analysis
+after an analysis error.
 [Layout Parasitics interaction](../DESIGN.md#layout-parasitics)
 
 ## Shared capability interface
@@ -195,7 +194,7 @@ See [Agent tools](API.md#agent-tools) for provider transports.
 | `pcbDesign.guide`                    | Read a fixed, verified workflow/reference when enabled                                                                               |
 | `parasitics.extractNetwork`          | [Selected-net copper nodes, R/L branches, pad ports and SPICE subcircuits](LAYOUT.md#copper-rl-networks) |
 | `parasitics.measure`                 | [Measure equivalent resistance and shortest-route quantities between two copper terminals at the selected frequency](LAYOUT.md#two-terminal-measurement) |
-| `parasitics.importSchematic`         | [Import the selected net or the two-terminal route into a native schematic with one undo](LAYOUT.md#importing-a-copper-network-into-schematic) |
+| `parasitics.importSchematic`         | [Add the reduced net or two-terminal route to the project schematic with one undo](LAYOUT.md#importing-a-copper-network-into-schematic) |
 | `emc.inspectLayout` | Read-only selected-net routing evidence against a user segment-length budget; no regulatory assessment |
 | `emc.reviewLayout` | Read-only intent-driven geometric review with explicit evidence, confidence, remediation and per-check coverage; no regulatory assessment |
 | `emc.exportReport` | [Current PCB review with explicit checklist evidence and exceptions, downloaded as HTML or JSON](EMC.md#manual-review-exceptions-and-reports) |

@@ -18,6 +18,10 @@ const { emptyCircuit, createPart, pinPositions, uid } = await tsImport(
 );
 const { createProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
+const { projectFromNativeFiles, projectNativeFiles } = await tsImport(
+  '../lib/kicad-project.ts',
+  import.meta.url,
+);
 const circuit = emptyCircuit();
 circuit.title = 'ERC schematic';
 circuit.parts.push(createPart(circuit, 'NMOS', 25.4, 25.4));
@@ -163,6 +167,28 @@ const bundle = await build({
                 marker,
                 `    window.ruleTestLayoutContexts[pcb.id]={selection,inspector,inspectedPadId};\n${marker}`,
               ),
+              loader: 'tsx',
+              resolveDir: path.dirname(file),
+            };
+          },
+        );
+        plugin.onLoad(
+          { filter: /[\\/]components[\\/]PCBModelPreview\.tsx$/ },
+          async ({ path: file }) => {
+            const original = await readFile(file, 'utf8');
+            const marker = '      measurementScale.current = () => visibleHeight()';
+            assert.ok(original.includes(marker), 'Test observes the real Model projection.');
+            return {
+              contents: original.replace(marker, `
+      window.ruleTestModelPosition = (id) => {
+        const object = components.children.find((item) => item.visible && item.userData.footprintId === id);
+        if (!object || !host.current) return null;
+        const center = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
+        const point = projectMeasurement.current({x:center.x,y:-center.y,z:center.z});
+        const rect = host.current.getBoundingClientRect();
+        return point && {x:rect.left+point.x,y:rect.top+point.y};
+      };
+${marker}`),
               loader: 'tsx',
               resolveDir: path.dirname(file),
             };
@@ -533,7 +559,7 @@ try {
       'Schematic',
       'Layout',
     ]);
-    assert.equal(await checks.getByRole('combobox').count(), category === 'Schematic' ? 14 : 6);
+    assert.equal(await checks.getByRole('combobox').count(), category === 'Schematic' ? 14 : 8);
     assert.equal(await checks.getByRole('spinbutton').count(), 0);
     await assertRuleHeadingIcon(checks, 'Severity levels', 'list-checks');
     assert.equal(await ruleSettings.locator('h3 svg').count(), 0);
@@ -541,7 +567,7 @@ try {
     await assertRuleHeadingIcon(numericalLimits, 'Numerical limits', 'numerical-limits');
     assert.equal(
       await numericalLimits.getByRole('spinbutton').count(),
-      category === 'Schematic' ? 0 : 11,
+      category === 'Schematic' ? 0 : 12,
     );
     if (category === 'Schematic') {
       const limitsHint = numericalLimits.getByText('No settings available.', { exact: true });
@@ -1254,12 +1280,21 @@ try {
   const editAnnular = async (value) => {
     await openRuleSettings('Layout', 'DRC settings');
     const settings = ruleSettings;
-    assert.equal(await numericalLimits.getByRole('combobox', { name: / severity$/ }).count(), 11);
+    assert.equal(await severityControls(numericalLimits).count(), 12);
     for (const name of ['Copper connectivity', 'Outline & keepouts', 'Footprint courtyards']) {
       const group = ruleGroup(checks, name);
       assert.equal(await group.getByRole('combobox').count(), 2);
       await assertRuleSeverityOrder(group);
     }
+    assert.deepEqual(await readRuleSeverities(ruleGroup(checks, 'Component placement')), [
+      { name: 'Component distance severity', severity: 'Error' },
+      { name: 'Pad distance severity', severity: 'Error' },
+    ]);
+    const placementLimits = ruleGroup(numericalLimits, 'Component placement');
+    assert.equal(await placementLimits.getByRole('spinbutton').count(), 1);
+    assert.deepEqual(await readRuleSeverities(placementLimits), [
+      { name: 'Component clearance severity', severity: 'Error' },
+    ]);
     for (const [name, count] of [
       ['Copper & tracks', 2],
       ['Holes & vias', 5],
@@ -1390,7 +1425,7 @@ try {
     const rows = await numericalLimits
       .getByRole('spinbutton')
       .evaluateAll((inputs) => inputs.map((input) => input.getBoundingClientRect().top));
-    assert.equal(rows.length, 11);
+    assert.equal(rows.length, 12);
     assert.ok(
       rows.slice(1).every((top, index) => rows[index] < top),
       'Each threshold occupies its own row.',
@@ -1776,11 +1811,37 @@ try {
     );
     assert.equal(await button(mode).getAttribute('aria-pressed'), 'true');
   };
+  const assertDefaultSidebarWidth = async (sidebar, resizeLabel) => {
+    await sidebar.waitFor();
+    const handle = sidebar.locator('..').getByRole('button', { name: resizeLabel, exact: true });
+    const atWidth = (width) =>
+      sidebar.evaluate(async (element, width) => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        return Math.abs(element.getBoundingClientRect().width - width) < 1;
+      }, width);
+    assert.ok(await atWidth(300), `${resizeLabel} starts at 300 px.`);
+    await handle.press('ArrowRight');
+    assert.ok(await atWidth(284), `${resizeLabel} can shrink below the default.`);
+    await handle.press('Home');
+    assert.ok(await atWidth(300), `${resizeLabel} resets to 300 px.`);
+  };
   await assertRuleSettingsEntry('Schematic');
+  await assertDefaultSidebarWidth(
+    page.getByTestId('schematic-properties-panel'),
+    'Resize properties width',
+  );
   await assertRuleSettingsEntry('Source');
   await selectProject(1);
   await assertRuleSettingsEntry('Layout');
+  await assertDefaultSidebarWidth(
+    page.getByRole('complementary', { name: 'Layout sidebar', exact: true }),
+    'Resize layout sidebar width',
+  );
   await assertRuleSettingsEntry('Model');
+  await assertDefaultSidebarWidth(
+    page.getByRole('complementary', { name: 'Model sidebar', exact: true }),
+    'Resize model properties width',
+  );
   await openRuleSettings('Layout');
   await assertRuleSettingsSingleLine();
   await ruleCategory('Layout').press('ArrowRight');
@@ -1801,8 +1862,420 @@ try {
   await page.setViewportSize({ width: 380, height: wideViewport.height });
   await assertRuleSettingsSingleLine(true);
   await page.setViewportSize(wideViewport);
+  const beforePlacementRules = await snapshot(1);
+  const placement = ruleGroup(numericalLimits, 'Component placement');
+  const componentClearance = placement.getByRole('spinbutton', { name: 'Component clearance (mm)' });
+  const clearanceSeverity = placement.getByRole('combobox', {
+    name: 'Component clearance severity',
+    exact: true,
+  });
+  const done = ruleSettings.getByRole('button', { name: 'Done', exact: true });
+  assert.equal(Number(await componentClearance.inputValue()), 0);
+  assert.equal(await clearanceSeverity.getAttribute('aria-description'), 'Error');
+  assert.equal(await componentClearance.isEnabled(), true);
+  await clearanceSeverity.click();
+  const clearanceOptions = ruleSettings.getByRole('listbox', {
+    name: 'Component clearance severity',
+    exact: true,
+  });
+  await clearanceOptions.waitFor();
+  assert.deepEqual(await clearanceOptions.getByRole('option').allTextContents(), [
+    'Error',
+    'Warning',
+    'Off',
+  ]);
+  await clearanceSeverity.press('Escape');
+  await chooseRuleSeverity(placement, 'Component clearance', 'Warning');
+  assert.equal(await componentClearance.isEnabled(), true);
+  await done.click();
+  await ruleSettings.waitFor({ state: 'hidden' });
+  await openRuleSettings('Layout');
+  assert.equal(await clearanceSeverity.getAttribute('aria-description'), 'Warning');
+  await chooseRuleSeverity(placement, 'Component clearance', 'Off');
+  assert.equal(await componentClearance.isDisabled(), true);
+  await done.click();
+  await ruleSettings.waitFor({ state: 'hidden' });
+  await openRuleSettings('Layout');
+  assert.equal(await clearanceSeverity.getAttribute('aria-description'), 'Off');
+  assert.equal(await componentClearance.isDisabled(), true);
+  await chooseRuleSeverity(placement, 'Component clearance', 'Error');
+  assert.equal(await componentClearance.isEnabled(), true);
+  assert.deepEqual(await snapshot(1), beforePlacementRules, 'Severity edits stay in the session.');
+  await componentClearance.fill('1000.1');
+  await done.click();
+  assert.equal(await componentClearance.getAttribute('aria-invalid'), 'true');
+  assert.equal((await snapshot(1)).revision, beforePlacementRules.revision);
+  await componentClearance.fill('12');
+  await done.click();
+  await ruleSettings.waitFor({ state: 'hidden' });
+  const afterPlacementRules = await snapshot(1);
+  const settingsFile = afterPlacementRules.native.files.find(({ name }) => name.endsWith('.kicad_pro'));
+  assert.deepEqual(JSON.parse(JSON.parse(settingsFile.source).text_variables.OPENPE_COMPONENT_RULES), {
+    version: 1,
+    bounds: { clearanceMm: 12 },
+    rules: [],
+  });
+  assert.equal(afterPlacementRules.undoDepth, beforePlacementRules.undoDepth + 1);
+  await page.evaluate((id) => window.ruleTestCores[id].undo(), projectIds[1]);
+  assert.deepEqual((await snapshot(1)).native, beforePlacementRules.native);
+
+  await selectProject(0);
+  const pickSheet = structuredClone(circuit);
+  pickSheet.parts.push(createPart(pickSheet, 'NMOS', 25.4, 38.1));
+  const pickBoard = structuredClone(board);
+  pickBoard.id = uid();
+  pickBoard.tracks = [];
+  const { reference: _reference, value: _value, ...footprintTemplate } = pickBoard.footprints[0];
+  pickBoard.footprints = pickSheet.parts.map((part, index) => {
+    part.fields = { ...part.fields, Footprint: footprintTemplate.libraryId };
+    return {
+      ...footprintTemplate,
+      id: uid(),
+      symbolId: part.id,
+      x: 10 + index * 12,
+      graphics: [{
+        id: uid(),
+        layer: 'F.CrtYd',
+        kind: 'polygon',
+        start: { x: -3, y: -3 },
+        end: { x: -3, y: 3 },
+        points: [{ x: 3, y: -3 }, { x: 3, y: 3 }],
+        width: 0.05,
+      }],
+      pads: footprintTemplate.pads.map((pad) => ({ ...pad, id: uid() })),
+    };
+  });
+  const pickProject = projectFromNativeFiles(projectNativeFiles({
+    ...createProject(pickSheet), pcb: pickBoard,
+  }));
+  await page.evaluate(({ id, project }) => {
+    window.ruleTestCores[id].load({ ...project, id });
+  }, { id: projectIds[0], project: pickProject });
+  await button('Schematic').click();
+  await page.getByTestId('part-Q1').click();
+  await page.getByRole('tab', { name: 'Rule', exact: true }).click();
+  const clearanceEditor = button('Edit project clearance');
+  await clearanceEditor.press('Enter');
+  await assertRuleCategory('Layout');
+  assert.equal(Number(await componentClearance.inputValue()), 0);
   await ruleSettings.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await ruleSettings.waitFor({ state: 'hidden' });
+  assert.equal(await clearanceEditor.evaluate((element) => document.activeElement === element), true);
+
+  const [ownerFootprint, targetFootprint] = pickProject.pcb.footprints;
+  const [ownerPad] = ownerFootprint.pads;
+  const [targetPad] = targetFootprint.pads;
+  const owner = page.getByTestId('part-Q1');
+  const target = page.getByTestId('part-Q2');
+  const inspector = page.getByRole('tabpanel', { name: 'Rule', exact: true });
+  const add = inspector.getByRole('button', { name: 'Add target', exact: true });
+  const targetInput = inspector.getByRole('combobox', { name: 'Target 1', exact: true });
+  const targetMenu = page.getByRole('listbox', { name: 'Target 1', exact: true });
+  const armed = page.locator('[data-rule-target-pick="true"]');
+  const distanceMetric = (field, label) =>
+    inspector
+      .locator('.component-rule-row > .component-rule-distance')
+      .filter({ has: field })
+      .getByRole('button', { name: `Distance type: ${label}`, exact: true });
+  const beginPick = async () => {
+    await add.click();
+    await armed.waitFor();
+  };
+  const openTarget = async () => {
+    if (!(await targetMenu.isVisible())) await targetInput.click();
+    await targetMenu.waitFor();
+    await armed.waitFor();
+  };
+  const centerOf = async (locator) => {
+    const bounds = await locator.boundingBox();
+    assert.ok(bounds, 'The object has visible screen bounds.');
+    return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  };
+  const assertPickCursorAt = async ({ x, y }, cursor) => {
+    await page.mouse.move(x, y);
+    try {
+      await page.waitForFunction(
+        ({ x, y, cursor }) => {
+          const hit = document.elementFromPoint(x, y);
+          return (
+            hit?.closest('[data-rule-target-pick="true"]') && getComputedStyle(hit).cursor === cursor
+          );
+        },
+        { x, y, cursor },
+      );
+    } catch (error) {
+      const actual = await page.evaluate(({ x, y }) => {
+        const hit = document.elementFromPoint(x, y);
+        return hit && { tag: hit.tagName, cursor: getComputedStyle(hit).cursor };
+      }, { x, y });
+      throw new Error(`Expected ${cursor} at (${x}, ${y}), found ${JSON.stringify(actual)}.`, {
+        cause: error,
+      });
+    }
+  };
+  const waitForRuleEdit = async (before) => {
+    await page.waitForFunction(
+      ({ projectId, revision }) =>
+        window.ruleTestCores[projectId].getSnapshot().revision !== revision,
+      { projectId: projectIds[0], revision: before.revision },
+    );
+    const after = await snapshot(0);
+    assert.equal(after.undoDepth, before.undoDepth + 1, 'An inline rule edit commits once.');
+    return after;
+  };
+  const verifyPicked = async (
+    baseline,
+    reference = 'Q2',
+    expected = { targetId: targetFootprint.symbolId, minimumRoutedMm: null },
+  ) => {
+    await targetInput.getByText(reference, { exact: true }).waitFor();
+    await armed.waitFor({ state: 'hidden' });
+    await targetMenu.waitFor({ state: 'hidden' });
+    assert.ok(await inspector.isVisible());
+    const saved = await waitForRuleEdit(baseline);
+    const rules = await page.evaluate(
+      async ({ projectId, fileId, partId }) => {
+        const state = await window.ruleTestCores[projectId].query('part.rules.get', { fileId, partId });
+        return state.rules;
+      },
+      { projectId: projectIds[0], fileId: pickProject.schematic.id, partId: ownerFootprint.symbolId },
+    );
+    assert.deepEqual(rules, [expected]);
+    return saved;
+  };
+  const clearRule = async (reference = 'Q2') => {
+    const before = await snapshot(0);
+    await inspector
+      .getByRole('button', { name: `Remove rule for ${reference}`, exact: true })
+      .click();
+    await targetInput.waitFor({ state: 'detached' });
+    return waitForRuleEdit(before);
+  };
+  const pickBaseline = await snapshot(0);
+  await page.getByTestId('schematic-canvas').press('Space');
+  await beginPick();
+  await openTarget();
+  await assertPickCursorAt(await centerOf(target), 'pointer');
+  await assertPickCursorAt(await centerOf(owner), 'default');
+  await owner.click();
+  assert.equal(await armed.count(), 1, 'The rule owner is ineligible as a target.');
+  await target.click();
+  const pickedSchematic = await verifyPicked(pickBaseline);
+  assert.equal(await inspector.getByRole('button', { name: /^Pick target / }).count(), 0);
+  await openTarget();
+  await page.keyboard.press('Escape');
+  await armed.waitFor({ state: 'hidden' });
+  await targetMenu.waitFor({ state: 'hidden' });
+  assert.equal(await targetInput.evaluate((input) => document.activeElement === input), true);
+  assert.match(await targetInput.innerText(), /^Q2/);
+  await unchanged(0, pickedSchematic, 'Canceling a target pick retains the accepted rule.');
+  const emptySchematic = await clearRule();
+  await beginPick();
+  await button('Layout').click();
+  await armed.waitFor({ state: 'hidden' });
+  await button('Schematic').click();
+  await inspector.waitFor();
+  await unchanged(0, emptySchematic, 'Leaving an unfinished pick does not add a rule.');
+
+  await button('Layout').click();
+  const pickLayout = page.getByTestId('layout-canvas');
+  await pickLayout.waitFor();
+  const layoutPosition = ({ x, y }) =>
+    pickLayout.evaluate((svg, point) => {
+      const at = new DOMPoint(point.x, point.y).matrixTransform(svg.getScreenCTM());
+      return { x: at.x, y: at.y };
+    }, { x, y });
+  const clickLayoutAt = async (point) => {
+    const at = await layoutPosition(point);
+    await page.mouse.click(at.x, at.y);
+  };
+  await clickLayoutAt({ x: ownerFootprint.x + 2, y: ownerFootprint.y });
+  await page.getByRole('tab', { name: 'Rule', exact: true }).click();
+  const layoutPickBaseline = await snapshot(0);
+  await beginPick();
+  await openTarget();
+  const targetBodyPoint = { x: targetFootprint.x + 2, y: targetFootprint.y };
+  const targetPadPoint = { x: targetFootprint.x + 0.55, y: targetFootprint.y };
+  await assertPickCursorAt(await layoutPosition(targetBodyPoint), 'pointer');
+  await assertPickCursorAt(await layoutPosition(targetPadPoint), 'crosshair');
+  await assertPickCursorAt(await layoutPosition({
+    x: (ownerFootprint.x + targetFootprint.x) / 2,
+    y: ownerFootprint.y,
+  }), 'default');
+  await clickLayoutAt(targetBodyPoint);
+  await verifyPicked(layoutPickBaseline);
+  const componentPadBaseline = await clearRule();
+
+  await beginPick();
+  await clickLayoutAt(targetPadPoint);
+  await verifyPicked(componentPadBaseline, 'Q2.1', {
+    targetId: targetPad.id,
+    targetKind: 'pad',
+    minimumRoutedMm: null,
+  });
+  const clearedComponentPad = await clearRule('Q2 pad 1');
+  assert.deepEqual(clearedComponentPad.native, componentPadBaseline.native);
+
+  await button('Model').click();
+  const modelPosition = async (id) => {
+    await page.waitForFunction((id) => window.ruleTestModelPosition?.(id), id);
+    return page.evaluate((id) => window.ruleTestModelPosition(id), id);
+  };
+  const ownerModelPoint = await modelPosition(ownerFootprint.id);
+  await page.mouse.click(ownerModelPoint.x, ownerModelPoint.y);
+  await page.getByRole('tab', { name: 'Rule', exact: true }).click();
+  const modelPickBaseline = await snapshot(0);
+  await beginPick();
+  await openTarget();
+  const targetModelPoint = await modelPosition(targetFootprint.id);
+  await assertPickCursorAt(targetModelPoint, 'pointer');
+  await assertPickCursorAt(await modelPosition(ownerFootprint.id), 'default');
+  await page.mouse.click(targetModelPoint.x, targetModelPoint.y);
+  await verifyPicked(modelPickBaseline);
+  await clearRule();
+
+  await button('Layout').click();
+  await inspector.waitFor();
+  await ruleButton.click();
+  await assertViewReport();
+  const localDistanceFindings = panel('DRC').locator(
+    'li:has(span[aria-description="pcb.component-distance"]) button',
+  );
+  const finding = (direction, limit) => localDistanceFindings.and(
+    panel('DRC').getByRole('button', {
+      name: new RegExp(`^Locate issue: (?:Q1 and Q2|Q2 and Q1) have a 6 mm gap\\. Keep ${direction} requires at ${limit} mm\\.$`),
+    }),
+  );
+
+  const drcPickBaseline = await snapshot(0);
+  await beginPick();
+  await clickLayoutAt({ x: targetFootprint.x + 2, y: targetFootprint.y });
+  const pickedDRC = await verifyPicked(drcPickBaseline);
+  const keepAway = inspector.getByRole('button', { name: 'Keep away from Q2', exact: true });
+  const keepClose = inspector.getByRole('button', { name: 'Keep close to Q2', exact: true });
+  const localMinimum = page.getByRole('textbox', { name: 'Minimum distance for Q2', exact: true });
+  await distanceMetric(localMinimum, 'Routed').waitFor();
+  await localMinimum.fill('8');
+  await localMinimum.press('Enter');
+  const routedApplied = await waitForRuleEdit(pickedDRC);
+  await panel('DRC').getByText(/Routed distance for Q[12] and Q[12] cannot be measured/).waitFor();
+  await distanceMetric(localMinimum, 'Routed').click();
+  await distanceMetric(localMinimum, 'Euclidean').waitFor();
+  await localMinimum.press('Enter');
+  const awayApplied = await waitForRuleEdit(routedApplied);
+  await localMinimum.waitFor();
+  assert.equal(Number(await localMinimum.inputValue()), 8);
+  const awayFinding = finding('away', 'least 8');
+  await awayFinding.waitFor();
+  assert.equal(await awayFinding.getAttribute('data-severity'), 'error');
+  await assertCurrentCounts('DRC');
+  await unchanged(0, awayApplied, 'Automatic DRC checks the applied Keep away rule read-only.');
+
+  await keepAway.click();
+  await keepClose.waitFor();
+  const directionChanged = await waitForRuleEdit(awayApplied);
+  const localMaximum = page.getByRole('textbox', { name: 'Maximum distance for Q2', exact: true });
+  await distanceMetric(localMaximum, 'Euclidean').waitFor();
+  await localMaximum.fill('4');
+  await localMaximum.blur();
+  const closeApplied = await waitForRuleEdit(directionChanged);
+  await localMaximum.waitFor();
+  assert.equal(Number(await localMaximum.inputValue()), 4);
+  await waitForRuleReady('DRC');
+  await panel('DRC').getByRole('button', { name: /^(Run|Recheck) DRC$/ }).click();
+  const closeFinding = finding('close', 'most 4');
+  await closeFinding.waitFor();
+  assert.equal(await closeFinding.getAttribute('data-severity'), 'error');
+  assert.equal(await awayFinding.count(), 0, 'DRC drops findings for the replaced component rule.');
+  await unchanged(0, closeApplied, 'Manual DRC checks the applied Keep close rule read-only.');
+
+  await openRuleSettings('Layout', 'DRC settings');
+  await chooseRuleSeverity(ruleGroup(checks, 'Component placement'), 'Component distance', 'Warning');
+  await done.click();
+  await ruleSettings.waitFor({ state: 'hidden' });
+  if ((await ruleButton.getAttribute('aria-expanded')) !== 'true') await ruleButton.click();
+  await waitForRuleReady('DRC');
+  await panel('DRC').getByRole('button', { name: /^(Run|Recheck) DRC$/ }).click();
+  await closeFinding.and(panel('DRC').locator('[data-severity="warning"]')).waitFor();
+  await assertCurrentCounts('DRC');
+  await closeFinding.click();
+  await markerUncovered('DRC', 'layout-canvas');
+  await page.waitForFunction(({ boardId, ids }) => {
+    const selected = window.ruleTestLayoutContexts[boardId]?.selection ?? [];
+    return selected.length === ids.length && ids.every((id) =>
+      selected.some(({ id: selectedId, kind }) => selectedId === id && kind === 'footprint'),
+    );
+  }, { boardId: pickProject.pcb.id, ids: [ownerFootprint.id, targetFootprint.id] });
+  await unchanged(0, closeApplied, 'Changing severity and locating the two footprints stays read-only.');
+
+  const readPadRules = () =>
+    page.evaluate((id) => window.ruleTestCores[id].query('pad.rules.list', {}), projectIds[0]);
+  const padFindings = panel('DRC').locator('li:has(span[aria-description="pcb.pad-distance"])');
+  await clickLayoutAt({ x: ownerFootprint.x + 0.55, y: ownerFootprint.y });
+  await page.waitForFunction(({ boardId, id }) =>
+    window.ruleTestLayoutContexts[boardId]?.inspectedPadId === id,
+  { boardId: pickProject.pcb.id, id: ownerPad.id });
+  await page.getByRole('tab', { name: 'Rule', exact: true }).click();
+  await beginPick();
+  await openTarget();
+  await assertPickCursorAt(await layoutPosition(targetPadPoint), 'crosshair');
+  await clickLayoutAt(targetPadPoint);
+  await armed.waitFor({ state: 'hidden' });
+  const padAdded = await waitForRuleEdit(closeApplied);
+  const padRule = {
+    padId: ownerPad.id,
+    targetKind: 'pad',
+    targetId: targetPad.id,
+    minimumRoutedMm: null,
+    padReference: 'Q1 pad 1',
+    targetReference: 'Q2 pad 1',
+  };
+  assert.deepEqual((await readPadRules()).rules, [padRule]);
+  const padKeepAway = inspector.getByRole('button', { name: 'Keep away from Q2 pad 1', exact: true });
+  await padKeepAway.click();
+  const padPreference = await waitForRuleEdit(padAdded);
+  const { minimumRoutedMm: _minimumRoutedMm, ...padPair } = padRule;
+  const padCloseRule = { ...padPair, maximumRoutedMm: null };
+  assert.deepEqual((await readPadRules()).rules, [padCloseRule]);
+
+  await beginPick();
+  await clickLayoutAt({ x: targetFootprint.x + 2, y: targetFootprint.y });
+  await armed.waitFor({ state: 'hidden' });
+  const componentPreference = await waitForRuleEdit(padPreference);
+  const padComponentRule = {
+    padId: ownerPad.id,
+    targetKind: 'footprint',
+    targetId: targetFootprint.id,
+    minimumRoutedMm: null,
+    padReference: 'Q1 pad 1',
+    targetReference: 'Q2',
+  };
+  assert.deepEqual((await readPadRules()).rules, [padCloseRule, padComponentRule]);
+  await waitForRuleReady('DRC');
+  await panel('DRC').getByRole('button', { name: /^(Run|Recheck) DRC$/ }).click();
+  await closeFinding.waitFor();
+  assert.equal(await padFindings.count(), 0, 'Blank pad distances guide the Agent without DRC findings.');
+  await unchanged(0, componentPreference, 'Checking qualitative pad rules is read-only.');
+
+  const padComponentDistance = page.getByRole('textbox', {
+    name: 'Minimum distance for Q2',
+    exact: true,
+  });
+  await distanceMetric(padComponentDistance, 'Routed').click();
+  await distanceMetric(padComponentDistance, 'Euclidean').waitFor();
+  await padComponentDistance.fill('20');
+  await padComponentDistance.press('Enter');
+  const numericPadRule = await waitForRuleEdit(componentPreference);
+  await padComponentDistance.waitFor();
+  assert.equal(await padComponentDistance.inputValue(), '20');
+  const padFinding = padFindings.getByRole('button', {
+    name: /^Locate issue: Q1 pad 1 and Q2 have a .* Keep away requires at least 20 mm\.$/,
+  });
+  await padFinding.waitFor();
+  assert.equal(await padFinding.getAttribute('data-severity'), 'error');
+  const { minimumRoutedMm: _optionalDistance, ...padToComponent } = padComponentRule;
+  assert.deepEqual((await readPadRules()).rules, [padCloseRule, { ...padToComponent, minimumMm: 20 }]);
+  await unchanged(0, numericPadRule, 'Automatic DRC checks the numeric pad-to-component rule read-only.');
   assert.equal(
     unexpectedRequests,
     0,
@@ -1810,7 +2283,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    'Workspace rule checks passed: settled automatic counts, panel retry/IME, Layout cancellation/restart, Model preview severity/reload, lazy engines; ERC/DRC locating, stale reports, Source/close/project gates; unchanged native files, undo and recovery.',
+    'Workspace rule checks passed: component and pad target picking, qualitative pad preferences, automatic and manual distance DRC, severity and pair locating; settled counts, panel retry/IME, Layout cancellation/restart, Model diagnostics, lazy engines, Source/close/project gates, native bytes, undo and recovery.',
   );
 } finally {
   releaseERC();

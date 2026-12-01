@@ -62,7 +62,10 @@ test('Core catalog distinguishes object and operation commands from infrastructu
       catalog.some((entry) => entry.id === 'layout_power'),
       false,
     );
-    await host.execute('schematic.add');
+    await host.execute('schematic.operations', {
+      schematicId: core.getSnapshot().project!.schematic.id,
+      operations: [{ type: 'addPart', kind: 'R', x: 0, y: 0 }],
+    });
     assert.equal(core.getSnapshot().undoDepth, 1);
     await host.execute('history.undo');
     assert.equal(core.getSnapshot().undoDepth, 0);
@@ -651,7 +654,6 @@ test('reviewed native and view commands cannot apply a newer Source draft', asyn
     revision: () => String(core.getSnapshot().revision),
     state: () => core.query('project.snapshot'),
     view: () => !!core.applySource(),
-    sheet: () => {},
     selection: () => {},
     panel: () => {},
     save: async () => {
@@ -765,7 +767,10 @@ test('Core and the capability registry execute with dynamic string code generati
     globalThis.checked = (async () => {
       const core = new ProjectCore(createProject(emptyCircuit()));
       const host = createCapabilityHost(); registerProjectCapabilities(host, core);
-      await host.execute('schematic.add');
+      await host.execute('schematic.operations', {
+      schematicId: core.getSnapshot().project!.schematic.id,
+      operations: [{ type: 'addPart', kind: 'R', x: 0, y: 0 }],
+    });
       return (await host.query('schematic.list')).length;
     })();`,
       resolveDir: process.cwd(),
@@ -786,5 +791,5 @@ test('Core and the capability registry execute with dynamic string code generati
     'globalThis.structuredClone = value => JSON.parse(JSON.stringify(value));',
   ).runInContext(context);
   new vm.Script(bundle.outputFiles[0].text).runInContext(context);
-  assert.equal(await context.checked, 2);
+  assert.equal(await context.checked, 1);
 });

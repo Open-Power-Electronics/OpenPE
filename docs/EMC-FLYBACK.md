@@ -20,6 +20,19 @@ The converter refills the copper zones together using KiCad 10 and the native pr
 
 `scripts/check-emc-flyback-kicad.py` uses KiCad 10's Python and CLI to verify original schematic connectivity, pad copper at the accepted placements, track/via geometry and lock metadata against the pinned source and the layout data. It runs error-level DRC on the saved board and requires zero violations and zero unconnected items. The saved native project also has a regression test requiring a complete, issue-free report under OpenPE's [default DRC rules](DESIGN-RULES.md#layout-drc). KiCad can also report silkscreen and footprint-library warnings.
 
+## PCB parasitics
+
+`npm test -- tests/emc-flyback-parasitics.test.ts` exercises Layout Parasitics
+against the saved EMC Flyback schematic and PCB. It checks Net extraction,
+Terminal measurement and SPICE at DC and 100 kHz on every assigned net with
+connected pads. It checks physical branch endpoints, compares the reduced
+network's DC resistance against Terminal, and verifies both native schematic
+imports and single-step undo. VIN_N exercises the three routed legs meeting at
+the front-copper junction at (86.469, 71.6) mm. PGND also exercises both imports at
+100 kHz. AUX_A and AUX_B each have a single isolated pad and produce no
+branches. The test compares the saved input files before and after the run.
+[Copper R/L networks](LAYOUT.md#copper-rl-networks)
+
 ## Electrical comparison
 
 `npm run simulation:check-emc-flyback` runs the bundled ngspice 47 transient for 10 ms with a 5 ns maximum step. The visible native bench uses V1 = 24 V, R21 = 10 mΩ source resistance, V2 = 12 V ideal controller supply, R22 = **100 Ω external load** and I1 = 0.5 A pulse load, with the original 4.7 Ω gate resistor and CTR = 1. These source/load parameters are read from the schematic; missing devices are not synthesized. At 12 V, the resistor draws 0.12 A; the current source adds 0.5 A before 2 ms and after 4 ms. The 2–4 ms interval removes that additional current. These load definitions do not establish the measured operating voltage.

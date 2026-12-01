@@ -30,10 +30,16 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   let nativeSessionResets = 0;
   let saved: { name: string; path: string } | null = null;
   let selected = nativePath;
+  let pausePicker: (() => Promise<void>) | undefined;
   let pauseRecentWrite: (() => Promise<void>) | undefined;
+  const openProgress: Array<[string, number, string, string]> = [];
   class TestWindow extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), {
-      mainFrame: {},
+      mainFrame: {
+        send(channel: string, request: number, progress: { stage: string; name: string }) {
+          openProgress.push([channel, request, progress.stage, progress.name]);
+        },
+      },
       setWindowOpenHandler() {},
       send() {},
     });
@@ -59,7 +65,12 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
       ipcMain: {
         handle: (id: string, handler: (...args: any[]) => any) => handlers.set(id, handler),
       },
-      dialog: { showOpenDialog: async () => ({ canceled, filePaths: [selected] }) },
+      dialog: {
+        showOpenDialog: async () => {
+          await pausePicker?.();
+          return { canceled, filePaths: [selected] };
+        },
+      },
       Menu: { setApplicationMenu() {} },
     },
     'node:path': path,
@@ -130,18 +141,41 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   };
   assert.equal((await invoke('list-recent')).entries[0].id, 'emc-flyback-demo');
   assert.equal((await call('list-recent')).entries.length, 0);
+  await assert.rejects(call('open', 'unbounded-id'), /Invalid project opening progress request/);
+  let finishPicker!: () => void;
+  pausePicker = () => new Promise<void>((resolve) => (finishPicker = resolve));
+  const replacedOpen = call('open', 1);
+  assert.equal(openProgress.length, 0, 'The picker has yet to choose a file.');
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+  pausePicker = undefined;
+  finishPicker();
+  await assert.rejects(replacedOpen, /request changed/);
+  assert.equal(openProgress.length, 0, 'A replaced document receives no old opening stages.');
+  nativeSessionResets = 0;
   canceled = true;
-  assert.equal(await call('open'), null);
+  assert.equal(await call('open', 2), null);
+  assert.equal(openProgress.length, 0, 'Cancelling the picker emits no filename.');
   assert.equal((await call('list-recent')).entries.length, 0);
   canceled = false;
   selected = path.join(projectDir, 'design.kicad_sch');
-  const staged = await call('open');
+  const staged = await call('open', 3);
   assert.equal(staged.name, bundle.entry, 'A sibling schematic resolves to the native project.');
+  assert.deepEqual(openProgress, [
+    ['openpe:open-progress', 3, 'reading', 'design.kicad_sch'],
+    ['openpe:open-progress', 3, 'validating', bundle.entry],
+  ]);
   assert.equal((await call('list-recent')).entries.length, 0, 'Staging is not acceptance.');
   const replacement = await call('open');
   await assert.rejects(call('accept-open', staged.openId), /request changed/);
   assert.equal((await call('list-recent')).entries.length, 0);
   const grant = await call('accept-open', replacement.openId);
+  selected = nativePath;
+  assert.equal((await call('open', 4)).fileId, grant);
+  assert.equal(
+    openProgress.length,
+    2,
+    'Reactivating an open grant emits no read or validation stages.',
+  );
   const [entry] = (await call('list-recent')).entries;
   assert.equal(entry.description, nativePath);
   await call('pin-recent', entry.id, true);

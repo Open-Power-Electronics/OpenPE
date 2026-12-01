@@ -87,14 +87,10 @@ type ObjectBoard = Pick<PCB, 'id' | 'thickness' | 'layers'> & {
   /** Netless keepouts and drawing zones. Electrical zones belong to their net. */
   zones?: Ordered<Omit<BoardZone, 'netId'>>[];
 };
-export type ProjectDocument = Omit<
-  EditorDocument,
-  'version' | 'schematic' | 'pcb' | 'additionalSchematics'
-> & {
+export type ProjectDocument = Omit<EditorDocument, 'version' | 'schematic' | 'pcb'> & {
   version: 1;
   schematic: ObjectSchematic;
   pcb?: ObjectBoard;
-  additionalSchematics?: { schematic: ObjectSchematic; libraries?: EditorDocument['libraries'] }[];
 };
 
 function invalid(message: string): never {
@@ -434,7 +430,7 @@ export function groupProjectDocument(
     if (networks.length) result.nets = networks;
     return result;
   };
-  const { schematic, pcb, additionalSchematics } = document;
+  const { schematic, pcb } = document;
   let board: ObjectBoard | undefined;
   if (pcb) {
     const cached = shareGeometry ? ownedBoardDocuments.get(pcb) : undefined;
@@ -487,11 +483,6 @@ export function groupProjectDocument(
   result.schematic = groupSheet(schematic, project.schematic, project.pcb);
   if (board) result.pcb = board;
   else delete result.pcb;
-  if (additionalSchematics?.length)
-    result.additionalSchematics = additionalSchematics.map((file, index) => ({
-      ...file,
-      schematic: groupSheet(file.schematic, project.additionalSchematics![index]),
-    }));
   return result;
 }
 
@@ -548,16 +539,10 @@ export function ungroupProjectSchematic(
   return result;
 }
 export function ungroupProjectDocument(document: ProjectDocument): EditorDocument {
-  const { version: _version, schematic, pcb, additionalSchematics, ...rest } = document;
+  const { version: _version, schematic, pcb, ...rest } = document;
   const boardNets = (schematic.nets ?? []).filter((net) => net.pcb);
   if (!pcb && (boardNets.length || projectDocumentFootprints(document).length))
     invalid('Component footprints and PCB networks require a project board.');
-  for (const file of additionalSchematics ?? [])
-    if (
-      file.schematic.nets?.some((net) => net.pcb) ||
-      file.schematic.components?.some((part) => part.footprints?.length)
-    )
-      invalid('Only the primary schematic can own PCB objects.');
   let board: PCB | undefined;
   if (pcb) {
     const footprints: Ordered<Footprint>[] = (schematic.components ?? []).flatMap((component) =>
@@ -617,13 +602,5 @@ export function ungroupProjectDocument(document: ProjectDocument): EditorDocumen
     version: 1,
     schematic: ungroupProjectSchematic(schematic),
     ...(board ? { pcb: board } : {}),
-    ...(additionalSchematics?.length
-      ? {
-          additionalSchematics: additionalSchematics.map((file) => ({
-            ...file,
-            schematic: ungroupProjectSchematic(file.schematic),
-          })),
-        }
-      : {}),
   };
 }

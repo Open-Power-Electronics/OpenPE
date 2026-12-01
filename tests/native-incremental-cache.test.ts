@@ -62,10 +62,6 @@ test('owned schematic validation rechecks its complete UUID ledger against every
     textId,
   ])
     assert.throws(() => serializeProject(ownProject({ ...project, id })), /duplicate UUID/i);
-  assert.throws(
-    () => serializeProject(ownProject({ ...project, additionalSchematics: [project.schematic] })),
-    /duplicate UUID/i,
-  );
   const changed = ownProject({ ...project, extensions: { 'example.org': { changed: true } } });
   assert.equal(changed.schematic, project.schematic);
   assert.equal(serializeProject(changed), serializeProject(structuredClone(changed)));

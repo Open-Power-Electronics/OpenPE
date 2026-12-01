@@ -7,7 +7,6 @@ import {
   serializeProject,
   projectNativeFiles,
   projectFromNativeFiles,
-  appendSchematic,
   createProject,
 } from '../lib/project';
 import { ProjectCore } from '../core/project-core';
@@ -101,8 +100,7 @@ test('matching uses native IC variant/package without provenance; names and seco
       p.schematic.parts = p.schematic.parts.filter((part) => part.id !== controller.id);
     },
   ]) {
-    const changed = appendSchematic(structuredClone(project)).project;
-    changed.additionalSchematics![0].parts.push(structuredClone(controller));
+    const changed = structuredClone(project);
     alter(changed);
     const context = projectDatasheetContext(changed);
     assert.equal(

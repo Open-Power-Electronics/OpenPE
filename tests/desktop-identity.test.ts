@@ -30,14 +30,15 @@ test('desktop preload forwards every operation to a registered main channel and 
         .matchAll(/(?:ipcMain|workbenchIpc)\.handle\(\s*'([^']+)'/g),
     ].map((match) => match[1]),
   );
-  const eventChannels = [...mainSource.matchAll(/win\.webContents\.send\(\s*'([^']+)'/g)].map(
-    (match) => match[1],
-  );
+  const eventChannels = [
+    ...mainSource.matchAll(/(?:win\.webContents|event\.senderFrame)\.send\(\s*'([^']+)'/g),
+  ].map((match) => match[1]);
   const events = new EventEmitter();
   const calls: Array<{ channel: string; args: unknown[] }> = [];
   const exposed = new Map<string, Record<string, unknown>>();
   const response = { status: 'accepted' };
   const reply = Promise.resolve(response);
+  let invokeFailure: Error | undefined;
   new vm.Script(preloadSource, { filename: 'electron/preload.cjs' }).runInNewContext({
     process: { platform: 'win32' },
     require: (specifier: string) => {
@@ -50,7 +51,7 @@ test('desktop preload forwards every operation to a registered main channel and 
           invoke: (channel: string, ...args: unknown[]) => {
             assert.ok(mainChannels.has(channel), `No main handler for ${channel}`);
             calls.push({ channel, args });
-            return reply;
+            return invokeFailure ? Promise.reject(invokeFailure) : reply;
           },
           on: (channel: string, listener: (...args: unknown[]) => void) =>
             events.on(channel, listener),
@@ -131,8 +132,37 @@ test('desktop preload forwards every operation to a registered main channel and 
 
   assert.deepEqual(
     new Set(eventChannels),
-    new Set(['openpe:update-changed', 'openpe:recent-changed', 'openpe:close-requested']),
+    new Set([
+      'openpe:update-changed',
+      'openpe:open-progress',
+      'openpe:recent-changed',
+      'openpe:close-requested',
+    ]),
   );
+  const openChannel = 'openpe:open-progress';
+  const open = bridge.open as (callback: (...args: unknown[]) => void) => Promise<unknown>;
+  const firstOpenProgress: unknown[][] = [];
+  const secondOpenProgress: unknown[][] = [];
+  const firstOpen = open((...args) => firstOpenProgress.push(args));
+  const firstRequest = calls.at(-1)!.args[0];
+  const secondOpen = open((...args) => secondOpenProgress.push(args));
+  const secondRequest = calls.at(-1)!.args[0];
+  assert.notEqual(firstRequest, secondRequest);
+  const firstStage = { stage: 'reading', name: 'first.kicad_pro' };
+  const secondStage = { stage: 'validating', name: 'second.kicad_pro' };
+  events.emit(openChannel, { sender: 'main frame' }, secondRequest, secondStage);
+  events.emit(openChannel, { sender: 'main frame' }, firstRequest, firstStage);
+  assert.deepEqual(firstOpenProgress, [[firstStage]]);
+  assert.deepEqual(secondOpenProgress, [[secondStage]]);
+  assert.deepEqual(await Promise.all([firstOpen, secondOpen]), [response, response]);
+  assert.equal(events.listenerCount(openChannel), 0, 'Settled opens release progress listeners.');
+  invokeFailure = new Error('Could not read project.');
+  await assert.rejects(
+    open(() => {}),
+    /Could not read project/,
+  );
+  invokeFailure = undefined;
+  assert.equal(events.listenerCount(openChannel), 0, 'Failed opens release progress listeners.');
   const updateChannel = 'openpe:update-changed';
   const updates: unknown[][] = [];
   const unsubscribeUpdate = (

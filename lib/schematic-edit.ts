@@ -9,9 +9,16 @@ import {
   uid,
   fmt,
 } from './circuit';
-import { child, children, parseSExpr, val, quote, type SExpr } from './sexpr';
+import { child, children, num, parseSExpr, val, quote, type SExpr } from './sexpr';
 import { symbolAnnotation, unitGraphics } from './library';
-import { schematicTexts } from './schematic-text';
+import {
+  isSchematicNoteStrokeType,
+  schematicOutlineBounds,
+  schematicPolylines,
+  schematicTextBoxes,
+  schematicTexts,
+  type SchematicNoteStrokeType,
+} from './schematic-text';
 import { samePoint, onWire, wireRoute } from './wiring';
 import { removePartConnections } from './schematic-delete';
 import { documentPinKey, projectNetGroups } from './project-net-groups';
@@ -680,27 +687,187 @@ export function placeNoConnect(source: Circuit, position: Point) {
   };
 }
 
+export type SchematicNoteProperties = {
+  text?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  lineWidth?: number;
+  lineStyle?: SchematicNoteStrokeType;
+  textSize?: number;
+};
+
+function notePropertyRange(value: number | undefined, min: number, max: number, label: string) {
+  if (value !== undefined && (!Number.isFinite(value) || value < min || value > max))
+    throw new Error(`${label} must be between ${min} and ${max} mm.`);
+}
+
+function resizeNoteOutline(
+  vertices: SExpr[],
+  patch: SchematicNoteProperties,
+  setNumber: (record: SExpr, index: number, value: number) => void,
+) {
+  const bounds = schematicOutlineBounds(
+    vertices.map((point) => ({ x: num(point), y: num(point, 2) })),
+  );
+  for (const [axis, position, size, label, edge] of [
+    [1, 'x', 'width', 'Width', 'Right edge'],
+    [2, 'y', 'height', 'Height', 'Bottom edge'],
+  ] as const) {
+    const min = bounds[position];
+    const extent = bounds[size];
+    const nextMin = patch[position] ?? min;
+    const nextExtent = patch[size] ?? extent;
+    if (nextMin === min && nextExtent === extent) continue;
+    if (extent === 0 && nextExtent !== 0)
+      throw new Error(`${label} cannot expand a zero-span outline.`);
+    const nextMax = nextMin + nextExtent;
+    if (extent > 0 && nextMax <= nextMin) throw new Error(`${label} must be positive.`);
+    notePropertyRange(nextMax, -100000, 100000, edge);
+    for (const point of vertices) {
+      const at = num(point, axis);
+      const offset = at - min;
+      if (offset === 0) setNumber(point, axis, nextMin);
+      else if (offset === extent) setNumber(point, axis, nextMax);
+      else if (nextExtent === extent) setNumber(point, axis, at + (nextMin - min));
+      else setNumber(point, axis, nextMin + (offset / extent) * nextExtent);
+    }
+  }
+}
+
+/** Prepare an exact native Notes edit, retaining unrelated objects and native fields. */
+export function prepareSchematicNoteProperties(
+  source: Circuit,
+  id: string,
+  patch: SchematicNoteProperties,
+): Circuit {
+  const original = source.original ?? [];
+  const index = original.findIndex(
+    (node) =>
+      Array.isArray(node) &&
+      (node[0] === 'text' ||
+        node[0] === 'text_box' ||
+        node[0] === 'rectangle' ||
+        node[0] === 'polyline') &&
+      val(child(node, 'uuid')) === id,
+  );
+  const current = original[index];
+  if (!Array.isArray(current)) throw new Error('This schematic note no longer exists.');
+  const kind = current[0];
+  const hasText = kind === 'text' || kind === 'text_box';
+  const hasOutline = kind !== 'text';
+  const fields = [
+    'x',
+    'y',
+    ...(hasText ? ['text', 'textSize'] : []),
+    ...(hasOutline ? ['width', 'height', 'lineWidth', 'lineStyle'] : []),
+  ];
+  if (Object.keys(patch).some((key) => !fields.includes(key)))
+    throw new Error('The selected schematic note does not support these properties.');
+  const { x, y, width, height, text, textSize, lineWidth, lineStyle } = patch;
+  if (
+    text !== undefined &&
+    (typeof text !== 'string' || text.length > 4096 || (kind === 'text' && !text.trim()))
+  )
+    throw new Error(
+      kind === 'text'
+        ? 'Enter annotation text between 1 and 4096 characters.'
+        : 'Text box captions can contain up to 4096 characters.',
+    );
+  if (lineStyle !== undefined && !isSchematicNoteStrokeType(lineStyle))
+    throw new Error('Choose a supported schematic note line style.');
+  const dimensionLimit = kind === 'text_box' ? 100000 : 200000;
+  notePropertyRange(x, -100000, 100000, 'X');
+  notePropertyRange(y, -100000, 100000, 'Y');
+  notePropertyRange(width, 0, dimensionLimit, 'Width');
+  notePropertyRange(height, 0, dimensionLimit, 'Height');
+  notePropertyRange(lineWidth, 0, 100, 'Line width');
+  notePropertyRange(textSize, 0, 1000, 'Text size');
+  if (textSize === 0) throw new Error('Text size must be positive.');
+  if (kind === 'text_box' && (width === 0 || height === 0))
+    throw new Error('Text box dimensions must be positive.');
+  const validate =
+    kind === 'text'
+      ? schematicTexts
+      : kind === 'text_box'
+        ? schematicTextBoxes
+        : schematicPolylines;
+  validate([current]);
+  const node = structuredClone(current);
+  let changed = false;
+  function setNumber(record: SExpr, at: number, value?: number) {
+    if (value === undefined || num(record, at) === value) return;
+    record[at] = String(value);
+    changed = true;
+  }
+
+  if (hasText) {
+    if (text !== undefined && text !== val(node)) {
+      node[1] = quote(text);
+      changed = true;
+    }
+    const at = child(node, 'at')!;
+    setNumber(at, 1, x);
+    setNumber(at, 2, y);
+    const size = child(child(child(node, 'effects')!, 'font')!, 'size')!;
+    setNumber(size, 1, textSize);
+    setNumber(size, 2, textSize);
+  }
+  if (hasOutline) {
+    const stroke = child(node, 'stroke')!;
+    const widthRecord = child(stroke, 'width');
+    if (widthRecord) setNumber(widthRecord, 1, lineWidth);
+    else if (lineWidth) {
+      stroke.splice(1, 0, ['width', String(lineWidth)]);
+      changed = true;
+    }
+    const style = child(stroke, 'type')!;
+    if (lineStyle !== undefined && lineStyle !== val(style)) {
+      style[1] = lineStyle;
+      changed = true;
+    }
+    if (kind === 'text_box') {
+      const size = child(node, 'size')!;
+      setNumber(size, 1, width);
+      setNumber(size, 2, height);
+    } else {
+      const vertices =
+        kind === 'rectangle'
+          ? [child(node, 'start')!, child(node, 'end')!]
+          : children(child(node, 'pts')!, 'xy');
+      resizeNoteOutline(vertices, patch, setNumber);
+    }
+  }
+  if (!changed) return source;
+  validate([node]);
+  const next = original.slice();
+  next[index] = node;
+  return { ...source, original: next };
+}
+
 export function saveAnnotation(source: Circuit, text: string, position: Point, id?: string) {
   if (!text.trim() || text.length > 4096)
     throw new Error('Enter annotation text between 1 and 4096 characters.');
   if (![position.x, position.y].every((n) => Number.isFinite(n) && Math.abs(snap(n)) <= 100000))
     throw new Error('The annotation position is outside the supported grid range.');
-  const circuit = structuredClone(source);
   if (id) {
-    const node = children(circuit.original || [], 'text').find((n) => val(child(n, 'uuid')) === id);
-    if (!node) throw new Error('This annotation no longer exists.');
-    node[1] = quote(text);
-  } else {
-    id = uid();
-    circuit.original ||= parseSExpr(serializeCircuit(circuit));
-    circuit.original.push([
-      'text',
-      quote(text),
-      ['at', fmt(snap(position.x)), fmt(snap(position.y)), '0'],
-      ['effects', ['font', ['size', '1.27', '1.27']], ['justify', 'left', 'top']],
-      ['uuid', quote(id)],
-    ]);
+    const exists = children(source.original ?? [], 'text').some(
+      (node) => val(child(node, 'uuid')) === id,
+    );
+    if (!exists) throw new Error('This annotation no longer exists.');
+    return { circuit: prepareSchematicNoteProperties(source, id, { text }), id };
   }
+  const circuit = structuredClone(source);
+  id = uid();
+  circuit.original ||= parseSExpr(serializeCircuit(circuit));
+  circuit.original.push([
+    'text',
+    quote(text),
+    ['at', fmt(snap(position.x)), fmt(snap(position.y)), '0'],
+    ['effects', ['font', ['size', '1.27', '1.27']], ['justify', 'left', 'top']],
+    ['uuid', quote(id)],
+  ]);
   schematicTexts(circuit.original);
   return { circuit, id };
 }

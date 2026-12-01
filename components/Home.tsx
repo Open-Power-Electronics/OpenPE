@@ -21,6 +21,7 @@ const previewCache = new Map<ExampleId, Circuit>();
 
 export default function Home({
   active,
+  inert,
   exampleList,
   brief,
   setBrief,
@@ -38,6 +39,7 @@ export default function Home({
   agentPicker,
 }: {
   active: boolean;
+  inert?: boolean;
   exampleList: ReturnType<typeof useExampleList>;
   brief: string;
   setBrief: (value: string) => void;
@@ -98,7 +100,7 @@ export default function Home({
     };
   }, [active, previews, previewError]);
   return (
-    <div className="home-layout">
+    <div className="home-layout" inert={inert}>
       <nav className="home-sidebar" aria-label="Home navigation">
         <NavigationButton compact icon={HomeIcon} label="Home" active />
         <NavigationButton compact icon={FolderPlus} label="New project" onClick={() => onNew()} />

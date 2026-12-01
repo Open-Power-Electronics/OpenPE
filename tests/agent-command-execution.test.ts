@@ -55,7 +55,6 @@ test('Review executes presentation commands and queries but holds design and fil
       view = next;
       return true;
     },
-    sheet: () => {},
     schematicSection: (next) => {
       sectionChanges++;
       if (!sectionAllowed) return false;

@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import { createCapabilityHost } from '../api/capabilities';
 import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
-import { emptyCircuit, uid } from '../lib/circuit';
+import { createPart, emptyCircuit, uid } from '../lib/circuit';
+import type { ComponentRule, ComponentRuleState } from '../lib/component-rules';
+import type { PadPlacementRule, PadPlacementRuleState } from '../lib/pad-placement-rules';
 import { createProject } from '../lib/project';
 import { projectFromNativeFiles } from '../lib/kicad-project';
 import { createEmptyPCB } from '../lib/pcb-layout';
@@ -22,7 +24,6 @@ function fixture() {
   const circuit = emptyCircuit();
   circuit.wires.push({ id: uid(), a: { x: 0, y: 0 }, b: { x: 5.08, y: 0 } });
   const project = createProject(circuit);
-  project.additionalSchematics = [emptyCircuit()];
   project.pcb = createEmptyPCB();
   project.pcb.nets = [{ id: uid(), name: 'TEST' }];
   project.pcb.tracks.push({
@@ -220,10 +221,7 @@ test('human and Agent rule queries return the same read-only report for their ex
     assert.ok(!ignored.issues.some((issue) => issue.ruleId === 'erc.wire-dangling'));
     assert.ok(!ignored.checkedRules.includes('erc.wire-dangling'));
     assert.equal(ignored.complete, false);
-    const other = (await host.query('schematic.erc', {
-      schematicId: snapshot.project!.additionalSchematics![0].id,
-    })) as RuleCheckResult;
-    assert.deepEqual(other.issues, []);
+    await assert.rejects(host.query('schematic.erc', { schematicId: uid() }), /no longer/);
     const boardId = snapshot.project!.pcb!.id;
     const drc = (await host.query('layout.drc', { boardId })) as RuleCheckResult;
     assert.equal((drc as unknown as Record<string, unknown>).boardId, boardId);
@@ -431,6 +429,516 @@ test('project DRC minima round-trip through native Save as, Source and undo', as
     await assert.rejects(host.execute('layout.drc.settings', args), /Apply the Source/);
     assert.ok(core.applySource());
     assert.equal((await current()).settings.clearance, 0.42);
+  } finally {
+    unregister();
+    host.dispose();
+  }
+});
+
+test('component rules share GUI and Agent validation, native bytes and one undo edit', async () => {
+  const schematic = emptyCircuit();
+  const libraryId = 'Test:Resistor';
+  for (const x of [0, 5.08, 10.16]) {
+    const part = createPart(schematic, 'R', x, 0);
+    part.fields = { Footprint: libraryId };
+    schematic.parts.push(part);
+  }
+  const project = createProject(schematic);
+  const board = createEmptyPCB();
+  board.footprints = schematic.parts.map((part) => ({
+    id: uid(),
+    symbolId: part.id,
+    libraryId,
+    x: part.x,
+    y: part.y,
+    rotation: 0,
+    side: 'front',
+    pads: [
+      {
+        id: uid(),
+        number: '1',
+        type: 'smd',
+        shape: 'rect',
+        rotation: 0,
+        x: 0,
+        y: 0,
+        size: { x: 1, y: 1 },
+        layers: ['F.Cu'],
+        netId: null,
+      },
+    ],
+    graphics: [
+      {
+        id: uid(),
+        kind: 'polygon',
+        layer: 'F.CrtYd',
+        start: { x: -1, y: -1 },
+        points: [
+          { x: 1, y: -1 },
+          { x: 1, y: 1 },
+        ],
+        end: { x: -1, y: 1 },
+        width: 0.05,
+      },
+    ],
+  }));
+  project.pcb = board;
+  const gui = new ProjectCore(project);
+  const agent = new ProjectCore(project);
+  const host = createCapabilityHost({ revision: () => String(agent.getSnapshot().revision) });
+  const unregister = registerProjectCapabilities(host, agent);
+  const input = { fileId: schematic.id, partId: schematic.parts[0].id };
+  const read = () =>
+    host.query('part.rules.get', input, { actor: 'agent' }) as Promise<ComponentRuleState>;
+  const rules: ComponentRule[] = [
+    { targetId: schematic.parts[1].id, minimumMm: 6, maximumRoutedMm: 1 },
+    { targetId: schematic.parts[2].id, minimumRoutedMm: null, maximumMm: null },
+    {
+      targetId: board.footprints[1].pads[0].id,
+      targetKind: 'pad',
+      minimumMm: 1,
+      maximumRoutedMm: null,
+    },
+  ];
+  const edit = () => host.execute('part.rules', { ...input, rules }, { actor: 'agent' });
+  const parent = {
+    boardId: board.id,
+    thresholds: { minTrackWidth: 0.3 },
+    componentRuleBounds: { clearanceMm: 2 },
+  };
+  try {
+    const before = await read();
+    assert.equal(before.editable, true);
+    assert.deepEqual(before.rules, []);
+    assert.deepEqual(before.bounds, { clearanceMm: 0 });
+    assert.deepEqual(
+      before.targets.filter(({ kind }) => kind === 'pad'),
+      board.footprints.slice(1).map(({ pads }, index) => ({
+        id: pads[0].id,
+        kind: 'pad',
+        reference: `${schematic.parts[index + 1].ref} pad 1`,
+        parent: { id: schematic.parts[index + 1].id, reference: schematic.parts[index + 1].ref },
+        number: '1',
+      })),
+    );
+    assert.deepEqual(
+      new Set(before.targets.filter(({ kind }) => kind !== 'pad').map(({ id }) => id)),
+      new Set(schematic.parts.slice(1).map(({ id }) => id)),
+    );
+    const expectedPads = before.targets.filter(({ kind }) => kind === 'pad');
+    const unplaced = new ProjectCore({
+      ...project,
+      pcb: { ...board, footprints: board.footprints.slice(1) },
+    });
+    const readPads = (core: ProjectCore) =>
+      (core.query('part.rules.get', input) as ComponentRuleState).targets.filter(
+        ({ kind }) => kind === 'pad',
+      );
+    assert.deepEqual(readPads(unplaced), expectedPads);
+    const [ownerFootprint, otherFootprint, lastFootprint] = board.footprints;
+    const boardOnlyFootprint = {
+      ...otherFootprint,
+      symbolId: null,
+      reference: 'Test Pad',
+      value: 'Probe',
+      pads: [{ ...otherFootprint.pads[0], number: '' }],
+    };
+    const boardOnly = new ProjectCore({
+      ...project,
+      pcb: { ...board, footprints: [ownerFootprint, boardOnlyFootprint, lastFootprint] },
+    });
+    assert.deepEqual(
+      readPads(boardOnly).find(({ id }) => id === boardOnlyFootprint.pads[0].id),
+      {
+        id: boardOnlyFootprint.pads[0].id,
+        kind: 'pad',
+        reference: 'Test Pad unnumbered pad',
+        parent: { id: boardOnlyFootprint.id, reference: 'Test Pad' },
+        number: '',
+      },
+    );
+    unplaced.execute('part.rules', { ...input, rules: [rules[2]] });
+    assert.deepEqual((unplaced.query('part.rules.get', input) as ComponentRuleState).rules, [
+      rules[2],
+    ]);
+    const reportWhileUnplaced = (await unplaced.query('layout.drc', {
+      boardId: board.id,
+    })) as RuleCheckResult;
+    assert.ok(
+      reportWhileUnplaced.issues.some(
+        ({ ruleId, message }) =>
+          ruleId === 'pcb.coverage' && /requires a uniquely placed footprint/.test(message),
+      ),
+    );
+    const schematicOnly = new ProjectCore({ ...project, pcb: null });
+    assert.deepEqual(readPads(schematicOnly), []);
+    assert.throws(
+      () => schematicOnly.execute('part.rules', { ...input, rules: [rules[2]] }),
+      /pad on another footprint/i,
+    );
+    const registration = host.catalog().find(({ id }) => id === 'part.rules');
+    assert.equal(registration?.review, 'optional');
+    assert.equal(registration?.mutation, 'document');
+    const defaultRevision = agent.getSnapshot().revision;
+    await host.execute(
+      'layout.drc.settings',
+      {
+        boardId: board.id,
+        thresholds: {},
+        componentRuleBounds: { clearanceMm: 0 },
+      },
+      { actor: 'agent' },
+    );
+    assert.equal(agent.getSnapshot().revision, defaultRevision);
+
+    gui.execute('layout.drc.settings', parent);
+    await host.execute('layout.drc.settings', parent, { actor: 'agent' });
+    const nativeBeforeRules = agent.getNativeFiles();
+    const ownPadId = board.footprints[0].pads[0].id;
+    assert.throws(
+      () =>
+        gui.execute('part.rules', {
+          ...input,
+          rules: [{ targetId: ownPadId, targetKind: 'pad', minimumMm: null }],
+        }),
+      /pad on another footprint/i,
+    );
+    assert.throws(
+      () =>
+        gui.execute('part.rules', {
+          ...input,
+          rules: [{ targetId: rules[2].targetId, targetKind: 'pad' }],
+        }),
+      /Invalid part\.rules input/,
+    );
+    await assert.rejects(
+      host.execute(
+        'part.rules',
+        { ...input, rules: [{ ...rules[0], minimumMm: 1 }] },
+        { actor: 'agent' },
+      ),
+      /project clearance/i,
+    );
+    await assert.rejects(
+      host.execute(
+        'part.rules',
+        {
+          ...input,
+          rules: [{ targetId: rules[0].targetId, maximumMm: 1 }],
+        },
+        { actor: 'agent' },
+      ),
+      /project clearance/i,
+    );
+    assert.throws(
+      () =>
+        gui.execute('part.rules', {
+          ...input,
+          rules: [{ ...rules[0], minimumRoutedMm: null }],
+        }),
+      /Invalid part\.rules input/,
+    );
+    assert.equal(agent.getSnapshot().undoDepth, 1);
+
+    gui.execute('part.rules', { ...input, rules });
+    await edit();
+    const saved = agent.getNativeFiles();
+    await assert.rejects(
+      host.execute(
+        'layout.drc.settings',
+        {
+          ...parent,
+          componentRuleBounds: { clearanceMm: 7 },
+        },
+        { actor: 'agent' },
+      ),
+      /project clearance/i,
+    );
+    assert.deepEqual(agent.getNativeFiles(), saved);
+    const current = await read();
+    assert.deepEqual(current, gui.query('part.rules.get', input));
+    assert.deepEqual(current.bounds, parent.componentRuleBounds);
+    assert.deepEqual(
+      new Map(current.rules.map((rule) => [rule.targetId, rule])),
+      new Map(rules.map((rule) => [rule.targetId, rule])),
+    );
+    assert.deepEqual(saved, gui.getNativeFiles());
+    assert.deepEqual(
+      saved.files.filter(({ name }) => name !== saved.entry),
+      nativeBeforeRules.files.filter(({ name }) => name !== saved.entry),
+    );
+    assert.equal(agent.getSnapshot().undoDepth, 2);
+    const editedRevision = agent.getSnapshot().revision;
+    await edit();
+    assert.equal(agent.getSnapshot().revision, editedRevision);
+    await assert.rejects(
+      host.execute(
+        'part.rules',
+        {
+          fileId: schematic.id,
+          partId: rules[0].targetId,
+          rules: [{ targetId: input.partId, minimumRoutedMm: 3 }],
+        },
+        { actor: 'agent' },
+      ),
+      /distances for a component pair conflict/,
+    );
+    assert.deepEqual(agent.getNativeFiles(), saved);
+
+    const report = (await host.query(
+      'layout.drc',
+      { boardId: board.id },
+      { actor: 'agent' },
+    )) as RuleCheckResult;
+    assert.ok(
+      report.issues.some(
+        ({ ruleId, objectIds }) =>
+          ruleId === 'pcb.component-distance' &&
+          objectIds.includes(board.footprints[0].id) &&
+          objectIds.includes(board.footprints[1].id),
+      ),
+    );
+    const reopened = new ProjectCore(projectFromNativeFiles(saved));
+    assert.deepEqual(reopened.query('part.rules.get', input), current);
+    assert.deepEqual(reopened.getNativeFiles(), saved);
+    const settings = JSON.parse(saved.files.find(({ name }) => name === saved.entry)!.source);
+    const componentRules = JSON.parse(settings.text_variables.OPENPE_COMPONENT_RULES);
+    assert.deepEqual(
+      componentRules.rules,
+      rules.map((rule) => ({ ...rule, componentId: input.partId })),
+    );
+    settings.text_variables.OPENPE_COMPONENT_RULES = JSON.stringify({
+      ...componentRules,
+      rules: [{ ...componentRules.rules[0], minimumRoutedMm: null }],
+    });
+    reopened.updateNativeSource(saved.entry, JSON.stringify(settings));
+    assert.equal(reopened.applySource(), null);
+    assert.match(reopened.getSnapshot().sourceError, /one distance type/);
+    reopened.discardSource();
+    const missingPad = {
+      componentId: input.partId,
+      targetId: uid(),
+      targetKind: 'pad',
+      minimumMm: null,
+    };
+    componentRules.rules.push(missingPad);
+    settings.text_variables.OPENPE_COMPONENT_RULES = JSON.stringify(componentRules);
+    reopened.updateNativeSource(saved.entry, JSON.stringify(settings));
+    assert.ok(reopened.applySource());
+    const { componentId: _owner, ...missingRule } = missingPad;
+    reopened.execute('layout.delete', {
+      boardId: reopened.getSnapshot().project!.pcb!.id,
+      selection: [{ kind: 'footprint', id: board.footprints[1].id }],
+    });
+    assert.deepEqual((reopened.query('part.rules.get', input) as ComponentRuleState).rules, [
+      rules[0],
+      rules[1],
+      missingRule,
+    ]);
+
+    agent.updateSource('{invalid');
+    assert.equal((await read()).editable, false);
+    await assert.rejects(edit(), /Source/);
+    agent.discardSource();
+    agent.setEditingBlocked('Project closing.');
+    assert.equal((await read()).editable, false);
+    await assert.rejects(edit(), /Project closing/);
+    agent.setEditingBlocked(null);
+
+    await host.execute(
+      'layout.delete',
+      { boardId: board.id, selection: [{ kind: 'footprint', id: board.footprints[1].id }] },
+      { actor: 'agent' },
+    );
+    assert.deepEqual((await read()).rules, rules.slice(0, 2));
+    assert.equal(agent.getSnapshot().undoDepth, 3);
+    assert.ok(agent.undo());
+    assert.deepEqual(agent.getNativeFiles(), saved);
+
+    await host.execute(
+      'schematic.delete',
+      { schematicId: schematic.id, ids: [rules[0].targetId] },
+      { actor: 'agent' },
+    );
+    assert.deepEqual((await read()).rules, [rules[1]]);
+    assert.equal(agent.getSnapshot().undoDepth, 3);
+    assert.ok(agent.undo());
+    assert.deepEqual(agent.getNativeFiles(), saved);
+    assert.ok(agent.undo());
+    assert.deepEqual(agent.getNativeFiles(), nativeBeforeRules);
+    assert.deepEqual((await read()).rules, []);
+  } finally {
+    unregister();
+    host.dispose();
+  }
+});
+
+test('pad placement rules preserve exact native pad and footprint targets for GUI, Agent and undo', async () => {
+  const project = createProject(emptyCircuit());
+  const board = createEmptyPCB();
+  board.footprints = [0, 10].map((x, index) => ({
+    id: uid(),
+    symbolId: null,
+    libraryId: 'Test:Probe',
+    reference: `TP${index + 1}`,
+    value: 'Probe',
+    side: 'front',
+    x,
+    y: 0,
+    rotation: 0,
+    graphics: [],
+    pads: [
+      {
+        id: uid(),
+        number: '1',
+        type: 'smd',
+        shape: 'rect',
+        rotation: 0,
+        x: 0,
+        y: 0,
+        size: { x: 1, y: 1 },
+        layers: ['F.Cu'],
+        netId: null,
+      },
+    ],
+  }));
+  const [owner, target] = board.footprints;
+  const duplicatePad = { ...owner.pads[0], id: uid(), x: 2 };
+  owner.pads.push(duplicatePad);
+  project.pcb = board;
+  const gui = new ProjectCore(project);
+  const agent = new ProjectCore(project);
+  const host = createCapabilityHost({ revision: () => String(agent.getSnapshot().revision) });
+  const unregister = registerProjectCapabilities(host, agent);
+  const padId = owner.pads[0].id;
+  const targetPad = target.pads[0].id;
+  const input = { padId };
+  const rules: PadPlacementRule[] = [
+    { targetId: targetPad, targetKind: 'pad', minimumMm: 4, maximumRoutedMm: 2 },
+    { targetId: target.id, targetKind: 'footprint', minimumRoutedMm: null },
+    { targetId: owner.id, targetKind: 'footprint', maximumMm: null },
+  ];
+  const savedInput = { ...input, rules };
+  const edit = (args: { padId: string; rules: PadPlacementRule[] } = savedInput) =>
+    host.execute('pad.rules', args, { actor: 'agent' });
+  const read = () =>
+    host.query('pad.rules.get', input, { actor: 'agent' }) as Promise<PadPlacementRuleState>;
+  const list = (args?: { offset?: number; limit?: number }) =>
+    host.query('pad.rules.list', args, { actor: 'agent' });
+  try {
+    const original = agent.getNativeFiles();
+    assert.deepEqual((await read()).targets, [
+      { id: owner.id, kind: 'footprint', reference: 'TP1', value: 'Probe' },
+      {
+        id: duplicatePad.id,
+        kind: 'pad',
+        reference: 'TP1 pad 1',
+        parent: { id: owner.id, reference: 'TP1' },
+        number: '1',
+        value: `2, 0 mm · ${duplicatePad.id.slice(0, 8)}`,
+      },
+      { id: target.id, kind: 'footprint', reference: 'TP2', value: 'Probe' },
+      {
+        id: targetPad,
+        kind: 'pad',
+        reference: 'TP2 pad 1',
+        parent: { id: target.id, reference: 'TP2' },
+        number: '1',
+      },
+    ]);
+    assert.ok(host.catalog().some(({ id }) => id === 'pad.rules.list'));
+    const registration = host.catalog().find(({ id }) => id === 'pad.rules');
+    assert.equal(registration?.mutation, 'document');
+    assert.equal(registration?.review, 'optional');
+    await assert.rejects(
+      edit({ padId, rules: [{ targetId: target.id, targetKind: 'pad', maximumMm: null }] }),
+      /target on the current PCB/,
+    );
+    await assert.rejects(
+      edit({ padId, rules: [{ targetId: padId, targetKind: 'pad', minimumMm: null }] }),
+      /different object/,
+    );
+    await assert.rejects(
+      edit({ padId, rules: [{ ...rules[0], maximumMm: null }] }),
+      /forbidden shape/,
+    );
+    const expectedRevision = String(gui.getSnapshot().revision);
+    gui.execute('pad.rules', savedInput, { expectedRevision });
+    await edit();
+    const current = await read();
+    assert.deepEqual(current.rules, rules);
+    assert.deepEqual(current, gui.query('pad.rules.get', input));
+    assert.equal(agent.getSnapshot().undoDepth, 1);
+    const saved = agent.getNativeFiles();
+    assert.deepEqual(saved, gui.getNativeFiles());
+    assert.deepEqual(
+      saved.files.filter(({ name }) => name !== saved.entry),
+      original.files.filter(({ name }) => name !== original.entry),
+    );
+    const data = JSON.parse(saved.files.find(({ name }) => name === saved.entry)!.source);
+    assert.deepEqual(JSON.parse(data.text_variables.OPENPE_PAD_PLACEMENT_RULES), {
+      version: 1,
+      rules: rules.map((rule) => ({ ...rule, padId })),
+    });
+    assert.deepEqual(await list({ limit: 1 }), {
+      boardId: board.id,
+      total: 3,
+      offset: 0,
+      rules: [{ ...rules[0], padId, padReference: 'TP1 pad 1', targetReference: 'TP2 pad 1' }],
+      nextOffset: 1,
+    });
+    assert.deepEqual(await list({ offset: 2 }), {
+      boardId: board.id,
+      total: 3,
+      offset: 2,
+      rules: [{ ...rules[2], padId, padReference: 'TP1 pad 1', targetReference: 'TP1' }],
+    });
+    const editedRevision = agent.getSnapshot().revision;
+    await edit();
+    assert.equal(agent.getSnapshot().revision, editedRevision);
+    await assert.rejects(
+      edit({ padId: targetPad, rules: [{ targetId: padId, targetKind: 'pad', maximumMm: 3 }] }),
+      /distances for a pad placement pair conflict/,
+    );
+    await assert.rejects(
+      edit({
+        padId: targetPad,
+        rules: [{ targetId: padId, targetKind: 'pad', minimumRoutedMm: 3 }],
+      }),
+      /distances for a pad placement pair conflict/,
+    );
+    assert.deepEqual(agent.getNativeFiles(), saved);
+    assert.throws(() => gui.execute('pad.rules', savedInput, { expectedRevision }), /project changed/);
+
+    agent.setNativeEntryName('Renamed.kicad_pro');
+    const reopened = new ProjectCore(projectFromNativeFiles(agent.getNativeFiles()));
+    assert.deepEqual(reopened.query('pad.rules.get', input), current);
+    agent.setNativeEntryName(original.entry);
+
+    data.text_variables.OPENPE_PAD_PLACEMENT_RULES = '{invalid';
+    agent.updateNativeSource(saved.entry, JSON.stringify(data));
+    assert.equal((await read()).editable, false);
+    assert.deepEqual((await read()).rules, rules);
+    await assert.rejects(edit(), /Source/);
+    assert.equal(agent.applySource(), null);
+    assert.match(agent.getSnapshot().sourceError, /pad placement rules are invalid JSON/);
+    agent.discardSource();
+    agent.setEditingBlocked('Project closing.');
+    assert.equal((await read()).editable, false);
+    await assert.rejects(edit(), /Project closing/);
+    agent.setEditingBlocked(null);
+
+    await host.execute(
+      'layout.delete',
+      { boardId: board.id, selection: [{ kind: 'footprint', id: target.id }] },
+      { actor: 'agent' },
+    );
+    assert.deepEqual((await read()).rules, [rules[2]]);
+    assert.equal(agent.getSnapshot().undoDepth, 2);
+    assert.ok(agent.undo());
+    assert.deepEqual(agent.getNativeFiles(), saved);
+    assert.ok(agent.undo());
+    assert.deepEqual(agent.getNativeFiles(), original);
   } finally {
     unregister();
     host.dispose();

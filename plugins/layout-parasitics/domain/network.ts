@@ -1,7 +1,13 @@
 import type { Circuit } from '../../../lib/circuit';
 import type { CopperLayer, PCB } from '../../../lib/pcb';
-import { parasiticsGeometry, prepareCopperGraph, type ParasiticsGeometry } from './analysis';
+import {
+  parasiticsGeometry,
+  prepareCopperGraph,
+  type CopperJunction,
+  type ParasiticsGeometry,
+} from './analysis';
 import type { CopperMeshLayer } from './copper-sheet';
+import { copperSpiceComment } from './spice';
 
 export type ParasiticsNetworkInput = ParasiticsGeometry & { netId: string };
 
@@ -9,6 +15,7 @@ type CopperNode = {
   id: string;
   island: number | null;
   pad?: { id: string; reference: string; number: string };
+  junction?: CopperJunction;
 };
 
 type CopperBranch = {
@@ -40,8 +47,6 @@ export type LayoutParasiticsNetwork = Required<ParasiticsGeometry> & {
   spice: string;
 };
 
-const commentText = (text: string) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
-
 /** Extract every modeled copper component, including loops and disconnected islands. */
 export function extractLayoutParasiticsNetwork(
   board: PCB,
@@ -52,8 +57,11 @@ export function extractLayoutParasiticsNetwork(
   const netIndex = board.nets.findIndex(({ id }) => id === input.netId);
   if (netIndex < 0) throw new Error('The selected net is no longer on this PCB.');
   const net = board.nets[netIndex];
-  const { graph, padNodes, meshLayers } = prepareCopperGraph(board, net.id, settings);
-  const nodes: CopperNode[] = graph.map((_, index) => ({ id: `n${index + 1}`, island: null }));
+  const { graph, padNodes, junctions, meshLayers } = prepareCopperGraph(board, net.id, settings);
+  const nodes: CopperNode[] = graph.map((_, index) => {
+    const junction = junctions.get(index);
+    return { id: `n${index + 1}`, island: null, ...(junction && { junction }) };
+  });
   const references = new Map(schematic.parts.map(({ id, ref }) => [id, ref]));
   for (const footprint of board.footprints)
     for (const pad of footprint.pads) {
@@ -69,7 +77,7 @@ export function extractLayoutParasiticsNetwork(
 
   const branches: CopperBranch[] = [];
   const islands: CopperIsland[] = [];
-  const spice = [`* OpenPE copper R/L for net ${commentText(net.name)}`];
+  const spice = [`* OpenPE copper R/L for net ${copperSpiceComment(net.name)}`];
   if (settings.frequencyHz > 0) spice.push(`* R/L values evaluated at ${settings.frequencyHz} Hz`);
   for (const [seed, edges] of graph.entries()) {
     if (!edges.length || nodes[seed].island !== null) continue;
@@ -113,13 +121,12 @@ export function extractLayoutParasiticsNetwork(
     spice.push('', `.subckt ${subcircuit} ${ports.join(' ')}`);
     for (const { nodeId, pad } of pads) {
       spice.push(
-        `* ${nodeId} = ${commentText(pad.reference)} pad ${commentText(pad.number)} (${commentText(pad.id)})`,
+        `* ${nodeId} = ${copperSpiceComment(pad.reference)} pad ${copperSpiceComment(pad.number)} (${copperSpiceComment(pad.id)})`,
       );
     }
     if (!pads.length) spice.push(`* ${ports[0]} = reference port for copper without pads`);
     spice.push(...elements, `.ends ${subcircuit}`);
   }
-  if (!branches.length) throw new Error('The selected net has no modeled copper branches.');
   return {
     netId: net.id,
     netName: net.name,
@@ -128,6 +135,6 @@ export function extractLayoutParasiticsNetwork(
     branches,
     islands,
     meshLayers,
-    spice: spice.join('\n') + '\n',
+    spice: branches.length ? spice.join('\n') + '\n' : '',
   };
 }

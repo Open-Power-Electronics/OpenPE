@@ -10,6 +10,7 @@ import FootprintModels from './FootprintModels';
 import { NumberField, TextField } from './LayoutPropertyFields';
 import Select from './Select';
 import { PropertyTab, PropertyTabs } from './PropertyTabs';
+import type { StartComponentRuleTargetPick } from './component-rule-target';
 import { SlidersHorizontal } from 'lucide-react';
 import { preparePCBFootprintProperties, type PCBFootprintProperties } from '@/lib/pcb-properties';
 export type ComponentPropertiesProps = {
@@ -28,6 +29,8 @@ export type ComponentPropertiesProps = {
   fileId?: string;
   projectSource?: string;
   getRevision?: () => number;
+  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
+  onPickRuleTarget?: StartComponentRuleTargetPick;
   geometryEditable?: boolean;
   spiceAvailable?: boolean;
   onSavePartProperties?: (
@@ -56,6 +59,8 @@ export default function ComponentProperties({
   fileId,
   projectSource,
   getRevision,
+  onEditProjectClearance,
+  onPickRuleTarget,
   geometryEditable = true,
   spiceAvailable = false,
 }: ComponentPropertiesProps) {
@@ -131,6 +136,8 @@ export default function ComponentProperties({
             fileId={fileId}
             projectSource={projectSource}
             getRevision={getRevision}
+            onEditProjectClearance={onEditProjectClearance}
+            onPickRuleTarget={onPickRuleTarget}
             spiceAvailable={spiceAvailable}
             tabAction={tabAction}
             modelFields={assignmentFields}

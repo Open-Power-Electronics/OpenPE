@@ -6,6 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { homeExamples, homeExampleNativePath, homeRecent } from '../lib/home-examples';
 import { projectFromNativeFiles, serializeProject } from '../lib/project';
+import { spiceProjectDirectory } from '../plugins/runtime/project-data.mjs';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
 import {
   defaultThermalConfig,
@@ -159,7 +160,7 @@ for (const entry of entries) {
     report.thermalLoadedWithoutSolving = true;
     report.spiceManifest = path.join(
       path.dirname(filename),
-      'spice-simulation',
+      spiceProjectDirectory,
       entry.file + '.manifest.json',
     );
     report.thermalManifest = path.join(

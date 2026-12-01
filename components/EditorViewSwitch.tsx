@@ -6,6 +6,13 @@ import RevealButton from './RevealButton';
 
 export type EditorView = 'canvas' | 'layout' | '3d' | 'source';
 
+export const editorViewLabels: Record<EditorView, string> = {
+  canvas: 'Schematic',
+  layout: 'Layout',
+  '3d': 'Model',
+  source: 'Source',
+};
+
 export default function EditorViewSwitch({
   view,
   onChange,
@@ -14,28 +21,38 @@ export default function EditorViewSwitch({
   onChange: (view: EditorView) => boolean | Promise<boolean>;
 }) {
   return (
-    <div className="editor-view-switch" role="group" aria-label="Editor view">
+    <div
+      className="editor-view-switch"
+      role="group"
+      aria-label="Editor view"
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+    >
       <RevealButton
         icon={SchematicIcon}
-        label="Schematic"
+        label={editorViewLabels.canvas}
         active={view === 'canvas'}
         onClick={() => onChange('canvas')}
       />
       <RevealButton
         icon={CircuitBoard}
-        label="Layout"
+        label={editorViewLabels.layout}
         active={view === 'layout'}
         onClick={() => onChange('layout')}
       />
       <RevealButton
         icon={ModelIcon}
-        label="Model"
+        label={editorViewLabels['3d']}
         active={view === '3d'}
         onClick={() => onChange('3d')}
       />
       <RevealButton
         icon={Code2}
-        label="Source"
+        label={editorViewLabels.source}
         active={view === 'source'}
         onClick={() => onChange('source')}
       />

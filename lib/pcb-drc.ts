@@ -1,5 +1,19 @@
 import type { Circuit, Point } from './circuit';
-import type { BoardLine, PCB } from './pcb';
+import {
+  componentRuleFootprints,
+  componentRuleParts,
+  effectiveComponentPadRulePairs,
+  effectiveComponentPadRoutedRulePairs,
+  effectiveComponentRoutedRulePairs,
+  effectiveComponentRulePairs,
+  type ComponentRuleDocument,
+} from './component-rules';
+import {
+  effectivePadPlacementRulePairs,
+  effectivePadRoutedPlacementRulePairs,
+  type PadPlacementRuleDocument,
+} from './pad-placement-rules';
+import type { BoardLine, Footprint, Pad, PCB } from './pcb';
 import { requireSupportedPCBCopper } from './pcb';
 import { pcbPadCopperClearance } from './pcb-zone-settings';
 import { pcbBarcodes } from './pcb-barcode';
@@ -14,12 +28,14 @@ import {
   type RuleCheckResult,
 } from './design-rule-checks';
 import { analyzePCBConnectivity, padCopperLayers } from './pcb-connectivity';
+import { createPCBRoutedDistance } from './pcb-routed-distance';
 import {
   matchingPCBClearanceRule,
   pcbRuleNetClass,
   type PCBDesignRuleSources,
 } from './pcb-clearance-sources';
 import { footprintPoint, padDrillLine, padDrillPosition, padPosition } from './pcb-layout';
+import { defaultPCBDisplay, pcbFootprintBodyBounds } from './pcb-display';
 import {
   borrowPCBPadCopperContour,
   borrowPCBPadOutline,
@@ -40,6 +56,7 @@ import {
   intersectPolygons,
   nativeCustomPadCopperPolygons,
   nativeCustomPadCopperTolerance,
+  pcbPadCopperPolygonTolerance,
   pcbOutlineGraphics,
   offsetPolygons,
   polygonResolution,
@@ -102,15 +119,33 @@ type Hole = Bounds & {
 type IndexedEdge = Bounds & { line: [Point, Point]; ring: number };
 type OutlineStroke = Bounds & { line: [Point, Point] };
 type OutlineIndex = ReturnType<typeof prepareBoardOutlineBoundary>['index'];
+type DistanceBody = Bounds & Pick<Body, 'points' | 'edges' | 'polygon' | 'radius' | 'disk'>;
+type PlacementGeometry = {
+  id: string;
+  at: Point;
+  label: string;
+  bodies: DistanceBody[];
+  precision: number;
+};
+type PlacementEnvelope = Bounds & PlacementGeometry;
+type PlacementRuleId = (typeof pcbDesignRuleScopes.placement)[number];
 const epsilon = 0.00001;
 const curvedContourTolerance = 0.0005;
 const drillCoLocationTolerance = 0.0005;
 const maxIssues = 1000;
 const courtyardLayers = ['F.CrtYd', 'B.CrtYd'] as const;
+const placementBoundsLayers = {
+  ...defaultPCBDisplay(),
+  'F.CrtYd': false,
+  'B.CrtYd': false,
+  'F.SilkS': false,
+  'B.SilkS': false,
+};
 const independentPCBChecks = new Set<PCBDesignRuleId>([
   'pcb.track-width',
   'pcb.outline',
   ...pcbDesignRuleScopes.courtyards,
+  ...pcbDesignRuleScopes.placement,
   ...pcbDesignRuleScopes.silkscreen,
 ]);
 const curvedArtwork = (graphic: BoardLine) =>
@@ -155,6 +190,47 @@ function pointBounds(points: Point[], radius = 0): Bounds {
   return { minX, minY, maxX, maxY };
 }
 
+function placementEnvelope(
+  footprint: Footprint,
+  label: string,
+  polygons: Polygon[],
+  precision: number,
+): PlacementEnvelope {
+  return {
+    id: footprint.id,
+    at: footprint,
+    label,
+    bodies: polygons.map((polygon) => ({
+      points: polygon.outer,
+      edges: polygonEdges(polygon),
+      polygon,
+      radius: 0,
+      ...pointBounds(polygon.outer),
+    })),
+    precision,
+    ...pointBounds(polygons.flatMap(({ outer }) => outer)),
+  };
+}
+
+function emptyPlacementGeometry(id: string, label: string, at: Point): PlacementGeometry {
+  return { id, label, at, bodies: [], precision: 0 };
+}
+
+function fallbackPlacementPolygon(board: PCB, footprint: Footprint): Polygon | undefined {
+  const bounds = pcbFootprintBodyBounds(board, footprint, placementBoundsLayers);
+  if (!bounds || bounds.minX >= bounds.maxX || bounds.minY >= bounds.maxY) return;
+  const { minX, minY, maxX, maxY } = bounds;
+  return {
+    outer: [
+      { x: minX, y: minY },
+      { x: maxX, y: minY },
+      { x: maxX, y: maxY },
+      { x: minX, y: maxY },
+    ].map((point) => footprintPoint(footprint, point)),
+    holes: [],
+  };
+}
+
 function courtyardContoursIntersect(contours: Point[][], spend: () => void): boolean {
   const edges = contours.flatMap((outer, ring) =>
     polygonEdges({ outer, holes: [] }).map((line, index) => ({ line, ring, index })),
@@ -180,6 +256,7 @@ function courtyardContoursIntersect(contours: Point[][], spend: () => void): boo
 }
 const mm = (value: number) => `${Number(value.toFixed(4))} mm`;
 const nanometres = (value: number) => Math.round(value * 1e6);
+const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
 /** Read-only checks of the supported board geometry. Saved fills are inspected,
  * never recalculated; errors or bounded work leave an explicitly partial report.
@@ -189,6 +266,8 @@ export function runPCBDesignRules(
   config: Partial<PCBDesignRuleConfig> = {},
   schematic?: Circuit,
   sources?: PCBDesignRuleSources,
+  componentRules?: ComponentRuleDocument,
+  padPlacementRules?: PadPlacementRuleDocument,
 ): RuleCheckResult {
   const settings = resolvePCBDesignRules(config);
   const scopedRules = settings.scopes.flatMap((scope) => pcbDesignRuleScopes[scope]);
@@ -236,6 +315,29 @@ export function runPCBDesignRules(
   const clearance = enabled.has('pcb.short') || enabled.has('pcb.clearance');
   const courtyardsEnabled =
     enabled.has('pcb.courtyard-malformed') || enabled.has('pcb.courtyard-overlap');
+  const componentClearance = enabled.has('pcb.component-clearance')
+    ? (componentRules?.bounds.clearanceMm ?? 0)
+    : 0;
+  const localPlacementChecks =
+    enabled.has('pcb.component-distance') &&
+    componentRules?.rules.some(
+      ({ targetKind, minimumMm, maximumMm }) =>
+        targetKind !== 'pad' && (minimumMm !== undefined || maximumMm !== undefined),
+    );
+  const routedComponentChecks =
+    enabled.has('pcb.component-distance') &&
+    componentRules?.rules.some(
+      ({ targetKind, minimumRoutedMm, maximumRoutedMm }) =>
+        targetKind !== 'pad' &&
+        (typeof minimumRoutedMm === 'number' || typeof maximumRoutedMm === 'number'),
+    );
+  const padPlacementChecks = enabled.has('pcb.pad-distance');
+  const componentPadPairs =
+    padPlacementChecks && componentRules ? effectiveComponentPadRulePairs(componentRules) : [];
+  const routedComponentPadPairs =
+    padPlacementChecks && componentRules
+      ? effectiveComponentPadRoutedRulePairs(componentRules)
+      : [];
   const keepouts = enabled.has('pcb.keepout');
   const connectivityEnabled = enabled.has('pcb.unrouted');
   const netTieChecks =
@@ -317,8 +419,8 @@ export function runPCBDesignRules(
     );
     result.notes.push(...sources.notes);
   }
-  const indexes = new WeakMap<Body, BoundsIndex<IndexedEdge>>();
-  const index = (value: Body) => {
+  const indexes = new WeakMap<DistanceBody, BoundsIndex<IndexedEdge>>();
+  const index = (value: DistanceBody) => {
     let prepared = indexes.get(value);
     if (!prepared) {
       const lengths = value.polygon
@@ -347,7 +449,7 @@ export function runPCBDesignRules(
   ) => queryBoundsIndex(node, bounds, margin, visit, spend);
   // The same ray-cast as insidePolygon, visiting only possible ray crossings.
   // Ring tags preserve outer-minus-holes semantics, including offset drill holes.
-  const insideBody = (p: Point, value: Body) => {
+  const insideBody = (p: Point, value: DistanceBody) => {
     if (!value.polygon || p.x > value.maxX || p.y < value.minY || p.y > value.maxY) return false;
     const rings: boolean[] = [];
     query(
@@ -361,7 +463,7 @@ export function runPCBDesignRules(
     );
     return Boolean(rings[0]) && !rings.slice(1).some(Boolean);
   };
-  const distance = (a: Body, b: Body, threshold = settings.clearance): number => {
+  const distance = (a: DistanceBody, b: DistanceBody, threshold = settings.clearance): number => {
     // Circular pads/vias and their centered drills stay exact. Polygon vertices
     // still describe them for the other bounded outline/keepout operations.
     if (a.disk || b.disk) {
@@ -413,8 +515,56 @@ export function runPCBDesignRules(
     }
     return Math.max(0, Math.sqrt(squared) - a.radius - b.radius);
   };
+  const placementGap = (a: PlacementGeometry, b: PlacementGeometry, search: number) => {
+    let gap = Infinity;
+    const precision = a.precision + b.precision;
+    for (const first of a.bodies)
+      for (const second of b.bodies) {
+        spend();
+        const margin = Math.min(search + precision + epsilon, gap);
+        if (overlapsBounds(first, second, margin))
+          gap = Math.min(gap, distance(first, second, margin));
+        if (gap === 0) return gap;
+      }
+    return gap;
+  };
+  const comparePlacementGap = (
+    a: PlacementGeometry,
+    b: PlacementGeometry,
+    gap: number,
+    limit: number,
+    bound: 'minimum' | 'maximum',
+    rule: PlacementRuleId,
+  ) => {
+    const precision = a.precision + b.precision;
+    const ids = [a.id, b.id];
+    const location = midpoint(a.at, b.at);
+    const pair = `${a.label} and ${b.label}`;
+    if (precision && Math.abs(gap - limit) <= precision + epsilon) {
+      const object = rule === 'pcb.pad-distance' ? 'pad' : 'component';
+      coverage(
+        'pcb.geometry-limit',
+        `The ${object} gap for ${pair} is too close to the ${bound} to resolve at the native contour precision.`,
+        ids,
+        location,
+      );
+      return false;
+    }
+    if (bound === 'minimum' ? gap + epsilon >= limit : gap <= limit + epsilon) return false;
+    const requirement = `${bound === 'minimum' ? 'at least' : 'at most'} ${mm(limit)}`;
+    const gapMessage = `${pair} have a ${mm(gap)} gap`;
+    const message =
+      rule === 'pcb.component-clearance'
+        ? `${gapMessage} and require ${requirement}.`
+        : `${gapMessage}. ${bound === 'minimum' ? 'Keep away' : 'Keep close'} requires ${requirement}.`;
+    issue(rule, message, ids, location);
+    return true;
+  };
+  const placementUpperBound = (a: PlacementGeometry, b: PlacementGeometry) =>
+    Math.sqrt(squaredDistance(a.bodies[0].points[0], b.bodies[0].points[0]));
   const bodies: Body[] = [];
   const holes: Hole[] = [];
+  let placementOnlyPadBodies = 0;
   let vertices = 0;
   const body = (
     id: string,
@@ -427,7 +577,7 @@ export function runPCBDesignRules(
     polygon?: Polygon,
   ): Body => {
     vertices += points.length + (polygon?.holes.reduce((n, h) => n + h.length, 0) ?? 0);
-    if (bodies.length >= 15000 || vertices > 120000)
+    if (bodies.length + placementOnlyPadBodies >= 15000 || vertices > 120000)
       throw new Error('PCB DRC supports at most 15000 copper objects and 120000 vertices.');
     if (
       !points.length ||
@@ -494,8 +644,206 @@ export function runPCBDesignRules(
           'Copper-to-edge clearance could not be checked without a valid closed outline.',
         );
     }
+    phase = 'placement rule endpoints';
+    const components =
+      schematic &&
+      (localPlacementChecks ||
+        routedComponentChecks ||
+        componentPadPairs.length > 0 ||
+        routedComponentPadPairs.length > 0)
+        ? componentRuleParts(schematic)
+        : undefined;
+    const componentFootprints = components?.size
+      ? componentRuleFootprints(board, components)
+      : new Map<string, Footprint | null>();
+    const footprintLabel = (footprint: Footprint) =>
+      references.get(footprint.symbolId ?? '') || footprint.reference || footprint.libraryId;
+    const padLabel = (footprint: Footprint, pad: Pad) =>
+      [footprintLabel(footprint), 'pad', pad.number].filter(Boolean).join(' ');
+    const componentPadIds = new Set(
+      [...componentPadPairs, ...routedComponentPadPairs].map(({ targetId }) => targetId),
+    );
+    const componentPadTargets = new Map<string, { pad: Pad; footprint: Footprint }>();
+    for (const footprint of componentPadIds.size ? board.footprints : [])
+      for (const pad of footprint.pads)
+        if (componentPadIds.has(pad.id)) componentPadTargets.set(pad.id, { pad, footprint });
+    const mixedPadRules: PadPlacementRuleDocument['rules'] = [];
+    for (const { pairs, routed } of [
+      { pairs: componentPadPairs, routed: false },
+      { pairs: routedComponentPadPairs, routed: true },
+    ]) {
+      for (const { componentId, targetId: padId, minimumMm, maximumMm } of pairs) {
+        const owner = componentFootprints.get(components?.get(componentId)?.id ?? componentId);
+        const target = componentPadTargets.get(padId);
+        if (!owner || target?.footprint === owner) {
+          const component = references.get(componentId) ?? componentId;
+          const pad = target ? padLabel(target.footprint, target.pad) : padId;
+          coverage(
+            'pcb.coverage',
+            routed
+              ? `Routed distance for ${component} and ${pad} cannot be measured. The rule requires a uniquely placed footprint and a pad on another footprint.`
+              : `Pad distance for ${component} and ${pad} requires a uniquely placed footprint and a pad on another footprint.`,
+            [target?.pad.id ?? owner?.id ?? board.id],
+            target ? padPosition(target.footprint, target.pad) : (owner ?? undefined),
+          );
+          continue;
+        }
+        mixedPadRules.push({
+          padId,
+          targetId: owner.id,
+          targetKind: 'footprint',
+          ...(routed
+            ? { minimumRoutedMm: minimumMm, maximumRoutedMm: maximumMm }
+            : { minimumMm, maximumMm }),
+        });
+      }
+    }
+    const padDistances: PadPlacementRuleDocument | undefined = padPlacementChecks
+      ? { version: 1, rules: [...(padPlacementRules?.rules ?? []), ...mixedPadRules] }
+      : undefined;
+    const padPlacementPairs = padDistances ? effectivePadPlacementRulePairs(padDistances) : [];
+    const placementPadIds = new Set<string>();
+    const placementFootprintIds = new Set<string>();
+    for (const { padId, targetId, targetKind } of padPlacementPairs) {
+      placementPadIds.add(padId);
+      (targetKind === 'pad' ? placementPadIds : placementFootprintIds).add(targetId);
+    }
+    const placementChecks =
+      componentClearance > 0 || localPlacementChecks || placementFootprintIds.size > 0;
+    const canonicalComponentRules =
+      (localPlacementChecks || routedComponentChecks) && componentRules
+        ? {
+            ...componentRules,
+            rules: componentRules.rules.map((rule) =>
+              rule.targetKind === 'pad'
+                ? rule
+                : {
+                    ...rule,
+                    componentId: components?.get(rule.componentId)?.id ?? rule.componentId,
+                    targetId: components?.get(rule.targetId)?.id ?? rule.targetId,
+                  },
+            ),
+          }
+        : undefined;
+    const placementPairs =
+      localPlacementChecks && canonicalComponentRules
+        ? effectiveComponentRulePairs(canonicalComponentRules)
+        : [];
+    const routedComponentPairs =
+      routedComponentChecks && canonicalComponentRules
+        ? effectiveComponentRoutedRulePairs(canonicalComponentRules)
+        : [];
+    const routedPadPairs = padDistances ? effectivePadRoutedPlacementRulePairs(padDistances) : [];
+    if (routedComponentPairs.length || routedPadPairs.length) {
+      phase = 'routed placement distances';
+      const measure = createPCBRoutedDistance(board);
+      type Endpoint = { id: string; label: string; at: Point; padIds: readonly string[] };
+      const routeFootprints = new Map<string, Endpoint>();
+      const routePads = new Map<string, Endpoint>();
+      const wantedPads = new Set(routedPadPairs.map(({ padId }) => padId));
+      const wantedFootprints = new Set<string>();
+      for (const { targetId, targetKind } of routedPadPairs)
+        (targetKind === 'pad' ? wantedPads : wantedFootprints).add(targetId);
+      for (const { componentId, targetId } of routedComponentPairs) {
+        for (const id of [componentId, targetId]) {
+          const footprint = componentFootprints.get(id);
+          if (footprint) wantedFootprints.add(footprint.id);
+        }
+      }
+      for (const footprint of board.footprints) {
+        spend(footprint.pads.length + 1);
+        if (wantedFootprints.has(footprint.id))
+          routeFootprints.set(footprint.id, {
+            id: footprint.id,
+            label: footprintLabel(footprint),
+            at: footprint,
+            padIds: footprint.pads.map(({ id }) => id),
+          });
+        for (const pad of footprint.pads) {
+          if (wantedPads.has(pad.id))
+            routePads.set(pad.id, {
+              id: pad.id,
+              label: padLabel(footprint, pad),
+              at: padPosition(footprint, pad),
+              padIds: [pad.id],
+            });
+        }
+      }
+      const checkRoutedDistance = (
+        ruleId: 'pcb.component-distance' | 'pcb.pad-distance',
+        first: Endpoint | undefined,
+        second: Endpoint | undefined,
+        firstLabel: string,
+        secondLabel: string,
+        { minimumMm, maximumMm }: { minimumMm?: number; maximumMm?: number },
+      ) => {
+        spend();
+        const label = `${first?.label ?? firstLabel} and ${second?.label ?? secondLabel}`;
+        const ids = [first?.id, second?.id].filter((id): id is string => id !== undefined);
+        const location = first && second ? midpoint(first.at, second.at) : (first ?? second)?.at;
+        const measurement =
+          first && second && first.id !== second.id
+            ? measure(first.padIds, second.padIds)
+            : { reason: 'The rule requires two distinct, available board endpoints.' };
+        if ('reason' in measurement) {
+          coverage(
+            'pcb.coverage',
+            `Routed distance for ${label} cannot be measured. ${measurement.reason}`,
+            ids.length ? ids : [board.id],
+            location,
+          );
+          return;
+        }
+        const { distanceMm } = measurement;
+        if (minimumMm !== undefined && distanceMm + epsilon < minimumMm)
+          issue(
+            ruleId,
+            `${label} have a ${mm(distanceMm)} routed distance. Keep away requires at least ${mm(minimumMm)}.`,
+            ids,
+            location,
+          );
+        if (maximumMm !== undefined && distanceMm - epsilon > maximumMm)
+          issue(
+            ruleId,
+            `${label} have a ${mm(distanceMm)} routed distance. Keep close requires at most ${mm(maximumMm)}.`,
+            ids,
+            location,
+          );
+      };
+      for (const pair of routedComponentPairs)
+        checkRoutedDistance(
+          'pcb.component-distance',
+          routeFootprints.get(componentFootprints.get(pair.componentId)?.id ?? ''),
+          routeFootprints.get(componentFootprints.get(pair.targetId)?.id ?? ''),
+          references.get(pair.componentId) ?? pair.componentId,
+          references.get(pair.targetId) ?? pair.targetId,
+          pair,
+        );
+      for (const pair of routedPadPairs)
+        checkRoutedDistance(
+          'pcb.pad-distance',
+          routePads.get(pair.padId),
+          (pair.targetKind === 'pad' ? routePads : routeFootprints).get(pair.targetId),
+          pair.padId,
+          pair.targetId,
+          pair,
+        );
+    }
     phase = 'footprint courtyards';
-    for (const layer of courtyardsEnabled ? courtyardLayers : []) {
+    for (const pair of placementPairs) {
+      if (!(pair.minimumMm && pair.minimumMm > 0) && pair.maximumMm === undefined) continue;
+      for (const id of [pair.componentId, pair.targetId]) {
+        const footprint = componentFootprints.get(id);
+        if (footprint) placementFootprintIds.add(footprint.id);
+      }
+    }
+    const envelopesWanted = (footprint: Footprint) =>
+      (componentClearance > 0 && board.footprints.length > 1) ||
+      placementFootprintIds.has(footprint.id);
+    const placementOutlines = new Map<string, { polygons: Polygon[]; precision: number }>();
+    const malformedPlacement = new Set<string>();
+    let placementVertices = 0;
+    for (const layer of courtyardsEnabled || placementChecks ? courtyardLayers : []) {
       const courtyards: (Bounds & {
         id: string;
         label: string;
@@ -503,6 +851,8 @@ export function runPCBDesignRules(
         vertices: number;
       })[] = [];
       for (const footprint of board.footprints) {
+        const placementNeeded = envelopesWanted(footprint);
+        if (!courtyardsEnabled && !placementNeeded) continue;
         spend(footprint.graphics.length + 1);
         // Native courtyard layers already identify their board side, even for
         // a back-side or through-hole footprint with graphics on both layers.
@@ -510,24 +860,27 @@ export function runPCBDesignRules(
           (g) => g.layer === layer && g.kind !== 'text' && g.kind !== 'dimension',
         );
         if (!artwork.length) continue;
-        const label =
-          references.get(footprint.symbolId ?? '') || footprint.reference || footprint.libraryId;
+        const label = footprintLabel(footprint);
         const open = artwork.filter((g) => g.kind !== 'circle' && g.kind !== 'polygon').length;
         spend((open * (open - 1)) / 2);
         const malformed = () => {
-          result.complete = false;
-          issue(
-            'pcb.courtyard-malformed',
-            `${label} has a malformed ${layer} courtyard. Draw closed contours without intersections.`,
-            [footprint.id],
-            footprint,
-          );
+          if (placementNeeded) malformedPlacement.add(footprint.id);
+          if (courtyardsEnabled) {
+            result.complete = false;
+            issue(
+              'pcb.courtyard-malformed',
+              `${label} has a malformed ${layer} courtyard. Draw closed contours without intersections.`,
+              [footprint.id],
+              footprint,
+            );
+          }
         };
         let contours: Point[][];
         try {
           contours = closedGraphicContours(
             artwork.map((g) => transformPCBGraphic(g, (p) => footprintPoint(footprint, p))),
             'courtyard',
+            placementNeeded ? curvedContourTolerance : undefined,
           );
         } catch {
           malformed();
@@ -546,6 +899,24 @@ export function runPCBDesignRules(
         if (!polygons.length) {
           malformed();
           continue;
+        }
+        if (placementNeeded) {
+          placementVertices += points.length;
+          if (placementVertices > 120000)
+            throw new Error('Component clearance exceeds 120000 footprint contour vertices.');
+          const curved = artwork.some(curvedArtwork);
+          const snapped = points.some(({ x, y }) =>
+            [x, y].some(
+              (value) =>
+                Math.abs(value - Math.round(value / polygonResolution) * polygonResolution) > 1e-9,
+            ),
+          );
+          const precision =
+            (curved ? curvedContourTolerance : 0) + (snapped ? polygonResolution : 0);
+          const outline = placementOutlines.get(footprint.id) ?? { polygons: [], precision: 0 };
+          outline.polygons.push(...polygons);
+          outline.precision = Math.max(outline.precision, precision);
+          placementOutlines.set(footprint.id, outline);
         }
         courtyards.push({
           id: footprint.id,
@@ -575,22 +946,170 @@ export function runPCBDesignRules(
         }
       }
     }
+    const envelopes = new Map<string, PlacementEnvelope>();
+    const unavailableFootprints = new Map<string, PlacementGeometry>();
+    if (placementChecks) {
+      phase = 'footprint placement envelopes';
+      for (const footprint of board.footprints) {
+        if (!envelopesWanted(footprint)) continue;
+        const label = footprintLabel(footprint);
+        const outline = placementOutlines.get(footprint.id);
+        if (!malformedPlacement.has(footprint.id)) {
+          if (outline) {
+            envelopes.set(
+              footprint.id,
+              placementEnvelope(footprint, label, outline.polygons, outline.precision),
+            );
+          } else {
+            spend(footprint.graphics.length + footprint.pads.length);
+            const fallback = fallbackPlacementPolygon(board, footprint);
+            if (fallback)
+              envelopes.set(footprint.id, placementEnvelope(footprint, label, [fallback], 0));
+          }
+        }
+        if (componentClearance > 0 && !envelopes.has(footprint.id))
+          coverage(
+            'pcb.coverage',
+            `Component clearance for ${label} requires a measurable footprint outline.`,
+            [footprint.id],
+            footprint,
+          );
+        if (!envelopes.has(footprint.id) && placementFootprintIds.has(footprint.id))
+          unavailableFootprints.set(
+            footprint.id,
+            emptyPlacementGeometry(footprint.id, label, footprint),
+          );
+      }
+      const pairKey = (a: string, b: string) => JSON.stringify([a, b].sort());
+      const reportedMinimum = new Set<string>();
+      const localSeverity = settings.severities['pcb.component-distance'] ?? defaultPCBRuleSeverity;
+      const projectSeverity =
+        settings.severities['pcb.component-clearance'] ?? defaultPCBRuleSeverity;
+      for (const {
+        componentId,
+        targetId,
+        minimumMm,
+        maximumMm,
+        unquantifiedMaximum,
+      } of placementPairs) {
+        const first = componentFootprints.get(componentId);
+        const second = componentFootprints.get(targetId);
+        const label = `${references.get(componentId) ?? componentId} and ${references.get(targetId) ?? targetId}`;
+        if (!first || !second || first === second) {
+          const placed = first ?? second;
+          coverage(
+            'pcb.coverage',
+            `Component distance for ${label} requires two uniquely placed footprints.`,
+            [placed?.id ?? board.id],
+            placed ?? undefined,
+          );
+          continue;
+        }
+        const ids = [first.id, second.id];
+        const location = midpoint(first, second);
+        if (unquantifiedMaximum)
+          coverage(
+            'pcb.coverage',
+            `Set the maximum distance limit for ${label} to check it.`,
+            ids,
+            location,
+          );
+        if (!minimumMm && maximumMm === undefined) continue;
+        const a = envelopes.get(first.id);
+        const b = envelopes.get(second.id);
+        if (!a || !b) {
+          coverage(
+            'pcb.coverage',
+            `Component distance for ${label} requires two measurable footprint outlines.`,
+            ids,
+            location,
+          );
+          continue;
+        }
+        const search = maximumMm === undefined ? minimumMm! : placementUpperBound(a, b);
+        const gap = placementGap(a, b, search);
+        if (
+          minimumMm &&
+          comparePlacementGap(a, b, gap, minimumMm, 'minimum', 'pcb.component-distance') &&
+          gap + a.precision + b.precision + epsilon < componentClearance &&
+          (localSeverity === 'error' || projectSeverity === 'warning')
+        )
+          reportedMinimum.add(pairKey(first.id, second.id));
+        if (maximumMm !== undefined)
+          comparePlacementGap(a, b, gap, maximumMm, 'maximum', 'pcb.component-distance');
+      }
+      if (componentClearance > 0) {
+        const placements = [...envelopes.values()].sort((a, b) => a.minX - b.minX);
+        const maxMargin =
+          componentClearance + 2 * (curvedContourTolerance + polygonResolution) + epsilon;
+        for (let i = 0; i < placements.length; i++) {
+          const a = placements[i];
+          for (
+            let j = i + 1;
+            j < placements.length && placements[j].minX <= a.maxX + maxMargin;
+            j++
+          ) {
+            spend();
+            const b = placements[j];
+            if (
+              !overlapsBounds(a, b, componentClearance + a.precision + b.precision + epsilon) ||
+              reportedMinimum.has(pairKey(a.id, b.id))
+            )
+              continue;
+            const gap = placementGap(a, b, componentClearance);
+            comparePlacementGap(
+              a,
+              b,
+              gap,
+              componentClearance,
+              'minimum',
+              'pcb.component-clearance',
+            );
+          }
+        }
+      }
+    }
     phase = 'connection-dependent copper layers';
+    const otherPruningChecks =
+      needsCopper || annular || connectivityEnabled || enabled.has('pcb.via-diameter');
+    const placementPruning =
+      placementPadIds.size > 0 &&
+      board.footprints.some(({ pads }) =>
+        pads.some((pad) => pad.removeUnusedLayers && placementPadIds.has(pad.id)),
+      );
     const pruning =
-      needsCopper || annular || connectivityEnabled || enabled.has('pcb.via-diameter')
-        ? resolvePCBPrunedCopper(board, spend)
-        : undefined;
-    if (pruning?.unresolved.length)
+      otherPruningChecks || placementPruning ? resolvePCBPrunedCopper(board, spend) : undefined;
+    if (otherPruningChecks && pruning?.unresolved.length)
       coverage(
         'pcb.geometry-limit',
         'Some connection-dependent copper layers are too close to resolve at the native curve precision.',
         pruning.unresolved.slice(0, 64),
       );
     phase = 'copper shapes and minimum dimensions';
-    for (const f of dimensions || needsCopper || holesEnabled ? board.footprints : [])
+    const pads = new Map<string, PlacementGeometry>();
+    const unresolvedPlacementPads = new Set(
+      pruning?.unresolved.filter((id) => placementPadIds.has(id)),
+    );
+    const otherPadChecks = dimensions || needsCopper || holesEnabled;
+    for (const f of otherPadChecks || placementPadIds.size > 0 ? board.footprints : [])
       for (const p of f.pads) {
+        const placementWanted = placementPadIds.has(p.id);
+        if (!otherPadChecks && !placementWanted) continue;
         const at = padPosition(f, p),
           drill = padDrillPosition(f, p);
+        const placementPad = placementWanted
+          ? emptyPlacementGeometry(
+              p.id,
+              [footprintLabel(f), 'pad', p.number].filter(Boolean).join(' '),
+              at,
+            )
+          : undefined;
+        if (placementPad) pads.set(p.id, placementPad);
+        const collectPlacement =
+          placementPad &&
+          !p.postMachining &&
+          p.fabricationProperty !== 'pad_prop_pressfit' &&
+          !unresolvedPlacementPads.has(p.id);
         const line: [Point, Point] = p.drillSlot ? padDrillLine(f, p) : [drill, drill];
         if (
           enabled.has('pcb.pad-drill') &&
@@ -617,7 +1136,8 @@ export function runPCBDesignRules(
           });
         const layers = pruning?.pads.get(p) ?? padCopperLayers(board, f, p);
         if (!layers.length) continue;
-        if (!needsCopper && !(annular && p.type === 'thru_hole' && p.drill)) continue;
+        const collectCopper = needsCopper || collectPlacement;
+        if (!collectCopper && !(annular && p.type === 'thru_hole' && p.drill)) continue;
         const plated = p.type === 'thru_hole' && p.drill;
         let ring = Infinity;
         for (const { pad: land, layers: landLayers } of pcbPadCopperSections(p, layers)) {
@@ -652,7 +1172,7 @@ export function runPCBDesignRules(
                   ring = Math.min(ring, -plated / 2);
               }
             }
-            if (!needsCopper) continue;
+            if (!collectCopper) continue;
             const polygons =
               p.padstack || land.nativeCustomPad
                 ? inspectPCBPadLand(f, land, outline)
@@ -677,7 +1197,19 @@ export function runPCBDesignRules(
                 (!p.drill || squaredDistance(center, drill) < epsilon ** 2)
               )
                 copper.disk = { at: center, outer: land.size.x / 2, inner: (p.drill ?? 0) / 2 };
-              bodies.push(copper);
+              if (collectPlacement) {
+                const polygonTolerance = pcbPadCopperPolygonTolerance(land);
+                const clippedDrill = land.drill && (p.padstack || land.nativeCustomPad);
+                const precision = copper.disk
+                  ? 0
+                  : (copper.precision ?? 0) +
+                    polygonTolerance +
+                    (clippedDrill ? polygonResolution : 0);
+                placementPad.bodies.push(copper);
+                placementPad.precision = Math.max(placementPad.precision, precision);
+              }
+              if (needsCopper) bodies.push(copper);
+              else placementOnlyPadBodies++;
             }
           }
           if (annular && plated && land.nativeCustomPad && !hasDrillOutline)
@@ -699,6 +1231,32 @@ export function runPCBDesignRules(
             at,
           );
       }
+    phase = 'pad placement rules';
+    for (const { padId, targetId, targetKind, minimumMm, maximumMm } of padPlacementPairs) {
+      const source = pads.get(padId);
+      const target =
+        targetKind === 'pad'
+          ? pads.get(targetId)
+          : (envelopes.get(targetId) ?? unavailableFootprints.get(targetId));
+      if (!source?.bodies.length || !target?.bodies.length) {
+        const label = `${source?.label ?? padId} and ${target?.label ?? targetId}`;
+        coverage(
+          'pcb.coverage',
+          `Pad distance for ${label} requires ${targetKind === 'pad' ? 'two measurable copper lands' : 'a measurable copper land and footprint outline'}.`,
+          [padId, targetId],
+          source && target ? midpoint(source.at, target.at) : (source ?? target)?.at,
+        );
+        continue;
+      }
+      if (!minimumMm && maximumMm === undefined) continue;
+      const search = maximumMm === undefined ? minimumMm! : placementUpperBound(source, target);
+      const gap = placementGap(source, target, search);
+      if (minimumMm)
+        comparePlacementGap(source, target, gap, minimumMm, 'minimum', 'pcb.pad-distance');
+      if (maximumMm !== undefined)
+        comparePlacementGap(source, target, gap, maximumMm, 'maximum', 'pcb.pad-distance');
+    }
+    phase = 'copper shapes and minimum dimensions';
     const checkedTracks: (PCB['tracks'][number] & { mid?: Point })[] =
       dimensions || needsCopper ? [...board.tracks, ...(board.arcTracks ?? [])] : [];
     for (const track of checkedTracks) {

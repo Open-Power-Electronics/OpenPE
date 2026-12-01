@@ -15,7 +15,6 @@ function harness() {
     revision: () => revision,
     state: () => null,
     view: () => true,
-    sheet: () => {},
     selection: () => {},
     panel: () => {},
     save: async () => 'saved',

@@ -20,10 +20,7 @@ export type LayoutSyncStatus = { pending: boolean; error: string; warnings: stri
 export type SyncedProject = { project: Project; warnings: string[] };
 
 function pcbSourceDocument(project: Project) {
-  const document = toProjectDocument(
-    { ...project, pcb: null, additionalSchematics: undefined },
-    true,
-  );
+  const document = toProjectDocument({ ...project, pcb: null }, true);
   // Captions and simulation fields do not change physical packages or pin nets.
   // Keep a loaded board's native net aliases authoritative for these edits.
   const schematic = { ...document.schematic };
@@ -140,7 +137,7 @@ export class PCBProjectSync {
 
   private boardSourceFingerprint(project: Project): string {
     // Only Core-owned snapshots guarantee that every nested object is immutable.
-    // Their primary schematic can also be shared by board/other-sheet edits.
+    // Their schematic can also be shared by board edits.
     if (!isOwnedProject(project)) return schematicPCBSourceFingerprint(project);
     const cached = this.boardSources.get(project.schematic);
     if (cached !== undefined) return cached;
@@ -251,8 +248,8 @@ export class PCBProjectSync {
       this.requiredPackages.delete(project);
       return this.remember(project, cached);
     }
-    // An opened board is authoritative. Viewing, saving, board-only edits and
-    // changes to other sheets must not normalize its nets or replace its packages.
+    // An opened board is authoritative. Viewing, saving and board-only edits
+    // preserve its net names and packages.
     if (
       project.pcb &&
       !required.size &&

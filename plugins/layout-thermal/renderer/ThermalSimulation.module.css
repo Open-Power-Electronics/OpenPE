@@ -73,23 +73,31 @@
   display: grid;
   gap: var(--properties-row-gap);
 }
+.heatInput {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
 .sourceRow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  margin-bottom: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--panel);
-  font-size: var(--font-small);
-  line-height: 1.4;
+  justify-content: space-between;
+  gap: var(--properties-label-gap);
+  min-height: var(--control-height);
 }
-.sourceRow > span {
+.sourceRow > h3 {
   flex: 1;
   min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
   overflow-wrap: anywhere;
+}
+.sourceRow > :global(.select-trigger) {
+  flex: 0 1 112px;
+}
+.heatInput > :global(.simulation-components) {
+  margin-top: var(--properties-group-gap);
 }
 .field {
   display: flex;

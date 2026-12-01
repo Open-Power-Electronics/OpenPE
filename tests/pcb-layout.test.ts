@@ -165,7 +165,7 @@ test('reject unsupported or changed physical geometry instead of manufacturing a
   const { detail, circuit, symbol } = fixture();
   assert.throws(
     () => createPCBFootprint(detail, circuit, uid(), { x: 0, y: 0 }),
-    /primary schematic/,
+    /in the schematic/,
   );
   assert.throws(
     () => createPCBFootprint({ ...detail, id: 'Test:Wrong' }, circuit, symbol.id, { x: 0, y: 0 }),

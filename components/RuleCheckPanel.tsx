@@ -140,6 +140,9 @@ const drcDetailReplacements: Partial<Record<string, readonly [RegExp, string]>> 
   ],
   'pcb.courtyard-malformed': [/^.+? has a malformed (.+? courtyard\.)/s, 'Malformed $1'],
   'pcb.courtyard-overlap': [/^.+? courtyards overlap on /s, 'Courtyards overlap on '],
+  'pcb.component-clearance': [/^.+? have a (?=[\d.]+ mm gap )/s, ''],
+  'pcb.component-distance': [/^.+? have a (?=[\d.]+ mm (?:gap|routed distance)\.)/s, ''],
+  'pcb.pad-distance': [/^.+? have a (?=[\d.]+ mm (?:gap|routed distance)\.)/s, ''],
   'pcb.keepout': [/^.+? enters a .+? keepout\.$/s, 'Copper enters a restricted area.'],
 };
 
@@ -171,7 +174,8 @@ function drcIssuePresentation(issue: RuleCheckIssue, labels: ReadonlyMap<string,
     return label ? [{ id, ...label }] : [];
   });
   const padOwners = new Set(objects.map(({ ownerId }) => ownerId));
-  const visible = objects.filter(({ id }) => !padOwners.has(id));
+  const visible =
+    issue.ruleId === 'pcb.pad-distance' ? objects : objects.filter(({ id }) => !padOwners.has(id));
   const tags = drcTagKinds.flatMap((kind) =>
     [...new Set(visible.map((label) => label[kind]))]
       .filter((text): text is string => !!text)

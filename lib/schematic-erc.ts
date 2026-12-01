@@ -84,7 +84,6 @@ export function runSchematicERC(
     checkedRules,
     issues: [],
     notes: [
-      'Checks one schematic only; separate schematic files have no electrical joins.',
       'Pin electrical types come from embedded libraries. Signal inputs accept passive pins; power inputs require a power output on the same net.',
       'Conditional tri-state and open-collector/open-emitter drive states are not simulated.',
       'Simulation exclusion and footprint assignment do not remove physical ERC connections.',

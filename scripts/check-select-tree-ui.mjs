@@ -70,6 +70,10 @@ const bundle = await build({
               options={[{value:'mm',label:'mm'},{value:'mil',label:'mil'}]} onChange={()=>{}}/>
             <Select label="Actions" value="" popupMatchWidth="content"
               options={[{value:'action',label:actionLabel}]} onChange={()=>{}}/>
+            <select aria-label="Native choice" defaultValue="first">
+              <option value="first">First choice</option>
+              <option value="last">Last choice</option>
+            </select>
           </>}
           <button id="outside">Outside</button></>;
       }
@@ -114,14 +118,43 @@ try {
     assert.equal(await count(), 0);
   };
   const configure = async (config) => page.evaluate((next) => window.configure(next), config);
+  const assertCenteredValue = async (control) => {
+    assert.ok(
+      await control.evaluate((button) => {
+        const label = button.querySelector('.select-value');
+        const chevron = button.querySelector(':scope > svg');
+        if (!label || !chevron) return false;
+        const labelBounds = label.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const textBounds = range.getBoundingClientRect();
+        return (
+          getComputedStyle(label).textAlign === 'center' &&
+          Math.abs(textBounds.left + textBounds.right - labelBounds.left - labelBounds.right) < 2 &&
+          chevron.getBoundingClientRect().left >= labelBounds.right - 0.5
+        );
+      }),
+      'The trigger centers its text within the value area and keeps the chevron to its right.',
+    );
+  };
 
   assert.equal(
     await trigger.textContent(),
     'Device',
     'A selected child supplies the trigger label.',
   );
+  await assertCenteredValue(trigger);
   assert.deepEqual(await page.evaluate(() => window.fixture.expands), []);
   await trigger.click();
+  const catalogLabel = row('Library', 'KiCad').locator('strong');
+  assert.ok(
+    await catalogLabel.evaluate(
+      (label) =>
+        ['left', 'start'].includes(getComputedStyle(label).textAlign) &&
+        label.scrollWidth <= label.clientWidth,
+    ),
+    'Popup option labels remain left aligned and readable.',
+  );
   assert.ok(
     Math.abs((await popup('Library').boundingBox()).width - (await trigger.boundingBox()).width) <
       0.5,
@@ -305,6 +338,12 @@ try {
   assert.equal(await row('Length unit', 'mm').getAttribute('aria-selected'), 'true');
   await unit.press('Escape');
   const actions = page.getByRole('combobox', { name: 'Actions', exact: true });
+  assert.equal(await actions.textContent(), 'Choose an option');
+  await assertCenteredValue(actions);
+  const native = page.getByRole('combobox', { name: 'Native choice', exact: true });
+  assert.equal(await native.evaluate((control) => getComputedStyle(control).textAlign), 'center');
+  await native.selectOption('last');
+  assert.equal(await native.inputValue(), 'last');
   await actions.click();
   const actionLabel = row('Actions', longAction).locator('strong');
   assert.equal(await actionLabel.getAttribute('title'), longAction);

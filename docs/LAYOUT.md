@@ -22,6 +22,9 @@ resize functions as the GUI. Official footprint placement shares the chooser's
 bounded parser and one assignment/board undo transaction. [API](API.md#layout-object-properties)
 documents the direct commands and generated property schemas; these do not add
 collision checks to numerical Properties beyond their documented Core validation.
+The pad Properties **Rule** tab accepts other PCB pads and components as
+placement targets. [Pad placement rules](DESIGN-RULES.md#pad-placement-rules)
+owns their Agent and DRC semantics.
 Catalog placement accepts front or back SMD copper with explicit same-side mask
 and paste membership. Unnumbered SMD apertures on same-side mask, paste or both
 layers keep their native shape and are visible and selectable on those layers.
@@ -148,13 +151,15 @@ Entering Layout/Model validates pending Source first; invalid drafts remain
 editable and block entry/writes. Navigation alone creates no undo edit.
 
 Loaded boards stay authoritative until relevant primary-sheet inputs change.
-Opening, saving, board-only edits and other-sheet changes do not refetch packages
-or normalize nets. Ordinary Value, simulation and custom captions retain PCB
+Opening, saving and board-only edits do not refetch packages or normalize nets. Ordinary Value, simulation and custom captions retain PCB
 network names, fills and packages while updating linked captions.
 Participation-only edits retain PCB bytes. Isolated elements marked `on_board no`
 and their annotations do not change the physical source. Connectivity shared with
 board-included pins, power-symbol rail names, references, assignments, geometry
 and embedded libraries of board-included symbols remain synchronization inputs.
+The connectivity walk checks up to 30,000 physical anchors and five million
+indexed anchor/wire candidates. The spatial index filters candidates before
+the exact geometric contact check.
 
 Relevant edits automatically synchronize even while Layout is hidden; there is
 no Update PCB action. The host resolves catalog footprints with at most three
@@ -453,9 +458,10 @@ in an isolated renderer.
 
 ### Thermal result presentation
 
-[Layout Thermal](THERMAL.md) owns analysis/results and replaces the ordinary dock
-while open. Layout consumes a generic field/readout at actual PCB coordinates
-using its existing camera. Front/Back share one complete-result scale; probes
+[Layout Thermal](THERMAL.md) owns analysis and results in the
+[shared Layout sidebar](../DESIGN.md#analysis-dock). Layout consumes a generic
+field/readout at actual PCB coordinates using its existing camera. Front/Back
+share one complete-result scale; probes
 pick real solved surface nodes and ignore holes/outside clicks. Escape/another
 tool exits probing; camera navigation remains available. Pending Source and stale
 origin/destination/visibility suppress the field. Temperature display never edits
@@ -1440,8 +1446,9 @@ fit inside each modeled annulus. Frequency defaults to DC (0 Hz).
 
 ### Copper R/L networks
 
-On a layer with enabled, nonempty fills on the selected net, a bounded rectilinear mesh
-uses the planar union of saved fill polygons, all same-net straight track
+On a layer with enabled, nonempty fills on the selected net or copper overlap
+that requires a sheet model, a bounded rectilinear mesh uses the planar union
+of saved fill polygons, all same-net straight track
 copper on that layer and eligible pad and via lands. Physical via drills and
 pad drills, including slots, are subtracted. The mesh represents overlap between
 tracks and pours once and includes tracks away from the fill on that layer.
@@ -1460,16 +1467,18 @@ The nominal mesh pitch starts at 1 mm and doubles as needed to fit up to
 1,536 candidate cells across the selected copper regions. Small regions can
 use half their longest dimension as the pitch. Polygon clipping uses a
 0.0001 mm grid. The result reports the nominal pitch and contributing zone
-and track IDs for each meshed layer.
+and track IDs for each meshed layer. A layer meshed for copper overlap alone
+can have an empty zone ID list.
 
-On layers without selected-net fill, the graph uses straight track centerlines
+Where the analytic model applies, the graph uses straight track centerlines
 and shared endpoints within 1 nm. Pad and via contacts require positive-area
 track overlap with a conductive land on the same layer. Proven contacts
 subdivide the graph through ordered clamped projections on the native track,
 which retain its centerline length. A track wholly inside a modeled drill hole
-contributes no branch. Other track body overlaps away from a proven common
-land and overlapping pad or via lands reject the centerline model. The track
-DC resistance formula uses the track width and interval length. Pads act as ideal
+contributes no branch. Track overlaps away from a proven common land,
+overlapping pad or via lands and ambiguous land attachments use the planar
+mesh. Point contacts alone do not join copper. The analytic track DC resistance
+formula uses the track width and interval length. Pads act as ideal
 nodes on their enabled copper layers, including the layer connections of a
 plated through-hole pad.
 Through-via barrels connect their layer nodes with
@@ -1516,8 +1525,8 @@ Net modeling folds this correction within analytic runs whose internal nodes
 have exactly two incident branches and are neither pad ports nor selectable
 via terminals. All branches in such a run carry the same current. Their modeled
 inductances are positive shares of the corrected total, in proportion to their
-isolated self terms. Source IDs and topology stay intact. The display, SPICE
-copy and native Net import use the same modeled values.
+isolated self terms. Source IDs and topology stay intact. The diagram, SPICE
+copy and schematic import use these modeled values as inputs.
 
 The estimate remains lumped and single-frequency. Its scope excludes coupling
 between independent runs or with sheet-mesh branches, proximity effects,
@@ -1535,21 +1544,43 @@ checking and track subdivision use a separate 2,000,000-operation bound.
 
 Each connected pad exposes a port, identified by the linked schematic reference
 or board footprint identity and pad number. Isolated pads appear as nodes
-without branches. Extraction requires at least one modeled branch. Copy emits
-one SPICE subcircuit per modeled island. Its declaration lists pad ports in
+without branches. An assigned net with no modeled branch returns empty branches,
+islands and SPICE text. Copy emits one SPICE subcircuit per modeled island.
+Its declaration lists pad ports in
 argument order, and comments identify the pads. A padless island exposes one
 copper node as a port. Results live in the analysis session or the scoped Agent
 response. [Capability contract](API.md#layout-parasitics-capabilities)
 
-The Net diagram sums R and modeled L along merged series segments. When
-parallel paths share one displayed connection at positive frequency, each
-path has impedance `Zᵢ = Rᵢ + j2πf Lᵢ`. The parallel impedance is
+Net Connections shares its branches with schematic import. Series segments sum
+R and modeled L, and open tails without pads are removed. A retained physical
+trace junction has an actual PCB position and copper layer. The connection view
+numbers retained junctions within the net as `n1`, `n2` and so on. A junction can
+be shared by several branches, with the connected pads remaining the external ports.
+Analytic junctions join at least three distinct track paths at a shared node
+away from pads and vias. On a meshed layer, a trace endpoint or a same-layer
+centerline crossing with at least three outgoing trace directions can identify
+one drilled-copper fragment. This includes an endpoint on the middle of an
+uninterrupted trace. The point must be outside pad and via lands and saved fill,
+strictly inside the fragment, and uniquely mapped to a fragment with at least
+three modeled neighbors.
+When parallel paths share one displayed connection at positive frequency,
+each path has impedance `Zᵢ = Rᵢ + j2πf Lᵢ`. The parallel impedance is
 `Z = 1 / Σ(1 / Zᵢ)`, and the row shows `Re(Z)` and `Im(Z)/(2πf)`.
 At DC the row shows `R = 1 / Σ(1 / Rᵢ)` and the low-frequency limit
-`L = Σ((R / Rᵢ)² Lᵢ)`. SPICE copy and native schematic import use the full
-extraction. At positive frequency the SPICE comment records the selected
-frequency, and its branch values are fixed at that frequency.
+`L = Σ((R / Rᵢ)² Lᵢ)`.
 [Complex impedance](https://ocw.mit.edu/courses/es-1803-differential-equations-spring-2024/mites_1803_s24_complex_impedance.pdf)
+
+If an island still has internal calculation nodes after these reductions, the
+plugin eliminates them from separate scalar networks with weights `1/R` and `1/L`.
+Eliminating a node links each pair of its neighbors with an added weight
+`gᵢgⱼ/Σg`. The resulting positive R/L branches preserve the retained-node
+responses of the resistive and pure-inductive networks separately at the
+selected frequency. Together they approximate the complex multiport response. The
+reduction permits up to 2,000,000 pair updates per net and 100,000 staged
+edges per island. Net Copy SPICE subcircuits uses the full extraction with
+internal copper nodes, including when reduction exceeds its work limit.
+At positive frequency, a SPICE comment records the selected frequency and
+the branch values are fixed at that frequency.
 
 ### Two-terminal measurement
 
@@ -1569,25 +1600,39 @@ orthogonal conjugate gradients on the scaled admittance Laplacian, with the
 real specialization at DC. It verifies a relative Euclidean residual of at
 most `10⁻⁹` against the original equations and limits each solve to 40,000,000
 work units. Numerical failures return errors.
+Copy SPICE subcircuits emits one two-port subcircuit for the shortest route.
+Its two series elements use the calculated route resistance and partial
+inductance at the selected frequency. Comments identify the endpoint pads or
+vias and record the evaluation frequency when it is positive.
 [Conjugate orthogonal conjugate gradients](https://repository.tudelft.nl/record/uuid:41e3a587-314f-4cb7-baba-8d362fbead96)
 [Capability contract](API.md#layout-parasitics-capabilities)
 
 ### Importing a copper network into Schematic
 
 The dock and scoped Agent command import from the same accepted PCB and
-analysis settings. Net import creates a virtual resistor and inductor in
-series for each extracted branch. Sheet-local labels join shared network nodes
-and identify connected pad ports. Terminal import creates one virtual series
-R/L pair using the route resistance and partial inductance of the shortest
-modeled path shown in the table. Local labels identify the selected pads or
-vias. At positive frequency the title records the selected frequency, and the
-editable component values are fixed at that frequency. The new native sheet
-belongs to the current project and is electrically independent of the main
-schematic and PCB.
+analysis settings. Net import adds one editable series resistor and inductor
+per branch counted in **Branches**. Terminal
+import adds one series R/L pair for the shortest modeled path. Both imports
+store the native R/L Values rounded to two significant digits with engineering
+prefixes. The analysis and SPICE copy retain their calculated precision.
 
-The complete network must fit on one sheet with at most 1,000 branches and within
-the project's twelve-sheet limit. Import is one whole-project undo operation.
-Larger networks remain available for inspection and SPICE subcircuit copy.
+The network appears beside existing drawing content on the project schematic,
+inside a native unfilled dashed rectangle titled **Parasites** followed by the
+net name. The caption identifies Terminal imports and adds **Copper equivalents**
+for models with separate R and L reductions. It records the evaluation
+frequency when it is positive. Local labels identify connected pads, real
+junctions or selected terminals and extend outward from each branch. The two end
+wires have the same length. A unique prefix isolates each block electrically,
+as in `RL1_L1.2` or `RL1_n1`. Suffixes distinguish separate terminals
+with the same name, and repeated labels join shared nodes within the block. The
+symbols are Virtual and initially excluded from simulation, so users can
+connect and enable the model when needed.
+
+Each branch uses two symbols and three wires. The available capacity is the
+minimum of 1,000 branches, the remaining symbol capacity under 2,000, and the
+remaining wire capacity under 10,000, converted to whole branches. Both tabs
+check this capacity before offering import. A successful import creates one
+whole-project undo entry. Completed results remain available for SPICE copy.
 [Capability contract](API.md#layout-parasitics-capabilities)
 
 ## Examples and verification
@@ -1614,6 +1659,7 @@ Passing the bundled PCB directly compares against its saved contours.
 | `tests/layout-drag-capabilities.test.ts`                                                                                                                                                                                         | Agent discovery, picked corners, explicit constrained placement, GUI result parity, revision/Source barriers and native undo                                                                                                                      |
 | `tests/pcb-placement-suggestion.test.ts`, `node scripts/check-layout-placement-suggestion-ui.mjs`                                                                                                                                | Shadow settings persistence, marquee preview, exact Tab placement, keyboard and lifecycle guards, native geometry and one-step undo                                                                                                               |
 | `tests/layout-parasitics.test.ts` | Copper R/L topology, filled-zone mesh, skin-effect estimates for tracks, sheets and via spans, two-terminal measurements and SPICE subcircuits |
+| `tests/layout-parasitics-pad-reduction.test.ts`, `tests/emc-flyback-parasitics.test.ts` | Pad-only branch equivalents and raw graph preservation, plus DC and 100 kHz measurements, SPICE, native imports and undo on the saved EMC Flyback project |
 | `tests/layout-parasitics-schematic-import.test.ts` | Native sheet topology, frequency-specific values, retained project bytes, import limits and whole-project undo |
 | `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock` | Layout Net and Terminal picking, pad connectivity, measurements and dock switching with mocked host services |
 | `node scripts/check-thermal-workbench-ui.mjs --parasitics-import` / `--parasitics-import-mixed` | Direct Layout picking, named pad connections, schematic creation, native Source and undo with mocked host services |

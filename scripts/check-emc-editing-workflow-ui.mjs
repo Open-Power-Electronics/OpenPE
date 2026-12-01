@@ -93,7 +93,7 @@ const bundle = await build({
       setup(plugin) {
         plugin.onLoad({ filter: /[\\/]Workbench\.tsx$/ }, async (args) => {
           const source = await readFile(args.path, 'utf8');
-          const marker = '  const [activeSchematicId, setActiveSchematicId] = useState(';
+          const marker = '  const doc = project?.schematic ?? null;';
           assert.ok(source.includes(marker));
           return {
             contents: source.replace(

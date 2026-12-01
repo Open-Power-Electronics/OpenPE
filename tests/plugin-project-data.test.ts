@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pluginProjectDirectory, isPluginProjectData } from '../plugins/runtime/project-data.mjs';
+import {
+  pluginProjectDirectory,
+  isPluginProjectData,
+  isPluginProjectDirectory,
+} from '../plugins/runtime/project-data.mjs';
 import { isAgentRestrictedFile } from '../lib/agent-file-policy';
 
 test('project data uses the package directory and qualified local IDs without publisher collisions', () => {
-  assert.equal(pluginProjectDirectory('spice-simulation@openpe'), 'spice-simulation');
+  assert.equal(pluginProjectDirectory('spice-simulation@openpe'), 'schematic-spice');
+  assert.equal(isPluginProjectDirectory('schematic-spice'), true);
+  assert.equal(isPluginProjectDirectory('spice-simulation'), false);
   assert.equal(pluginProjectDirectory('pcb-thermal@openpe'), 'layout-thermal');
   assert.equal(pluginProjectDirectory('ai-pcb-layout@openpe'), 'pe-layout-skill');
   assert.equal(pluginProjectDirectory('layout-parasitics@openpe'), 'layout-parasitics');
@@ -20,8 +26,9 @@ test('portable models remain native while plugin results and metadata stay outsi
     assert.equal(isAgentRestrictedFile(file), true, file);
   }
   for (const file of [
-    'spice-simulation/board.circuit.cir',
-    'spice-simulation/models/obsolete.lib',
+    'schematic-spice/board.circuit.cir',
+    'schematic-spice/models/obsolete.lib',
+    'spice-simulation/board.result.json',
     'layout-thermal/board.input.json',
     'pe-layout-skill/state.json',
     'layout-parasitics/measurements.json',

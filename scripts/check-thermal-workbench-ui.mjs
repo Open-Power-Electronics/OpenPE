@@ -24,6 +24,18 @@ const { circuitFingerprint, parseCircuit, pinPositions } = await tsImport(
 const { pcbPinKey, schematicPCBNets } = await tsImport('../lib/pcb-sync.ts', import.meta.url);
 const { partFields } = await tsImport('../lib/library.ts', import.meta.url);
 const { child, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
+const { schematicPolylines, schematicTexts } = await tsImport(
+  '../lib/schematic-text.ts',
+  import.meta.url,
+);
+const { reduceCopperNetwork } = await tsImport(
+  '../plugins/layout-parasitics/domain/connection-simplification.ts',
+  import.meta.url,
+);
+const { passiveValue } = await tsImport(
+  '../plugins/spice-simulation/domain/spice.ts',
+  import.meta.url,
+);
 const { prepareThermalModel } = await tsImport(
   '../plugins/layout-thermal/domain/thermal.ts',
   import.meta.url,
@@ -112,15 +124,20 @@ const browser = await chromium.launch({
   headless: true,
 });
 
-async function expectPadConnections(dock, extraction, diagramExpected = false) {
+async function expectCopperConnections(dock, extraction, diagramExpected = false) {
   const connections = dock.getByRole('region', { name: 'Connections', exact: true });
   const pads = extraction.nodes.filter(({ pad, island }) => pad && island !== null);
+  const { junctions } = reduceCopperNetwork(extraction);
   assert.ok(pads.length > 1, 'The fixture must have multiple connected PCB pads.');
   const display = diagramExpected
     ? connections.getByRole('img', { name: 'Copper connections' })
-    : connections.getByRole('list', { name: 'Connected pads' });
+    : connections.getByRole('list', {
+        name: junctions.size ? 'Connected copper endpoints' : 'Connected pads',
+      });
   for (const { pad } of pads)
     await display.getByText(`${pad.reference}.${pad.number}`, { exact: true }).waitFor();
+  for (const { name } of junctions.values())
+    await display.getByText(name, { exact: true }).waitFor();
   assert.doesNotMatch(await connections.innerText(), /\bn\d+\b|\bports?\b/i);
   assert.equal(
     await connections.getByRole('table', { name: 'Connection values' }).count(),
@@ -225,6 +242,51 @@ const layoutScreenPoint = (layout, point) =>
     const screen = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM());
     return { x: screen.x, y: screen.y };
   }, point);
+
+function expectImportedParasiticsBlock(before, after, branches, title) {
+  assert.equal(after.id, before.id);
+  assert.equal(after.title, before.title);
+  const originalIds = new Set(before.parts.map(({ id }) => id));
+  const added = after.parts.filter(({ id }) => !originalIds.has(id));
+  assert.deepEqual(
+    after.parts.filter(({ id }) => originalIds.has(id)).map(({ raw, ...part }) => part),
+    before.parts.map(({ raw, ...part }) => part),
+  );
+  assert.equal(added.length, branches.length * 2);
+  assert.ok(added.every(({ raw }) => val(child(raw, 'on_board')) === 'no'));
+  const originalOutlines = new Set(schematicPolylines(before.original).map(({ id }) => id));
+  const outlines = schematicPolylines(after.original).filter(({ id }) => !originalOutlines.has(id));
+  assert.equal(outlines.length, 1);
+  const [frame] = outlines;
+  assert.equal(frame.type, 'dash');
+  assert.equal(frame.points.length, 5);
+  const [start, , end] = frame.points;
+  const inside = ({ x, y }) => x > start.x && x < end.x && y > start.y && y < end.y;
+  assert.ok(added.every(inside));
+  assert.ok(before.parts.every((part) => !inside(part)));
+  assert.ok(schematicTexts(after.original).some((note) => note.text === title && inside(note)));
+  const byPin = new Map(
+    schematicPCBNets(after).flatMap(({ name, pins }) => pins.map((pin) => [pin, name])),
+  );
+  for (const [index, branch] of branches.entries()) {
+    const resistor = added[index * 2];
+    const inductor = added[index * 2 + 1];
+    assert.equal(resistor.libId, 'Device:R');
+    assert.equal(inductor.libId, 'Device:L');
+    const roundedResistance = Number(branch.resistanceOhm.toPrecision(2));
+    const roundedInductance = Number((branch.inductanceNh * 1e-9).toPrecision(2));
+    assert.ok(Math.abs(passiveValue(resistor.value, 'R') / roundedResistance - 1) < 1e-12);
+    assert.ok(Math.abs(passiveValue(inductor.value, 'L') / roundedInductance - 1) < 1e-12);
+    const series = byPin.get(pcbPinKey(resistor.ref, '2'));
+    assert.match(series, /^Net-/);
+    assert.equal(series, byPin.get(pcbPinKey(inductor.ref, '1')));
+    const from = byPin.get(pcbPinKey(resistor.ref, '1'));
+    const to = byPin.get(pcbPinKey(inductor.ref, '2'));
+    assert.match(from, branch.from);
+    assert.match(to, branch.to);
+    assert.notEqual(from, to);
+  }
+}
 
 async function checkParasiticsImport(page) {
   const mode = (name) => page.getByRole('button', { name, exact: true });
@@ -346,14 +408,14 @@ async function checkParasiticsImport(page) {
       new Set(extraction.branches.map(({ kind }) => kind)),
       new Set(['zone', 'via', 'track']),
     );
-  const display = await expectPadConnections(dock, extraction, !mixedParasiticsImport);
-  if (mixedParasiticsImport) {
-    const segments = dock
-      .getByText('Model R/L segments', { exact: true })
-      .locator('..')
-      .locator('dd');
-    assert.equal(await segments.textContent(), String(extraction.branches.length));
-  } else {
+  const display = await expectCopperConnections(dock, extraction, true);
+  const { branches, junctions, approximatedIslands } = reduceCopperNetwork(extraction);
+  assert.equal(
+    await dock.getByText('Branches', { exact: true }).locator('..').locator('dd').textContent(),
+    String(branches.length),
+  );
+  assert.ok(branches.length < extraction.branches.length);
+  if (!mixedParasiticsImport) {
     assert.ok(
       extraction.branches.some(
         ({ inductanceNh, selfPartialInductanceNh }) =>
@@ -411,7 +473,7 @@ async function checkParasiticsImport(page) {
         ({ inductanceNh }, index) => inductanceNh !== extraction.branches[index].inductanceNh,
       ),
     );
-    await expectCompactOutputDiagram(dock, await expectPadConnections(dock, ac, true), ac);
+    await expectCompactOutputDiagram(dock, await expectCopperConnections(dock, ac, true), ac);
     await page.mouse.move(8, 8);
     const acShot = 'test-results/layout-parasitics-selected-network-ac.png';
     await page.screenshot({ path: acShot, animations: 'disabled' });
@@ -425,7 +487,7 @@ async function checkParasiticsImport(page) {
     await page.getByRole('option', { name: 'Hz', exact: true }).click();
     await expectCompactOutputDiagram(
       dock,
-      await expectPadConnections(dock, extraction, true),
+      await expectCopperConnections(dock, extraction, true),
       extraction,
     );
   }
@@ -444,11 +506,16 @@ async function checkParasiticsImport(page) {
   const importError = dock.getByRole('alert');
   await Promise.race([canvas.waitFor(), importError.first().waitFor()]);
   if (await importError.first().isVisible()) assert.fail(await importError.first().textContent());
-  const activeTab = page
-    .getByRole('tablist', { name: 'Schematic files' })
-    .getByRole('tab', { selected: true });
-  await activeTab.getByText(new RegExp('Copper R-L')).waitFor();
-  assert.equal(await canvas.locator('.part').count(), extraction.branches.length * 2);
+  const title = `Parasites · ${net.name}${approximatedIslands.size ? ' · Copper equivalents' : ''}`;
+  await canvas.getByText(title, { exact: true }).waitFor();
+  assert.equal(
+    await canvas.locator('.part').count(),
+    project.schematic.parts.length + branches.length * 2,
+  );
+  assert.equal(
+    await canvas.locator('[data-testid^="schematic-polyline-"][stroke-dasharray="1.5 1"]').count(),
+    schematicPolylines(project.schematic.original).filter(({ type }) => type === 'dash').length + 1,
+  );
   assert.equal((await history()).undoDepth, originalHistory.undoDepth + 1);
   const rightSidebar = page.getByRole('button', { name: 'Toggle right sidebar', exact: true });
   if (
@@ -468,32 +535,26 @@ async function checkParasiticsImport(page) {
 
   await mode('Source').click();
   await sourceNavigation.waitFor();
-  const imported = (await sourceNames()).filter((name) => !baselineNames.includes(name));
-  assert.equal(imported.length, 1);
-  assert.match(imported[0], /\.kicad_sch$/i);
-  const sheet = parseCircuit(await readNative(imported[0]));
-  assert.match(sheet.title, /^Copper R-L/);
-  assert.ok(sheet.title.includes(net.name));
-  assert.equal(sheet.parts.length, extraction.branches.length * 2);
-  assert.ok(sheet.parts.every((part) => val(child(part.raw, 'on_board')) === 'no'));
-  const nativeNets = schematicPCBNets(sheet);
-  const byPin = new Map(nativeNets.flatMap(({ name, pins }) => pins.map((pin) => [pin, name])));
-  for (const [index, edge] of extraction.branches.entries()) {
-    const resistor = sheet.parts[index * 2];
-    const inductor = sheet.parts[index * 2 + 1];
-    assert.match(resistor.ref, /^R\d+$/);
-    assert.match(inductor.ref, /^L\d+$/);
-    assert.equal(Number(resistor.value.slice(0, -1)), edge.resistanceOhm);
-    assert.equal(Number(inductor.value.slice(0, -1)), edge.inductanceNh * 1e-9);
-    const series = byPin.get(pcbPinKey(resistor.ref, '2'));
-    assert.ok(series && series === byPin.get(pcbPinKey(inductor.ref, '1')));
-    assert.notEqual(series, byPin.get(pcbPinKey(resistor.ref, '1')));
-    assert.notEqual(series, byPin.get(pcbPinKey(inductor.ref, '2')));
-    assert.match(byPin.get(pcbPinKey(resistor.ref, '1')), new RegExp(`^${edge.from}(?:_|$)`));
-    assert.match(byPin.get(pcbPinKey(inductor.ref, '2')), new RegExp(`^${edge.to}(?:_|$)`));
-  }
+  assert.deepEqual((await sourceNames()).sort(), [...baselineNames].sort());
+  const sheet = parseCircuit(await readNative(originalSheetName));
+  const nativeLabel = (name) => new RegExp(`^RL\\d+_${RegExp.escape(name)}$`);
+  const endpointLabels = new Map([
+    ...extraction.nodes.flatMap(({ id, pad }) =>
+      pad ? [[id, nativeLabel(`${pad.reference}.${pad.number}`)]] : [],
+    ),
+    ...[...junctions].map(([id, { name }]) => [id, nativeLabel(name.replaceAll(' ', '_'))]),
+  ]);
+  expectImportedParasiticsBlock(
+    parseCircuit(originalSheet),
+    sheet,
+    branches.map((branch) => ({
+      ...branch,
+      from: endpointLabels.get(branch.from),
+      to: endpointLabels.get(branch.to),
+    })),
+    title,
+  );
   assert.equal(await readNative(originalBoardName), originalBoard);
-  assert.equal(await readNative(originalSheetName), originalSheet);
   await projectHistory(page, 'Undo');
   await sourceNavigation.waitFor();
   assert.deepEqual((await sourceNames()).sort(), baselineNames.sort());
@@ -501,7 +562,7 @@ async function checkParasiticsImport(page) {
   assert.equal(await readNative(originalSheetName), originalSheet);
   assert.equal((await history()).undoDepth, originalHistory.undoDepth);
   console.log(
-    `Parasitics canvas selection, right dock and native import passed: ${project.schematic.title} ${net.name}, ${extraction.branches.length} series R/L branches, all native pin connections, unchanged original sheet/PCB bytes and one-step undo.`,
+    `Parasitics canvas selection, right dock and native import passed: ${project.schematic.title} ${net.name}, ${branches.length} reduced R/L branches inside a dashed frame in the existing schematic. Native pin connections, preserved PCB bytes and one-step undo verified.`,
   );
   console.log(`Screenshots: ${layoutShot}, ${schematicShot}.`);
 }
@@ -1316,7 +1377,7 @@ async function runChecks() {
   });
   const drawing = page.locator('.layout-main .layout-canvas');
   const nativeWidth = (await nativeSidebar.boundingBox()).width;
-  assert.ok(Math.abs(nativeWidth - 280) <= 1, 'The native Layout sidebar starts at 280 px.');
+  assert.ok(Math.abs(nativeWidth - 300) <= 1, 'The native Layout sidebar starts at 300 px.');
   const nativeDrawingWidth = (await drawing.boundingBox()).width;
   if (process.argv.includes('--parasitics-dock')) {
     const readDesign = () =>
@@ -1335,6 +1396,7 @@ async function runChecks() {
     const netSelect = parasitics.getByRole('combobox', { name: 'PCB net' });
     const closeParasitics = parasitics.getByRole('button', { name: 'Close Layout Parasitics' });
     const copy = parasitics.getByRole('button', { name: 'Copy SPICE subcircuits' });
+    const clearSelection = parasitics.getByRole('button', { name: 'Clear selection' });
     const extraction = async (name) => {
       const net = project.pcb.nets.find((entry) => entry.name === name);
       assert.ok(net);
@@ -1350,18 +1412,24 @@ async function runChecks() {
 
     await parasiticsButton.click();
     await parasitics.waitFor();
-    await nativeSidebar.waitFor({ state: 'hidden' });
+    await nativeSidebar.waitFor();
+    assert.equal(
+      await nativeSidebar
+        .getByRole('button', { name: 'Properties', exact: true })
+        .getAttribute('aria-expanded'),
+      'false',
+    );
     assert.equal(await layout.getAttribute('data-layout-net-pick'), 'true');
     assert.equal(await layout.getAttribute('data-layout-edit'), null);
     assert.match(await netSelect.textContent(), /Select a net/);
     assert.equal(await copy.isDisabled(), true);
     assert.equal(
       await parasitics.evaluate((panel) =>
-        Boolean(panel.closest('.layout-analysis-dock') && !panel.closest('dialog')),
+        Boolean(panel.closest('.layout-analysis-dock') && panel.closest('.layout-sidebar')),
       ),
       true,
     );
-    assert.ok(Math.abs((await parasitics.boundingBox()).width - nativeWidth) <= 1);
+    assert.ok(Math.abs((await parasitics.boundingBox()).width - nativeWidth) <= 2);
     assert.ok(Math.abs((await drawing.boundingBox()).width - nativeDrawingWidth) <= 1);
     const copperInput = await parasitics
       .getByRole('textbox', { name: 'Copper thickness', exact: true })
@@ -1379,7 +1447,7 @@ async function runChecks() {
       ['F.Cu', 'B.Cu'],
     );
     assert.ok(ground.branches.some(({ kind }) => kind === 'via'));
-    await expectPadConnections(parasitics, ground);
+    await expectCopperConnections(parasitics, ground);
     assert.equal(await copy.isEnabled(), true);
 
     await layout.press('Home');
@@ -1478,7 +1546,7 @@ async function runChecks() {
     assert.match(await netSelect.textContent(), /\/VOUT/);
     const output = await extraction('/VOUT');
     assert.equal(output.branches.length, 8);
-    await expectPadConnections(parasitics, output, true);
+    await expectCopperConnections(parasitics, output, true);
     assert.equal(await copy.isEnabled(), true);
     await closeParasitics.click();
     await nativeSidebar.waitFor();
@@ -1489,7 +1557,7 @@ async function runChecks() {
     await page.mouse.click(trackScreen.x, trackScreen.y);
     assert.deepEqual((await layoutState()).selection, [{ kind: 'track', id: track.id }]);
     await parasiticsButton.click();
-    await expectPadConnections(parasitics, output, true);
+    await expectCopperConnections(parasitics, output, true);
     assert.equal(await layout.getAttribute('data-layout-selection-count'), '0');
     assert.equal(await page.getByRole('button', { name: 'Measure distance' }).isDisabled(), true);
     await layout.press('Delete');
@@ -1521,7 +1589,7 @@ async function runChecks() {
     await nativeSidebar.waitFor();
     assert.deepEqual((await layoutState()).selection, [{ kind: 'track', id: track.id }]);
     await parasiticsButton.click();
-    await expectPadConnections(parasitics, output, true);
+    await expectCopperConnections(parasitics, output, true);
 
     const terminalTab = parasitics.getByRole('tab', { name: 'Terminal', exact: true });
     const netTab = parasitics.getByRole('tab', { name: 'Net', exact: true });
@@ -1573,6 +1641,8 @@ async function runChecks() {
     await clickTerminal(outputPad);
     await marker(1).waitFor();
     await terminalSelection.getByText('J2.1', { exact: true }).waitFor();
+    await terminalSelection.getByText('/VOUT', { exact: true }).waitFor();
+    assert.equal(await copy.isDisabled(), true);
     assert.equal(await marker(1).getAttribute('data-layout-terminal-id'), outputPad.id);
     await clickTerminal(outputPad);
     assert.equal(await marker(2).count(), 0, 'Repeating a terminal cannot complete a pair.');
@@ -1608,6 +1678,17 @@ async function runChecks() {
     assert.equal(await terminalTable.getByText('Shortest route', { exact: true }).count(), 0);
     const terminalRows = terminalTable.locator('tbody tr');
     assert.equal(await terminalRows.count(), 1);
+    assert.equal(
+      await terminalMeasurement
+        .getByText('Branches', { exact: true })
+        .locator('..')
+        .locator('dd')
+        .textContent(),
+      '1',
+    );
+    assert.equal(await copy.isEnabled(), true);
+    assert.ok(measured.spice.includes(`R1 p1 rl1 ${measured.shortestResistanceOhm}\n`));
+    assert.ok(measured.spice.includes(`L1 rl1 p2 ${measured.routeSelfInductanceNh * 1e-9}\n`));
     const rawRoute = pathBetweenPads(output, 'J2.1', 'R1.1');
     const pathResistance = rawRoute.reduce((sum, edge) => sum + edge.resistanceOhm, 0);
     const localInductance = rawRoute.reduce((sum, edge) => sum + edge.selfPartialInductanceNh, 0);
@@ -1631,7 +1712,7 @@ async function runChecks() {
     });
 
     await netTab.click();
-    await expectPadConnections(parasitics, output, true);
+    await expectCopperConnections(parasitics, output, true);
     assert.equal(await marker(1).count(), 0);
     await terminalTab.click();
     await marker(2).waitFor();
@@ -1664,8 +1745,14 @@ async function runChecks() {
         exact: true,
       })
       .waitFor();
+    await clearSelection.click();
+    await marker(1).waitFor({ state: 'detached' });
+    assert.equal(await copy.isDisabled(), true);
     await netTab.click();
-    await expectPadConnections(parasitics, output, true);
+    await expectCopperConnections(parasitics, output, true);
+    await clearSelection.click();
+    assert.equal(await layout.getAttribute('data-layout-selected-net'), null);
+    assert.equal(await copy.isDisabled(), true);
 
     assert.deepEqual(
       await readDesign(),
@@ -1711,17 +1798,14 @@ async function runChecks() {
     const terminalAcShot = 'test-results/layout-parasitics-terminal-ac.png';
     await page.mouse.move(8, 8);
     await page.screenshot({ path: terminalAcShot, animations: 'disabled' });
-    const title = `Copper R-L · /VOUT · Terminal · ${frequencyHz} Hz`;
+    const title = `Parasites · /VOUT · Terminal · ${frequencyHz} Hz`;
     await importButton.click();
     const schematic = page.getByTestId('schematic-canvas');
     const importError = parasitics.getByRole('alert').first();
     await Promise.race([schematic.waitFor(), importError.waitFor()]);
     if (await importError.isVisible()) assert.fail(await importError.textContent());
-    const activeSheet = page
-      .getByRole('tablist', { name: 'Schematic files' })
-      .getByRole('tab', { selected: true });
-    await activeSheet.getByText(title, { exact: true }).waitFor();
-    assert.equal(await schematic.locator('.part').count(), 2);
+    await schematic.getByText(title, { exact: true }).waitFor();
+    assert.equal(await schematic.locator('.part').count(), project.schematic.parts.length + 2);
     assert.equal((await readDesign()).history.undoDepth, originalDesign.history.undoDepth + 1);
     const rightSidebar = mode('Toggle right sidebar');
     if ((await rightSidebar.getAttribute('aria-pressed')) === 'true') await rightSidebar.click();
@@ -1737,33 +1821,32 @@ async function runChecks() {
 
     await mode('Source').click();
     const updatedFiles = await readNativeFiles(page);
-    const addedFiles = updatedFiles.files.filter(
-      (file) => !originalFiles.files.some(({ name }) => name === file.name),
+    assert.deepEqual(
+      updatedFiles.files.map(({ name }) => name),
+      originalFiles.files.map(({ name }) => name),
     );
-    assert.equal(addedFiles.length, 1);
-    assert.match(addedFiles[0].name, /\.kicad_sch$/i);
-    for (const file of originalFiles.files)
-      assert.deepEqual(
-        updatedFiles.files.find(({ name }) => name === file.name),
-        file,
-      );
-    const terminalSheet = parseCircuit(addedFiles[0].source);
-    assert.equal(terminalSheet.title, title);
-    assert.equal(terminalSheet.parts.length, 2);
-    const [resistor, inductor] = terminalSheet.parts;
-    assert.equal(resistor.libId, 'Device:R');
-    assert.equal(inductor.libId, 'Device:L');
-    assert.equal(Number(resistor.value.slice(0, -1)), acMeasurement.shortestResistanceOhm);
-    assert.equal(Number(inductor.value.slice(0, -1)), acMeasurement.routeSelfInductanceNh * 1e-9);
-    assert.ok(terminalSheet.parts.every(({ raw }) => val(child(raw, 'on_board')) === 'no'));
-    const byPin = new Map(
-      schematicPCBNets(terminalSheet).flatMap(({ name, pins }) => pins.map((pin) => [pin, name])),
+    const originalSheet = originalFiles.files.find(({ name }) => name.endsWith('.kicad_sch'));
+    const updatedSheet = updatedFiles.files.find(({ name }) => name === originalSheet.name);
+    for (const file of originalFiles.files) {
+      if (file !== originalSheet)
+        assert.deepEqual(
+          updatedFiles.files.find(({ name }) => name === file.name),
+          file,
+        );
+    }
+    expectImportedParasiticsBlock(
+      parseCircuit(originalSheet.source),
+      parseCircuit(updatedSheet.source),
+      [
+        {
+          from: /^RL\d+_J2\.1$/,
+          to: /^RL\d+_R1\.1$/,
+          resistanceOhm: acMeasurement.shortestResistanceOhm,
+          inductanceNh: acMeasurement.routeSelfInductanceNh,
+        },
+      ],
+      title,
     );
-    const series = byPin.get(pcbPinKey(resistor.ref, '2'));
-    assert.match(series, /^Net-/);
-    assert.equal(series, byPin.get(pcbPinKey(inductor.ref, '1')));
-    assert.equal(byPin.get(pcbPinKey(resistor.ref, '1')), 'J2.1');
-    assert.equal(byPin.get(pcbPinKey(inductor.ref, '2')), 'R1.1');
     await projectHistory(page, 'Undo');
     assert.deepEqual(await readNativeFiles(page), originalFiles);
     assert.equal((await readDesign()).history.undoDepth, originalDesign.history.undoDepth);
@@ -1804,11 +1887,16 @@ async function runChecks() {
   const expectThermalWidth = async (expected, drawingWidth) => {
     await page.waitForFunction((expected) => {
       const panel = document.querySelector('[aria-label="Layout Thermal"][data-docked]');
-      return panel && Math.abs(panel.getBoundingClientRect().width - expected) <= 1;
+      const sidebar = panel?.closest('.layout-sidebar');
+      return (
+        sidebar &&
+        Math.abs(sidebar.getBoundingClientRect().width - expected) <= 1 &&
+        Math.abs(panel.getBoundingClientRect().width - expected) <= 2
+      );
     }, expected);
     assert.ok(
       Math.abs((await drawing.boundingBox()).width - drawingWidth) <= 1,
-      'Replacing the native sidebar with Thermal preserves the drawing width.',
+      'Opening Thermal in the shared sidebar preserves the drawing width.',
     );
   };
   await expectThermalWidth(nativeWidth, nativeDrawingWidth);
@@ -1907,9 +1995,9 @@ async function runChecks() {
     ['C1', 'C2'],
     'Thermal component labels show references only.',
   );
-  await panel.evaluate((element) => {
-    element.style.width = '224px';
-  });
+  for (let i = 0; i < Math.ceil((nativeWidth - 224) / 16); i++)
+    await sidebarResize.press('ArrowRight');
+  assert.ok(Math.abs((await nativeSidebar.boundingBox()).width - 224) <= 1);
   const parameterUnits = [
     ['Ambient', '°C'],
     ['Front convection', 'W/m²·K'],
@@ -1925,7 +2013,7 @@ async function runChecks() {
     const input = panel.getByRole('textbox', { name: `${name} (${unit})`, exact: true });
     const control = input.locator('..');
     assert.equal(
-      await control.locator(':scope > span').innerText(),
+      await control.getByRole('combobox').innerText(),
       unit,
       `${name} uses a unit suffix inside its field.`,
     );
@@ -1937,7 +2025,7 @@ async function runChecks() {
     assert.equal(
       await control.evaluate((element) => {
         const input = element.querySelector('input').getBoundingClientRect();
-        const suffix = element.querySelector('span').getBoundingClientRect();
+        const suffix = element.querySelector('.select-trigger').getBoundingClientRect();
         const bounds = element.getBoundingClientRect();
         return (
           input.width >= 32 &&
@@ -1989,9 +2077,7 @@ async function runChecks() {
     if (theme === null) delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
   }, originalTheme);
-  await panel.evaluate((element) => {
-    element.style.width = '';
-  });
+  await sidebarResize.press('Home');
   const categories = await componentList.locator('.analysis-category-name').allTextContents();
   assert.ok(categories.includes('Integrated circuits'));
   const unitGroup = componentList.getByRole('group', {

@@ -364,16 +364,16 @@ export default function AgentComposer({
                     value: 'review',
                     label: 'Review changes',
                     description: (
-                      <span aria-description="Confirm file and design changes before applying.">
-                        Confirm file and design changes before applying.
+                      <span aria-description="Confirm file and design changes.">
+                        Confirm file and design changes.
                       </span>
                     ),
-                    icon: <ShieldCheck className="permission-review" size={18} />,
+                    icon: <ShieldCheck className="permission-review" size={16} />,
                   },
                   {
                     value: 'auto',
                     label: 'Auto-approve',
-                    icon: <ShieldAlert className="permission-auto" size={18} />,
+                    icon: <ShieldAlert className="permission-auto" size={16} />,
                     description: (
                       <span aria-description="Run supported commands automatically.">
                         Run supported commands automatically.

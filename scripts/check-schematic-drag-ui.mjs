@@ -1,4 +1,3 @@
-import { fileMenuAction } from './file-menu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -387,37 +386,23 @@ try {
   assert.equal(await canvas.getAttribute('data-move-preview'), null);
   assert.deepEqual(await currentCircuit(), nudged);
 
-  const tabs = page.getByRole('tablist', { name: 'Schematic files' });
-  await fileMenuAction(page, 'New file');
-  const firstSheet = await tabs.getByRole('tab').first().innerText();
-  const secondSheet = await tabs.getByRole('tab', { selected: true }).innerText();
-  await tabs
-    .getByRole('tab')
-    .filter({ has: page.getByText(firstSheet, { exact: true }) })
-    .click();
-  const remountStart = await at(25.4, 25.4);
-  await page.mouse.click(remountStart.x, remountStart.y);
+  const moveStart = await at(25.4, 25.4);
+  await page.mouse.click(moveStart.x, moveStart.y);
   await page.getByRole('combobox', { name: 'Edit schematic', exact: true }).click();
   await page.getByRole('option', { name: 'Move selection', exact: true }).click();
   await page.waitForFunction(() =>
     document.querySelector('[data-testid="schematic-canvas"]')?.hasAttribute('data-move-preview'),
   );
   await canvas.press('Escape');
-  await tabs
-    .getByRole('tab')
-    .filter({ has: page.getByText(secondSheet, { exact: true }) })
-    .click();
-  await tabs
-    .getByRole('tab')
-    .filter({ has: page.getByText(firstSheet, { exact: true }) })
-    .click();
+  await button('Source').click();
+  await button('Schematic').click();
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
   assert.equal(
     await canvas.getAttribute('data-move-preview'),
     null,
-    'A consumed menu request never replays after sheet remount.',
+    'A consumed menu request never replays after returning from Source.',
   );
   assert.deepEqual(errors, []);
   console.log(

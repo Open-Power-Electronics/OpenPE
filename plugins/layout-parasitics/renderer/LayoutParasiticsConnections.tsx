@@ -1,34 +1,33 @@
 import { type ReactNode, useState } from 'react';
 import type { LayoutParasiticsNetwork } from '../domain/network';
 import {
-  simplifyCopperConnections,
+  type reduceCopperNetwork,
+  type CopperConnectionBranch,
   type CopperConnectionValues,
-} from './connection-simplification';
-import { padLabel } from './terminal-labels';
+} from '../domain/connection-simplification';
+import { padLabel } from '../domain/terminal-labels';
 
-type Branch = LayoutParasiticsNetwork['branches'][number];
-type DisplayedEdge = CopperConnectionValues & { from: string; to: string };
-type NamedPad = { id: string; name: string };
+type EndpointLabel = { name: string; detail?: string };
+type NamedEndpoint = EndpointLabel & { id: string };
 type Island = {
   id: number;
-  pads: NamedPad[];
-  nodeIds: string[];
-  branches: Branch[];
+  pads: NamedEndpoint[];
 };
 
 const diagramWidth = 264;
 const padOrder = new Intl.Collator('en', { numeric: true });
 const branchValueFormat = new Intl.NumberFormat('en', { maximumSignificantDigits: 4 });
+const coordinateFormat = new Intl.NumberFormat('en', {
+  maximumFractionDigits: 4,
+  useGrouping: false,
+});
 
 function groupPads(network: LayoutParasiticsNetwork) {
   const islands = network.islands.map<Island>(({ id }) => ({
     id,
     pads: [],
-    nodeIds: [],
-    branches: [],
   }));
   const byId = new Map(islands.map((island) => [island.id, island]));
-  const byNode = new Map<string, Island>();
   const names = new Map<string, string>();
   const nameCounts = new Map<string, number>();
   for (const { id, pad } of network.nodes) {
@@ -39,13 +38,9 @@ function groupPads(network: LayoutParasiticsNetwork) {
   }
 
   const lands = new Map<string, number>();
-  const isolatedPads: NamedPad[] = [];
+  const isolatedPads: NamedEndpoint[] = [];
   for (const node of network.nodes) {
     const island = node.island === null ? undefined : byId.get(node.island);
-    if (island) {
-      island.nodeIds.push(node.id);
-      byNode.set(node.id, island);
-    }
     const name = names.get(node.id);
     if (!name) continue;
     let label = name;
@@ -56,27 +51,21 @@ function groupPads(network: LayoutParasiticsNetwork) {
     }
     (island?.pads ?? isolatedPads).push({ id: node.id, name: label });
   }
-  for (const branch of network.branches) byNode.get(branch.from)?.branches.push(branch);
-  const byName = (a: NamedPad, b: NamedPad) => padOrder.compare(a.name, b.name);
+  const byName = (a: NamedEndpoint, b: NamedEndpoint) => padOrder.compare(a.name, b.name);
   for (const { pads } of islands) pads.sort(byName);
   isolatedPads.sort(byName);
   const connected = islands.filter(({ pads }) => pads.length);
   return { connected, isolatedPads, padlessCount: islands.length - connected.length };
 }
 
-function topology(island: Island, frequencyHz: number) {
-  const { pads, nodeIds, branches } = island;
-  if (pads.length < 2 || pads.length > 18) return;
-  const neighbors = simplifyCopperConnections(
-    nodeIds,
-    branches,
-    pads.map(({ id }) => id),
-    frequencyHz,
-  );
+function topology(
+  endpoints: NamedEndpoint[],
+  neighbors: Map<string, Map<string, CopperConnectionValues>>,
+) {
   if (neighbors.size > 18) return;
-  const root = pads.reduce(
+  const root = endpoints.reduce(
     (best, { id }) => (neighbors.get(id)!.size > neighbors.get(best)!.size ? id : best),
-    pads[0].id,
+    endpoints[0].id,
   );
   const seen = new Set([root]);
   const levels = [[root]];
@@ -100,25 +89,24 @@ function topology(island: Island, frequencyHz: number) {
       .map(([to, values]) => ({ from, to, ...values })),
   );
   if (edges.length > 26) return;
-  const labels = new Map(pads.map(({ id, name }) => [id, name]));
+  const labels = new Map(endpoints.map((endpoint) => [endpoint.id, endpoint]));
   const diagram = arrangeConnectionNodes(levels, labels);
   if (diagram) return { diagram, edges, labels };
 }
 
-function arrangeConnectionNodes(levels: string[][], labels: ReadonlyMap<string, string>) {
+function arrangeConnectionNodes(levels: string[][], labels: ReadonlyMap<string, EndpointLabel>) {
   const ranks = levels.map((level) =>
     level.map((id) => {
-      const name = labels.get(id);
-      const width = name
-        ? Array.from(name).reduce(
-            (sum, char) => sum + (/^[\u0020-\u00FF]$/.test(char) ? 8 : 13),
-            16,
-          )
-        : 8;
-      return { id, name, width };
+      const label = labels.get(id)!;
+      const { name } = label;
+      const width = Array.from(name).reduce(
+        (sum, char) => sum + (/^[\u0020-\u00FF]$/.test(char) ? 8 : 13),
+        16,
+      );
+      return { id, ...label, width };
     }),
   );
-  const points = new Map<string, { x: number; y: number; width: number; name?: string }>();
+  const points = new Map<string, EndpointLabel & { x: number; y: number; width: number }>();
   const rowGaps = ranks.map(
     (entries) =>
       (diagramWidth - entries.reduce((sum, { width }) => sum + width, 0)) / (entries.length + 1),
@@ -129,8 +117,9 @@ function arrangeConnectionNodes(levels: string[][], labels: ReadonlyMap<string, 
     for (const [row, entries] of ranks.entries()) {
       const gap = rowGaps[row];
       let left = gap;
-      for (const { id, name, width } of entries) {
-        points.set(id, { x: left + width / 2, y: 18 + row * rankHeight, width, name });
+      for (const { id, ...entry } of entries) {
+        const { width } = entry;
+        points.set(id, { x: left + width / 2, y: 18 + row * rankHeight, ...entry });
         left += width + gap;
       }
     }
@@ -138,7 +127,7 @@ function arrangeConnectionNodes(levels: string[][], labels: ReadonlyMap<string, 
   }
 
   // Lay out shallow fan-outs with siblings stacked vertically when a row
-  // cannot fit their complete pad labels.
+  // cannot fit their complete endpoint labels.
   const columns = ranks.map((entries) => Math.max(...entries.map(({ width }) => width)));
   const rows = Math.max(...ranks.map(({ length }) => length));
   const gap = (diagramWidth - columns.reduce((sum, width) => sum + width, 0)) / (ranks.length + 1);
@@ -147,35 +136,36 @@ function arrangeConnectionNodes(levels: string[][], labels: ReadonlyMap<string, 
   for (const [column, entries] of ranks.entries()) {
     const x = left + columns[column] / 2;
     const top = 18 + ((rows - entries.length) * rankHeight) / 2;
-    for (const [row, { id, name, width }] of entries.entries())
-      points.set(id, { x, y: top + row * rankHeight, width, name });
+    for (const [row, { id, ...entry }] of entries.entries())
+      points.set(id, { x, y: top + row * rankHeight, ...entry });
     left += columns[column] + gap;
   }
   return { height: heightFor(rows), points, horizontal: true };
 }
 
-export function prepareCopperConnections(network: LayoutParasiticsNetwork) {
+function prepareCopperConnections(
+  network: LayoutParasiticsNetwork,
+  reduced: ReturnType<typeof reduceCopperNetwork>,
+) {
   const { connected, isolatedPads, padlessCount } = groupPads(network);
-  const layouts = connected.map((island) => ({
-    island,
-    drawing: topology(island, network.frequencyHz),
-  }));
-  const displayedBranchCount = layouts.reduce(
-    (count, { drawing }) => count + (drawing?.edges.length ?? 0),
-    0,
-  );
-  return {
-    layouts,
-    isolatedPads,
-    padlessCount,
-    displayedBranchCount,
-    frequencyHz: network.frequencyHz,
-    showsAllIslands: padlessCount === 0 && layouts.every(({ drawing }) => !!drawing),
-  };
+  const layouts = connected.map((island) => {
+    const neighbors = reduced.byIsland.get(island.id);
+    const junctions: NamedEndpoint[] = [];
+    for (const id of neighbors?.keys() ?? []) {
+      const junction = reduced.junctions.get(id);
+      if (!junction) continue;
+      const { name, layer, x, y } = junction;
+      const detail = `${layer} · ${coordinateFormat.format(x)}, ${coordinateFormat.format(y)} mm`;
+      junctions.push({ id, name, detail });
+    }
+    const endpoints = [...island.pads, ...junctions];
+    return { island, junctions, endpoints, drawing: neighbors && topology(endpoints, neighbors) };
+  });
+  return { layouts, isolatedPads, padlessCount };
 }
 
 type DiagramLayout = NonNullable<ReturnType<typeof arrangeConnectionNodes>>;
-const edgeKey = ({ from, to }: DisplayedEdge) => `${from}:${to}`;
+const edgeKey = ({ from, to }: CopperConnectionBranch) => `${from}:${to}`;
 
 function ConnectionDiagram({
   diagram,
@@ -184,12 +174,12 @@ function ConnectionDiagram({
   activeEdge,
 }: {
   diagram: DiagramLayout;
-  edges: DisplayedEdge[];
+  edges: CopperConnectionBranch[];
   description: string;
   activeEdge?: string;
 }) {
   const { height, points, horizontal } = diagram;
-  const edgePath = ({ from, to }: DisplayedEdge) => {
+  const edgePath = ({ from, to }: CopperConnectionBranch) => {
     const a = points.get(from)!;
     const b = points.get(to)!;
     if (horizontal ? a.x !== b.x : a.y !== b.y) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
@@ -208,18 +198,15 @@ function ConnectionDiagram({
       {edges.map((edge) => (
         <path key={edgeKey(edge)} d={edgePath(edge)} data-active={edgeKey(edge) === activeEdge} />
       ))}
-      {[...points].map(([id, { name, width, x, y }]) =>
-        name ? (
-          <g key={id}>
-            <rect x={x - width / 2} y={y - 10} width={width} height={20} rx={4} />
-            <text x={x} y={y} textAnchor="middle" dominantBaseline="central">
-              {name}
-            </text>
-          </g>
-        ) : (
-          <circle key={id} cx={x} cy={y} r={2.5} />
-        ),
-      )}
+      {[...points].map(([id, { name, detail, width, x, y }]) => (
+        <g key={id} data-copper-junction={detail ? '' : undefined}>
+          {detail && <title>{`${name} · ${detail}`}</title>}
+          <rect x={x - width / 2} y={y - 10} width={width} height={20} rx={4} />
+          <text x={x} y={y} textAnchor="middle" dominantBaseline="central">
+            {name}
+          </text>
+        </g>
+      ))}
     </svg>
   );
 }
@@ -233,8 +220,8 @@ function ConnectionView({
 }: {
   diagram?: DiagramLayout;
   description: string;
-  edges: DisplayedEdge[];
-  labels: ReadonlyMap<string, string>;
+  edges: CopperConnectionBranch[];
+  labels: ReadonlyMap<string, EndpointLabel>;
   frequencyHz?: number;
 }) {
   const [hoveredEdge, setHoveredEdge] = useState<string>();
@@ -261,8 +248,8 @@ function ConnectionView({
         <tbody>
           {edges.map((edge) => {
             const id = edgeKey(edge);
-            const from = labels.get(edge.from) ?? 'Junction';
-            const to = labels.get(edge.to) ?? 'Junction';
+            const from = labels.get(edge.from);
+            const to = labels.get(edge.to);
             const highlight = diagram && {
               tabIndex: 0,
               'data-active': id === activeEdge,
@@ -275,7 +262,8 @@ function ConnectionView({
               <tr key={id} {...highlight}>
                 <th scope="row">
                   <span className="layout-parasitics-branch-path">
-                    {from} ↔ {to}
+                    <span title={from?.detail}>{from?.name}</span> ↔{' '}
+                    <span title={to?.detail}>{to?.name}</span>
                   </span>
                   {edge.parallelEquivalent && <small>Parallel</small>}
                 </th>
@@ -316,8 +304,8 @@ export function TerminalConnection({
   inductanceNh: number;
 }) {
   const labels = new Map([
-    ['1', start],
-    ['2', end],
+    ['1', { name: start }],
+    ['2', { name: end }],
   ]);
   const edges = [{ from: '1', to: '2', resistanceOhm, inductanceNh, parallelEquivalent: false }];
   return (
@@ -334,12 +322,12 @@ export function TerminalConnection({
   );
 }
 
-function PadList({
-  pads,
+function EndpointList({
+  endpoints,
   label,
   connected = false,
 }: {
-  pads: NamedPad[];
+  endpoints: NamedEndpoint[];
   label?: string;
   connected?: boolean;
 }) {
@@ -350,38 +338,56 @@ function PadList({
       data-connected={connected}
       aria-label={label}
     >
-      {pads.map(({ id, name }) => (
-        <li key={id}>{name}</li>
+      {endpoints.map(({ id, name, detail }) => (
+        <li key={id} title={detail}>
+          {name}
+        </li>
       ))}
     </ul>
   );
 }
 
 export default function LayoutParasiticsConnections({
-  connections,
-  islandCount,
+  network,
+  reduced,
 }: {
-  connections: ReturnType<typeof prepareCopperConnections>;
-  islandCount: number;
+  network: LayoutParasiticsNetwork;
+  reduced: ReturnType<typeof reduceCopperNetwork>;
 }) {
-  const { layouts, isolatedPads, padlessCount, frequencyHz } = connections;
+  const { layouts, isolatedPads, padlessCount } = prepareCopperConnections(network, reduced);
+  const { frequencyHz, islands } = network;
+  const islandCount = islands.length;
   return (
     <Connections>
-      {layouts.map(({ island, drawing }) => {
+      {reduced.approximatedIslands.size > 0 && (
+        <p className="layout-parasitics-parallel-note">
+          Some copper paths use separate R and L equivalents.
+        </p>
+      )}
+      {reduced.branches.length === 0 && (
+        <p className="layout-parasitics-padless">No connections between pads.</p>
+      )}
+      {layouts.map(({ island, junctions, endpoints, drawing }) => {
         return (
           <div className="layout-parasitics-pad-group" key={island.id}>
             {islandCount > 1 && <h4>Island {island.id}</h4>}
             {drawing ? (
               <ConnectionView
                 {...drawing}
-                description={`${island.pads.map(({ name }) => name).join(', ')} share a copper island.`}
+                description={`${endpoints.map(({ name, detail }) => (detail ? `${name} (${detail})` : name)).join(', ')} share a copper island.`}
                 frequencyHz={frequencyHz}
               />
             ) : (
-              <PadList
-                pads={island.pads}
-                label={island.pads.length > 1 ? 'Connected pads' : 'Pad on copper'}
-                connected={island.pads.length > 1}
+              <EndpointList
+                endpoints={endpoints}
+                label={
+                  junctions.length
+                    ? 'Connected copper endpoints'
+                    : island.pads.length > 1
+                      ? 'Connected pads'
+                      : 'Pad on copper'
+                }
+                connected={endpoints.length > 1}
               />
             )}
           </div>
@@ -399,7 +405,7 @@ export default function LayoutParasiticsConnections({
       {isolatedPads.length > 0 && (
         <section className="layout-parasitics-pad-group" aria-label="Isolated pads">
           <h4>Isolated pads</h4>
-          <PadList pads={isolatedPads} />
+          <EndpointList endpoints={isolatedPads} />
         </section>
       )}
     </Connections>

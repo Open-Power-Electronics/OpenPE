@@ -108,6 +108,26 @@ try {
 
   await mkdir('test-results/compact-properties', { recursive: true });
   const assertControlBounds = async (context) => {
+    const misalignedNumbers = await page
+      .locator(
+        'input:is([data-quantity-value], [type="number"], [inputmode="numeric"], [inputmode="decimal"])',
+      )
+      .evaluateAll((inputs) =>
+        inputs
+          .filter(
+            (input) =>
+              input.getClientRects().length &&
+              (getComputedStyle(input).textAlign !== 'center' ||
+                (input.placeholder &&
+                  getComputedStyle(input, '::placeholder').textAlign !== 'center')),
+          )
+          .map((input) => input.getAttribute('aria-label')),
+      );
+    assert.deepEqual(
+      misalignedNumbers,
+      [],
+      `${context}: numeric values and their placeholders are centered.`,
+    );
     const malformedNumbers = await page
       .locator('.quantity-input > input')
       .evaluateAll((inputs) =>
@@ -384,6 +404,72 @@ try {
       'Quantity controls have one outer outline.',
     );
   };
+
+  const assertInlineQuantities = async (fields, context) => {
+    const quantities = await fields.evaluateAll((items) =>
+      items.map((field) => {
+        const input = field.querySelector('input');
+        const unit = field.querySelector('.select-trigger');
+        const label = field.parentElement.firstElementChild;
+        const valueBounds = input.getBoundingClientRect();
+        const unitBounds = unit.getBoundingClientRect();
+        return {
+          label: label.textContent,
+          inline:
+            Math.abs(valueBounds.top - unitBounds.top) < 1 &&
+            Math.abs(valueBounds.right - unitBounds.left) < 1 &&
+            label.getBoundingClientRect().bottom <= field.getBoundingClientRect().top,
+        };
+      }),
+    );
+    assert.equal(quantities.length, 3, `${context}: the geometry group contains three quantities.`);
+    assert.deepEqual(
+      quantities.filter(({ inline }) => !inline).map(({ label }) => label),
+      [],
+      `${context}: the numbers and units share a row beneath their labels.`,
+    );
+  };
+  const main = page.locator('main');
+  const fixtureWidth = await main.evaluate((element) => {
+    const width = element.style.getPropertyValue('--inspector-width');
+    element.style.setProperty('--inspector-width', 'var(--editor-sidebar-default-width)');
+    return width;
+  });
+  const dockWidths = await page
+    .locator('.column')
+    .evaluateAll((columns) => columns.map((column) => column.getBoundingClientRect().width));
+  assert.deepEqual(dockWidths, [300, 300, 300]);
+  await page.getByRole('button', { name: 'footprint', exact: true }).click();
+  for (const mode of ['Schematic', 'Layout', 'Model']) {
+    const dock = page.locator('.column').filter({
+      has: page.locator('header').filter({ hasText: new RegExp(`^${mode}$`) }),
+    });
+    await assertInlineQuantities(
+      dock.locator('.geometry-fields.component-geometry .quantity-input:visible'),
+      `Default ${mode} component dock`,
+    );
+  }
+  await assertControlBounds('300px default component docks');
+  await page.getByRole('button', { name: 'pad', exact: true }).click();
+  await assertInlineQuantities(
+    page.locator(
+      '.layout-inspector .layout-property-grid[data-columns="3"] .quantity-input:visible',
+    ),
+    'Default Layout pad dock',
+  );
+  await placement.click();
+  for (const section of ['Solid dimensions', 'Solid position', 'Solid rotation']) {
+    await assertInlineQuantities(
+      model.locator(`[aria-label="${section}"] .quantity-input:visible`),
+      `Default Model dock, ${section}`,
+    );
+  }
+  await assertControlBounds('300px default Model placement');
+  await placement.click();
+  await main.evaluate((element, width) => {
+    element.style.setProperty('--inspector-width', width);
+  }, fixtureWidth);
+
   const audit = [];
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => {
@@ -399,12 +485,13 @@ try {
         const tabList = inspector.getByRole('tablist', { name: 'Property sections' });
         const tabs = await tabList.getByRole('tab').all();
         if (choice === 'footprint') {
-          assert.equal(tabs.length, 1);
+          assert.equal(tabs.length, 2);
           const general = tabList.getByRole('tab', { name: 'General', selected: true });
+          const rule = tabList.getByRole('tab', { name: 'Rule', exact: true });
           assert.equal(await general.innerText(), 'General');
           assert.ok(await inspector.getByRole('tabpanel', { name: 'General' }).isVisible());
           await general.press('ArrowRight');
-          assert.ok(await general.evaluate((tab) => document.activeElement === tab));
+          assert.ok(await rule.evaluate((tab) => document.activeElement === tab));
         }
         for (const tab of tabs) {
           await tab.click();
@@ -487,7 +574,7 @@ try {
     JSON.stringify({ scenarios: audit }, null, 2) + '\n',
   );
   console.log(
-    'PASS: 26 inspector cases in light/dark at 280/480 px, measured 8 px group spacing, 224 px vias, 19 px UI, retained drafts, keyboard/IME and Model Apply.',
+    'PASS: inline default-width geometry, 26 inspector cases in light/dark at 280/480 px, measured 8 px group spacing, 224 px vias, 19 px UI, retained drafts, keyboard/IME and Model Apply.',
   );
 } finally {
   await browser.close();

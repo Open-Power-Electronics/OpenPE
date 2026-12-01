@@ -1,4 +1,4 @@
-import { pinPositions, type Circuit, type Point, type Label } from './circuit';
+import { localLabelFacesLeft, pinPositions, type Circuit, type Point, type Label } from './circuit';
 import { onWire, samePoint } from './wiring';
 import { fieldId, objectPosition, selectedField } from './schematic-edit';
 import { schematicTexts } from './schematic-text';
@@ -6,9 +6,21 @@ import { extraSymbolAnnotations } from './library';
 import type { SchematicLayers } from './schematic-layers';
 import { isOwnedCircuit } from './immutable-project';
 import { schematicSectionIds, type SchematicSectionView } from './schematic-section';
+import { child, val, type SExpr } from './sexpr';
 
 export const schematicWireWidth = 0.28;
 export const schematicJunctionRadius = 0.6;
+
+export function schematicLabelPose(label: Label) {
+  const global = label.scope === 'global';
+  const facesLeft = localLabelFacesLeft(label);
+  return {
+    rotation: facesLeft ? 0 : -(label.rotation || 0),
+    x: global ? 2.5 : 0,
+    y: global ? 0.8 : -1.5,
+    anchor: facesLeft ? 'end' : 'start',
+  } as const;
+}
 
 export function globalLabelPath(label: Label) {
   const end = Math.max(9, label.text.length * 1.4 + 5),
@@ -69,6 +81,19 @@ export function visibleSchematicWireTargetIds(
 }
 
 const ownedVisibleIds = new WeakMap<Circuit, Map<number, Set<string>>>();
+
+/** Native Notes artwork available to inspect in the schematic editor. */
+export function schematicOutlineIds(original?: SExpr): Set<string> {
+  const ids = new Set<string>();
+  for (const node of original ?? []) {
+    if (!Array.isArray(node) || !['rectangle', 'polyline', 'text_box'].includes(String(node[0])))
+      continue;
+    const id = val(child(node, 'uuid'));
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
 /** Layer-visible interaction IDs. A section limits eligible targets; geometry in
  * other sections remains displayed dimmed by the renderer. Omit it for display bounds. */
 export function visibleSchematicIds(

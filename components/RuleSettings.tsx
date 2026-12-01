@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { AlertCircle, AlertTriangle, ClipboardCheck, ListChecks, RotateCcw } from 'lucide-react';
+import { isComponentDistance, type ComponentRuleBounds } from '@/lib/component-rules';
 import {
   defaultPCBRuleSeverity,
   pcbDesignRuleLimitChecks,
@@ -72,6 +73,10 @@ const boardCheckGroups = {
   'Footprint courtyards': [
     ['pcb.courtyard-malformed', 'Malformed courtyards'],
     ['pcb.courtyard-overlap', 'Courtyard overlap'],
+  ],
+  'Component placement': [
+    ['pcb.component-distance', 'Component distance'],
+    ['pcb.pad-distance', 'Pad distance'],
   ],
 } as const satisfies Record<string, readonly (readonly [PCBDesignRuleId, string])[]>;
 
@@ -166,22 +171,29 @@ export type RuleSettingsDraft = {
   erc: SchematicRuleSeverities;
   limits: RuleLimitDrafts;
   severities: PCBDesignRuleConfig['severities'];
+  componentClearance?: string;
   resetToDefault?: boolean;
 };
 
 type RuleSettingsProps = {
   erc: SchematicRuleSeverities;
   drc: PCBDesignRuleConfig;
+  componentBounds: ComponentRuleBounds;
   retainedDraft: RefObject<RuleSettingsDraft | null>;
   initialTab?: RuleTab;
   blockedReason: string;
-  onApply: (erc: SchematicRuleSeverities, drc: PCBDesignRuleConfig) => boolean;
+  onApply: (
+    erc: SchematicRuleSeverities,
+    drc: PCBDesignRuleConfig,
+    componentBounds: ComponentRuleBounds,
+  ) => boolean;
   onClose: () => void;
 };
 
 export default function RuleSettings({
   erc,
   drc,
+  componentBounds,
   retainedDraft,
   initialTab = 'schematic',
   blockedReason,
@@ -203,7 +215,13 @@ export default function RuleSettings({
   );
   const baseDRC = draft.resetToDefault ? workbenchPCBDesignRules : drc;
   const limits = parseRuleLimitDrafts(draft.limits);
-  const error = limits ? '' : 'Enter each limit from 0 to 1000 mm.';
+  const appliedClearance = componentBounds.clearanceMm ?? 0;
+  const clearanceText = draft.componentClearance ?? String(appliedClearance);
+  const clearance = Number(clearanceText);
+  const validClearance = isComponentDistance(clearance);
+  const nextBounds: ComponentRuleBounds = clearance > 0 ? { clearanceMm: clearance } : {};
+  const error =
+    !limits || !validClearance ? 'Enter each limit from 0 to 1000 mm.' : '';
   const nextDRC: PCBDesignRuleConfig | null = limits
     ? {
         ...baseDRC,
@@ -213,16 +231,17 @@ export default function RuleSettings({
     : null;
   const changed =
     JSON.stringify(erc) !== JSON.stringify(draft.erc) ||
-    (nextDRC !== null && JSON.stringify(drc) !== JSON.stringify(nextDRC));
+    (nextDRC !== null && JSON.stringify(drc) !== JSON.stringify(nextDRC)) ||
+    appliedClearance !== clearance;
 
   function done() {
     if (composing.current || confirmReset) return;
-    if (!nextDRC) {
+    if (!nextDRC || error) {
       setActive('layout');
       layoutTab.current?.focus();
       return;
     }
-    if (changed && (blockedReason || !onApply(draft.erc, nextDRC))) return;
+    if (changed && (blockedReason || !onApply(draft.erc, nextDRC, nextBounds))) return;
     retainedDraft.current = null;
     onClose();
   }
@@ -449,6 +468,18 @@ export default function RuleSettings({
                 Numerical limits
               </h2>
               <fieldset className={styles.settingsGroups} disabled={!!blockedReason}>
+                <RuleSettingGroup heading="Component placement">
+                  <RuleValue
+                    id={`${id}-component-clearance`}
+                    label="Component clearance"
+                    caption="Component clearance"
+                    value={clearanceText}
+                    enabled={boardSeverity('pcb.component-clearance') !== 'ignore'}
+                    valid={validClearance}
+                    action={boardSeverityControl(['pcb.component-clearance'], 'Component clearance')}
+                    onChange={(componentClearance) => update({ ...draft, componentClearance })}
+                  />
+                </RuleSettingGroup>
                 {Object.entries(boardLimitGroups).map(([heading, limits]) => (
                   <RuleSettingGroup key={heading} heading={heading}>
                     {sortBySeverity(limits, (limit) =>
@@ -509,6 +540,7 @@ export default function RuleSettings({
                         erc: {},
                         limits: ruleLimitDrafts(workbenchPCBDesignRules),
                         severities: workbenchPCBDesignRules.severities,
+                        componentClearance: '0',
                         resetToDefault: true,
                       })
                     )

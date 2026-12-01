@@ -49,11 +49,14 @@ test('selecting one project file reads bounded sibling sources; schematic entry 
     await writeFile(path.join(directory, 'models', 'body.step'), 'binary model is not text source');
     await mkdir(path.join(directory, 'history.git'));
     await writeFile(path.join(directory, 'history.git', 'ignored.lib'), 'private');
-    const savedRun = path.join(directory, 'spice-simulation');
+    const savedRun = path.join(directory, 'schematic-spice');
     await mkdir(savedRun, { recursive: true });
     await writeFile(path.join(savedRun, 'circuit.cir'), '* private execution deck');
     await writeFile(path.join(savedRun, 'example-model-0.lib'), '.subckt private 1 2\n.ends\n');
     await writeFile(path.join(savedRun, 'waveforms.raw'), Buffer.from([0, 1, 2]));
+    const retiredRun = path.join(directory, 'spice-simulation');
+    await mkdir(retiredRun);
+    await writeFile(path.join(retiredRun, 'circuit.cir'), '* retired execution deck');
     const savedThermal = path.join(directory, 'layout-thermal');
     await mkdir(savedThermal, { recursive: true });
     await writeFile(path.join(savedThermal, 'process.cir'), '* private thermal execution artifact');
@@ -94,8 +97,9 @@ test('native source names reject traversal, aliases, duplicate case and non-engi
     'circuit.openpe.json',
     '.git/circuit.kicad_sch',
     'spice/circuit/circuit.cir',
+    'schematic-spice/circuit.cir',
+    'schematic-spice/model.lib',
     'spice-simulation/circuit.cir',
-    'spice-simulation/model.lib',
     'layout-thermal/input.kicad_sch',
     'pe-layout-skill/input.kicad_sch',
     'layout-parasitics/input.lib',

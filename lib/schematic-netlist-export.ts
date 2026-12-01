@@ -60,7 +60,7 @@ function pinData(definition: SExpr) {
   };
 }
 
-/** KiCad intermediate XML for the primary, independent schematic. */
+/** KiCad intermediate XML for the project schematic. */
 export function exportSchematicNetlist(project: Project): string {
   const circuit = project.schematic;
   const components = new Map<string, Part[]>();
@@ -100,7 +100,6 @@ export function exportSchematicNetlist(project: Project): string {
     lines.push(line);
   };
   const native = projectNativeFiles(project);
-  // Native materialization emits the owning schematic before independent files.
   const sourceName = xml(native.files.find((file) => /\.kicad_sch$/i.test(file.name))!.name);
   const titleBlock = child(circuit.original ?? [], 'title_block') ?? [];
   write('<?xml version="1.0" encoding="UTF-8"?>');

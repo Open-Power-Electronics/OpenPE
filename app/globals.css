@@ -275,12 +275,21 @@ input,
 textarea {
   color: var(--text);
 }
+select {
+  text-align: center;
+  text-align-last: center;
+}
+select option {
+  text-align: start;
+  text-align-last: auto;
+}
 input::placeholder,
 textarea::placeholder {
   color: var(--soft);
   opacity: 1;
 }
-input[type='number'] {
+input:is([type='number'], [inputmode='numeric'], [inputmode='decimal'], [data-quantity-value]) {
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 input:disabled,
@@ -595,12 +604,15 @@ p {
 }
 .loading-screen,
 .panel-loading {
+  position: relative;
+  isolation: isolate;
   display: grid;
   place-items: center;
+  overflow: hidden;
+  background: var(--surface);
 }
 .loading-screen {
   height: 100dvh;
-  background: var(--shell);
 }
 .panel-loading {
   flex: 1;
@@ -608,7 +620,6 @@ p {
   height: 100%;
   min-width: 0;
   min-height: 112px;
-  background: var(--canvas);
 }
 .model-loading-overlay {
   position: absolute;
@@ -629,6 +640,20 @@ p {
   align-items: center;
   gap: 12px;
   max-width: 100%;
+}
+.loading-details {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  max-width: min(100%, 36rem);
+  padding-inline: var(--space-2);
+  text-align: center;
+}
+.loading-title {
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+  font-size: var(--font-heading);
+  font-weight: 600;
 }
 .determinate-progress,
 .indeterminate-progress {
@@ -685,6 +710,8 @@ p {
   font-family: var(--ui-font);
   font-size: var(--font-small);
   line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 .loading-mark {
   position: relative;

@@ -88,9 +88,8 @@ test('numbered mechanical slots stay independent of same-number electrical pads 
   assert.throws(() => validateProject(invalid), /mechanical pads cannot carry an electrical net/);
 });
 
-test('owned loaded boards reuse preparation while board and other-sheet edits stay authoritative', () => {
+test('owned loaded boards reuse preparation while board and project-name edits stay authoritative', () => {
   const initial = fixture(true);
-  initial.additionalSchematics = [emptyCircuit()];
   const project = ownProject(initial);
   const sync = new PCBProjectSync(project);
   const first = sync.prepare(project)!;
@@ -100,7 +99,7 @@ test('owned loaded boards reuse preparation while board and other-sheet edits st
 
   const boardEdit = structuredClone(project);
   boardEdit.pcb!.footprints[0].x += 1.27;
-  boardEdit.additionalSchematics![0].title = 'Other sheet';
+  boardEdit.name = 'Renamed project';
   const next = ownProject(boardEdit, project);
   assert.equal(next.schematic, project.schematic);
   const prepared = sync.prepare(next)!;

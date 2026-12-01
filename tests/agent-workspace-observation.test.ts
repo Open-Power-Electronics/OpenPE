@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { ProjectCore } from '../core/project-core';
-import { createProject, findSchematic } from '../lib/project';
+import { createProject } from '../lib/project';
 import { circuitFingerprint } from '../lib/circuit';
 import { agentProject } from '../lib/agent-project-access';
 import { agentSource } from '../context/agent-workspace-context';
@@ -48,8 +48,6 @@ function fixture(active: boolean) {
     agentSource,
     active,
     contextActive,
-    activeSchematicRef: { current: schematicId },
-    findSchematic,
     readProjectDatasheet: () => datasheet,
     prepareChatProject: () => agentProject(core.query('project.get')),
     spiceAvailable: true,
@@ -91,7 +89,7 @@ function fixture(active: boolean) {
     gridSpacing: 1.27,
     layoutGridSpacing: 0.25,
     modelGridSpacing: 1,
-    fileViewports: { current: new Map() },
+    schematicViewport: { current: null },
     pcb3DView: { current: null },
     layoutAgentContext: { current: null },
     modal: null,
@@ -118,12 +116,12 @@ for (const active of [true, false]) {
     const state = fixture(active);
     const revision = state.core.getSnapshot().revision;
     const pending = state.read();
-    // Switching projects changes presentation ownership, without editing the
-    // originating project or moving its selected schematic.
+    // Switching projects changes presentation ownership without editing the
+    // originating project.
     state.contextActive.current = !active;
     state.presentation.text = 'Other project private controls';
     state.ready();
-    await assert.rejects(pending, /project or active file changed/);
+    await assert.rejects(pending, /project changed/);
     assert.equal(state.core.getSnapshot().revision, revision);
     assert.equal(state.captures(), 0, 'Never inspect controls belonging to the other project.');
   });
@@ -171,7 +169,7 @@ test('workspace observation rejects a Source draft change while references load'
   const pending = state.read();
   state.core.updateSource('private invalid draft');
   state.ready();
-  await assert.rejects(pending, /project or active file changed/);
+  await assert.rejects(pending, /project changed/);
   assert.equal(state.captures(), 0);
 });
 

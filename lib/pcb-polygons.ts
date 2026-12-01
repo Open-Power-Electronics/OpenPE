@@ -470,6 +470,19 @@ function padCornerRadius(p: Pad): number {
   return 0;
 }
 
+/** Error bounds for the regular pad and drill contours used by PCB inspection. */
+export function pcbPadCopperPolygonTolerance(pad: Pad): number {
+  const sagitta = (radius: number, sides: number) => radius * (1 - Math.cos(Math.PI / sides));
+  const radius = pad.size.x / 2;
+  const outline = pad.outline
+    ? 0
+    : pad.shape === 'circle'
+      ? sagitta(radius, circleSideCount(radius))
+      : sagitta(padCornerRadius(pad), padCornerSegments * 4);
+  const bore = (pad.drill ?? 0) / 2;
+  return outline + (bore ? sagitta(bore, circleSideCount(bore)) : 0);
+}
+
 export function padPolygon(f: Footprint, p: Pad): Polygon {
   const w = p.size.x,
     h = p.size.y;

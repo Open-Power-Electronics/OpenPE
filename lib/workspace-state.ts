@@ -1,4 +1,4 @@
-import { importDocument, projectFilename, projectSchematics } from './project';
+import { importDocument, projectFilename } from './project';
 import { restoreSessions, type ChatSession } from './chat-sessions';
 import type { ReasoningEffort } from './chat-stream';
 import { validExampleKey } from './workspace-example';
@@ -64,8 +64,6 @@ export type DocumentState = {
   filename: string;
   sessions: ChatSession[];
   activeSessionId: string;
-  activeSchematicId?: string;
-  closedSchematicIds?: string[];
   exampleKey?: string | null;
   localExample?: boolean;
 };
@@ -94,8 +92,6 @@ const documentFields = new Set<keyof DocumentState>([
   'filename',
   'sessions',
   'activeSessionId',
-  'activeSchematicId',
-  'closedSchematicIds',
   'exampleKey',
   'localExample',
 ]);
@@ -105,43 +101,32 @@ const object = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 
-type RecoveryProjectSummary = Readonly<{
-  schematicIds: readonly string[];
-  primarySchematicId: string;
-}>;
 // Recovery posts often change only a conversation or pending draft. Reuse only
-// metadata from successful imports of exactly the same source; envelope, draft
-// and session validation still runs on every post. No mutable Project is retained.
-const recoveryProjectSummaries = new Map<string, RecoveryProjectSummary>();
-const maxRecoveryProjectSummaries = maxOpenProjects * 2;
+// successful validations of exactly the same source. Envelope, draft and
+// session validation still run on every post. No mutable Project is retained.
+const validatedRecoverySources = new Set<string>();
+const maxValidatedRecoverySources = maxOpenProjects * 2;
 // Bound retained keys to eight million UTF-16 characters (about 16 MiB), as well
 // as the entry count. Oversized individual keys are validated without retention.
 const maxRecoverySourceCharacters = 8_000_000;
 let recoverySourceCharacters = 0;
-function recoveryProjectSummary(source: string): RecoveryProjectSummary {
-  const cached = recoveryProjectSummaries.get(source);
-  if (cached) {
-    recoveryProjectSummaries.delete(source);
-    recoveryProjectSummaries.set(source, cached);
-    return cached;
+function validateRecoveryProject(source: string) {
+  if (validatedRecoverySources.delete(source)) {
+    validatedRecoverySources.add(source);
+    return;
   }
-  const project = importDocument(source);
-  const summary = Object.freeze({
-    schematicIds: Object.freeze(projectSchematics(project).map((file) => file.id)),
-    primarySchematicId: project.schematic.id,
-  });
-  if (source.length > maxRecoverySourceCharacters) return summary;
-  recoveryProjectSummaries.set(source, summary);
+  importDocument(source);
+  if (source.length > maxRecoverySourceCharacters) return;
+  validatedRecoverySources.add(source);
   recoverySourceCharacters += source.length;
   while (
-    recoveryProjectSummaries.size > maxRecoveryProjectSummaries ||
+    validatedRecoverySources.size > maxValidatedRecoverySources ||
     recoverySourceCharacters > maxRecoverySourceCharacters
   ) {
-    const oldest = recoveryProjectSummaries.keys().next().value!;
-    recoveryProjectSummaries.delete(oldest);
+    const oldest = validatedRecoverySources.values().next().value!;
+    validatedRecoverySources.delete(oldest);
     recoverySourceCharacters -= oldest.length;
   }
-  return summary;
 }
 export function restoreWorkspace(value: unknown): WorkspaceState {
   const state = object(value);
@@ -167,7 +152,7 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     if (doc.pinned !== undefined && doc.pinned !== true)
       throw new Error('Invalid saved project pin state.');
     if (typeof doc.source !== 'string') throw new Error('Invalid project source.');
-    const project = recoveryProjectSummary(doc.source);
+    validateRecoveryProject(doc.source);
     if (doc.exampleKey !== undefined && doc.exampleKey !== null && !validExampleKey(doc.exampleKey))
       throw new Error('Invalid example opening identity.');
     const exampleKey = doc.exampleKey;
@@ -176,28 +161,9 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
       (typeof doc.localExample !== 'boolean' || (doc.localExample && !exampleKey))
     )
       throw new Error('Invalid local example state.');
-    if (
-      doc.activeSchematicId !== undefined &&
-      (typeof doc.activeSchematicId !== 'string' ||
-        !project.schematicIds.includes(doc.activeSchematicId))
-    )
-      throw new Error('The active schematic file is missing from the project.');
     if (typeof doc.dirty !== 'boolean') throw new Error('Invalid project modification state.');
     if (typeof doc.filename !== 'string' || !doc.filename)
       throw new Error('Invalid project filename.');
-    if (
-      doc.closedSchematicIds !== undefined &&
-      (!Array.isArray(doc.closedSchematicIds) ||
-        doc.closedSchematicIds.length > 11 ||
-        new Set(doc.closedSchematicIds).size !== doc.closedSchematicIds.length ||
-        doc.closedSchematicIds.some(
-          (id) =>
-            typeof id !== 'string' ||
-            !project.schematicIds.includes(id) ||
-            id === (doc.activeSchematicId ?? project.primarySchematicId),
-        ))
-    )
-      throw new Error('Invalid closed schematic tabs.');
     if (
       doc.sourceDraft !== null &&
       (typeof doc.sourceDraft !== 'string' ||
@@ -214,12 +180,6 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
       ...(doc.pinned === true ? { pinned: true as const } : {}),
       ...(exampleKey !== undefined ? { exampleKey: exampleKey as string | null } : {}),
       ...(doc.localExample !== undefined ? { localExample: doc.localExample as boolean } : {}),
-      ...(doc.activeSchematicId !== undefined
-        ? { activeSchematicId: doc.activeSchematicId as string }
-        : {}),
-      ...(doc.closedSchematicIds !== undefined
-        ? { closedSchematicIds: [...doc.closedSchematicIds] as string[] }
-        : {}),
       source: doc.source,
       sourceDraft: doc.sourceDraft as string | null,
       dirty: doc.dirty,

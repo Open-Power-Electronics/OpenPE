@@ -1,8 +1,13 @@
+import type { Point } from '../../../lib/circuit';
 import type { CopperLayer, PCB } from '../../../lib/pcb';
 import {
+  edgeBounds,
+  insidePolygon,
   makeBoundsIndex,
+  pointSegmentDistance,
   polygonEdges,
   queryBoundsIndex,
+  squaredDistance,
   type BoundsIndex,
   type GeometryBounds,
 } from '../../../lib/pcb-collision';
@@ -25,11 +30,13 @@ const meshCellLimit = 1536;
 const meshVertexLimit = 120_000;
 const meshWorkLimit = 8_000_000;
 const limitMessage = 'The selected net exceeds the Layout Parasitics copper mesh limit.';
+const junctionToleranceMm = 0.000001;
 const grid = (value: number) => Math.round(value / polygonResolution);
 const mm = (value: number) => value * polygonResolution;
 const rings = ({ outer, holes }: Polygon) => [outer, ...holes];
 
 type IndexedPolygon = GeometryBounds & { polygon: Polygon; vertices: number };
+type JunctionPoint = GeometryBounds & { point: Point };
 type Land = IndexedPolygon & { anchor: CenteredPCBTrackAnchor };
 type Interval = [start: number, end: number];
 type Cell = { node: number; faces: [Interval[], Interval[], Interval[], Interval[]] };
@@ -43,7 +50,109 @@ export type CopperMeshLayer = {
 type Sheet = Omit<CopperMeshLayer, 'pitchMm'> & {
   parts: IndexedPolygon[];
   landIndex: BoundsIndex<Land>;
+  junctionIndex?: BoundsIndex<JunctionPoint>;
 };
+
+function interiorTrackCrossing(a: PCB['tracks'][number], b: PCB['tracks'][number]): Point | null {
+  const ax = a.end.x - a.start.x;
+  const ay = a.end.y - a.start.y;
+  const bx = b.end.x - b.start.x;
+  const by = b.end.y - b.start.y;
+  const aLength = Math.hypot(ax, ay);
+  const bLength = Math.hypot(bx, by);
+  const determinant = ax * by - ay * bx;
+  if (Math.abs(determinant) <= 1e-10 * aLength * bLength) return null;
+  const dx = b.start.x - a.start.x;
+  const dy = b.start.y - a.start.y;
+  const t = (dx * by - dy * bx) / determinant;
+  const u = (dx * ay - dy * ax) / determinant;
+  const aMargin = junctionToleranceMm / aLength;
+  const bMargin = junctionToleranceMm / bLength;
+  if (!(t > aMargin && t < 1 - aMargin && u > bMargin && u < 1 - bMargin)) return null;
+  return { x: a.start.x + t * ax, y: a.start.y + t * ay };
+}
+
+/** A native endpoint needs at least three distinct rays in drawn centerlines.
+ * An uninterrupted trunk supplies both directions at an exact T. A proven
+ * interior crossing already supplies four rays. */
+function trackJunctionPoints(tracks: PCB['tracks'], spend: (amount?: number) => void) {
+  const entries = tracks.map((track, index) => ({
+    ...edgeBounds([track.start, track.end]),
+    track,
+    index,
+  }));
+  const trackIndex = makeBoundsIndex(entries);
+  const points = new Map<string, Point>();
+  for (const { start, end } of tracks)
+    for (const point of [start, end]) points.set(`${point.x}:${point.y}`, point);
+  const junctions = new Map<string, JunctionPoint>();
+  const remember = (point: Point) => {
+    const { x, y } = point;
+    const key = `${Math.round(x / junctionToleranceMm)}:${Math.round(y / junctionToleranceMm)}`;
+    if (!junctions.has(key)) junctions.set(key, { point, minX: x, minY: y, maxX: x, maxY: y });
+  };
+  for (const point of points.values()) {
+    const { x, y } = point;
+    const bounds = { minX: x, minY: y, maxX: x, maxY: y };
+    const rays: Point[] = [];
+    queryBoundsIndex(
+      trackIndex,
+      bounds,
+      junctionToleranceMm,
+      ({ track: { start, end } }) => {
+        if (rays.length >= 3 || pointSegmentDistance(point, start, end) > junctionToleranceMm ** 2)
+          return;
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const length = Math.hypot(dx, dy);
+        if (length <= junctionToleranceMm) return;
+        for (const [target, sign] of [
+          [start, -1],
+          [end, 1],
+        ] as const) {
+          if (squaredDistance(point, target) <= junctionToleranceMm ** 2) continue;
+          const ray = { x: (sign * dx) / length, y: (sign * dy) / length };
+          if (
+            !rays.some(
+              (other) =>
+                Math.abs(other.x * ray.y - other.y * ray.x) <= 1e-8 &&
+                other.x * ray.x + other.y * ray.y > 0,
+            )
+          )
+            rays.push(ray);
+        }
+      },
+      spend,
+    );
+    if (rays.length >= 3) remember(point);
+  }
+  for (const entry of entries)
+    queryBoundsIndex(
+      trackIndex,
+      entry,
+      0,
+      (other) => {
+        if (other.index <= entry.index) return;
+        const point = interiorTrackCrossing(entry.track, other.track);
+        if (point) remember(point);
+      },
+      spend,
+    );
+  return [...junctions.values()];
+}
+
+function onPolygonBoundary(point: Point, polygon: Polygon, spend: () => void) {
+  for (const ring of rings(polygon))
+    for (let index = 0; index < ring.length; index++) {
+      spend();
+      if (
+        pointSegmentDistance(point, ring[index], ring[(index + 1) % ring.length]) <=
+        (polygonResolution / 2) ** 2
+      )
+        return true;
+    }
+  return false;
+}
 
 function indexedPolygon(polygon: Polygon): IndexedPolygon {
   const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
@@ -104,15 +213,8 @@ function gridFor(part: IndexedPolygon, nominal: number) {
   return { x, y, pitch, cols: Math.ceil(w / pitch), rows: Math.ceil(h / pitch) };
 }
 
-/** Clip saved physical copper without refilling it. Track capsules and ideal
- * lands are unioned before gridding so coincident metal supplies one sheet. */
-export function prepareCopperSheets(
-  board: PCB,
-  netId: string,
-  tracks: PCB['tracks'],
-  anchors: CenteredPCBTrackAnchor[],
-) {
-  const zones = worldZones(board).filter(
+export function copperSheetZones(board: PCB, netId: string) {
+  return worldZones(board).filter(
     (zone) =>
       zone.netId === netId &&
       !zone.keepout &&
@@ -120,13 +222,25 @@ export function prepareCopperSheets(
       zone.filledPolygons?.length &&
       board.layers.includes(zone.layer as CopperLayer),
   );
+}
+
+/** Clip saved physical copper without refilling it. Track capsules and ideal
+ * lands are unioned before gridding so coincident metal supplies one sheet. */
+export function prepareCopperSheets(
+  board: PCB,
+  netId: string,
+  tracks: PCB['tracks'],
+  anchors: CenteredPCBTrackAnchor[],
+  zones: ReturnType<typeof copperSheetZones>,
+  meshedLayers: ReadonlySet<CopperLayer>,
+) {
   let work = 0;
   const spend = (amount = 1) => {
     work += amount;
     if (work > meshWorkLimit) throw new Error(limitMessage);
   };
   const sheets: Sheet[] = [];
-  if (zones.length) {
+  if (meshedLayers.size) {
     const fills = filledCopperPolygons(board, netId);
     const drills = [
       ...board.vias.map((via) => circlePolygon(via, via.drill / 2)),
@@ -139,7 +253,7 @@ export function prepareCopperSheets(
     const drillIndex = makeBoundsIndex(drills);
     for (const layer of board.layers) {
       const zoneIds = zones.filter((zone) => zone.layer === layer).map((zone) => zone.id);
-      if (!zoneIds.length) continue;
+      if (!meshedLayers.has(layer)) continue;
       const saved = zoneIds.flatMap((id) => fills.get(id) ?? []);
       if (zoneIds.some((id) => !fills.get(id)?.length))
         throw new Error('A saved copper fill has no usable area at PCB clipping resolution.');
@@ -159,6 +273,26 @@ export function prepareCopperSheets(
       spend(vertices);
       const sourceIndex = makeBoundsIndex(sources);
       const landIndex = makeBoundsIndex(lands);
+      const fillIndex = makeBoundsIndex(saved.map(indexedPolygon));
+      const junctions = trackJunctionPoints(layerTracks, spend).filter((candidate) => {
+        let covered = false;
+        const visit = ({ polygon }: IndexedPolygon, ignoreHoles = false) => {
+          if (covered) return;
+          const contour = ignoreHoles ? { outer: polygon.outer, holes: [] } : polygon;
+          covered =
+            insidePolygon(candidate.point, contour, spend) ||
+            onPolygonBoundary(candidate.point, contour, spend);
+        };
+        queryBoundsIndex(fillIndex, candidate, polygonResolution / 2, visit, spend);
+        queryBoundsIndex(
+          landIndex,
+          candidate,
+          polygonResolution / 2,
+          (land) => visit(land, true),
+          spend,
+        );
+        return !covered;
+      });
       const parts: IndexedPolygon[] = [];
       for (const polygon of unionCopperPolygons(input.map((item) => item.polygon))) {
         const basis = indexedPolygon(polygon);
@@ -207,7 +341,14 @@ export function prepareCopperSheets(
           if (physical || attachedLands >= 2) parts.push(part);
         }
       }
-      sheets.push({ layer, zoneIds, trackIds: layerTracks.map(({ id }) => id), parts, landIndex });
+      sheets.push({
+        layer,
+        zoneIds,
+        trackIds: layerTracks.map(({ id }) => id),
+        parts,
+        landIndex,
+        junctionIndex: junctions.length ? makeBoundsIndex(junctions) : undefined,
+      });
     }
   }
 
@@ -232,6 +373,7 @@ export function prepareCopperSheets(
       addNode,
       landNode,
       connect,
+      markJunction,
     }: {
       addNode: () => number;
       landNode: (layer: CopperLayer, anchor: CenteredPCBTrackAnchor) => number;
@@ -242,8 +384,11 @@ export function prepareCopperSheets(
         lengthMm: number,
         widthMm: number,
       ) => void;
+      markJunction: (layer: CopperLayer, node: number, point: Point) => void;
     }) {
       for (const sheet of sheets) {
+        const fragmentByJunction = new Map<JunctionPoint, number | null>();
+        const junctionByFragment = new Map<number, JunctionPoint | null>();
         for (const part of sheet.parts) {
           const { x, y, pitch, rows, cols } = gridFor(part, nominal);
           const step = mm(pitch);
@@ -273,6 +418,26 @@ export function prepareCopperSheets(
                 spend(fragment.vertices);
                 const node = addNode();
                 const faces = cellFaces(polygon, left, top, right, bottom);
+                if (sheet.junctionIndex)
+                  queryBoundsIndex(
+                    sheet.junctionIndex,
+                    fragment,
+                    0,
+                    (junction) => {
+                      const { point } = junction;
+                      if (
+                        !insidePolygon(point, polygon, spend) ||
+                        onPolygonBoundary(point, polygon, spend)
+                      )
+                        return;
+                      fragmentByJunction.set(
+                        junction,
+                        fragmentByJunction.has(junction) ? null : node,
+                      );
+                      junctionByFragment.set(node, junctionByFragment.has(node) ? null : junction);
+                    },
+                    spend,
+                  );
                 for (const neighbor of current[col - 1] ?? []) {
                   const width = sharedWidth(faces[0], neighbor.faces[1], spend);
                   if (width > 0) connect(sheet.layer, neighbor.node, node, step, width);
@@ -312,6 +477,9 @@ export function prepareCopperSheets(
             above = current;
           }
         }
+        for (const [node, junction] of junctionByFragment)
+          if (junction && fragmentByJunction.get(junction) === node)
+            markJunction(sheet.layer, node, junction.point);
       }
     },
   };

@@ -2,14 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import manifest from '../resources/example-catalog/manifest.json';
-import {
-  createProject,
-  exportKiCad,
-  parseProject,
-  serializeProject,
-  validateProject,
-} from '../lib/project';
-import { emptyCircuit, uid } from '../lib/circuit';
+import { exportKiCad, parseProject, serializeProject, validateProject } from '../lib/project';
+import { uid } from '../lib/circuit';
 import { isOwnedProjectNode, ownProject } from '../lib/immutable-project';
 import { exampleProject } from '../lib/project-example';
 import { simulationModelDefinitions } from '../lib/simulation-models';
@@ -852,16 +846,18 @@ test('native Source replacement validates the complete project and preserves pro
   assert.throws(() => replaceNativeProjectFile(project, 'Filter.kicad_pro', '{'), /valid JSON/);
 });
 
-test('Save as renames matching root files while retaining extra schematic names and settings', () => {
+test('Save as renames the project, schematic and board while preserving support files and settings', () => {
   const bundle = nativeFixture();
-  const additional = createProject(emptyCircuit());
-  bundle.files.push({ name: 'Driver.kicad_sch', source: exportKiCad(additional, 'schematic') });
   const project = projectFromNativeFiles(bundle);
   const files = projectNativeFiles(project, 'Personal.kicad_pro');
   assert.equal(files.entry, 'Personal.kicad_pro');
-  assert.ok(files.files.some((file) => file.name === 'Personal.kicad_sch'));
-  assert.ok(files.files.some((file) => file.name === 'Personal.kicad_pcb'));
-  assert.ok(files.files.some((file) => file.name === 'Driver.kicad_sch'));
+  const designFile = /\.kicad_(pro|sch|pcb)$/;
+  assert.deepEqual(
+    files.files.filter((file) => designFile.test(file.name)).map(({ name }) => name).sort(),
+    ['Personal.kicad_pcb', 'Personal.kicad_pro', 'Personal.kicad_sch'],
+  );
+  for (const support of bundle.files.filter((file) => !designFile.test(file.name)))
+    assert.deepEqual(files.files.find((file) => file.name === support.name), support);
   const settings = JSON.parse(files.files.find((file) => file.name === files.entry)!.source);
   assert.equal(settings.meta.filename, 'Personal.kicad_pro');
   assert.equal(settings.board.custom, true);
@@ -978,8 +974,9 @@ test('rejects traversal, Windows aliases, duplicate files and unsupported native
     'upstream/input.kicad_sch',
     'upstream/simulation/model.lib',
     'ThErMaL/project/model.lib',
+    'schematic-spice/board.circuit.cir',
+    'schematic-spice/board.example-model-0.lib',
     'spice-simulation/board.circuit.cir',
-    'spice-simulation/board.example-model-0.lib',
     'layout-thermal/input.kicad_sch',
     'pe-layout-skill/input.kicad_sch',
     'layout-parasitics/input.lib',

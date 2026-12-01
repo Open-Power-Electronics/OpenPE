@@ -16,6 +16,12 @@ export const GitIcon = createLucideIcon('Git', [
 // Attribution and source: public/licenses/kicad-icons.txt (CC BY-SA 4.0).
 export const WireIcon = createLucideIcon('Wire', [['path', { d: 'M21 3 3 21', key: 'wire' }]]);
 
+export const EuclideanDistanceIcon = createLucideIcon('EuclideanDistance', [
+  ['line', { x1: '6.8', y1: '17.2', x2: '17.2', y2: '6.8', key: 'distance' }],
+  ['circle', { cx: '5', cy: '19', r: '2.5', key: 'start' }],
+  ['circle', { cx: '19', cy: '5', r: '2.5', key: 'end' }],
+]);
+
 export const SchematicIcon = createLucideIcon('Schematic', [
   ['path', { d: 'M5 3h8v6H5z', key: 'resistor' }],
   ['path', { d: 'M2 6h3m8 0h9m-4 0v6m-4 0h8m-8 4h8m-4 0v4', key: 'circuit' }],

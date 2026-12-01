@@ -21,7 +21,7 @@ import AnalysisComponents from '../../../components/AnalysisComponents';
 import SavedResultLoading, {
   type SavedResultLoadingStage,
 } from '../../../components/SavedResultLoading';
-import { paintAnalysisLoading } from '@/lib/analysis-loading';
+import { paintLoading } from '@/lib/paint-loading';
 import { type ProbeTarget, spiceNets } from '@/plugins/spice-simulation/domain/spice';
 import { validatedSimulationResult } from '@/plugins/spice-simulation/domain/waveform';
 import {
@@ -299,7 +299,7 @@ export default function SimulationDialog({
     const discover = !settingsEdited.current;
     void (async () => {
       try {
-        await paintAnalysisLoading(control.signal);
+        await paintLoading(control.signal);
         const response = await api('simulation/result', {
           method: 'POST',
           signal: control.signal,
@@ -308,7 +308,7 @@ export default function SimulationDialog({
         control.signal.throwIfAborted();
         if (loadControl.current !== control) return;
         setSavedResultStage('preparing');
-        await paintAnalysisLoading(control.signal);
+        await paintLoading(control.signal);
         const received = await response.json();
         if (
           control.signal.aborted ||
@@ -795,7 +795,7 @@ export default function SimulationDialog({
             aria-label="Simulation settings"
             hidden={!visible}
           >
-            <header className="simulation-settings-header">
+            <header className="editor-dock-header editor-plugin-header">
               <h2>SPICE Simulation</h2>
               {onCloseSettings && (
                 <button

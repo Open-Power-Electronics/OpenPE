@@ -56,7 +56,7 @@ const { registerProjectCapabilities } = await tsImport(
   '../core/register-project.ts',
   import.meta.url,
 );
-const { projectFromNativeFiles, serializeProject, projectSchematics } = await tsImport(
+const { projectFromNativeFiles, serializeProject } = await tsImport(
   '../lib/project.ts',
   import.meta.url,
 );
@@ -130,7 +130,7 @@ const bytesOf = (file) => {
   return Buffer.from(file.source, file.encoding ?? 'utf8');
 };
 function componentSemantics(project) {
-  return projectSchematics(project).map((schematic) => ({
+  return [project.schematic].map((schematic) => ({
     id: schematic.id,
     components: schematic.parts
       .map((part) => ({
@@ -154,7 +154,7 @@ function componentSemantics(project) {
   }));
 }
 function partitions(project) {
-  return projectSchematics(project).map((schematic) => ({
+  return [project.schematic].map((schematic) => ({
     id: schematic.id,
     nets: projectNetGroups(schematic)
       .map((group) => [...new Set(group.pins.filter((pin) => !pin.startsWith('physical:')))].sort())

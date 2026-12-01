@@ -1,10 +1,7 @@
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { isUtf8 } = require('node:buffer');
-const {
-  isPluginProjectData,
-  isPluginProjectDirectory,
-} = require('../server/plugin-project-format.cjs');
+const { isPluginProjectData } = require('../server/plugin-project-format.cjs');
 
 const maxFiles = 128;
 const maxFileBytes = 8_000_000;
@@ -194,7 +191,7 @@ async function readNativeProject(file) {
       if (!safeSegment(item.name) || privateDirectory(item.name)) continue;
       const location = path.join(current, item.name);
       const name = relative ? `${relative}/${item.name}` : item.name;
-      if (!relative && isPluginProjectDirectory(item.name)) continue;
+      if (!relative && isPluginProjectData(item.name)) continue;
       if (item.isDirectory()) {
         if (depth >= maxDepth)
           throw new Error('KiCad project source folders exceed the maximum depth of 8.');

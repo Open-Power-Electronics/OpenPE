@@ -30,12 +30,12 @@ to contain only native project text. User-authored files do not replace the Agen
 The host query `project.datasheet` takes `{}` and returns `version: 1`, `projectId`, `exampleId`, `basis: 'validated-project'`, `status`, `bindings` and `record`. The explicit `workbench.state` observation includes the same result as `icDatasheet`.
 
 Selection uses the actual controller value, native symbol identity and Footprint
-assignment on the primary schematic, including ordinary imported and renamed
+assignment on the project schematic, including ordinary imported and renamed
 projects without private example provenance. `exampleId` identifies the reviewed
 catalog record, not the origin or identity of the user's design. Binding
 entries identify its current schematic ID, part ID and reference; a renamed or
-copied matching controller retains an explicit binding. Filename/title guesses,
-absent controllers and unrelated secondary-sheet lookalikes do not select data.
+copied matching controller retains an explicit binding. Selection requires a
+matching controller in the validated design.
 Multiple different matching controller records are ambiguous and expose no singular record.
 `available` includes the reviewed record; `not-example` and
 `controller-mismatch` return `record: null`. The Agent observation reports that

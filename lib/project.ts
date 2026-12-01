@@ -67,7 +67,7 @@ import {
   ownProjectData,
 } from './immutable-project';
 import { validateNativeSourceFiles, projectNativeFilesSnapshot } from './kicad-project';
-import { MODEL_CAD_EXTENSION, modelCadFromProject } from './model-cad';
+import { modelCadFromProject } from './model-cad';
 import { pcbBarcodes } from './pcb-barcode';
 import {
   MAX_NATIVE_PCB_NODES,
@@ -84,7 +84,6 @@ export type Project = {
   id: string;
   name?: string;
   schematic: Circuit;
-  additionalSchematics?: Circuit[];
   pcb: PCB | null;
   extensions: Record<string, unknown>;
   simulationModels?: SimulationModelReference[];
@@ -92,112 +91,26 @@ export type Project = {
   nativeFiles?: { entry: string; files: { name: string; source: string; encoding?: 'latin1' }[] };
 };
 export { MAX_NATIVE_PCB_SNAPSHOT_BYTES, MAX_PROJECT_BYTES } from './project-size-limits';
-export const MAX_SCHEMATIC_FILES = 12;
-export function projectSchematics(project: Project): Circuit[] {
-  return [project.schematic, ...(project.additionalSchematics ?? [])];
-}
 export function projectBoundTiModels(project: Project) {
   const tiModelBindings = new Map(controllerModelSources.map((model) => [`TI:${model.id}`, model]));
   const reviewedIds = new Set<string>();
   const libraries = new Set<string>();
-  for (const sheet of projectSchematics(project)) {
-    for (const part of sheet.parts) {
-      const fields = partFields(part);
-      if (!fields['Sim.Library'] || !fields['Sim.Name']) continue;
-      const model = tiModelBindings.get(fields['Sim.Library']);
-      if (model && fields['Sim.Name'] === model.subcircuit) reviewedIds.add(model.id);
-      libraries.add(fields['Sim.Library']);
-    }
+  for (const part of project.schematic.parts) {
+    const fields = partFields(part);
+    if (!fields['Sim.Library'] || !fields['Sim.Name']) continue;
+    const model = tiModelBindings.get(fields['Sim.Library']);
+    if (model && fields['Sim.Name'] === model.subcircuit) reviewedIds.add(model.id);
+    libraries.add(fields['Sim.Library']);
   }
   return { reviewedIds, libraries };
 }
 export function findSchematic(project: Project, id: string): Circuit | undefined {
-  return projectSchematics(project).find((schematic) => schematic.id === id);
-}
-const ownedSchematicFingerprints = new WeakMap<Circuit, string>();
-export function schematicFileFingerprint(project: Project, id: string): string {
-  const schematic = findSchematic(project, id);
-  if (!schematic) throw new Error('This schematic file is no longer in the project.');
-  // With board data removed, these canonical fields depend only on the sheet.
-  // Core shares owned sheets across board, other-sheet and project-name edits.
-  const owned = isOwnedProject(project);
-  const cached = owned ? ownedSchematicFingerprints.get(schematic) : undefined;
-  if (cached !== undefined) return cached;
-  const document = toProjectDocument(
-    {
-      ...project,
-      schematic,
-      additionalSchematics: undefined,
-      pcb: null,
-    },
-    true,
-  );
-  const fingerprint = JSON.stringify([document.schematic, document.libraries]);
-  if (owned) ownedSchematicFingerprints.set(schematic, fingerprint);
-  return fingerprint;
+  return project.schematic.id === id ? project.schematic : undefined;
 }
 export function replaceSchematic(project: Project, schematic: Circuit): Project {
   if (!findSchematic(project, schematic.id))
     throw new Error('This schematic file is no longer in the project.');
-  return schematic.id === project.schematic.id
-    ? { ...project, schematic }
-    : {
-        ...project,
-        additionalSchematics: project.additionalSchematics!.map((item) =>
-          item.id === schematic.id ? schematic : item,
-        ),
-      };
-}
-export function appendSchematic(project: Project): { project: Project; schematic: Circuit } {
-  const files = projectSchematics(project);
-  if (files.length >= MAX_SCHEMATIC_FILES)
-    throw new Error('A project supports up to 12 schematic files.');
-  const schematic = emptyCircuit();
-  let index = 2;
-  while (files.some((file) => file.title === `Schematic ${index}`)) index++;
-  schematic.title = `Schematic ${index}`;
-  const next = {
-    ...project,
-    additionalSchematics: [...(project.additionalSchematics ?? []), schematic],
-  };
-  serializeProject(next);
-  return { project: next, schematic };
-}
-export function removeSchematic(project: Project, id: string): Project {
-  if (!findSchematic(project, id))
-    throw new Error('This schematic file is no longer in the project.');
-  if (id === project.schematic.id && project.pcb)
-    throw new Error(
-      'This schematic is associated with the project PCB. Remove the PCB before deleting this file.',
-    );
-  const files = projectSchematics(project).filter((file) => file.id !== id);
-  // The project format requires a primary schematic, including in an otherwise empty project.
-  if (!files.length) {
-    const blank = emptyCircuit();
-    blank.title = 'Schematic 1';
-    files.push(blank);
-  }
-  const { additionalSchematics: _files, ...rest } = project;
-  const next = {
-    ...rest,
-    name: project.name ?? project.schematic.title,
-    schematic: files[0],
-    ...(files.length > 1 ? { additionalSchematics: files.slice(1) } : {}),
-  };
-  serializeProject(next);
-  return next;
-}
-// A bounded single-file snapshot for independent simulation and native export.
-// Additional files are separate circuits, not electrically linked hierarchical sheets.
-export function schematicSnapshot(project: Project, id: string): Project {
-  validateProject(project);
-  const schematic = findSchematic(project, id);
-  if (!schematic) throw new Error('This schematic file is no longer in the project.');
-  const { additionalSchematics: _files, ...snapshot } = project;
-  if (id === project.schematic.id) return { ...snapshot, schematic };
-  const extensions = { ...snapshot.extensions };
-  delete extensions[MODEL_CAD_EXTENSION];
-  return { ...snapshot, schematic, pcb: null, extensions };
+  return { ...project, schematic };
 }
 export function createProject(schematic: Circuit = emptyCircuit()): Project {
   return {
@@ -340,15 +253,13 @@ function validateProjectContent(input: unknown): void {
     for (const body of modelCad.objects) {
       id(body.id);
     }
-  for (const d of projectSchematics(project)) {
-    const owned = isOwnedCircuit(d);
-    const certificate = owned ? validatedOwnedCircuits.get(d) : undefined;
-    if (certificate) {
-      // Local semantics depend only on this exact internally owned sheet.
-      // Recheck its complete identity ledger against every other project object.
-      for (const value of certificate.ids) id(value);
-      continue;
-    }
+  const d = project.schematic;
+  const owned = isOwnedCircuit(d);
+  const schematicCertificate = owned ? validatedOwnedCircuits.get(d) : undefined;
+  if (schematicCertificate) {
+    // Recheck the owned schematic’s complete identity ledger against the project.
+    for (const value of schematicCertificate.ids) id(value);
+  } else {
     const circuitIds: string[] = [];
     const circuitId = (value: string) => {
       id(value);
@@ -459,8 +370,6 @@ function validateProjectContent(input: unknown): void {
         fail('raw symbol library disagrees with libId.');
     if (owned) validatedOwnedCircuits.set(d, { ids: circuitIds });
   }
-  // The existing board is associated with the primary schematic only.
-  const d = project.schematic;
   const board = project.pcb;
   if (!board) return;
   const reusable = isOwnedPCB(board) && isOwnedCircuit(d);
@@ -678,7 +587,9 @@ function validateProjectContent(input: unknown): void {
       z.filledPolygons !== undefined &&
       ((!z.layer.endsWith('.Cu') && !artworkFill) || z.keepout || z.fillEnabled === false)
     )
-      fail('saved zone fills require an enabled copper or supported artwork zone without keepout rules.');
+      fail(
+        'saved zone fills require an enabled copper or supported artwork zone without keepout rules.',
+      );
     const unassignedCopper = Boolean(z.filledPolygons?.length && !z.netId && !artworkFill);
     if (unassignedCopper !== (z.nativeUnassignedFill === true) || (unassignedCopper && !nativePCB))
       fail('saved copper fills require an assigned net or retained native unassigned contours.');
@@ -984,41 +895,37 @@ function validateFileDocument(
   }
   const document = data as ProjectDocument;
   const pendingComponents: FlatDocumentComponent[] = [];
-  for (const schematic of [
-    document.schematic,
-    ...(document.additionalSchematics || []).map((file) => file.schematic),
-  ].map((sheet) => ungroupProjectSchematic(sheet, reuseOwnedData))) {
-    for (const p of schematic.components ?? []) {
-      const reusable = reuseOwnedData && isOwnedProjectNode(p);
-      if (reusable && validatedOwnedDocumentComponents.has(p)) continue;
-      if (p.simulation) {
-        if (Object.hasOwn(p.fields ?? {}, 'Sim.Params'))
-          fail(`${p.reference}: simulation.valueFormat replaces Sim.Params; edit value only.`);
-        if (
-          !p.value.trim() ||
-          p.value.includes('${') ||
-          (p.simulation.valueFormat !== '${VALUE}' && /[=\s]/.test(p.value)) ||
-          p.simulation.valueFormat.length - '${VALUE}'.length + p.value.length > 4096
-        )
-          fail(`${p.reference}: invalid simulation value binding. Use a literal component value.`);
-      }
-      for (const name of Object.keys(p.fieldLayout ?? {}))
-        if (
-          !['Reference', 'Value'].includes(name) &&
-          !(name === 'Sim.Params' && p.simulation) &&
-          !Object.hasOwn(p.fields ?? {}, name)
-        )
-          fail(`field layout ${name} has no matching component field.`);
-      if (reusable) pendingComponents.push(p);
+  const schematic = ungroupProjectSchematic(document.schematic, reuseOwnedData);
+  for (const p of schematic.components ?? []) {
+    const reusable = reuseOwnedData && isOwnedProjectNode(p);
+    if (reusable && validatedOwnedDocumentComponents.has(p)) continue;
+    if (p.simulation) {
+      if (Object.hasOwn(p.fields ?? {}, 'Sim.Params'))
+        fail(`${p.reference}: simulation.valueFormat replaces Sim.Params; edit value only.`);
+      if (
+        !p.value.trim() ||
+        p.value.includes('${') ||
+        (p.simulation.valueFormat !== '${VALUE}' && /[=\s]/.test(p.value)) ||
+        p.simulation.valueFormat.length - '${VALUE}'.length + p.value.length > 4096
+      )
+        fail(`${p.reference}: invalid simulation value binding. Use a literal component value.`);
     }
-    for (const label of schematic.labels ?? [])
-      if ((label.scope === 'global') !== (label.shape !== undefined))
-        fail('global labels require a shape; local labels cannot have one.');
-    for (const node of schematic.kicad ?? [])
-      if (node[0] === 'title_block' && child(node, 'title'))
-        fail('the schematic name belongs in schematic.name, not KiCad metadata.');
+    for (const name of Object.keys(p.fieldLayout ?? {}))
+      if (
+        !['Reference', 'Value'].includes(name) &&
+        !(name === 'Sim.Params' && p.simulation) &&
+        !Object.hasOwn(p.fields ?? {}, name)
+      )
+        fail(`field layout ${name} has no matching component field.`);
+    if (reusable) pendingComponents.push(p);
   }
-  // Later component/sheet failures cannot publish partially accepted documents.
+  for (const label of schematic.labels ?? [])
+    if ((label.scope === 'global') !== (label.shape !== undefined))
+      fail('global labels require a shape; local labels cannot have one.');
+  for (const node of schematic.kicad ?? [])
+    if (node[0] === 'title_block' && child(node, 'title'))
+      fail('the schematic name belongs in schematic.name, not KiCad metadata.');
+  // Later validation failures cannot publish partially accepted documents.
   for (const component of pendingComponents) validatedOwnedDocumentComponents.add(component);
 }
 const ownedProjectSources = new WeakMap<Project, string>();
@@ -1055,15 +962,13 @@ export function exportKiCad(
   kind: 'schematic' | 'pcb',
   schematicId?: string,
 ): string {
-  validateProject(project);
-  if (kind === 'schematic' && schematicId !== undefined)
-    project = schematicSnapshot(project, schematicId);
   if (kind === 'pcb') {
+    validateProject(project);
     if (!project.pcb)
       throw new Error('This project has no PCB layout. Create a board in Layout first.');
     return serializePCB(project.pcb, project.schematic);
   }
-  return writeSExpr(exportKiCadSchematicTree(project)) + '\n';
+  return writeSExpr(exportKiCadSchematicTree(project, schematicId)) + '\n';
 }
 /** Native-file materialization can finish instance metadata before its only
  * text write, without parsing the just-exported schematic back into a tree. */
@@ -1099,7 +1004,8 @@ function normalizedNativeNode(node: SExpr, owned: boolean): SExpr {
 }
 export function exportKiCadSchematicTree(project: Project, schematicId?: string): SExpr {
   validateProject(project);
-  if (schematicId !== undefined) project = schematicSnapshot(project, schematicId);
+  if (schematicId !== undefined && !findSchematic(project, schematicId))
+    throw new Error('This schematic file is no longer in the project.');
   const owned = isOwnedCircuit(project.schematic);
   const normalized = normalizedNativeNode(materializedCircuitTree(project.schematic), owned);
   // Native instance assembly edits only the root and symbol containers. Reuse

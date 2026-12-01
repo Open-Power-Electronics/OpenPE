@@ -13,9 +13,12 @@ const bundle = await build({
     contents: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
       import LayoutEditor from './components/LayoutEditor';
       import SettingsDialog from './components/SettingsDialog';
+      import RawKiCadChat from './components/RawKiCadChat';
       import {useAppearance} from './components/AppearanceSettings';
+      import {defaultAgentPreferences} from './lib/workspace-state';
       function Test(){const [board,setBoard]=useState(window.fixture.board);
         const [settings,setSettings]=useState(false);
+        const [raw,setRaw]=useState(false);
         const [blocked,setBlocked]=useState(false);
         const [revision,setRevision]=useState(window.revision);
         const appearance=useAppearance();
@@ -23,13 +26,16 @@ const bundle = await build({
         window.blockLayoutTest=()=>setBlocked(true);
         window.refreshLayoutTestRevision=()=>setRevision(window.revision);
         const getRevision=()=>window.revision;
+        if(raw) return <RawKiCadChat agents={[]} detecting={false} agentError=""
+          onDetect={async()=>{}} preferences={defaultAgentPreferences}
+          onExit={async()=>{window.rawExits++;setRaw(false)}}/>;
         return <><LayoutEditor board={board} schematic={window.fixture.schematic} active={!settings}
           placementSuggestionRevision={appearance.layoutPreferences.enabled && !blocked ? revision : undefined}
           getRevision={getRevision}
           onCommit={next=>{window.lastBoard=next;window.commits++;setBoard(next);return true}}
           annotations={[]} annotationSessionId="selection" onAnnotationsChange={()=>{}}/>
           {settings && <SettingsDialog appearance={appearance} agents={[]} detecting={false}
-            error="" onDetect={async()=>{}} onEnterRawMode={async()=>{window.rawEntries++}}
+            error="" onDetect={async()=>{}} onEnterRawMode={async()=>{window.rawEntries++;setRaw(true)}}
             onClose={()=>setSettings(false)}/>}</>}
       createRoot(document.getElementById('root')).render(<Test/>);`,
     resolveDir: process.cwd(),
@@ -101,6 +107,7 @@ try {
       window.commits = 0;
       window.revision = 0;
       window.rawEntries = 0;
+      window.rawExits = 0;
     },
     { board, schematic: emptyCircuit() },
   );
@@ -155,7 +162,8 @@ try {
   );
   await settingsTab('Appearance').press('ArrowDown');
   await workspace.waitFor();
-  assert.equal(await workspace.getByRole('combobox').count(), 2);
+  assert.equal(await workspace.getByRole('combobox').count(), 1);
+  assert.equal(await workspace.getByRole('switch').count(), 2);
   await settingsTab('Workspace').dispatchEvent('keydown', { key: 'End', keyCode: 229 });
   assert.equal(await settingsTab('Workspace').getAttribute('aria-selected'), 'true');
   await settingsTab('Workspace').press('End');
@@ -222,18 +230,64 @@ try {
 
   await page.evaluate(() => window.openLayoutTestSettings());
   await settingsTab('Workspace').click();
-  const mode = workspace.getByRole('combobox', { name: 'Workspace mode', exact: true });
-  const options = settings.getByRole('listbox', { name: 'Workspace mode', exact: true });
-  await mode.dispatchEvent('keydown', { key: 'ArrowDown', isComposing: true });
-  assert.equal(await options.count(), 0);
-  await mode.click();
-  await options.getByRole('option', { name: 'Raw KiCad', exact: true }).click();
-  await settings.waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => window.rawEntries), 1);
+  const harness = workspace.getByRole('switch', { name: 'OpenPE harness', exact: true });
+  assert.deepEqual(
+    await workspace
+      .locator('.settings-field')
+      .evaluateAll((rows) =>
+        rows.map((row) =>
+          row.querySelector('[role="combobox"], [role="switch"]')?.getAttribute('aria-label'),
+        ),
+      ),
+    ['Messages sent while running', 'OpenPE harness', 'Layout shadow suggestions'],
+  );
+  const assertCompositionGuard = async (toggle) => {
+    for (const init of [
+      { key: 'Enter', isComposing: true },
+      { key: ' ', keyCode: 229 },
+    ]) {
+      assert.equal(
+        await toggle.evaluate((element, { keyCode, ...init }) => {
+          const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+          if (keyCode) Object.defineProperty(event, 'keyCode', { value: keyCode });
+          element.dispatchEvent(event);
+          return event.defaultPrevented;
+        }, init),
+        true,
+      );
+    }
+  };
+  await assertCompositionGuard(harness);
+  assert.equal(await page.evaluate(() => window.rawEntries), 0);
+  const rawHarness = page.getByRole('main').getByRole('switch', {
+    name: 'OpenPE harness',
+    exact: true,
+  });
+  for (const [index, key] of ['Enter', 'Space', null].entries()) {
+    if (index) {
+      await page.evaluate(() => window.openLayoutTestSettings());
+      await settingsTab('Workspace').click();
+    }
+    assert.equal(await harness.getAttribute('aria-checked'), 'true');
+    if (key) await harness.press(key);
+    else await harness.click();
+    await settings.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.rawEntries), index + 1);
+    await page.getByRole('heading', { name: 'Raw KiCad', exact: true }).waitFor();
+    assert.equal(await rawHarness.getAttribute('aria-checked'), 'false');
+    if (!index) {
+      await assertCompositionGuard(rawHarness);
+      assert.equal(await page.evaluate(() => window.rawExits), 0);
+    }
+    if (key) await rawHarness.press(key);
+    else await rawHarness.click();
+    await canvas.waitFor();
+    assert.equal(await page.evaluate(() => window.rawExits), index + 1);
+  }
 
   assert.deepEqual(errors, []);
   console.log(
-    'Layout shadow suggestions: settings persistence, preview, keyboard guards and exact placement.',
+    'Layout shadow suggestions and OpenPE harness: settings order, persistence, preview, keyboard guards and exact placement.',
   );
   await page.close();
 } finally {

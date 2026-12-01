@@ -20,14 +20,12 @@ import CopyButton from '../../../components/CopyButton';
 import QuantityInput from '../../../components/QuantityInput';
 import Select from '../../../components/Select';
 import { readQuantity } from '../../../components/quantity-units';
-import type { ParasiticsMeasurement } from '../domain/measurement';
+import { reduceCopperNetwork } from '../domain/connection-simplification';
+import type { ParasiticsTerminalResult } from '../domain/measurement';
 import type { LayoutParasiticsNetwork } from '../domain/network';
-import { PARASITICS_SCHEMATIC_BRANCH_LIMIT } from '../domain/schematic-import';
-import LayoutParasiticsConnections, {
-  prepareCopperConnections,
-  TerminalConnection,
-} from './LayoutParasiticsConnections';
-import { padLabel, viaLabel } from './terminal-labels';
+import { parasiticsSchematicBranchCapacity } from '../domain/schematic-import';
+import { describeTerminal } from '../domain/terminal-labels';
+import LayoutParasiticsConnections, { TerminalConnection } from './LayoutParasiticsConnections';
 
 const { min, max } = PARASITICS_THICKNESS_RANGE;
 const { min: minFrequencyHz, max: maxFrequencyHz } = PARASITICS_FREQUENCY_RANGE;
@@ -53,9 +51,14 @@ type Analysis = {
   | { status: 'pending' }
   | { status: 'error'; message: string }
   | { status: 'network'; network: LayoutParasiticsNetwork }
-  | { status: 'measurement'; measurement: ParasiticsMeasurement }
+  | { status: 'measurement'; measurement: ParasiticsTerminalResult }
 );
 type CompletedAnalysis = Extract<Analysis, { status: 'network' | 'measurement' }>;
+type ImportedBlock = {
+  schematicId: string;
+  revision: number;
+  bounds: { x: number; y: number; width: number; height: number };
+};
 
 export default function LayoutParasiticsPanel({
   board,
@@ -67,14 +70,14 @@ export default function LayoutParasiticsPanel({
   selectedNetId,
   onSelectNet,
   terminalIds,
-  onClearTerminals,
+  onClearSelection,
   composing,
   getImportBlock,
   onImported,
   onClose,
 }: {
   board: PCB;
-  schematic: Pick<Circuit, 'parts'>;
+  schematic: Pick<Circuit, 'parts' | 'wires'>;
   host: CapabilityHost;
   revision: number;
   mode: LayoutParasiticsMode;
@@ -82,10 +85,10 @@ export default function LayoutParasiticsPanel({
   selectedNetId?: string;
   onSelectNet: (selection: { boardId: string; netId: string }) => void;
   terminalIds: readonly string[];
-  onClearTerminals: () => void;
+  onClearSelection: () => void;
   composing: RefObject<boolean>;
   getImportBlock?: () => string | undefined;
-  onImported: (schematicId: string) => void;
+  onImported: (block: ImportedBlock) => void;
   onClose: () => void;
 }) {
   const [copper, setCopper] = useState(String(PARASITICS_DEFAULTS.copperThicknessMm));
@@ -134,6 +137,7 @@ export default function LayoutParasiticsPanel({
     () => [describeTerminal(board, schematic, startId), describeTerminal(board, schematic, endId)],
     [board, schematic, startId, endId],
   );
+  const terminalNetName = board.nets.find(({ id }) => id === terminals[0]?.netId)?.name;
   const selection = useMemo<AnalysisSelection | undefined>(() => {
     if (netId) return { mode: 'net', target: { netId } };
     if (startId && endId && startId !== endId)
@@ -151,9 +155,23 @@ export default function LayoutParasiticsPanel({
       : null;
   const network = current?.status === 'network' ? current.network : null;
   const measurement = current?.status === 'measurement' ? current.measurement : null;
-  const importTooLarge = !!network && network.branches.length > PARASITICS_SCHEMATIC_BRANCH_LIMIT;
+  const reduction = useMemo(() => {
+    if (!network) return null;
+    try {
+      return { reduced: reduceCopperNetwork(network) };
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : 'Could not calculate copper connections.',
+      };
+    }
+  }, [network]);
+  const reduced = reduction?.reduced;
+  const importCapacity = parasiticsSchematicBranchCapacity(schematic);
+  const importTooLarge = (measurement ? 1 : (reduced?.branches.length ?? 0)) > importCapacity;
   const importAnalysis =
-    !importTooLarge && (current?.status === 'network' || current?.status === 'measurement')
+    !importTooLarge &&
+    (current?.status === 'measurement' ||
+      (current?.status === 'network' && !!reduced?.branches.length))
       ? current
       : null;
 
@@ -175,7 +193,11 @@ export default function LayoutParasiticsPanel({
           setAnalysis(
             mode === 'net'
               ? { ...basis, status: 'network', network: result as LayoutParasiticsNetwork }
-              : { ...basis, status: 'measurement', measurement: result as ParasiticsMeasurement },
+              : {
+                  ...basis,
+                  status: 'measurement',
+                  measurement: result as ParasiticsTerminalResult,
+                },
           );
       } catch (error) {
         if (!controller.signal.aborted)
@@ -225,14 +247,14 @@ export default function LayoutParasiticsPanel({
         'parasitics.importSchematic',
         { boardId: board.id, ...target, copperThicknessMm, viaPlatingMm, frequencyHz },
         { signal: controller.signal, expectedRevision: String(revision) },
-      )) as { schematicId: string };
-      if (!controller.signal.aborted) onImported(result.schematicId);
+      )) as ImportedBlock;
+      if (!controller.signal.aborted) onImported(result);
     } catch (error) {
       if (!controller.signal.aborted)
         setImportFailure({
           analysis: importAnalysis,
           message:
-            error instanceof Error ? error.message : 'Could not import the parasitics schematic.',
+            error instanceof Error ? error.message : 'Could not add copper R/L to the schematic.',
         });
     } finally {
       importingRequest.current = null;
@@ -273,7 +295,7 @@ export default function LayoutParasiticsPanel({
         }
       }}
     >
-      <header className="editor-dock-header">
+      <header className="editor-dock-header editor-plugin-header">
         <h2>Layout Parasitics</h2>
         <button
           type="button"
@@ -351,11 +373,26 @@ export default function LayoutParasiticsPanel({
               />
             </label>
           ) : (
-            <TerminalSelection start={terminals[0]} end={terminals[1]} />
+            <TerminalSelection
+              netName={terminalNetName}
+              start={terminals[0]?.label}
+              end={terminals[1]?.label}
+            />
           )}
         </section>
         <section className="layout-property-section" aria-label="Parameters">
           <h3>Parameters</h3>
+          <label className="layout-field">
+            <span>Frequency</span>
+            <QuantityInput
+              unit="Hz"
+              aria-label="Frequency"
+              aria-invalid={!frequencyValid}
+              disabled={importing}
+              value={frequency}
+              onValueChange={setFrequency}
+            />
+          </label>
           <div className="layout-property-grid layout-parasitics-settings">
             <label className="layout-field">
               <span>Copper thickness</span>
@@ -380,17 +417,6 @@ export default function LayoutParasiticsPanel({
               />
             </label>
           </div>
-          <label className="layout-field">
-            <span>Frequency</span>
-            <QuantityInput
-              unit="Hz"
-              aria-label="Frequency"
-              aria-invalid={!frequencyValid}
-              disabled={importing}
-              value={frequency}
-              onValueChange={setFrequency}
-            />
-          </label>
           {!thicknessValid && (
             <p className="dialog-error" role="alert">
               Enter thicknesses from {min} to {max} mm.
@@ -415,9 +441,18 @@ export default function LayoutParasiticsPanel({
                 <LoaderCircle className="spin" size={14} role="img" aria-label="Calculating…" />
               )}
             </div>
-            {network && <CopperNetworkResult network={network} />}
+            {network && reduced && <CopperNetworkResult network={network} reduced={reduced} />}
+            {reduction?.error && (
+              <p className="dialog-error" role="alert">
+                {reduction.error}
+              </p>
+            )}
             {measurement && (
-              <TerminalResult measurement={measurement} start={terminals[0]} end={terminals[1]} />
+              <TerminalResult
+                measurement={measurement}
+                start={terminals[0]?.label}
+                end={terminals[1]?.label}
+              />
             )}
             {current.status === 'error' && (
               <p className="dialog-error" role="alert">
@@ -430,11 +465,7 @@ export default function LayoutParasiticsPanel({
               </p>
             )}
             {importTooLarge && (
-              <p className="layout-parasitics-import-limit">
-                Schematic import is limited to{' '}
-                {PARASITICS_SCHEMATIC_BRANCH_LIMIT.toLocaleString('en')} branches. Use Copy SPICE
-                subcircuits.
-              </p>
+              <p className="layout-parasitics-import-limit">Too many nodes to calculate.</p>
             )}
           </section>
         )}
@@ -454,25 +485,22 @@ export default function LayoutParasiticsPanel({
             <RotateCcw aria-hidden="true" />
           </button>
         )}
-        {mode === 'net' ? (
-          <CopyButton
-            text={importing ? '' : (network?.spice ?? '')}
-            label="Copy SPICE subcircuits"
-          />
-        ) : (
-          <button
-            type="button"
-            className="dialog-button quiet analysis-footer-button"
-            aria-label="Clear terminals"
-            title="Clear terminals"
-            disabled={!terminalIds.length || importing}
-            onClick={() => {
-              if (!composing.current && !importingRequest.current) onClearTerminals();
-            }}
-          >
-            <Eraser aria-hidden="true" />
-          </button>
-        )}
+        <button
+          type="button"
+          className="dialog-button quiet analysis-footer-button"
+          aria-label="Clear selection"
+          title="Clear selection"
+          disabled={!(mode === 'net' ? netId : startId) || importing}
+          onClick={() => {
+            if (!composing.current && !importingRequest.current) onClearSelection();
+          }}
+        >
+          <Eraser aria-hidden="true" />
+        </button>
+        <CopyButton
+          text={importing ? '' : (network?.spice ?? measurement?.spice ?? '')}
+          label="Copy SPICE subcircuits"
+        />
         <button
           type="button"
           className="dialog-button quiet analysis-footer-button"
@@ -493,25 +521,22 @@ export default function LayoutParasiticsPanel({
   );
 }
 
-function describeTerminal(board: PCB, schematic: Pick<Circuit, 'parts'>, id: string | undefined) {
-  if (!id) return;
-  const via = board.vias.find((via) => via.id === id);
-  if (via) return viaLabel(via);
-  for (const footprint of board.footprints) {
-    const pad = footprint.pads.find((pad) => pad.id === id);
-    if (!pad) continue;
-    const reference =
-      schematic.parts.find((part) => part.id === footprint.symbolId)?.ref ??
-      footprint.reference ??
-      footprint.libraryId;
-    return padLabel(reference, pad.number);
-  }
-}
-
-function TerminalSelection({ start, end }: { start?: string; end?: string }) {
+function TerminalSelection({
+  netName,
+  start,
+  end,
+}: {
+  netName?: string;
+  start?: string;
+  end?: string;
+}) {
   return (
     <>
       <dl className="layout-parasitics-readout">
+        <div>
+          <dt>PCB net</dt>
+          <dd>{netName ?? '—'}</dd>
+        </div>
         <div>
           <dt>Terminal 1</dt>
           <dd>{start ?? '—'}</dd>
@@ -537,13 +562,17 @@ function TerminalResult({
   start,
   end,
 }: {
-  measurement: ParasiticsMeasurement;
+  measurement: ParasiticsTerminalResult;
   start?: string;
   end?: string;
 }) {
   return (
     <>
       <dl className="layout-parasitics-readout">
+        <div>
+          <dt>Branches</dt>
+          <dd>1</dd>
+        </div>
         <div>
           <dt>Equivalent resistance</dt>
           <dd>{branchValueFormat.format(measurement.equivalentResistanceOhm * 1e3)} mΩ</dd>
@@ -565,8 +594,13 @@ function TerminalResult({
   );
 }
 
-function CopperNetworkResult({ network }: { network: LayoutParasiticsNetwork }) {
-  const connections = useMemo(() => prepareCopperConnections(network), [network]);
+function CopperNetworkResult({
+  network,
+  reduced,
+}: {
+  network: LayoutParasiticsNetwork;
+  reduced: ReturnType<typeof reduceCopperNetwork>;
+}) {
   return (
     <>
       <dl className="layout-parasitics-readout">
@@ -575,14 +609,8 @@ function CopperNetworkResult({ network }: { network: LayoutParasiticsNetwork }) 
           <dd>{network.islands.length}</dd>
         </div>
         <div>
-          <dt>
-            {connections.displayedBranchCount === 0
-              ? 'Model R/L segments'
-              : connections.showsAllIslands
-                ? 'Branches'
-                : 'Displayed branches'}
-          </dt>
-          <dd>{connections.displayedBranchCount || network.branches.length}</dd>
+          <dt>Branches</dt>
+          <dd>{reduced.branches.length}</dd>
         </div>
         {network.meshLayers.map(({ layer, pitchMm }) => (
           <div key={layer}>
@@ -591,11 +619,7 @@ function CopperNetworkResult({ network }: { network: LayoutParasiticsNetwork }) 
           </div>
         ))}
       </dl>
-      <LayoutParasiticsConnections
-        key={network.netId}
-        connections={connections}
-        islandCount={network.islands.length}
-      />
+      <LayoutParasiticsConnections key={network.netId} network={network} reduced={reduced} />
     </>
   );
 }

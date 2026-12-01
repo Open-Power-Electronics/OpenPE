@@ -444,8 +444,9 @@
 
 .settingsColumns {
   display: grid;
-  min-inline-size: 27em;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  --settings-column-min: 29em;
+  min-inline-size: var(--settings-column-min);
+  grid-template-columns: repeat(auto-fit, minmax(var(--settings-column-min), 1fr));
   gap: 24px;
 }
 
@@ -536,12 +537,6 @@
 
 .ruleSettings .fieldControls :global(.quantity-input) {
   inline-size: 8em;
-}
-
-@container (width < calc(54em + 24px)) {
-  .settingsColumns {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .ruleSettingsError {

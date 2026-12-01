@@ -189,7 +189,10 @@ test('reused immutable board validation still checks new root UUIDs, symbol link
   const extra = ownProject(
     {
       ...project,
-      additionalSchematics: [{ ...createProject().schematic, id: board.tracks[0].id }],
+      pcb: {
+        ...board,
+        tracks: [{ ...board.tracks[0], id: project.schematic.id }, ...board.tracks.slice(1)],
+      },
     },
     project,
   );

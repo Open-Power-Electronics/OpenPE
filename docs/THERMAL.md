@@ -12,12 +12,11 @@ Defaults are ambient 25 °C; front/back convection 10 W/(m²·K), edge convectio
 
 ### Mesh resolution
 
-The Mesh section offers Coarse (4 mm), Standard (2 mm, the default), Fine
-(1 mm) and Very fine (0.5 mm) presets. Each sets the existing `meshSizeMm`
-configuration through `thermal.configure`; the Mesh size quantity field remains
-editable for custom values. The selector derives its current label from that
-value, including settings restored from a completed result or changed by Agent.
-Changing resolution does not start a solve. Smaller sizes increase spatial
+**Mesh size** sets `meshSizeMm` through `thermal.configure`. The default is
+2 mm. The field accepts positive sizes up to 1000 mm, including fractional
+values. Agent and restored settings display their exact entered size in the
+default unit.
+Changing the size does not start a solve. Smaller sizes increase spatial
 resolution and computation cost; they do not guarantee temperature accuracy.
 Check convergence by comparing completed runs at successively smaller sizes.
 The existing node/element budgets still apply and reject oversized meshes.
@@ -27,7 +26,7 @@ The existing node/element budgets still apply and reject oversized meshes.
 Browser development uses manual heat input and transient results. SPICE heat
 import requires the saved electrical record available through the desktop host.
 
-The **SPICE** heat-source option loads a verified completed result for the PCB-linked primary schematic through the same host port used by saved SPICE lookup. Both plugins must be enabled and the native project must be saved. Each Run refreshes these inputs; the separate Load control permits inspection without starting a Layout Thermal solve. Opening the panel does not import or solve. Loading never starts an electrical solver or downloads a model. It requires current-source compilation, verified model/solver identities and the saved finite samples to match. Cancellation, changed source/destination, hidden Layout or disabled SPICE during import prevents the following thermal solve. Heat inputs use the final 20% of the completed transient. This interval does not establish steady electrical operation automatically.
+The **SPICE** heat-source option uses a verified completed result for the PCB-linked primary schematic through the same host port used by saved SPICE lookup. Both plugins must be enabled and the native project must be saved. Each Run imports current heat inputs. The `thermal.importSpice` capability can import them independently of a thermal solve. Opening the panel does not import or solve. Import requires current-source compilation, verified model/solver identities and matching saved finite samples. Cancellation, changed source/destination, hidden Layout or disabled SPICE during import prevents the following thermal solve. Heat inputs use the final 20% of the completed transient. This interval does not establish steady electrical operation automatically.
 
 Only compiler-declared resistor, diode, switch and MOSFET drain-to-source paths with one stable linked footprint are imported. The SPICE adapter multiplies signed terminal voltage difference by signed branch current and integrates every original accepted binary `waveforms.raw` sample with elapsed-time trapezoidal weighting. Linearized text/display curves never supply heat inputs. The thermal adapter requires this completed summary and its current cache identity; a result without a matching summary requires another SPICE Run. It rejects invalid, incomplete or negative average dissipation instead of rectifying waveforms. Ideal capacitors, inductors, transformer windings, independent sources and unsupported controller losses contribute no inferred heat. MOSFET gate-drive and unmodelled package losses are excluded; narrow switching peaks between native output samples remain unresolved.
 
@@ -77,7 +76,7 @@ The `openpe-thermal-v2` manifest binds `project` to the native basename and reco
 
 `POST /api/thermal/result` is an authenticated, load-only lookup. It validates stored file identities, recompiles the current PCB with the saved configuration and requires the complete prepared model and verified runtime identity to match. An optional caller configuration must match too. A match returns the result and its configuration; a miss returns `{result:null}`. Lookup never launches a solve, downloads resources or edits the document. Saved settings are restored only with a matching verified field.
 
-On the first panel opening for a saved project, the renderer looks up the latest matching field and original settings. An indeterminate progress bar and separate reading/preparing messages appear in the settings footer immediately to the left of Run. It paints before request serialization and before parsing/validating the saved field; completion, misses, failure and cancellation clear it. Source/board changes, configuration edits, Run, hiding/deactivation, project close or plugin teardown cancel or discard stale lookup responses. Reopening the panel retains a completed session field. The generated project `layout-thermal/` directory is excluded from native discovery and file-set validation. Source lists these records as ordinary project files under [Format](FORMAT.md#source-transactions) rules, outside native design content, undo, recovery and dirty state; an edited artifact no longer matches its manifest hash, so lookup rejects it. Copy the directory with its native project to retain saved analysis records; Save as selects a separate destination and does not copy completed analysis history.
+On the first panel opening for a saved project, the renderer looks up the latest matching field and original settings. An indeterminate progress bar and separate reading/preparing messages appear in the settings footer immediately to the left of Run. It paints before request serialization and before parsing/validating the saved field; completion, misses, failure and cancellation clear it. Source/board changes, configuration edits, Run, closing the panel, leaving the active Layout, project close or plugin teardown cancel or discard stale lookup responses. Reopening the panel retains a completed session field. The generated project `layout-thermal/` directory is excluded from native discovery and file-set validation. Source lists these records as ordinary project files under [Format](FORMAT.md#source-transactions) rules, outside native design content, undo, recovery and dirty state; an edited artifact no longer matches its manifest hash, so lookup rejects it. Copy the directory with its native project to retain saved analysis records; Save as selects a separate destination and does not copy completed analysis history.
 
 ## Interface
 
@@ -87,8 +86,8 @@ Layout Thermal owns the completed field and publishes a renderer-only view to
 Layout. The board retains its native geometry and no solver state.
 [Layout Thermal controls](../DESIGN.md#layout-thermal)
 
-Each Components entry keeps its footprint ID and an independent power input,
-including board-only footprints. The solver uses canonical watts, and the
+In Manual, each component entry keeps its footprint ID and an independent power
+input, including board-only footprints. The solver uses canonical watts, and the
 shared quantity control can display compatible SI units. The full unchanged
 draft is available on hover. Activating the reference selects and centers an
 eligible footprint through the Layout renderer adapter while keeping Layout
@@ -115,7 +114,7 @@ With the field visible, Interaction clicks inspect eligible component bodies on 
 
 **Show temperature in Layout** toggles the field without discarding the result or changing the camera. **Probe Layout temperature** enables canvas probing: a click inside a displayed surface triangle reports the nearest real finite-element node on that surface. A small crosshair/dot retains its screen size while zooming; the hottest node uses a small diamond. The probe temperature appears in a compact Probe row in the upper-left result card. Node identity and XYZ coordinates remain in accessible diagnostics and API results. The canvas has no floating temperature text. Clicks outside the solved surface or inside holes are ignored. Escape or starting another Layout tool exits probing; wheel zoom and middle/right-button camera navigation remain available. The standalone panel retains its compact temperature map; the docked panel retains that map privately for dedicated temperature PNG export through the existing bounded image export bridge.
 
-Field, colour, visibility and probe presentation stay separate from the editable board. Editing settings keeps a completed field with its previous inputs; another Run replaces it. Board/source changes invalidate it, and pending Source suppresses the field. Origin, destination and active/visible Layout guards discard stale presentations and lookup responses. Closing the panel retains completed results for reopening, while disable/uninstall releases plugin UI/capabilities. Agent observations carry bounded settings, statistics, extrema, assumptions and probes, without the full volume mesh or solver logs.
+Field, colour, visibility and probe presentation stay separate from the editable board. Editing settings keeps a completed field with its previous inputs; another Run replaces it. Board/source changes invalidate it, and pending Source suppresses the field. Origin, destination and active/visible Layout guards discard stale presentations and lookup responses. **Toggle right sidebar** hides the field and pauses canvas probing while active runs continue. Closing the panel retains completed results for reopening, while disable/uninstall releases plugin UI/capabilities. Agent observations carry bounded settings, statistics, extrema, assumptions and probes, without the full volume mesh or solver logs.
 
 Async resource, solve, saved-result and SPICE-heat failures use fixed actionable
 public diagnostics through `plugins/layout-thermal/host/thermal-errors.mjs`; native output, paths and

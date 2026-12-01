@@ -21,7 +21,7 @@ async function fixture(t: TestContext) {
     assert.ok(!(await lstat(root)).isSymbolicLink());
     await rm(root, { recursive: true, force: true });
   });
-  const directory = path.join(root, 'spice-simulation');
+  const directory = path.join(root, 'schematic-spice');
   await mkdir(directory);
   const staging = await createAnalysisStaging(directory);
   return { root, directory, staging };
@@ -73,7 +73,7 @@ test('flat publication commits the manifest last and retains unknown and other-p
   );
   await assert.rejects(readFile(path.join(directory, 'buck.obsolete.lib')), { code: 'ENOENT' });
   await discardAnalysisStaging(staging, next);
-  assert.deepEqual(await readdir(root), ['spice-simulation']);
+  assert.deepEqual(await readdir(root), ['schematic-spice']);
 });
 
 for (const mode of ['rename-failure', 'cancelled', 'revoked'] as const) {
@@ -117,7 +117,7 @@ for (const mode of ['rename-failure', 'cancelled', 'revoked'] as const) {
     for (const name of names)
       assert.equal(await readFile(path.join(directory, name), 'utf8'), `old ${name}`);
     await discardAnalysisStaging(staging, names);
-    assert.deepEqual(await readdir(root), ['spice-simulation']);
+    assert.deepEqual(await readdir(root), ['schematic-spice']);
   });
 }
 

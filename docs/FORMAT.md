@@ -1,7 +1,7 @@
 # Native KiCad 10 projects and Source
 
 KiCad 10's native file formats are OpenPE's design storage. A project uses JSON
-settings (`.kicad_pro`), S-expression schematics (`.kicad_sch`), an optional
+settings (`.kicad_pro`), one S-expression schematic (`.kicad_sch`), an optional
 S-expression PCB (`.kicad_pcb`) and supporting files. Source edits those files
 directly. Structured snapshots serve private IPC, recovery, fixtures and history.
 [KiCad file format reference](https://dev-docs.kicad.org/en/file-formats/)
@@ -146,16 +146,16 @@ supported metadata and ordering. Unsupported electrical or geometry content
 fails before commit or write. Native acceptance is not complete KiCad parity,
 ERC/DRC or hierarchy simulation.
 
-Up to twelve independent schematics are supported. The primary sheet shares the
-project stem when available and owns the optional PCB; sheets have no cross-file
-electrical joins. Geometry determines connectivity. UUIDs, embedded libraries,
+The project supports one schematic and an optional linked PCB. Native
+sets with multiple schematic files are unsupported and preserved at their
+original locations. Geometry determines connectivity. UUIDs, embedded libraries,
 fields, assignments, copper and model transforms survive round trips.
 
 The [Layout Parasitics import](LAYOUT.md#importing-a-copper-network-into-schematic)
-adds an independent `.kicad_sch` with embedded passive symbols, wires and
-local connection labels. Simulation-section components use the native
-`on_board no` flag. The sheet uses the ordinary Save, Source, recovery and
-history mechanisms.
+adds embedded passive symbols, wires, local connection labels and a dashed
+Notes rectangle to the project schematic. The native symbols use
+`on_board no` and `exclude_from_sim yes` initially. Save, Source, recovery
+and history retain the block as part of the existing file.
 
 New Untitled project starts with complete empty `untitled.kicad_pro`,
 `untitled.kicad_sch` and `untitled.kicad_pcb` native texts. Its empty Model CAD
@@ -163,7 +163,7 @@ is stored in `OPENPE_MODEL_CAD` within the project settings, not a separate desi
 format. These files are the initial clean Core baseline before any view opens.
 
 Local footprint checks may reuse an exact internally owned collection only with
-the same owned primary schematic, nets and copper stack. Every validation still
+the same owned schematic, nets and copper stack. Every validation still
 checks its UUIDs against the complete project and includes its fill vertices in
 the board total. A failed board validation publishes no new reusable result.
 
@@ -178,8 +178,12 @@ snapshot compatibility metadata.
 
 Supported notes include horizontal plain/bold/italic text with bounded stroke
 thickness and inert HTTP(S) links, and finite unfilled polylines, rectangles
-and horizontal text boxes. Outlines and text boxes are read-only on canvas
-and editable in Source. Quoted native strings can contain
+and horizontal text boxes. [Schematic Properties](../DESIGN.md#selection-and-edits)
+updates applicable text, position, size and line style or width in the native
+record. Outline positions use the upper-left bounds. Polyline resizing scales
+vertices along each edited axis and a zero-extent axis permits translation only.
+Edits retain the UUID, explicit text-box margins and unrelated native records.
+Quoted native strings can contain
 literal tabs, including in embedded-library descriptions.
 Notes can also display up to 16 embedded PNG images per sheet, with dimensions up
 to 4,096 pixels on either axis, at most 16 million pixels in total and up to 1 MB
@@ -241,7 +245,33 @@ Native `.kicad_pro` text variables retain application-owned project metadata:
 | Variable / private extension                | Content                                                                                                                                                                                         |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OPENPE_PROJECT_NAME`                       | Project display name, a string of 1–4096 characters. Absent names use the native entry's filename stem. Rename retains filenames and unrelated settings; Save as controls the destination stem. |
+| `OPENPE_COMPONENT_RULES`                    | Version 1 project component clearance and directed rules owned by primary-schematic component UUIDs. Targets are schematic components or native PCB pads. |
+| `OPENPE_PAD_PLACEMENT_RULES`                | Version 1 directed pad-to-pad and pad-to-footprint placement rules identified by native PCB UUIDs. |
 | `OPENPE_MODEL_CAD` / `org.openpe.model-cad` | Version 1; up to 64 identified box/cylinder/extrusion/Boolean bodies with XYZ pose, dimensions, material, optional RGB color, opacity and bounded geometry recipes                              |
+
+`OPENPE_COMPONENT_RULES` stores a JSON string with exactly `version`, `bounds`
+and `rules`. Each rule has `componentId`, `targetId` and at least one distance
+field. A component target uses its primary-schematic UUID. A pad target uses
+its native PCB UUID and `targetKind: 'pad'`. The `bounds` object accepts
+`clearanceMm` and defaults to 0 mm when it is absent. With a component target,
+Euclidean `minimumMm: null` inherits the project minimum and Euclidean
+`maximumMm: null` retains the direction without a number. Absent metadata means
+0 mm project clearance and no local rules.
+
+`OPENPE_PAD_PLACEMENT_RULES` stores a JSON string with exactly `version` and
+`rules`. Each rule has `padId`, `targetId`, `targetKind` (`pad` or `footprint`)
+and at least one distance field. Absent metadata means no pad placement rules.
+
+Both variables use `minimumMm` and `maximumMm` for Euclidean distances, and
+`minimumRoutedMm` and `maximumRoutedMm` for shortest routed distances. Each
+direction accepts at most one distance field. Numeric limits use 0–1,000 mm.
+`null` preserves a qualitative preference for routed bounds and for Euclidean
+bounds with a pad endpoint. Each string holds up to 512,000 characters and
+1,000 directed rules. Source verifies fields, ranges, inheritance and pair
+consistency and retains unavailable identities. Rule edits update the project
+settings without rewriting PCB or schematic bytes. Save, Save as, recovery,
+history and KiCad carry the native text variables.
+[Placement distance types](DESIGN-RULES.md#placement-distance-types)
 
 Model CAD stores current version-1 boxes/cylinders and bounded analytic recipes. Each body may retain a
 `color` override as a six-digit RGB hex string (`#RRGGBB`); absent color uses the
@@ -265,8 +295,7 @@ The complete CAD JSON is at most 256,000 characters. UUIDs remain unique across
 the project. Native admission validates current geometry and rejects retired enclosure data.
 Source validates the CAD variable against the complete project; new advanced
 geometry requires host preflight before one Core commit. CAD-only edits retain
-schematic/PCB bytes and unrelated settings. Secondary-sheet
-snapshots omit both PCB-owned extensions. Meshes, STEP exports, solver data and
+schematic/PCB bytes and unrelated settings. Meshes, STEP exports, solver data and
 local paths never enter these variables. [Layout and Model](LAYOUT.md) defines
 editing and geometry limits.
 
@@ -281,7 +310,7 @@ transaction carries these edits through Source, recovery, undo, Save and Save as
 See [Design rules](DESIGN-RULES.md#layout-drc) for coverage and precedence.
 
 Source lists regular project folders and files, including empty folders,
-`footprints/`, `symbols/`, `models/`, native `3D/`, `spice-simulation/` and
+`footprints/`, `symbols/`, `models/`, native `3D/`, `schematic-spice/` and
 `layout-thermal/`. Native files keep validated editing; fully loaded ordinary text files
 are editable through the project file editor, with OpenSCAD highlighting for
 `.scad`. PDFs open in an inline viewer.
@@ -379,7 +408,7 @@ styles, unknown attributes or duplicate records.
 
 Save and Save as pickers choose a `.kicad_pro` destination outside the host's
 example roots. An opened example can still Save to its live granted destination
-without a picker. Save as renames the matching primary schematic/PCB,
+without a picker. Save as renames the matching schematic/PCB,
 project-bound `.kicad_dru` files, `symbols/<stem>.kicad_sym` files and
 `footprints/<stem>.pretty/` directories, including supported native root library locations.
 Root library tables update only the corresponding `${KIPRJMOD}` URI values;
@@ -410,12 +439,11 @@ Archives contain generated files only.
 
 ## Design exchange
 
-- Schematic netlist exports the primary schematic as KiCad intermediate XML
+- Schematic netlist exports the project schematic as KiCad intermediate XML
   (`-netlist.xml`, up to 32 MiB).
   It includes component and library pin metadata and uses the same geometric
   connectivity as PCB synchronization. Unconnected pins remain in component
-  definitions. Independent supplementary schematics remain separate. A
-  schematic-only project can export a netlist. Ambiguous references or nets,
+  definitions. A schematic-only project can export a netlist. Ambiguous references or nets,
   alternate pin functions, jumper groups and pin maps fail before publication.
   [KiCad netlist documentation](https://docs.kicad.org/10.0/en/eeschema/eeschema.html#_intermediate_netlist_file)
 - Board outline exports native `Edge.Cuts` centerlines, including footprint
@@ -565,7 +593,7 @@ S-expressions. Helpers retain encoding/selection and edit existing files only.
 | `tests/project-directory.test.ts`, `node scripts/check-project-directory-ui.mjs`                             | Grant-bound directory observations, read limits, stale/linked files, empty folders, read-only previews and native draft retention |
 | `node scripts/check-native-source-ui.mjs`                                                                    | Isolated native file selection, per-file history, Apply/validation/undo                                                           |
 | `node scripts/e2e-project.mjs`, `node scripts/e2e-workspace.mjs`                                             | Desktop native writes, recovery and independent projects                                                                          |
-| `node scripts/e2e-schematic-files.mjs`, `node scripts/e2e-history.mjs`                                       | Desktop multiple files and single-file version restore                                                                            |
+| `node scripts/e2e-history.mjs` | Desktop version restore |
 
 Desktop checks require explicit authorization and isolated profiles; see
 [AGENTS.md](../AGENTS.md). Documentation changes need static checks only.

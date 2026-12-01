@@ -9,7 +9,6 @@ import {
 for (const [id, input, method] of [
   ['workbench.view', { view: 'layout' }, 'view'],
   ['workbench.panel', { panel: 'history' }, 'panel'],
-  ['workbench.sheet', { id: 'sheet' }, 'sheet'],
   ['workbench.panel', { panel: 'layers' }, 'panel'],
   ['project.save', {}, 'save'],
   ['project.export', { format: 'gerber' }, 'export'],

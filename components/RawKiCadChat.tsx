@@ -9,10 +9,10 @@ import { selectAgentProvider, type AgentPreferences } from '@/lib/workspace-stat
 import AgentComposer from './AgentComposer';
 import AgentPicker from './AgentPicker';
 import AgentQuestions from './AgentQuestions';
+import { ToggleSetting } from './AppearanceSettings';
 import type { Agent } from './Chat';
 import { ChatProgress } from './ChatTiming';
 import DesktopTitlebar from './DesktopTitlebar';
-import WorkspaceModeSelect from './WorkspaceModeSelect';
 import styles from './RawKiCadChat.module.css';
 
 type Turn = { id: number; prompt: string; reply: string; completed: boolean };
@@ -289,12 +289,13 @@ export default function RawKiCadChat({
         }}
       >
         <header className={styles.header}>
-          <h1>Workspace mode</h1>
-          <WorkspaceModeSelect
-            mode="raw-kicad"
-            composing={composing}
+          <h1>Raw KiCad</h1>
+          <ToggleSetting
+            className={styles.harness}
+            label="OpenPE harness"
+            checked={false}
             disabled={nativeBusy}
-            onChange={() => nativeAction(onExit)}
+            onChange={() => void nativeAction(onExit)}
           />
         </header>
         <div className={styles.controls}>

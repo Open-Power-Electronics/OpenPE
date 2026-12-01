@@ -11,7 +11,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { Crosshair, Download, Eye, Layers2, Play, RefreshCw, Square, X } from 'lucide-react';
+import { Crosshair, Download, Eye, Layers2, Play, Square, X } from 'lucide-react';
 import { createCapabilityHost, type CapabilityHost } from '@/api/capabilities';
 import { api } from '@/lib/bridge';
 import { saveDrawingPNG } from '@/lib/drawing-export';
@@ -52,7 +52,7 @@ import AnalysisComponents from '../../../components/AnalysisComponents';
 import SavedResultLoading, {
   type SavedResultLoadingStage,
 } from '../../../components/SavedResultLoading';
-import { paintAnalysisLoading } from '@/lib/analysis-loading';
+import { paintLoading } from '@/lib/paint-loading';
 import { ThermalResultStatistics, type ThermalLayoutPresentation } from './ThermalLayoutResults';
 import styles from './ThermalSimulation.module.css';
 
@@ -78,12 +78,6 @@ const fields = [
   ['viaPlatingMm', 'Via plating', 'mm'],
   ['meshSizeMm', 'Mesh size', 'mm'],
 ] as const;
-const meshPresets = [
-  { value: '4', label: 'Coarse · 4 mm' },
-  { value: '2', label: 'Standard · 2 mm' },
-  { value: '1', label: 'Fine · 1 mm' },
-  { value: '0.5', label: 'Very fine · 0.5 mm' },
-];
 const formatted = (value: number) => Number(value.toPrecision(6)).toString();
 const temperature = (value: number) => `${value.toFixed(2)} °C`;
 function draftsFor(config: ThermalConfig | null): Record<string, string> {
@@ -91,9 +85,13 @@ function draftsFor(config: ThermalConfig | null): Record<string, string> {
   return Object.fromEntries([
     ...fields.map(([key]) => [
       key,
-      formatted(
-        key === 'top' || key === 'bottom' || key === 'edge' ? config.convection[key] : config[key],
-      ),
+      key === 'meshSizeMm'
+        ? String(config.meshSizeMm)
+        : formatted(
+            key === 'top' || key === 'bottom' || key === 'edge'
+              ? config.convection[key]
+              : config[key],
+          ),
     ]),
     ...config.copperThicknessMm.map((value, index) => [`copper:${index}`, formatted(value)]),
     ...config.heatSources.map((source) => [
@@ -198,6 +196,7 @@ export default function ThermalSimulation({
   const svgRef = useRef<SVGSVGElement>(null);
   const renderedMapResult = useRef<ThermalResult | null>(null);
   const gradientId = useId().replaceAll(':', '');
+  const heatInputLabel = useId();
   const update = useCallback((change: Partial<Session>) => {
     current.current = { ...current.current, ...change };
     setSession(current.current);
@@ -791,7 +790,7 @@ export default function ThermalSimulation({
     setLoadingSaved(true);
     void (async () => {
       try {
-        await paintAnalysisLoading(control.signal);
+        await paintLoading(control.signal);
         const response = await api('thermal/result', {
           method: 'POST',
           signal: control.signal,
@@ -800,7 +799,7 @@ export default function ThermalSimulation({
         control.signal.throwIfAborted();
         if (loadControl.current !== control) return;
         setSavedResultStage('preparing');
-        await paintAnalysisLoading(control.signal);
+        await paintLoading(control.signal);
         const body = await response.json();
         if (
           control.signal.aborted ||
@@ -887,23 +886,6 @@ export default function ThermalSimulation({
     } catch (error) {
       update({ error: (error as Error).message });
     }
-  }
-  function changeMeshResolution(value: string) {
-    if (
-      !origin.current.visible ||
-      origin.current.sourcePending ||
-      composing.current ||
-      runControl.current ||
-      !meshPresets.some((preset) => preset.value === value)
-    )
-      return;
-    configurationEdited.current = true;
-    cancelLookup();
-    cancelSpiceImport();
-    const next = { ...draftRef.current, meshSizeMm: value };
-    draftRef.current = next;
-    setDrafts(next);
-    applyDrafts();
   }
   function field(key: string, label: string, unit: string, collapsed = false, inputOnly = false) {
     const power = key.startsWith('power:');
@@ -1143,7 +1125,7 @@ export default function ThermalSimulation({
       (!project.pcb ? 'This project has no PCB Layout to simulate.' : '');
   return (
     <section className={styles.panel} data-docked={docked || undefined} aria-label="Layout Thermal">
-      <header className={styles.header}>
+      <header className={docked ? 'editor-dock-header editor-plugin-header' : styles.header}>
         <h2>Layout Thermal</h2>
         <span
           role="status"
@@ -1294,82 +1276,47 @@ export default function ThermalSimulation({
           )}
         </div>
         <h3>Mesh</h3>
-        <div className={styles.fields}>
-          <div className={styles.field}>
-            <span>Resolution</span>
-            <Select
-              label="Mesh resolution"
-              hint="Smaller mesh sizes increase resolution and computation cost; temperature accuracy requires a convergence check."
-              value={
-                meshPresets.find((preset) => Number(preset.value) === Number(drafts.meshSizeMm))
-                  ?.value ?? 'custom'
+        <div className={styles.fields}>{field('meshSizeMm', 'Mesh size', 'mm')}</div>
+        <section className={styles.heatInput} aria-labelledby={heatInputLabel}>
+          <div className={styles.sourceRow}>
+            <h3
+              id={heatInputLabel}
+              aria-description={
+                session.config?.spiceSource
+                  ? `Completed SPICE dissipation averaged from ${formatted(session.config.spiceSource.startS * 1000)} to ${formatted(session.config.spiceSource.endS * 1000)} ms at the solver's original sampling resolution`
+                  : undefined
               }
+            >
+              Heat resource
+            </h3>
+            <Select
+              label="Thermal heat input"
+              compact
+              popupMatchWidth="trigger"
+              value={heatInput}
+              disabled={session.status === 'running'}
               options={[
-                ...meshPresets,
-                ...(!meshPresets.some(
-                  (preset) => Number(preset.value) === Number(drafts.meshSizeMm),
-                )
-                  ? [{ value: 'custom', label: 'Custom', disabled: true }]
-                  : []),
+                { value: 'manual', label: 'Manual' },
+                ...(browserPlugins ? [] : [{ value: 'spice', label: 'SPICE' }]),
               ]}
-              disabled={!visible || sourcePending || session.status === 'running'}
-              onChange={changeMeshResolution}
+              onChange={(value) => execute('thermal.configure', { heatInput: value })}
             />
           </div>
-          {field('meshSizeMm', 'Mesh size', 'mm')}
-        </div>
-        <h3>Heat into board</h3>
-        <div className={styles.sourceRow}>
-          <span
-            aria-description={
-              session.config?.spiceSource
-                ? `Completed SPICE dissipation averaged from ${formatted(session.config.spiceSource.startS * 1000)} to ${formatted(session.config.spiceSource.endS * 1000)} ms at the solver's original sampling resolution`
-                : undefined
+          <AnalysisComponents
+            items={components}
+            visible={visible && heatInput === 'manual'}
+            hidden={heatInput === 'spice'}
+            showHeading={false}
+            locateDisabled={sourcePending}
+            onLocate={onLocateFootprint ? locateComponent : undefined}
+            locateDescription="Highlight in PCB Layout"
+            composingRef={composing}
+            disclosureRef={componentDisclosures}
+            renderControl={(item, collapsed) =>
+              field(`power:${item.id}`, item.reference, 'W', collapsed, true)
             }
-          >
-            Heat input
-          </span>
-          <Select
-            label="Thermal heat input"
-            compact
-            popupMatchWidth="trigger"
-            value={heatInput}
-            disabled={session.status === 'running'}
-            options={[
-              { value: 'manual', label: 'Manual' },
-              ...(browserPlugins ? [] : [{ value: 'spice', label: 'SPICE' }]),
-            ]}
-            onChange={(value) => execute('thermal.configure', { heatInput: value })}
           />
-          {heatInput === 'spice' && (
-            <button
-              className="tool-button"
-              aria-description={
-                canImportSpice() === true
-                  ? 'Load modeled dissipative losses averaged over the final 20% of the completed SPICE result at original sampling resolution; apply all selected power to footprint pads'
-                  : String(canImportSpice())
-              }
-              aria-label="Load SPICE heat sources"
-              title="Load heat sources"
-              disabled={canImportSpice() !== true}
-              onClick={() => execute('thermal.importSpice')}
-            >
-              <RefreshCw size={16} />
-            </button>
-          )}
-        </div>
-        <AnalysisComponents
-          items={components}
-          visible={visible}
-          locateDisabled={sourcePending}
-          onLocate={onLocateFootprint ? locateComponent : undefined}
-          locateDescription="Highlight in PCB Layout"
-          composingRef={composing}
-          disclosureRef={componentDisclosures}
-          renderControl={(item, collapsed) =>
-            field(`power:${item.id}`, item.reference, 'W', collapsed, true)
-          }
-        />
+        </section>
       </div>
       <footer className={styles.footer}>
         {error && (

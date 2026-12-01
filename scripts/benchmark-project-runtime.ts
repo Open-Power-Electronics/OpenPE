@@ -6,7 +6,7 @@ import { ProjectCore } from '../core/project-core';
 import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog } from '../lib/home-examples';
 import { createNativeProjectDirtyChecker } from '../lib/native-project-dirty';
-import { projectNativeFiles, schematicFileFingerprint } from '../lib/project';
+import { projectNativeFiles } from '../lib/project';
 
 const filter = process.argv[2] === 'all' ? '' : (process.argv[2] ?? homeExampleCatalog[0].id);
 const samples = Number(process.argv[3] ?? 8);
@@ -73,7 +73,6 @@ for (const entry of cases) {
     );
   };
 
-  measure('schematic fingerprint', () => schematicFileFingerprint(project, project.schematic.id));
   measure('native files with destination', () => projectNativeFiles(project, filename));
   measure('native files with default name', () => projectNativeFiles(project));
   measure('edited project dirty state', () => nativeProjectDirty(edited, baseline, filename));

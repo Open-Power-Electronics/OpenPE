@@ -51,7 +51,7 @@ var manifest_default = {
       "simulation.presentation"
     ]
   },
-  projectDirectory: "spice-simulation"
+  projectDirectory: "schematic-spice"
 };
 
 // plugins/layout-thermal/manifest.json
@@ -264,7 +264,8 @@ function pluginProjectDirectory(id) {
 var spiceProjectDirectory = pluginProjectDirectory(SPICE_PLUGIN_ID);
 var directories = new Set(bundledPlugins.map((plugin) => plugin.projectDirectory));
 function isPluginProjectData(name) {
-  return isPluginProjectDirectory(name.split("/")[0]);
+  const root = name.split("/")[0].toLowerCase();
+  return root === "spice-simulation" || isPluginProjectDirectory(root);
 }
 function isPluginProjectDirectory(name) {
   const root = name.toLowerCase();

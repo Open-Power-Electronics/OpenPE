@@ -8,7 +8,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { scrollMovesAnchor } from '@/lib/popup-scroll';
 
@@ -34,6 +34,7 @@ function selectionPath(options: SelectOption[], value: string): number[] | null 
 }
 const samePath = (a: number[], b: number[]) =>
   a.length === b.length && a.every((index, depth) => index === b[depth]);
+const submenuGap = 2;
 
 function optionsHeight(menu: HTMLDivElement, maxOptions?: number) {
   const last =
@@ -55,6 +56,7 @@ export default function Select({
   options,
   onChange,
   onBeforeOpen,
+  onDismiss,
   onExpand,
   onClosedEscape,
   disabled = false,
@@ -84,6 +86,7 @@ export default function Select({
   options: SelectOption[];
   onChange: (value: string) => void;
   onBeforeOpen?: () => boolean;
+  onDismiss?: (pointer?: PointerEvent) => void;
   onExpand?: (value: string) => void;
   onClosedEscape?: () => void;
   disabled?: boolean;
@@ -177,30 +180,26 @@ export default function Select({
     }
   }
   function show() {
-    if (disabled || !enabled || onBeforeOpen?.() === false) return;
-    const rect = (
-      popupMatchWidth === 'parent' ? trigger.current!.parentElement! : trigger.current!
-    ).getBoundingClientRect();
+    const button = trigger.current;
+    if (!button || disabled || !enabled || onBeforeOpen?.() === false) return;
+    const anchor = popupMatchWidth === 'parent' ? button.parentElement! : button;
+    const rect = anchor.getBoundingClientRect();
     setPosition({
       left: 8,
       top: rect.bottom + 6,
       maxHeight: Math.min(window.innerHeight - 16, popupMaxHeight ?? Infinity),
       maxWidth: undefined,
       width:
-        popupMatchWidth !== 'content'
-          ? Math.min(
-              (popupMatchWidth === 'parent'
-                ? trigger.current!.parentElement!
-                : trigger.current!
-              ).getBoundingClientRect().width,
-              window.innerWidth - 16,
-            )
-          : undefined,
+        popupMatchWidth !== 'content' ? Math.min(rect.width, window.innerWidth - 16) : undefined,
     });
     setActiveIndices([chosenIndex]);
     setPath([]);
     search.current = { text: '', at: 0 };
     setOpen(true);
+  }
+  function dismiss() {
+    setOpen(false);
+    onDismiss?.();
   }
   function choose(level: number, index: number) {
     if (!enabled || disabled) return;
@@ -294,6 +293,7 @@ export default function Select({
     popupAnchor,
     popupBoundary,
     popupMatchWidth,
+    popupStatus,
   ]);
   useLayoutEffect(() => {
     if (!open || !enabled || levels.length < 2) return;
@@ -316,15 +316,10 @@ export default function Select({
         const preferLeft = ancestor
           ? bounds.left < ancestor.left
           : hasDescendants && bounds.left - 8 > innerWidth - bounds.right - 8;
-        const right = bounds.right + 2;
-        const leftward = bounds.left - width - 2;
-        const nextLeft =
-          preferLeft && leftward >= 8
-            ? leftward
-            : right + width <= innerWidth - 8
-              ? right
-              : leftward;
-        const left = Math.max(8, Math.min(nextLeft, innerWidth - width - 8));
+        const right = bounds.right + submenuGap;
+        const leftward = bounds.left - width - submenuGap;
+        const openRight = (!preferLeft || leftward < 8) && right + width <= innerWidth - 8;
+        const left = Math.max(8, Math.min(openRight ? right : leftward, innerWidth - width - 8));
         const top = Math.max(8, Math.min(anchor.top, innerHeight - height - 8));
         next.push({ left, top, maxHeight });
       }
@@ -366,8 +361,12 @@ export default function Select({
       if (
         !trigger.current?.contains(e.target as Node) &&
         !menus.current.some((menu) => menu?.contains(e.target as Node))
-      )
-        setOpen(false);
+      ) {
+        // A target-picker view must receive this press after the menu is gone.
+        if (onDismiss) flushSync(() => setOpen(false));
+        else setOpen(false);
+        onDismiss?.(e);
+      }
     };
     const dismiss = () => setOpen(false);
     const scroll = (e: Event) => {
@@ -381,7 +380,7 @@ export default function Select({
       window.removeEventListener('resize', dismiss);
       window.removeEventListener('scroll', scroll, true);
     };
-  }, [open, enabled]);
+  }, [open, enabled, onDismiss]);
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
@@ -450,7 +449,7 @@ export default function Select({
           open && enabled && levels[depth].length ? `${menuId(depth)}-${activeIndex}` : undefined
         }
         disabled={disabled || !enabled}
-        onClick={() => (open ? setOpen(false) : show())}
+        onClick={() => (open ? dismiss() : show())}
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
           if (!enabled) return;
@@ -501,13 +500,13 @@ export default function Select({
             if (open) {
               e.preventDefault();
               if (depth > 0) collapse(depth - 1);
-              else setOpen(false);
+              else dismiss();
             } else if (onClosedEscape && !e.repeat) {
               e.preventDefault();
               onClosedEscape();
             }
           } else if (e.key === 'Tab') {
-            setOpen(false);
+            dismiss();
           } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
             e.preventDefault();
             if (!open) show();
@@ -564,11 +563,15 @@ export default function Select({
                 (level
                   ? (childPositions[level - 1] ?? { left: 8, top: 8, maxHeight: 300 })
                   : {
-                      ...position,
+                      left: position.left,
+                      top: position.top,
+                      maxHeight: position.maxHeight,
+                      width: position.width,
                       minWidth: position.width,
+                      maxWidth: position.maxWidth,
                       '--select-popup-width-limit':
                         position.maxWidth === undefined ? undefined : `${position.maxWidth}px`,
-                    }) as CSSProperties
+                    }) as CSSProperties & { '--select-popup-width-limit'?: string }
               }
               onPointerDown={(event) => event.preventDefault()}
             >

@@ -1,5 +1,4 @@
 import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
-import { fileMenuAction } from './file-menu-test-helpers.mjs';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -9,7 +8,6 @@ import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 
 import { tsImport } from 'tsx/esm/api';
 import { readSource, fillSource } from './source-editor-test-helpers.mjs';
-import { openSchematicPanel } from './schematic-visualization-test-helpers.mjs';
 const { switchingStageFixture } = await tsImport(
   '../tests/fixtures/switching-stage.ts',
   import.meta.url,
@@ -91,7 +89,7 @@ const bundle = await build({
         plugin.onLoad({ filter: /[\\/]components[\\/]Workbench\.tsx$/ }, async ({ path: file }) => {
           const original = await readFile(file, 'utf8');
           const marker = 'const { project, sourceDraft, sourceError } = coreSnapshot;';
-          const hostMarker = 'const [activeSchematicId, setActiveSchematicId] = useState(';
+          const hostMarker = 'const doc = project?.schematic ?? null;';
           assert.ok(
             original.includes(marker) && original.includes(hostMarker),
             'Observe the real Workbench Core and capability host.',
@@ -131,6 +129,9 @@ try {
       },
       connection: async () => ({ base: 'http://localhost', token: 'test' }),
       newFile: async () => crypto.randomUUID(),
+      listExamples: async () => ({ entries: [], warnings: [] }),
+      listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
+      onRecentChanged: () => () => {},
       releaseFile: async () => {},
       projectDirectory: async () => ({ entries: [], truncated: false }),
       setDirty: async () => {},
@@ -225,6 +226,11 @@ try {
   const dock = page.getByRole('region', { name: 'Simulation waveforms' });
   const settingsHost = page.locator('.simulation-settings-host');
   const propertiesSidebar = page.getByTestId('schematic-properties-panel');
+  const propertiesDisclosure = propertiesSidebar.getByRole('button', {
+    name: 'Properties',
+    exact: true,
+  });
+  const rightSidebarToggle = button('Toggle right sidebar');
   const chat = page.locator('.chat-panel:visible');
   const originalChat = await chat.boundingBox();
   const composer = page.getByPlaceholder('Work with Codex', { exact: true });
@@ -292,7 +298,8 @@ try {
   }
   async function assertSidebarWidth(expected, message) {
     await settings.waitFor();
-    assert.ok(Math.abs((await settingsHost.boundingBox()).width - expected) < 1, message);
+    assert.ok(Math.abs((await propertiesSidebar.boundingBox()).width - expected) < 1, message);
+    assert.ok(Math.abs((await settingsHost.boundingBox()).width - expected) <= 2, message);
   }
   await canvas.press('Space');
   await page.waitForTimeout(120);
@@ -387,39 +394,38 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0, 'Settings are nonmodal.');
   const settingsBox = await settings.boundingBox(),
     canvasBox = await canvas.boundingBox(),
-    drawingBox = await page.locator('.schematic-drawing:visible').boundingBox();
+    sidebarBox = await propertiesSidebar.boundingBox(),
+    propertiesBox = await propertiesDisclosure.boundingBox();
+  assert.ok(settingsBox.x >= canvasBox.x + canvasBox.width, 'Settings sit beside the drawing.');
   assert.ok(
-    Math.abs(canvasBox.x + canvasBox.width - settingsBox.x) < 2,
-    'Settings dock beside the schematic without covering its drawing.',
-  );
-  assert.ok(
-    Math.abs(settingsBox.y - drawingBox.y) < 2 &&
-      Math.abs(settingsBox.height - drawingBox.height) < 2,
-    'The settings dock fills the drawing height.',
+    Math.abs(settingsBox.y - sidebarBox.y) <= 2 &&
+      Math.abs(settingsBox.y + settingsBox.height - propertiesBox.y) <= 2,
+    'Settings fill the upper sidebar above the compact Properties header.',
   );
   await assertSidebarWidth(
     ordinarySidebarWidth,
     'Resetting Properties restores the shared sidebar width.',
   );
-  assert.equal(
-    await propertiesSidebar.isVisible(),
-    false,
-    'Simulation replaces the ordinary Properties sidebar.',
-  );
-  const settingRows = await settings.locator('.simulation-field').evaluateAll((rows) =>
-    rows.map((row) => {
-      const bounds = row.getBoundingClientRect();
-      const label = row.querySelector(':scope > span').getBoundingClientRect();
-      const control = row.querySelector('input, .select-trigger').getBoundingClientRect();
-      return {
-        x: bounds.x,
-        top: bounds.top,
-        bottom: bounds.bottom,
-        labelRight: label.right,
-        controlLeft: control.left,
-      };
-    }),
-  );
+  assert.equal(await propertiesSidebar.isVisible(), true);
+  assert.equal(await propertiesDisclosure.getAttribute('aria-expanded'), 'false');
+  const settingRows = await settings
+    .locator('.simulation-settings-body > .simulation-fields > .simulation-field')
+    .evaluateAll((rows) =>
+      rows.map((row) => {
+        const bounds = row.getBoundingClientRect();
+        const label = row.querySelector(':scope > span').getBoundingClientRect();
+        const control = row
+          .querySelector(':scope > :is(.quantity-input, .select-trigger)')
+          .getBoundingClientRect();
+        return {
+          x: bounds.x,
+          top: bounds.top,
+          bottom: bounds.bottom,
+          labelRight: label.right,
+          controlLeft: control.left,
+        };
+      }),
+    );
   assert.ok(settingRows.length > 1);
   assert.ok(
     settingRows.every(
@@ -576,14 +582,13 @@ try {
   );
   assert.equal(await properties.isVisible(), false, 'Probing never opens Properties.');
   await canvas.press('e');
-  assert.equal(
-    await properties.isVisible(),
-    false,
-    'Properties shortcut cannot replace simulation settings.',
-  );
+  await properties.waitFor();
+  assert.equal(await settings.isVisible(), true, 'The shortcut opens Properties below Settings.');
+  await propertiesDisclosure.click();
   await clickCanvasTarget(inductor, { clickCount: 2 });
-  assert.equal(await properties.isVisible(), false, 'Double-clicking keeps Properties hidden.');
+  await properties.waitFor();
   assert.equal(await settings.isVisible(), true, 'Simulation settings remain resident.');
+  await propertiesDisclosure.click();
   await button('SPICE Simulation').click();
   assert.equal(
     await settings.isVisible(),
@@ -595,19 +600,28 @@ try {
     .getByLabel('Duration (ms)', { exact: true })
     .inputValue();
   const requestsBeforeSidebar = requests;
-  await button('Toggle right sidebar').click();
-  await propertiesSidebar.waitFor();
-  assert.equal(await settings.isVisible(), false, 'The sidebar action restores Properties.');
-  assert.equal(await dock.count(), 0, 'Restoring Properties hides the waveform dock.');
-  await openSchematicPanel(page, 'Visualization');
-  await page.keyboard.press('Escape');
-  await openSimulation();
+  await rightSidebarToggle.click();
+  await propertiesSidebar.waitFor({ state: 'hidden' });
+  assert.equal(
+    await settings.isVisible(),
+    false,
+    'The sidebar action hides Settings and Properties.',
+  );
+  assert.equal(
+    await dock.locator('.simulation-waveform').count(),
+    tracesBeforeSidebar,
+    'Hiding the sidebar preserves the waveform dock below the drawing.',
+  );
+  assert.equal(await button('SPICE Simulation').getAttribute('aria-pressed'), 'true');
+  await rightSidebarToggle.click();
+  await settings.waitFor();
   await dock.getByText('I(L1)', { exact: true }).waitFor();
-  assert.equal(await propertiesSidebar.isVisible(), false);
+  assert.equal(await propertiesSidebar.isVisible(), true);
+  assert.equal(await propertiesDisclosure.getAttribute('aria-expanded'), 'false');
   assert.equal(
     await settings.getByLabel('Duration (ms)', { exact: true }).inputValue(),
     durationBeforeSidebar,
-    'Returning from Properties retains simulation settings.',
+    'Reopening the sidebar retains simulation settings.',
   );
   assert.equal(await dock.locator('.simulation-waveform').count(), tracesBeforeSidebar);
   assert.equal(requests, requestsBeforeSidebar, 'Restoring the simulation sidebar never reruns.');
@@ -783,7 +797,10 @@ try {
   await referenceDraft.fill('');
   await openSimulation();
   await settings.waitFor();
-  assert.equal(await propertiesSidebar.isVisible(), false);
+  assert.equal(await propertiesDisclosure.getAttribute('aria-expanded'), 'false');
+  await propertiesDisclosure.click();
+  assert.equal(await referenceDraft.inputValue(), '');
+  assert.equal(await settings.isVisible(), true);
   await button('Close simulation settings').click();
   await properties.waitFor();
   assert.equal(
@@ -941,15 +958,11 @@ try {
   await button('Run').click();
   await dock.getByRole('group', { name: 'Waveform controls' }).waitFor();
   assert.equal(await settings.isVisible(), true, 'Settings stay usable after running.');
-  await fileMenuAction(page, 'New file');
-  assert.equal(
-    await cursor.count(),
-    0,
-    "A different schematic cannot display the prior file's traces.",
-  );
-  await page.getByRole('tab', { name: 'Switching-stage test fixture', exact: true }).click();
+  await button('Source').click();
+  assert.equal(await dock.isVisible(), false, 'Source hides completed waveforms.');
+  await button('Schematic').click();
   await openSimulation();
-  assert.equal(await cursor.count(), 0, 'Switching back requires a new validated run.');
+  await cursor.waitFor({ state: 'visible' });
   await button('Source').click();
   const schematicName = await selectSchematicSource();
   const buckNative = projectNativeFiles(
@@ -1123,7 +1136,7 @@ try {
   await settings.waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    'Simulation renderer: docked settings/sidebar restoration, waveform pointer/keyboard resize, clamping, cancellation/reset, responsive themed plots, zero/negative scales, shared cursor, probing, setup-edit result retention, footer validation errors, settings persistence and Source invalidation passed.',
+    'Simulation renderer: shared sidebar with retained Properties and settings, waveform pointer/keyboard resize, clamping, cancellation/reset, responsive themed plots, zero/negative scales, shared cursor, probing, setup-edit result retention, footer validation errors, settings persistence and Source invalidation passed.',
   );
 } finally {
   await browser.close();

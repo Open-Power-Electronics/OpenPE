@@ -90,6 +90,7 @@ export default function QuantityInput({
   const input = (
     <input
       {...props}
+      data-quantity-value=""
       inputMode={props.inputMode ?? (unit ? 'decimal' : undefined)}
       value={
         edit &&

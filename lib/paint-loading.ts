@@ -1,12 +1,12 @@
-/** Give the loading UI a painted frame before serializing or preparing large results.
+/** Give the loading UI a painted frame before starting synchronous preparation.
  * Abort remains effective while a hidden/inactive document is waiting for a frame. */
-export function paintAnalysisLoading(signal: AbortSignal): Promise<void> {
+export function paintLoading(signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     let frame: number | undefined;
     const abort = () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       signal.removeEventListener('abort', abort);
-      reject(signal.reason ?? new DOMException('Result loading cancelled.', 'AbortError'));
+      reject(signal.reason ?? new DOMException('Loading cancelled.', 'AbortError'));
     };
     if (signal.aborted) {
       abort();

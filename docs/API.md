@@ -12,6 +12,8 @@ GUI/Agent parity covers design, simulation and project-file operations through s
 | PCB footprint drawing, placement, routing, pickup, Properties, zones and board drawings           | `layout.*`                                                                           | Shared geometry and undo, with [footprint positioning rules](LAYOUT.md#connected-footprint-drag)     |
 | Model CAD and component model selection                                                           | `modelCad.*`, `enclosure.exportStep`, `layout.model.*`                                | Exact host-prepared geometry/resource identities, then Core validation                               |
 | Electrical, PCB and Model preview checks, severities and native board minima                      | `schematic.erc`, `layout.drc`, `workbench.rules.*`, `layout.drc.settings`               | Same applied settings and checks, with native minima edits in Core                                   |
+| Project component clearance and component placement rules                                          | `part.rules.get`, `part.rules`, `layout.drc.settings`                                 | Shared component rule preparation, native settings and whole-project undo                          |
+| Pad placement rules                                                                              | `pad.rules.get`, `pad.rules.list`, `pad.rules`                                         | Shared rule validation, native PCB object IDs and whole-project undo                               |
 | SPICE and Layout Thermal settings, probes, Run/Stop and supported result operations               | `simulation.*`, `thermal.*`, `part.spiceModel.*`, `part.sourceType`                    | Same mounted plugin handlers, saved-destination gates and automatic verified result restoration      |
 | Layout parasitic analysis and EMC review/report export                                            | `parasitics.*`, `emc.*`                                                              | Evidence from accepted board data and shared plugin validation                                        |
 | Native Source, Save/Save as, export and local history                                             | `workbench.sourceFile`, `source.*`, `project.save`, `project.export`, `workbench.export*Image`, `versions.*` | Same Source/revision gates, native grants and history restoration                      |
@@ -187,7 +189,7 @@ Owner is `core`, except `capabilities.list` (`api`). Queries have mutation `fals
 | `history.undo`      | command | `{}`                                                                            | `boolean`; undo one complete project edit. Host availability rejects when no undo is available.                                                       |
 | `history.redo`      | command | `{}`                                                                            | `boolean`; redo one complete project edit.                                                                                                            |
 
-Pending Source blocks non-Source document commands, undo/redo, sheet switching and version creation/restoration. Read queries remain usable except `schematic.erc`, `layout.drc` and `layout.placement.preview`, which require applied Source. File drafts survive file selection; applying them is atomic at the project transaction level. Opaque aggregate `sourceDraft` can contain a native-file envelope; do not assume it equals the currently selected file's text. Per-file text comes from `source.files`.
+Pending Source blocks non-Source document commands, undo/redo and version creation/restoration. Read queries remain usable except `schematic.erc`, `layout.drc` and `layout.placement.preview`, which require applied Source. File drafts survive file selection; applying them is atomic at the project transaction level. Opaque aggregate `sourceDraft` can contain a native-file envelope; do not assume it equals the currently selected file's text. Per-file text comes from `source.files`.
 
 `project.rename` is a Core object command with input `{name:string}` and result
 `ProjectSnapshot`. It trims and validates the GUI's 1–120 character single-line
@@ -225,12 +227,10 @@ Owner is `core`; editing commands declare mutation `document`. `schematic.place`
 
 | ID                     | Kind / level | Input                                                                                                            | Result and behaviour                                                                                                                                                                                                                   |
 | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schematic.list`       | query / —    | `{}`                                                                                                             | `{id,name,primary}[]` for all project schematics.                                                                                                                                                                                      |
-| `schematic.get`        | query / —    | `{schematicId:string}`                                                                                           | Single-file `CanonicalProject`.                                                                                                                                                                                                        |
-| `schematic.erc`        | query / —    | `{schematicId:string,settings?:{severities?:SchematicRuleSeverities}}`                                           | `RuleCheckResult & {revision:string, schematicId:string}`; checks one independent schematic. See [Rule-check queries](#rule-check-queries).                                                                                            |
+| `schematic.list`       | query / —    | `{}`                                                                                                             | `{id,name,primary}[]` with one project schematic and `primary:true`.                                                                                                                                                                                      |
+| `schematic.get`        | query / —    | `{schematicId:string}`                                                                                           | `CanonicalProject` for the current schematic.                                                                                                                                                                                                        |
+| `schematic.erc`        | query / —    | `{schematicId:string,settings?:{severities?:SchematicRuleSeverities}}`                                           | `RuleCheckResult & {revision:string, schematicId:string}`; checks the project schematic. See [Rule-check queries](#rule-check-queries).                                                                                            |
 | `schematic.drafting`   | query / —    | `{schematicId:string}`                                                                                           | Read-only `SchematicDraftingReport` with current revision, validated-sheet pin/body geometry and advisory label-linked physical islands. Pending Source is reported, never applied.                                                    |
-| `schematic.add`        | command / O  | `{}`                                                                                                             | `{schematicId,revision}`; appends an independent schematic, up to 12 per project.                                                                                                                                                      |
-| `schematic.remove`     | command / O  | `{schematicId:string}`                                                                                           | `ProjectSnapshot`; validates primary-board ownership and remaining sheets.                                                                                                                                                             |
 | `schematic.operations` | command / P  | `{schematicId, operations:Operation[]}`                                                                          | `EditResult`; 1–100 operations applied atomically.                                                                                                                                                                                     |
 | `schematic.move`       | command / O  | `{schematicId, ids:string[], delta:Point}`                                                                       | `EditResult`; leaves unselected wires in place.                                                                                                                                                                                        |
 | `schematic.drag`       | command / P  | `{schematicId, ids:string[], delta:Point}`                                                                       | `EditResult`; repositions components with attached wire rerouting and original pin connections in one undo transaction. Use for connected component movement.                                                                          |
@@ -241,9 +241,33 @@ Owner is `core`; editing commands declare mutation `document`. `schematic.place`
 | `schematic.paste`      | command / P  | `{schematicId,source:string,ids:string[],delta:Point}`                                                           | `EditResult` with fresh selection IDs; pastes retained objects/native annotations from a validated same-sheet snapshot without replacing current objects. Shares GUI clipboard preparation and reference allocation.                   |
 | `schematic.wire`       | command / P  | `{schematicId, points:Point[]}`                                                                                  | `EditResult`; commits all route legs and deliberate segment splits once. 2–30,000 points.                                                                                                                                              |
 | `schematic.wires`      | command / P  | `{schematicId, routes:Point[][]}`                                                                                | `EditResult`; 1–100 explicit polylines, each with at least two points, at most 30,000 points in total. Reuses ordered canvas wire preparation and commits once.                                                                        |
-| `schematic.annotation` | command / O  | `{schematicId, text:string, position:Point, id?:string}`                                                         | `EditResult`; creates/updates a schematic annotation. This is design text, not an Agent screenshot attachment.                                                                                                                         |
+| `schematic.annotation` | command / O  | `{schematicId, text:string, position:Point, id?:string}`                                                         | `EditResult`. Creates native plain text at a grid-snapped position. An existing plain-text UUID updates its text and retains its position.                                                                                             |
+| `schematic.note.properties` | command / O | `{schematicId, id, changes:NoteProperties}` | `EditResult`. Edits the selected native annotation, text box, rectangle or polyline through the same preparation as the Properties dock. |
 | `part.properties`      | command / O  | `{schematicId, partId, reference?:string, value?:string, fields?:FieldRow[], position?:Point, rotation?:number}` | `EditResult`; resolves stable ID, shares reference/value/fields across units and applies value-linked simulation rules.                                                                                                                |
+| `part.rules.get`       | query / —    | `{fileId, partId}`                                                                                               | `ComponentRuleState`; reads inherited limits, local rules and eligible targets.                                                                                                                                                         |
+| `part.rules`           | command / O  | `{fileId, partId, rules:ComponentRule[]}`                                                                         | `EditResult`; validates and replaces the component's placement rules in one undo edit.                                                                                                                                                 |
 | `part.participation`   | command / O  | `{schematicId, partId, included:boolean}`                                                                        | `EditResult`; updates Include in SPICE simulation independently of plugin installation and physical connectivity.                                                                                                                      |
+
+`NoteProperties` accepts a nonempty subset of the applicable fields below.
+Use the retained note UUID from `schematic.get`. Omitted fields and the native
+identity are preserved. Coordinates and dimensions are exact millimetres.
+Plain annotation text must be nonblank. Text boxes accept an empty caption.
+Text is limited to 4,096 characters in both cases.
+
+| Native record | Fields |
+| --- | --- |
+| `text` | `x`, `y`, `text`, `textSize` |
+| `text_box` | `x`, `y`, `width`, `height`, `lineWidth`, `lineStyle`, `text`, `textSize` |
+| `rectangle` or `polyline` | `x`, `y`, `width`, `height`, `lineWidth`, `lineStyle` |
+
+`x` and `y` are the note anchor or the minimum outline coordinates. Points
+stay within ±100,000 mm. Outline width and height allow up to 200,000 mm,
+with zero allowed only as an unchanged zero-span polyline axis. Text-box
+dimensions are positive, limited to 100,000 mm and must accommodate their
+native margins. `lineWidth` is 0–100 mm and `textSize` is greater than zero
+and at most 1,000 mm. `lineStyle` is `default`, `solid`, `dash`, `dot`,
+`dash_dot` or `dash_dot_dot`. A change set is applied or rejected as one
+transaction.
 
 ```ts
 type Operation =
@@ -712,9 +736,66 @@ structural to preserve loaded records before lazy preview. No arbitrary CAD
 scripts, imported/Boolean edge-topology editing, mechanical-strength checks or whole-assembly
 simulation are exposed.
 
+## Pad placement capabilities
+
+| ID | Kind / level | Input | Result |
+| --- | --- | --- | --- |
+| `pad.rules.get` | query / — | `{padId}` | `PadPlacementRuleState` for the owning pad, with eligible target IDs and an editability reason when applicable. |
+| `pad.rules.list` | query / — | `{offset?:number,limit?:number}` | `{boardId,total,offset,rules,nextOffset?}` for the accepted PCB. Defaults to offset 0 and 50 entries, and accepts at most 100 entries per page. |
+| `pad.rules` | command / O | `{padId,rules:PadPlacementRule[]}` | `EditResult`. Replaces all rules owned by the pad in one undo edit. An empty list clears its rules. |
+
+The owner and targets use native IDs from the current PCB. Use one record per
+target and supply at least one directional field. Use `minimumMm` or
+`maximumMm` for Euclidean gaps, and `minimumRoutedMm` or `maximumRoutedMm`
+for the shortest routed distance. Supply at most one distance type per
+direction. Numeric limits use 0–1,000 mm. A `null` value keeps the selected
+direction and distance type as a qualitative placement preference for the
+Agent. Numeric reciprocal pad-to-pad limits of the same distance type must
+have a feasible interval. `pad.rules` uses the ordinary Source,
+revision and close gates. Queries return the accepted data. Each list item
+includes `padId`, `padReference` and `targetReference` alongside the rule,
+with `null` labels for unavailable objects. The list exposes no file contents.
+The per-owner query identifies each pad's parent footprint and native pad
+number. An unnumbered pad has an empty number. The optional pad `value`
+distinguishes duplicate numbers.
+[Pad placement rules](DESIGN-RULES.md#pad-placement-rules)
+
+```ts
+type PlacementDistances = {
+  minimumMm?: number | null;
+  maximumMm?: number | null;
+  minimumRoutedMm?: number | null;
+  maximumRoutedMm?: number | null;
+};
+
+type PadPlacementRule = PlacementDistances & {
+  targetId: string;
+  targetKind: 'pad' | 'footprint';
+};
+
+type PlacementPadTarget = {
+  id: string;
+  kind: 'pad';
+  reference: string;
+  parent: { id: string; reference: string };
+  number: string;
+  value?: string;
+};
+
+type PadPlacementRuleState = {
+  rules: PadPlacementRule[];
+  targets: (
+    | PlacementPadTarget
+    | { id: string; kind: 'footprint'; reference: string; value?: string }
+  )[];
+  editable: boolean;
+  unavailableReason?: string;
+};
+```
+
 ## Rule-check queries
 
-`schematic.erc` and `layout.drc` are Core-owned queries with mutation `false`, review `none` and no abstraction level. The Schematic and Layout controls invoke the same capability handlers available to Agent `openpe_query`; both checks are independent of SPICE Simulation and Layout Thermal. Both schemas reject extra keys. `schematicId` and `boardId` are required current project identities, each 1–200 characters. The human ERC control passes the active schematic ID; the query can check any identified schematic in its originating project without changing the active sheet. Each schematic is independent, with no cross-file electrical joins. DRC targets the project's current PCB, associated with its primary schematic.
+`schematic.erc` and `layout.drc` are Core-owned queries with mutation `false`, review `none` and no abstraction level. The Schematic and Layout controls invoke the same capability handlers available to Agent `openpe_query`; both checks are independent of SPICE Simulation and Layout Thermal. Both schemas reject extra keys. `schematicId` and `boardId` are required current project identities, each 1–200 characters. ERC targets the project schematic. DRC targets its current PCB.
 
 `workbench.rules.get` reads the applied `{erc,drc}` severity maps for the
 mounted project. `workbench.rules.configure` accepts `{erc?,drc?}`, requires at
@@ -726,16 +807,55 @@ applied Source are required. An open dialog, confirmation or retained Rule
 settings draft blocks the command so the GUI's draft stays available.
 
 `layout.drc.settings` is a Core document command at object level with optional
-review. It takes `{boardId, thresholds}`, where `thresholds` is a partial record of
-the numeric fields below, each in the range 0–1,000 mm. It returns
-`{revision, boardId, settings: PCBDesignRuleConfig}`. Changed values update the
-native board minima in one undo transaction behind the Source and close gates.
-Equal or omitted values leave the existing fields and undo history intact.
+review. It takes `{boardId, thresholds, componentRuleBounds?}` and returns
+`{revision, boardId, settings: PCBDesignRuleConfig, componentRuleBounds}`.
+`thresholds` is a partial record of the numeric fields below, each in the range
+0–1,000 mm. Omitted threshold fields retain their values. A supplied
+`componentRuleBounds` sets the project-wide minimum component clearance in
+millimetres through `clearanceMm`. An empty object restores the 0 mm default.
+The result always includes the effective `componentRuleBounds.clearanceMm`.
+Core validates the clearance against the accepted Euclidean component rules and
+commits changed values and board minima in one undo edit behind the Source and
+close gates. An unchanged request retains the revision and undo history.
 Changed copper-clearance, edge or hole minima refresh already-filled enabled
 pours in that transaction, using the [shared native fill rules](LAYOUT.md#saved-zone-fills).
 Other board objects stay fixed; queries and check-only overrides never refill.
 
+`part.rules.get` uses the stable schematic ID from `schematic.list` as `fileId`
+and a current schematic component ID as `partId`. The query reads validated
+project data even while Source is pending and reports `editable:false` with the
+reason when edits are unavailable. `part.rules` takes the same IDs and replaces
+the component's complete rule list. An empty list clears the local rules. The
+owner and component targets are board-included components with assigned
+footprints on the primary schematic. A component can target another component
+or a pad already on the accepted PCB, including before the owner is placed.
+The owner's own pads are unavailable. Obtain target IDs from the owner's
+query. Returned pads use the [placement target shape](#pad-placement-capabilities).
+Their parent ID refers to the eligible schematic component when linked and to
+the native footprint otherwise. Use `targetKind: 'pad'` in commands for these
+targets. Supply one row per target and at least one direction per row, using
+the [shared distance fields](#pad-placement-capabilities). For Euclidean
+component pairs, a `null` minimum inherits project clearance and a `null`
+maximum keeps the direction without a numerical maximum. For any routed bound
+or a Euclidean pad bound, `null` keeps a qualitative preference. The project
+supports up to 1,000 rows.
+[Component placement rules](DESIGN-RULES.md#component-placement-rules)
+
 ```ts
+type ComponentRuleBounds = { clearanceMm?: number };
+
+type ComponentRule = PlacementDistances & {
+  targetId: string;
+} & ({ targetKind?: never } | { targetKind: 'pad' });
+
+type ComponentRuleState = {
+  bounds: { clearanceMm: number };
+  rules: ComponentRule[];
+  targets: ({ id: string; reference: string; value: string } | PlacementPadTarget)[];
+  editable: boolean;
+  unavailableReason?: string;
+};
+
 type PCBDesignRuleConfig = {
   clearance: number;
   minTrackWidth: number;
@@ -756,6 +876,7 @@ type PCBDesignRuleConfig = {
     | 'silkscreen'
     | 'courtyards'
     | 'keepouts'
+    | 'placement'
     | 'connectivity'
   )[];
   useZoneClearance: boolean;
@@ -809,11 +930,11 @@ live project.
 
 ERC uses physical pin/wire/label/power topology, transformed embedded-library pin geometry and shared multi-unit physical pins. Simulation exclusion does not remove connections; incidental crossings do not join. It checks unconnected pins (including passive/unspecified pins, except free/no-connect pins and power markers), dangling wires/labels, no-connect placement/connections, conflicting references/net names, incompatible outputs and missing declared signal/power drivers. Output conflicts and connected no-connect findings default to Error. Conditional driver states are not simulated. Unknown pin types (`erc.pin-type-unsupported`) or inconsistent declarations for one physical pin (`erc.pin-type-inconsistent`) produce warning coverage findings with `complete:false`; ambiguous electrical types are not resolved by component order.
 
-DRC checks supported pads, tracks, native via spans, copper graphics, holes, saved zone fills, closed Edge.Cuts, keepouts, selected silkscreen geometry and assigned-pad connectivity using the requested thresholds. It uses the stored fills. Unsupported geometry and ambiguous unassigned copper can make coverage partial. [Design rules](DESIGN-RULES.md#layout-drc) owns the detailed coverage, including the KiCad clearance subset and curve approximations.
+DRC checks supported pads, tracks, native via spans, copper graphics, holes, saved zone fills, closed Edge.Cuts, keepouts, selected silkscreen geometry, component clearance and local placement distances, and assigned-pad connectivity using the requested thresholds and applied project rules. It uses the stored fills. Unsupported geometry and ambiguous unassigned copper can make coverage partial. [Design rules](DESIGN-RULES.md#layout-drc) owns the detailed coverage, including the KiCad clearance subset and curve approximations.
 
 Both reports cap issues at 1,000 and set `truncated:true` and `complete:false` when truncated. A DRC request on an admitted board returns a report with ordinary findings and any coverage limitations. Unsupported geometry skips the affected checks, preserves independent findings and reports the skipped coverage. `checkedRules` lists the enabled rule families that the checker can attempt for the current board. `notes` and coverage findings identify incomplete work. `complete:true` describes completion of the bounded checks, including reports that contain design errors. [Design rules](DESIGN-RULES.md) defines the coverage and limits.
 
-`pcb.courtyard-overlap` links both footprint IDs and returns a position at their shared area. `pcb.courtyard-malformed` links the affected footprint and leaves the report incomplete. DRC resolves linked footprint references from the primary schematic on the same checked revision.
+`pcb.courtyard-overlap` links both footprint IDs and returns a position at their shared area. `pcb.courtyard-malformed` links the affected footprint and leaves the report incomplete. `pcb.component-distance` links the two footprints involved. `pcb.pad-distance` links the owning pad and target pad or footprint. DRC resolves linked footprint references from the primary schematic on the same checked revision.
 
 ## Workbench and history capabilities
 
@@ -826,7 +947,6 @@ Owner is `host`, level is absent. Document and external commands have optional r
 | `project.datasheet`                                                 | query / false                          | `{}`                                                 | `ProjectDatasheetContext` for the current example controller, including reviewed parameter JSON and source locators. No paths, URLs or example selectors are accepted.                                                                                            |
 | `workbench.view`                                                    | command / document                     | `{view:'canvas'/'source'/'layout'/'3d'}`             | `{view}`; GUI navigation validates/applies pending Source. Agent navigation has review none; leaving Source requires pending edits to be applied separately, while viewing Source retains drafts. UI names are Schematic, Source, Layout and Model.               |
 | `workbench.schematicSection`                                        | command / session                      | `{section:'hardware'/'simulation'/'all'}`            | `{section}`; selects the active schematic's presentation section. Requires Schematic view with applied Source and no conflicting Properties draft or IME composition. Native data, dirty state and undo are unchanged.                                            |
-| `workbench.sheet`                                                   | command / session                      | `{id:string}`                                        | `{id}`; selects an existing schematic. Pending Source blocks it.                                                                                                                                                                                                  |
 | `workbench.sourceFile`                                             | command / session                      | `{name:string}`                                      | `{name}`; exact listed filename, 1–1,024 characters. Requires the originating Source editor to be active, retains pending drafts and rejects Agent selection of restricted model/log files. |
 | `workbench.selection`                                               | command / session                      | `{ids:string[]}`                                     | `{ids}`; selects visible schematic objects allowed by current selection filters. Unique IDs, at most 30,000.                                                                                                                                                      |
 | `workbench.panel`                                                   | command / session                      | `{panel:'parts'/'layers'/'history'/'settings'/null}` | `{panel}`. `history` opens Git without switching editor mode. `layers` enters Schematic and opens Visualization. The GUI validates pending Source first. Agent calls for either panel require applied Source.                                                     |
@@ -1180,7 +1300,10 @@ defaults to 0 (DC).
 
 The result is
 `{boardId,revision,netId,netName,copperThicknessMm,viaPlatingMm,frequencyHz,nodes,branches,islands,meshLayers,spice}`.
-Each node has `{id,island,pad?}`. A pad object has `{id,reference,number}`.
+Each node has `{id,island,pad?,junction?}`. A pad object has `{id,reference,number}`.
+A junction has `{x,y,layer}` with the actual routed branch point in PCB
+millimetres and its copper layer. A mesh fragment gets a junction record only
+when it represents a single verified routed branch point.
 `island` is a one-based copper island number or `null` for a node without branches.
 Each branch has
 `{id,sourceId,kind,from,to,layers,lengthMm,resistanceOhm,selfPartialInductanceNh,inductanceNh}`.
@@ -1193,10 +1316,12 @@ Hz. `selfPartialInductanceNh` is the isolated segment self term.
 mutual inductance within an analytic series run. Net display, SPICE and native
 net import use `inductanceNh`. Each mesh layer has
 `{layer,pitchMm,zoneIds,trackIds}` with nominal pitch and the native source
-IDs used to build its shared copper geometry. Each island has
+IDs used to build its shared copper geometry. `zoneIds` can be empty for a
+layer meshed for copper overlap. Each island has
 `{id,subcircuit,ports}`, where `ports` lists the external node IDs in SPICE
-argument order. `spice` contains the subcircuit definitions as text and
-`revision` is the numeric Core revision.
+argument order. `spice` contains subcircuit definitions for the full extracted
+graph, including internal copper nodes. A valid net with zero modeled
+branches returns an empty `spice` string. `revision` is the numeric Core revision.
 
 The query requires an installed and enabled plugin, applied Source and an open
 project. It reads the accepted PCB, including unsaved edits, and checks any
@@ -1211,27 +1336,31 @@ The endpoint IDs identify two distinct assigned pads or vias on the same PCB
 net. IDs, thicknesses and frequency use the ranges above.
 
 The result is
-`{boardId,revision,netId,netName,startLayer,endLayer,copperThicknessMm,viaPlatingMm,frequencyHz,equivalentResistanceOhm,shortestLengthMm,shortestResistanceOhm,routeSelfInductanceNh}`.
+`{boardId,revision,netId,netName,startLayer,endLayer,copperThicknessMm,viaPlatingMm,frequencyHz,equivalentResistanceOhm,shortestLengthMm,shortestResistanceOhm,routeSelfInductanceNh,spice}`.
 Equivalent resistance is the real part of the modeled two-terminal impedance
 at the returned frequency. Route R sums the branch resistance along the
 shortest path by length. `routeSelfInductanceNh` estimates the partial
 inductance of the whole path, including mutual terms between its analytic
-segments. Layer descriptions are strings. The numeric
-revision identifies the accepted PCB basis.
+segments. `spice` is a string containing a two-port subcircuit whose series R
+and L use the calculated shortest-route values. Comments identify the endpoint
+pads or vias and record the evaluation frequency when it is positive. Layer descriptions are strings.
+The numeric revision identifies the accepted PCB basis.
 [Two-terminal measurement](LAYOUT.md#two-terminal-measurement)
 
 `parasitics.importSchematic` is a Layout Parasitics document command at the
 operation level with optional review. It accepts exactly one of the closed
 extraction and measurement input schemas above and shares their project,
-Source, plugin and revision gates. From the current accepted PCB it prepares
-an independent native schematic for the complete net or the shortest route
-between the two terminals, then commits once through ProjectCore. Terminal
-import reads the route R and L from the current measurement and returns
+Source, plugin and revision gates. It uses the accepted PCB to prepare a
+dashed block for the reduced Net connections between pads and physical copper
+junctions or the shortest Terminal route on the project schematic, then commits
+once through ProjectCore. Net `branchCount` matches the dock’s Branches value.
+Net `portCount` counts external pad ports. Terminal import returns
 `branchCount: 1` and `portCount: 2`.
-The result is `{schematicId,schematicTitle,branchCount,portCount,frequencyHz,revision}`.
-The returned frequency is the frequency in Hz used for the imported values.
-The revision is the numeric revision after the successful import. The
-import must fit on one supported schematic, including the project sheet limit.
+The result is `{schematicId,blockId,blockTitle,bounds,branchCount,portCount,frequencyHz,revision}`.
+`schematicId` identifies the existing schematic and `blockId` identifies the
+native rectangle UUID. `bounds` is `{x,y,width,height}` in millimetres.
+`frequencyHz` gives the evaluation frequency, and `revision` is the numeric
+revision after the successful import.
 [Schematic import](LAYOUT.md#importing-a-copper-network-into-schematic)
 
 ## Agent tools
@@ -1381,8 +1510,7 @@ and shared Agent preferences. The model preference map requires one key for each
 of the four supported Agents. The required `effort` value stores the active Agent's
 generic preference. Optional `agentEfforts` stores supported effort values for
 inactive Codex, Claude Code and Pi entries. Optional `deepseekReasoning:{model,value}`
-retains one explicit native choice for that exact model. Optional active-schematic and closed-tab IDs must
-refer to existing sheets, and the active sheet must be open. Each non-null Source
+retains one explicit native choice for that exact model. Each non-null Source
 draft is limited to 8,000,000 UTF-8 bytes, separately from the 96 MiB workspace
 envelope.
 
@@ -1413,7 +1541,7 @@ Completed manifests require the complete run configuration separately from nativ
 
 SPICE manifests require complete transient settings, `identityVersion: 2` and the actual executable's `solverSha256`; installation paths and timestamps are excluded from that identity. Ordered vectors/units remain execution inputs, while returned labels and probe targets are rebound to the current compiled circuit. Both explicit Run and automatic lookup require the current complete identity. Other identity versions, installation-path identities and settings reconstructed from execution decks are unsupported.
 
-Saved results use `openpe-spice-v2` / `openpe-thermal-v2` manifests, with `project` bound to the native basename and direct `spice-simulation/<stem>.*` / `layout-thermal/<stem>.*` artifacts. SPICE `files` entries are `{name,file}`; Layout Thermal entries also include `size` and `sha256`. Physical names prefix the logical artifact basename with the native stem; execution keys use logical input identities. Store instances share a per-directory queue, publish individual files with the manifest last and roll back failed writes through private sibling `*-backups` folders. Unknown sidecars and conflicting/damaged files remain protected; this is not filesystem-wide crash atomicity. Retired nested records are ignored without loading or migration. See [SPICE persistence](SIMULATION.md#execution-streaming-and-completed-results) and [Layout Thermal records](THERMAL.md#completed-desktop-records).
+Saved results use `openpe-spice-v2` / `openpe-thermal-v2` manifests, with `project` bound to the native basename and direct `schematic-spice/<stem>.*` / `layout-thermal/<stem>.*` artifacts. SPICE `files` entries are `{name,file}`; Layout Thermal entries also include `size` and `sha256`. Physical names prefix the logical artifact basename with the native stem; execution keys use logical input identities. Store instances share a per-directory queue, publish individual files with the manifest last and roll back failed writes through private sibling `*-backups` folders. Unknown sidecars and conflicting/damaged files remain protected; this is not filesystem-wide crash atomicity. Retired nested records are ignored without loading or migration. See [SPICE persistence](SIMULATION.md#execution-streaming-and-completed-results) and [Layout Thermal records](THERMAL.md#completed-desktop-records).
 
 Layout Thermal requests accept private validated project Source, settings and an opaque file ID, never meshes, scripts, paths, executables or URLs. Layout Thermal lookup revalidates saved configuration against the current PCB and compares the complete prepared model. SPICE-derived configurations also require matching verified electrical samples and watts through the shared read-only SPICE completed-result port. Only compiler-declared dissipative paths are averaged; reactive energy, sources and unmodelled losses are excluded. An optional caller configuration must also match. Lookup never solves, downloads or edits design data. Electron resolves the opaque file ID and rechecks it before publication/removal. Completed artifacts are direct `layout-thermal/<stem>.*` files; no records enter native Source, undo or recovery. Thermal lookup cancellation returns 409 with `Thermal result lookup cancelled.` while the response remains open. The thermal plugin gate applies before lookup, compilation or resource verification. SPICE is independently gated; disabling it cancels coupled thermal work while manual thermal runs remain independent.
 
@@ -1486,6 +1614,11 @@ provider configuration. Its model-only `agent-info` does not claim an effective
 effort that the CLI has not reported.
 
 The provider prompt uses the validated workspace. With scoped tools, the initial overview includes sheet identities and counts, active view and selection, selected component identities and values, Source status, PCB and Model counts, analysis status and reviewed datasheet identity. Read the smallest current query for the task, including `core.state` for revisions, `schematic.get` for a sheet, `layout.get` or `modelCad.get` for geometry, and `workbench.state` for current presentation and analysis. Its optional `ui.schematicSection` is `hardware`, `simulation` or `all` for the active schematic's emphasis mode; it does not narrow canonical sheet queries or solver input. A Workbench prompt without a capability bridge retains the bounded active-sheet components, simulation fields, pin definitions and geometry-derived connections, selected-object geometry, view-specific PCB/Model summaries, reduced analysis observations and reviewed controller parameters. Connection pin tuples are `[reference,pinNumber]`. Bounded collections report `total`, `items` and optional `truncated:true` at 256 entries, with selections taking priority. The layout attachment context carries the board ID, linked sheet ID and fingerprint. Project navigation lists, duplicate design summaries, native and Source draft text, artwork, copper geometry and preservation metadata stay outside these prompt projections.
+
+The accepted PCB's pad placement overview includes up to 32 rules, prioritizes
+the current Layout selection and identifies truncated collections. Prompt labels
+are bounded to 96 characters. The Agent refreshes rules with `pad.rules.list`
+when planning or changing pad placement through live tools.
 
 When `requestTitle` is true, the existing restricted provider prompt asks for one `openpe_session` fenced JSON block containing only `{title:string}` in the same response, using the compact topic-label guidance in [Design](../DESIGN.md#agent-conversation). The renderer accepts one complete block with at most 512 payload characters and a valid single-line title of at most 60 characters, only after successful completion, then compacts the automatic name to at most 24 Unicode characters before adoption. It hides this reserved metadata during streaming and Markdown loading, preserves raw reply text and excludes metadata from history replay. Missing, malformed or duplicate blocks leave the current provisional title unchanged. No extra CLI process, new tool or naming permission is introduced. Adoption is bound to the originating session/message and cannot overwrite an existing name, including a manual rename made while the turn runs. Accepted names use the existing session `name` recovery field.
 
@@ -1616,7 +1749,7 @@ The host frames the original text with filenames and byte lengths. The mode admi
 | ------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `connection()`                              | None                                                                                     | `{base,token}`; authenticated service connection.                                                                                                                                                                                                                                               |
 | `writeWorkspaceRecovery(content)`           | Serialized `WorkspaceState` v2 string, or `null` to clear                                | `void` after validated, queued atomic recovery persistence.                                                                                                                                                                                                                                     |
-| `open()`                                    | None                                                                                     | Native file picker; `{source,name,native:true,openId}`, an already-open `{fileId}`, or cancellation `null`.                                                                                                                                                                                     |
+| `open(onProgress?)`                         | Optional project opening progress callback                                               | Native file picker; `{source,name,native:true,openId}`, an already-open `{fileId}`, or cancellation `null`.                                                                                                                                                                                     |
 | `acceptOpen(openId)`                        | The numeric request ID returned by `open()` or `openRecent()`                            | Creates an opaque grant only for the matching verified pending open; stale or missing request IDs fail; returns `fileId:string`.                                                                                                                                                                |
 | `newFile()`                                 | None                                                                                     | `fileId:string` for a new project without a native destination.                                                                                                                                                                                                                                 |
 | `openDefaultExample(key)`                   | Bundled or discovered opaque example key                                                 | `{id,source,fileId,filename,warning?}` from the original native example directory, retaining actual filenames.                                                                                                                                                                                  |
@@ -1672,6 +1805,17 @@ Save.
 `listRecent()` invokes `openpe:list-recent` without arguments and returns
 `{initialized:boolean,entries:[{id,title,description,pinned:boolean}],warnings:string[]}` with pinned entries first, then newest-first native history, at most 32 entries total. Pinned native entries retain pin order; the default EMC shortcut is first while pinned.
 For native history, `title` is the native filename and `description` its display-only absolute path. The fixed `emc-flyback-demo` shortcut uses the catalog title and its host-resolved absolute native path, and opens through `openDefaultExample`. Pin/Unpin preserves the displayed address. The shortcut remains alongside real history while pinned, without duplicating its native location. `initialized` reports whether the native-use index exists; entries always contain the complete visible list.
+
+The optional `open(onProgress)` callback receives `{stage,name}` notifications
+from `openpe:open-progress`. The host sends `reading` after selection when it
+starts reading the native files and `validating` when parsing the read bundle
+into a project. The display name is a bounded basename, with the resolved
+entry filename used during validation. The event is sent to the initiating
+trusted main frame with the matching per-call request ID. Preload removes
+the callback when that call settles. An existing editor can activate directly
+without those stages. The validated pending-open response still governs
+`acceptOpen` and native access.
+
 `openRecent(id)` invokes `openpe:open-recent` with a `recent:<64 lowercase hex>`
 host-derived ID and returns the same validated source or existing `fileId` shape
 as `open()`. New opens use `acceptOpen(openId)` bound to their exact staged request; existing destinations activate their

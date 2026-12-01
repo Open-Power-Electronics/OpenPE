@@ -4,14 +4,14 @@ import { mkdtemp, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { readWorkspaceRecovery, workspaceFilename } from '../server/workspace-storage.mjs';
-import { appendSchematic, createProject, serializeProject } from '../lib/project';
+import { createProject, serializeProject } from '../lib/project';
 import { createPart } from '../lib/circuit';
 import { createSession } from '../lib/chat-sessions';
 import { defaultAgentPreferences, restoreWorkspace } from '../lib/workspace-state';
 
-function componentSource(additional: boolean) {
-  const project = additional ? appendSchematic(createProject()).project : createProject();
-  const schematic = additional ? project.additionalSchematics![0] : project.schematic;
+function componentSource() {
+  const project = createProject();
+  const schematic = project.schematic;
   schematic.parts.push(createPart(schematic, 'C', 0, 0));
   return JSON.parse(serializeProject(project));
 }
@@ -157,25 +157,24 @@ test('retired simulation field caches remain unsupported without conversion or d
   const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-retired-simulation-recovery-'));
   try {
     const file = path.join(dir, workspaceFilename);
-    for (const additional of [false, true])
-      for (const name of ['OpenPE.SeriesResistance', 'OpenPE.InitialVoltage', 'OpenPE.Coupling']) {
-        const source = componentSource(additional);
-        const sheet = additional ? source.additionalSchematics[0].schematic : source.schematic;
-        sheet.components[0].fields = { ...sheet.components[0].fields, [name]: '50m' };
-        const bytes = JSON.stringify({
-          version: 2,
-          documents: [{ source: JSON.stringify(source), sourceDraft: '{pending' }],
-        });
-        await writeFile(file, bytes);
-        const restored = await readWorkspaceRecovery(dir);
-        assert.throws(() => restoreWorkspace(restored));
-        assert.equal(await readFile(file, 'utf8'), bytes);
-        assert.deepEqual(
-          await readdir(dir),
-          [workspaceFilename],
-          'Unsupported recovery creates no replacement or backup.',
-        );
-      }
+    for (const name of ['OpenPE.SeriesResistance', 'OpenPE.InitialVoltage', 'OpenPE.Coupling']) {
+      const source = componentSource();
+      const component = source.schematic.components[0];
+      component.fields = { ...component.fields, [name]: '50m' };
+      const bytes = JSON.stringify({
+        version: 2,
+        documents: [{ source: JSON.stringify(source), sourceDraft: '{pending' }],
+      });
+      await writeFile(file, bytes);
+      const restored = await readWorkspaceRecovery(dir);
+      assert.throws(() => restoreWorkspace(restored));
+      assert.equal(await readFile(file, 'utf8'), bytes);
+      assert.deepEqual(
+        await readdir(dir),
+        [workspaceFilename],
+        'Unsupported recovery creates no replacement or backup.',
+      );
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -190,35 +189,33 @@ test('current simulation recovery and malformed duplicate sources retain their e
       ['initialVoltage', 'OpenPE.InitialVoltage'],
       ['coupling', 'OpenPE.Coupling'],
     ] as const;
-    for (const additional of [false, true])
-      for (const [canonical, native] of settings)
-        for (const kind of ['typed', 'duplicate', 'mixed', 'invalid', 'custom', 'future']) {
-          const source = componentSource(additional);
-          const sheet = additional ? source.additionalSchematics[0].schematic : source.schematic;
-          const component = sheet.components[0];
-          if (kind === 'typed' || kind === 'duplicate')
-            component.simulation = { [canonical]: '50m' };
-          if (kind === 'mixed') {
-            const other = settings.find(([key]) => key !== canonical)![0];
-            (source.schematic.components ??= []).push({ simulation: { [other]: '1' } });
-          }
-          if (['duplicate', 'mixed', 'invalid', 'future'].includes(kind))
-            component.fields = {
-              ...component.fields,
-              [native]: kind === 'invalid' ? 50 : '50m',
-            };
-          if (kind === 'custom') component.fields = { 'OpenPE.Note': 'Keep this design note.' };
-          if (kind === 'future') source.version = 2;
-          const recovery = {
-            version: 2,
-            documents: [{ source: JSON.stringify(source), sourceDraft: '{pending' }],
-          };
-          const bytes = JSON.stringify(recovery);
-          await writeFile(file, bytes);
-          assert.deepEqual(await readWorkspaceRecovery(dir), recovery);
-          assert.equal(await readFile(file, 'utf8'), bytes);
-          assert.deepEqual(await readdir(dir), [workspaceFilename]);
+    for (const [canonical, native] of settings)
+      for (const kind of ['typed', 'duplicate', 'mixed', 'invalid', 'custom', 'future']) {
+        const source = componentSource();
+        const component = source.schematic.components[0];
+        if (kind === 'typed' || kind === 'duplicate')
+          component.simulation = { [canonical]: '50m' };
+        if (kind === 'mixed') {
+          const other = settings.find(([key]) => key !== canonical)![0];
+          source.schematic.components.push({ simulation: { [other]: '1' } });
         }
+        if (['duplicate', 'mixed', 'invalid', 'future'].includes(kind))
+          component.fields = {
+            ...component.fields,
+            [native]: kind === 'invalid' ? 50 : '50m',
+          };
+        if (kind === 'custom') component.fields = { 'OpenPE.Note': 'Keep this design note.' };
+        if (kind === 'future') source.version = 2;
+        const recovery = {
+          version: 2,
+          documents: [{ source: JSON.stringify(source), sourceDraft: '{pending' }],
+        };
+        const bytes = JSON.stringify(recovery);
+        await writeFile(file, bytes);
+        assert.deepEqual(await readWorkspaceRecovery(dir), recovery);
+        assert.equal(await readFile(file, 'utf8'), bytes);
+        assert.deepEqual(await readdir(dir), [workspaceFilename]);
+      }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

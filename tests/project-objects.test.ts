@@ -269,9 +269,7 @@ test('ambiguous duplicate ownership, parent links and obsolete layouts fail befo
       document.schematic.components[0].fields['Sim.Device'] = 'R';
     },
     (document) => {
-      document.additionalSchematics = [
-        { schematic: { ...document.schematic, id: uid() }, libraries: document.libraries },
-      ];
+      document.additionalSchematics = [];
     },
   ];
   for (const mutate of mutations) {

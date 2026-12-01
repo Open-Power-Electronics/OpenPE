@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyCircuit, uid } from '../lib/circuit';
+import { uid } from '../lib/circuit';
 import { ownProject, ownProjectData } from '../lib/immutable-project';
 import { ProjectCore } from '../core/project-core';
 import { projectFromNativeFiles } from '../lib/kicad-project';
@@ -64,14 +64,11 @@ function sameFailure(project: Project, expected: RegExp): void {
   );
 }
 
-test('warm owned footprint identities are rechecked against sheets, CAD, boards and tracks in original order', () => {
+test('warm owned footprint identities are rechecked against the project, CAD, board and tracks in original order', () => {
   const project = warmProject();
   const footprint = project.pcb!.footprints[0];
-  const extra = emptyCircuit();
-  delete extra.original;
-  extra.id = footprint.id.toUpperCase();
   const cases: Project[] = [
-    ownProject({ ...copperPose(project, 0.02), additionalSchematics: [extra] }, project),
+    ownProject({ ...copperPose(project, 0.02), id: footprint.id.toUpperCase() }, project),
     ownProject(
       {
         ...copperPose(project, 0.03),

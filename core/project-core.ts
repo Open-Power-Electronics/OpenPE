@@ -3,16 +3,12 @@ import type { CapabilityLevel } from '../api/capabilities';
 import { assertPCBGroupLockEdits, assertPCBLockedEdits } from '../lib/pcb-lock';
 import { type Circuit, type Point, uid } from '../lib/circuit';
 import {
-  appendSchematic,
   createProject,
   findSchematic,
   MAX_PROJECT_BYTES,
   parseProject,
   type Project,
-  projectSchematics,
-  removeSchematic,
   replaceSchematic,
-  schematicSnapshot,
   serializeProject,
 } from '../lib/project';
 import { assertImportedPCBCopperUnchanged, type PCB, invalidatePCBFill } from '../lib/pcb';
@@ -21,6 +17,27 @@ import { refreshPCBFill } from '../lib/pcb-polygons';
 import { pcbFillRuleContext } from '../lib/pcb-clearance-sources';
 import { partFields, displayPartValue } from '../lib/library';
 import { preparePartGeometry, preparePartProperties, type FieldRow } from '../lib/part-properties';
+import {
+  componentClearance,
+  componentRuleState,
+  MAX_COMPONENT_DISTANCE_MM,
+  MAX_COMPONENT_RULES,
+  reconcileComponentRulePads,
+  reconcileComponentRuleParts,
+  replaceComponentRuleBounds,
+  replaceComponentRules,
+} from '../lib/component-rules';
+import {
+  DEFAULT_PAD_RULE_PAGE_SIZE,
+  describePadPlacementRules,
+  MAX_PAD_PLACEMENT_RULES,
+  MAX_PAD_RULE_PAGE_SIZE,
+  padPlacementRuleState,
+  padRuleTargetKinds,
+  reconcilePadPlacementRules,
+  replacePadPlacementRules,
+} from '../lib/pad-placement-rules';
+import { placementDistanceDirections, placementDistanceKeys } from '../lib/placement-distance';
 import { applyProposal, extractProposal } from '../lib/proposals';
 import {
   duplicateSelection,
@@ -28,6 +45,7 @@ import {
   moveText,
   placeNoConnect,
   pasteSchematicSelection,
+  prepareSchematicNoteProperties,
   removeSelection,
   saveAnnotation,
   saveLabel,
@@ -50,7 +68,7 @@ import {
   type FootprintDrawingInput,
 } from '../lib/footprint-drawing';
 import layoutPropertySchemas from './layout-property-schemas.json';
-import { schematicTexts } from '../lib/schematic-text';
+import { schematicNoteStrokeTypes, schematicTexts } from '../lib/schematic-text';
 import { prepareSchematicSection } from '../lib/schematic-section';
 import { displayName, MAX_DISPLAY_NAME_LENGTH } from '../lib/display-name';
 import { ownProject } from '../lib/immutable-project';
@@ -77,9 +95,13 @@ import {
 } from '../lib/model-cad';
 import { extrudeModelCadSketch, modelCadSketchExtrusionSchema } from '../lib/model-cad-sketch';
 import {
+  getProjectComponentRules,
+  getProjectPadPlacementRules,
   projectNativeFiles,
   projectPCBDesignRules,
   projectWithNativeFiles,
+  setProjectComponentRules,
+  setProjectPadPlacementRules,
   withNativePCBDesignRuleLimits,
   withNativeProjectName,
   validateKiCadProjectFiles,
@@ -185,6 +207,59 @@ const object = (properties: Record<string, unknown> = {}, required: string[] = [
   required,
   additionalProperties: false,
 });
+const componentRuleOwner = { fileId: identity, partId: identity };
+const componentDistance = { type: 'number', minimum: 0, maximum: MAX_COMPONENT_DISTANCE_MM };
+const optionalComponentDistance = { ...componentDistance, type: ['number', 'null'] };
+const placementRuleDistances = {
+  minimumMm: { ...optionalComponentDistance, description: 'Minimum Euclidean gap (mm).' },
+  maximumMm: { ...optionalComponentDistance, description: 'Maximum Euclidean gap (mm).' },
+  minimumRoutedMm: {
+    ...optionalComponentDistance,
+    description:
+      'Minimum shortest routed distance (mm) over existing copper, or null for Keep away guidance.',
+  },
+  maximumRoutedMm: {
+    ...optionalComponentDistance,
+    description:
+      'Maximum shortest routed distance (mm) over existing copper, or null for Keep close guidance.',
+  },
+};
+const placementRuleDistanceFields = {
+  anyOf: placementDistanceKeys.map((key) => ({ required: [key] })),
+  not: { anyOf: placementDistanceDirections.map((keys) => ({ required: [...keys] })) },
+};
+const componentRuleBounds = object({ clearanceMm: componentDistance });
+const componentRuleRows = {
+  type: 'array',
+  maxItems: MAX_COMPONENT_RULES,
+  items: {
+    ...object(
+      {
+        targetId: identity,
+        targetKind: { const: 'pad' },
+        ...placementRuleDistances,
+      },
+      ['targetId'],
+    ),
+    ...placementRuleDistanceFields,
+  },
+};
+const padRuleOwner = { padId: identity };
+const padRuleRows = {
+  type: 'array',
+  maxItems: MAX_PAD_PLACEMENT_RULES,
+  items: {
+    ...object(
+      {
+        targetId: identity,
+        targetKind: { type: 'string', enum: padRuleTargetKinds },
+        ...placementRuleDistances,
+      },
+      ['targetId', 'targetKind'],
+    ),
+    ...placementRuleDistanceFields,
+  },
+};
 const definition = (id: string, description: string, inputSchema = object()): CoreDefinition => ({
   id,
   description,
@@ -249,11 +324,29 @@ export const coreQueryDefinitions: CoreDefinition[] = [
     'Read native design text, including pending edits. Agent access excludes model and log resources.',
   ),
   definition('history.get', 'Read the available document undo and redo counts.'),
-  definition('schematic.list', 'List all independent schematics and their stable IDs.'),
+  definition('schematic.list', 'List the project schematic and its stable ID.'),
   definition(
     'schematic.get',
     'Read one schematic as a complete canonical single-file project.',
     object(sheet, ['schematicId']),
+  ),
+  definition(
+    'part.rules.get',
+    'Read a component’s inherited project clearance, saved placement rules, and eligible component or PCB pad targets. Pass the current schematic ID as fileId.',
+    object(componentRuleOwner, ['fileId', 'partId']),
+  ),
+  definition(
+    'pad.rules.get',
+    'Read one PCB pad’s placement rules and eligible pad or footprint targets. A null bound records qualitative Keep away or Keep close guidance with the selected distance type.',
+    object(padRuleOwner, ['padId']),
+  ),
+  definition(
+    'pad.rules.list',
+    'Read rules owned by PCB pads, including numerical constraints and qualitative placement guidance. Offset defaults to 0 and limit to 50. Follow nextOffset for additional rules. Use part.rules.get for rules owned by a component.',
+    object({
+      offset: { type: 'integer', minimum: 0, maximum: MAX_PAD_PLACEMENT_RULES },
+      limit: { type: 'integer', minimum: 1, maximum: MAX_PAD_RULE_PAGE_SIZE },
+    }),
   ),
   definition('core.state', 'Read revision and document/Source/undo availability.'),
 ];
@@ -261,11 +354,11 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   ...layoutCommandDefinitions,
   objectCommand(
     'layout.drc.settings',
-    'Update native board-wide DRC minima and refresh affected saved pours in one undo edit. Omitted thresholds retain their current values. Does not run checks or move board objects.',
-    object({ boardId: identity, thresholds: object(designRuleThresholdProperties) }, [
-      'boardId',
-      'thresholds',
-    ]),
+    'Update native board-wide DRC minima and the optional inherited component clearance in one undo edit. Pass componentRuleBounds.clearanceMm in millimetres or an empty object to restore zero. Omitted settings retain their values. Refreshes affected saved pours without moving board objects.',
+    object(
+      { boardId: identity, thresholds: object(designRuleThresholdProperties), componentRuleBounds },
+      ['boardId', 'thresholds'],
+    ),
   ),
   objectCommand(
     'schematic.symbol.draw',
@@ -285,7 +378,7 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   ),
   objectCommand(
     'layout.footprint.draw',
-    'Create or edit an embedded footprint with local pads and graphics. Optionally link a new package to a primary schematic part. Retains IDs, net assignments, models and route geometry; rejects locked or colliding copper. One project undo edit.',
+    'Create or edit an embedded footprint with local pads and graphics. Optionally link a new package to a schematic part. Retains IDs, net assignments, models and route geometry; rejects locked or colliding copper. One project undo edit.',
     object(
       {
         boardId: identity,
@@ -385,12 +478,6 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   definition('source.discard', 'Discard pending Source text and its validation error.'),
   definition('history.undo', 'Undo one complete project transaction.'),
   definition('history.redo', 'Redo one complete project transaction.'),
-  objectCommand('schematic.add', 'Append an independent schematic file to the project.'),
-  objectCommand(
-    'schematic.remove',
-    'Remove a schematic file, subject to primary PCB ownership.',
-    object(sheet, ['schematicId']),
-  ),
   operationCommand(
     'schematic.operations',
     'Apply up to 100 validated setValue/addPart/removePart operations atomically.',
@@ -521,8 +608,31 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   ),
   objectCommand(
     'schematic.annotation',
-    'Create or edit an annotation at a grid-snapped position.',
+    'Create a plain schematic annotation at a grid-snapped position, or update its text by ID.',
     object({ ...sheet, text, position: point, id: identity }, ['schematicId', 'text', 'position']),
+  ),
+  objectCommand(
+    'schematic.note.properties',
+    'Edit existing native schematic note or outline Properties by UUID. Plain text supports position, text and text size. Text boxes also support dimensions and stroke. Rectangles and polylines support geometry and stroke. Coordinates and sizes use exact millimetres.',
+    object(
+      {
+        ...sheet,
+        id: identity,
+        changes: {
+          ...object({
+            ...point.properties,
+            width: { type: 'number', minimum: 0, maximum: 200000 },
+            height: { type: 'number', minimum: 0, maximum: 200000 },
+            lineWidth: { type: 'number', minimum: 0, maximum: 100 },
+            lineStyle: { type: 'string', enum: schematicNoteStrokeTypes },
+            textSize: { type: 'number', exclusiveMinimum: 0, maximum: 1000 },
+            text: { type: 'string', maxLength: 4096 },
+          }),
+          minProperties: 1,
+        },
+      },
+      ['schematicId', 'id', 'changes'],
+    ),
   ),
   objectCommand(
     'schematic.label',
@@ -591,6 +701,16 @@ export const coreCommandDefinitions: CoreDefinition[] = [
     ]),
   ),
   objectCommand(
+    'part.rules',
+    'Replace a component’s placement rules using target IDs from part.rules.get. Pass its schematic ID as fileId and use targetKind pad for a PCB pad. An empty array clears local rules. Choose one distance type per direction and default to shortest routed distance over existing copper. A null routed bound records qualitative guidance. For Euclidean component bounds, a null minimum inherits project clearance and a null maximum keeps the direction without a numerical maximum. A null Euclidean pad bound records qualitative guidance.',
+    object({ ...componentRuleOwner, rules: componentRuleRows }, ['fileId', 'partId', 'rules']),
+  ),
+  objectCommand(
+    'pad.rules',
+    'Replace a PCB pad’s placement rules in one edit. Use pad.rules.get for target IDs and send targetKind pad or footprint. An empty array clears rules. Choose one distance type per direction and default to shortest routed distance over existing copper. Numeric Euclidean and shortest routed bounds feed placement DRC. A null bound records qualitative Keep away or Keep close guidance with the selected distance type.',
+    object({ ...padRuleOwner, rules: padRuleRows }, ['padId', 'rules']),
+  ),
+  objectCommand(
     'part.participation',
     'Set Include in simulation for a component and its shared units independently of plugin availability.',
     object({ ...sheet, partId: identity, included: { type: 'boolean' } }, [
@@ -619,6 +739,21 @@ function validateInput(
   if (!validation.valid) throw new Error(`Invalid ${id} input: ${validation.error}.`);
   return value as Record<string, any>;
 }
+
+function withReconciledPCBPlacementRules(previous: Project | null, next: Project) {
+  if (!previous?.pcb || previous.pcb.footprints === next.pcb?.footprints) return next;
+  const padRules = getProjectPadPlacementRules(next);
+  const componentRules = getProjectComponentRules(next);
+  const retainedPadRules = reconcilePadPlacementRules(previous.pcb, next.pcb, padRules);
+  const retainedComponentRules = reconcileComponentRulePads(previous.pcb, next.pcb, componentRules);
+  let reconciled = next;
+  if (retainedPadRules !== padRules)
+    reconciled = setProjectPadPlacementRules(reconciled, retainedPadRules);
+  if (retainedComponentRules !== componentRules)
+    reconciled = setProjectComponentRules(reconciled, retainedComponentRules);
+  return reconciled === next ? next : ownProject(reconciled, next);
+}
+
 /** Framework-independent authoritative project state, transactions and Source.
  * The host owns file capabilities and asynchronous services; they can materialize
  * a still-current document without creating a second user undo transaction. */
@@ -793,10 +928,21 @@ export class ProjectCore {
     const applyDraft = origin === 'source';
     this.requireEditing();
     next = ownProject(next, this.project);
+    const previous = this.project;
+    if (
+      origin === 'edit' &&
+      previous?.schematic.id === next.schematic.id &&
+      previous.schematic.parts !== next.schematic.parts
+    ) {
+      const rules = getProjectComponentRules(next);
+      const reconciled = reconcileComponentRuleParts(previous, next, rules);
+      if (reconciled !== rules) next = ownProject(setProjectComponentRules(next, reconciled), next);
+    }
     serializeProject(next);
     if (origin !== 'history') {
       const prepared = this.options.prepare?.(next, this.project) ?? next;
       next = ownProject(prepared, next);
+      if (origin === 'edit') next = withReconciledPCBPlacementRules(previous, next);
       serializeProject(next);
     }
     if (origin !== 'source' && origin !== 'history') {
@@ -1058,6 +1204,7 @@ export class ProjectCore {
     if (this.editingBlocked !== null) return false;
     if (this.project !== basis || this.sourceDraft !== null) return false;
     next = ownProject(next, basis);
+    next = withReconciledPCBPlacementRules(basis, next);
     serializeProject(next);
     assertImportedPCBCopperUnchanged(basis.pcb, next.pcb);
     assertPCBGroupLockEdits(basis.pcb, next.pcb);
@@ -1119,8 +1266,14 @@ export class ProjectCore {
     const sources = settings.scopes.includes('clearance')
       ? readPCBDesignRuleSources(project)
       : undefined;
+    const componentRules = settings.scopes.includes('placement')
+      ? getProjectComponentRules(project)
+      : undefined;
+    const padRules = settings.scopes.includes('placement')
+      ? getProjectPadPlacementRules(project)
+      : undefined;
     return {
-      ...runPCBDesignRules(project.pcb, settings, project.schematic, sources),
+      ...runPCBDesignRules(project.pcb, settings, project.schematic, sources, componentRules, padRules),
       revision: String(revision),
       boardId: project.pcb.id,
       settings,
@@ -1241,6 +1394,41 @@ export class ProjectCore {
     if (id === 'core.state')
       return { ...metadata, hasProject: !!this.project, sourcePending: this.sourceDraft !== null };
     const project = this.requireProject();
+    if (id === 'part.rules.get') {
+      const state = componentRuleState(
+        project,
+        getProjectComponentRules(project),
+        args.fileId,
+        args.partId,
+      );
+      const unavailableReason =
+        this.editingBlocked ??
+        (this.sourceDraft !== null
+          ? 'Apply the Source edits before changing component rules.'
+          : null);
+      return unavailableReason ? { ...state, editable: false, unavailableReason } : state;
+    }
+    if (id === 'pad.rules.get') {
+      const state = padPlacementRuleState(project, getProjectPadPlacementRules(project), args.padId);
+      const unavailableReason =
+        this.editingBlocked ??
+        (this.sourceDraft !== null ? 'Apply the Source edits before changing pad rules.' : null);
+      return unavailableReason ? { ...state, editable: false, unavailableReason } : state;
+    }
+    if (id === 'pad.rules.list') {
+      const board = project.pcb;
+      if (!board) throw new Error('This project has no PCB layout.');
+      const { rules } = getProjectPadPlacementRules(project);
+      const offset = args.offset ?? 0;
+      const end = offset + (args.limit ?? DEFAULT_PAD_RULE_PAGE_SIZE);
+      return {
+        boardId: board.id,
+        total: rules.length,
+        offset,
+        rules: describePadPlacementRules(board, rules.slice(offset, end), project.schematic),
+        ...(end < rules.length ? { nextOffset: end } : {}),
+      };
+    }
     if (id === 'modelCad.get') {
       if (!project.pcb || project.pcb.id !== args.boardId)
         throw new Error('This PCB layout is no longer in the project.');
@@ -1252,11 +1440,7 @@ export class ProjectCore {
       return id === 'layout.get' ? { ...result, project: JSON.parse(this.source) } : result;
     }
     if (id === 'schematic.list')
-      return projectSchematics(project).map((file) => ({
-        id: file.id,
-        name: file.title,
-        primary: file.id === project.schematic.id,
-      }));
+      return [{ id: project.schematic.id, name: project.schematic.title, primary: true }];
     const schematic = findSchematic(project, args.schematicId);
     if (!schematic) throw new Error('This schematic file is no longer in the project.');
     if (id === 'schematic.drafting')
@@ -1272,7 +1456,7 @@ export class ProjectCore {
         partId: args.partId,
         ...readSymbolDrawing(schematic, args.partId),
       };
-    return JSON.parse(serializeProject(schematicSnapshot(project, schematic.id)));
+    return JSON.parse(this.source);
   }
 
   execute(
@@ -1320,13 +1504,32 @@ export class ProjectCore {
     if (id === 'layout.drc.settings') {
       if (!project.pcb || project.pcb.id !== args.boardId)
         throw new Error('This PCB layout is no longer in the project.');
-      const next = withNativePCBDesignRuleLimits(project, args.thresholds);
+      let next = withNativePCBDesignRuleLimits(project, args.thresholds);
+      if (args.componentRuleBounds !== undefined) {
+        const rules = getProjectComponentRules(next);
+        const updated = replaceComponentRuleBounds(next, rules, args.componentRuleBounds);
+        if (updated !== rules) next = setProjectComponentRules(next, updated);
+      }
       if (next !== project) this.commitProject(next);
+      const accepted = this.requireProject();
       return {
         revision: String(this.revision),
         boardId: project.pcb.id,
-        settings: projectPCBDesignRules(this.requireProject().nativeFiles),
+        settings: projectPCBDesignRules(accepted.nativeFiles),
+        componentRuleBounds: { clearanceMm: componentClearance(getProjectComponentRules(accepted).bounds) },
       };
+    }
+    if (id === 'part.rules') {
+      const rules = getProjectComponentRules(project);
+      const next = replaceComponentRules(project, rules, args.fileId, args.partId, args.rules);
+      if (next !== rules) this.commitProject(setProjectComponentRules(project, next));
+      return { revision: String(this.revision) };
+    }
+    if (id === 'pad.rules') {
+      const rules = getProjectPadPlacementRules(project);
+      const next = replacePadPlacementRules(project, rules, args.padId, args.rules);
+      if (next !== rules) this.commitProject(setProjectPadPlacementRules(project, next));
+      return { revision: String(this.revision) };
     }
     if (id.startsWith('modelCad.')) {
       const preview = this.buildModelCadCommand(id, args);
@@ -1342,7 +1545,7 @@ export class ProjectCore {
       if (!project.pcb || project.pcb.id !== args.boardId)
         throw new Error('This PCB layout is no longer in the project.');
       if (args.partId && !project.schematic.parts.some((part) => part.id === args.partId))
-        throw new Error('Choose a component from the primary schematic.');
+        throw new Error('Choose a component from the schematic.');
       const result = prepareFootprintDrawing(project.pcb, args as FootprintDrawingInput);
       this.replaceBoard(result.board);
       return {
@@ -1368,15 +1571,6 @@ export class ProjectCore {
           result.footprintPosition ? 'footprint-position' : 'edit',
         );
       return { revision: String(this.revision), ...result.result };
-    }
-    if (id === 'schematic.add') {
-      const result = appendSchematic(project);
-      this.commitProject(result.project);
-      return { schematicId: result.schematic.id, revision: String(this.revision) };
-    }
-    if (id === 'schematic.remove') {
-      this.commitProject(removeSchematic(project, args.schematicId));
-      return this.query('project.snapshot');
     }
     const schematic = findSchematic(project, args.schematicId);
     if (!schematic) throw new Error('This schematic file is no longer in the project.');
@@ -1438,6 +1632,10 @@ export class ProjectCore {
         break;
       case 'schematic.annotation':
         next = saveAnnotation(schematic, args.text, args.position as Point, args.id).circuit;
+        break;
+      case 'schematic.note.properties':
+        next = prepareSchematicNoteProperties(schematic, args.id, args.changes);
+        if (next === schematic) return { revision: String(this.revision) };
         break;
       case 'schematic.label': {
         const result = saveLabel(schematic, args);

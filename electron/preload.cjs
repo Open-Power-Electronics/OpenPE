@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const maxRecoveryCharacters = 96 * 1024 * 1024;
+let nextOpenProgressRequest = 0;
 function desktopChrome() {
   if (process.platform === 'win32' || process.platform === 'linux')
     return { titleBarOverlay: true, titleBarInset: false };
@@ -27,7 +28,18 @@ contextBridge.exposeInMainWorld('openpe', {
       return Promise.reject(new Error('Invalid encoded recovery data.'));
     return ipcRenderer.invoke('openpe:workspace-recovery-write', content);
   },
-  open: () => ipcRenderer.invoke('openpe:open'),
+  open: (onProgress) => {
+    if (onProgress === undefined) return ipcRenderer.invoke('openpe:open');
+    if (typeof onProgress !== 'function') throw new TypeError('Invalid opening progress callback.');
+    const requestId = ++nextOpenProgressRequest;
+    const listener = (_event, reportedId, progress) => {
+      if (reportedId === requestId) onProgress(progress);
+    };
+    ipcRenderer.on('openpe:open-progress', listener);
+    return ipcRenderer
+      .invoke('openpe:open', requestId)
+      .finally(() => ipcRenderer.removeListener('openpe:open-progress', listener));
+  },
   openRecent: (id) => ipcRenderer.invoke('openpe:open-recent', id),
   listRecent: () => ipcRenderer.invoke('openpe:list-recent'),
   removeRecent: (id) => ipcRenderer.invoke('openpe:remove-recent', id),

@@ -130,7 +130,7 @@ test(
         { ...defaultTransient(switchingStageFixture()), stop: 1, step: 0.1 },
       );
       assert.equal(runs, 1);
-      const records = path.join(root, 'spice-simulation');
+      const records = path.join(root, 'schematic-spice');
       const { key } = JSON.parse(await readFile(path.join(records, 'buck.manifest.json'), 'utf8'));
       assert.match(key, /^[a-f0-9]{64}$/);
       assert.match(
@@ -500,7 +500,7 @@ test(
         'Completed runtime heat must use all native rows rather than the two display rows.',
       );
       assert.equal(runs, 1);
-      const parent = path.join(root, 'spice-simulation');
+      const parent = path.join(root, 'schematic-spice');
       const manifestFile = path.join(parent, 'buck.manifest.json');
       const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
       assert.deepEqual(manifest.config, config);

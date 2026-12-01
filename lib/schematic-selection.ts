@@ -2,6 +2,7 @@ import type { Circuit, Part, Point } from './circuit';
 import { isCommandModifier } from './command-modifier';
 import { unitGraphics } from './library';
 import { selectedField } from './schematic-edit';
+import { schematicPolylines, schematicTextBoxes } from './schematic-text';
 import { child, children, num } from './sexpr';
 import { symbolBodyBounds } from './symbol-bounds';
 
@@ -160,6 +161,7 @@ export function schematicIdsInRectangle(
   start: Point,
   end: Point,
   measuredBounds: ReadonlyMap<string, SchematicSelectionBounds> = new Map(),
+  outlineIds?: ReadonlySet<string>,
 ): string[] {
   if (![start.x, start.y, end.x, end.y].every(Number.isFinite)) return [];
   const rectangle = {
@@ -212,6 +214,23 @@ export function schematicIdsInRectangle(
         ],
       ],
     });
+  }
+  if (outlineIds?.size) {
+    for (const line of schematicPolylines(doc.original)) {
+      if (!outlineIds.has(line.id)) continue;
+      shapes.set(line.id, {
+        ...emptyShape(),
+        segments: line.points.slice(1).map((point, index) => [line.points[index], point]),
+      });
+    }
+    for (const box of schematicTextBoxes(doc.original)) {
+      if (!outlineIds.has(box.id)) continue;
+      const points = boundsPolygon(box);
+      shapes.set(box.id, {
+        ...emptyShape(),
+        segments: points.map((point, index) => [point, points[(index + 1) % points.length]]),
+      });
+    }
   }
   for (const [id, bounds] of measuredBounds) {
     if (!visibleIds.has(id) || shapes.has(id)) continue;

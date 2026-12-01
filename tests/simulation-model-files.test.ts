@@ -8,8 +8,6 @@ import {
   createProject,
   parseProject,
   serializeProject,
-  appendSchematic,
-  schematicFileFingerprint,
   projectFromNativeFiles,
   projectNativeFiles,
 } from '../lib/project';
@@ -68,7 +66,7 @@ test('native imports and Save as retain current component model filenames and re
   assert.deepEqual(imported.simulationModels, [reference]);
   const copy = projectNativeFiles(imported, 'copy.kicad_pro');
   assert.deepEqual(projectFromNativeFiles(copy).simulationModels, [reference]);
-  for (const directory of ['spice-simulation/models', 'circuit', 'models']) {
+  for (const directory of ['schematic-spice/models', 'circuit', 'models']) {
     const file = directory + '/' + model.id + '-' + model.sha256 + '.lib';
     assert.equal(simulationModelReferenceForFile(file), undefined);
     assert.throws(() => validateSimulationModels([{ ...model, file }]), /simulation model/i);
@@ -82,16 +80,14 @@ test('native imports and Save as retain current component model filenames and re
 });
 
 test('model references roundtrip as design content while keeping all schematic data intact', () => {
-  const project = appendSchematic(createProject()).project;
-  const fingerprint = schematicFileFingerprint(project, project.schematic.id);
+  const project = createProject();
   const before = serializeProject(project);
   project.simulationModels = [{ ...model }];
   const source = serializeProject(project),
     restored = parseProject(source);
   assert.notEqual(source, before);
   assert.deepEqual(restored.simulationModels, [model]);
-  assert.equal(schematicFileFingerprint(restored, project.schematic.id), fingerprint);
-  assert.deepEqual(restored.additionalSchematics, parseProject(before).additionalSchematics);
+  assert.deepEqual(restored.schematic, parseProject(before).schematic);
   assert.equal(serializeProject(restored), source);
   assert.doesNotMatch(source, /"(?:data|encoding)"/);
 });
@@ -170,7 +166,7 @@ test('current source models copy offline and retired aliases cannot supply proje
     const store = async () => {
       throw new Error('Source copy must remain offline.');
     };
-    for (const directory of ['spice-simulation/models', 'circuit', 'models']) {
+    for (const directory of ['schematic-spice/models', 'circuit', 'models']) {
       const file = directory + '/' + pinned.id + '-' + pinned.sha256 + '.lib';
       const alias = path.join(path.dirname(source), file);
       await mkdir(path.dirname(alias), { recursive: true });

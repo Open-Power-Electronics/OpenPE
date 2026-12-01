@@ -5,7 +5,6 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { fillSource, readSource, selectSourceFile } from './source-editor-test-helpers.mjs';
-import { fileMenuAction } from './file-menu-test-helpers.mjs';
 
 // A real Workbench/Core in an isolated renderer. All native and service actions
 // stay in memory; this never opens Electron or writes a user's project.
@@ -13,7 +12,7 @@ const { createProject, importDocument, serializeProject } = await tsImport(
   '../lib/project.ts',
   import.meta.url,
 );
-const { emptyCircuit, createPart } = await tsImport('../lib/circuit.ts', import.meta.url);
+const { createPart } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
 const { projectFromNativeFiles, projectNativeFiles } = await tsImport(
@@ -24,7 +23,6 @@ const project = createProject();
 project.name = 'Native circuit';
 project.schematic.title = 'Main schematic';
 project.schematic.parts.push(createPart(project.schematic, 'R', 50.8, 38.1));
-project.additionalSchematics = [{ ...emptyCircuit(), title: 'Control schematic' }];
 project.pcb = createEmptyPCB();
 const native = projectNativeFiles(project, 'circuit.kicad_pro');
 native.files.push(
@@ -316,21 +314,16 @@ try {
   );
   assert.equal(await headerDirty.count(), 0, 'The project title stays free of unsaved dots.');
 
-  // Context resolves current names independently of the deferred presentation.
+  // One native schematic is available, and its Source selection survives view changes.
   await button('Source').click();
-  const secondary = initialFiles.files.find(
-    (file) => file.name.endsWith('.kicad_sch') && file.name !== 'circuit.kicad_sch',
-  );
-  await selectFile(secondary.name);
+  assert.equal(await files.getByRole('button', { name: /\.kicad_sch$/ }).count(), 1);
+  await selectFile('circuit.kicad_sch');
   await button('Schematic').click();
-  await page.getByRole('tab', { name: 'Control schematic', exact: true }).click();
-  await fileMenuAction(page, 'Remove schematic');
-  const removeDialog = page.getByRole('dialog', { name: 'Remove schematic?' });
-  await removeDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-  assert.equal(await page.getByRole('tab', { name: 'Control schematic', exact: true }).count(), 1);
-  await fileMenuAction(page, 'Remove schematic');
-  await removeDialog.getByRole('button', { name: 'Remove', exact: true }).click();
-  await removeDialog.waitFor({ state: 'hidden' });
+  assert.equal(await page.getByRole('tablist', { name: 'Schematic files' }).count(), 0);
+  await page.getByRole('combobox', { name: 'File', exact: true }).click();
+  for (const name of ['New file', 'Remove schematic'])
+    assert.equal(await page.getByRole('option', { name, exact: true }).count(), 0);
+  await page.keyboard.press('Escape');
   const imageExport = await page.evaluate(async () => {
     const host = window.nativeSourceHost;
     const options = { actor: 'agent' };
@@ -342,26 +335,9 @@ try {
   assert.match(images[0].dataUrl, /^data:image\/png;base64,/);
   assert.ok(images[0].width > 0 && images[0].height > 0);
   await settle();
-  const removedContext = await page.evaluate(() => window.readNativeSourceContext());
-  assert.equal(
-    removedContext.ui.sourceFile,
-    native.entry,
-    'A removed selected file falls back to the live first native file.',
-  );
-  await button('Source').click();
-  assert.equal(await files.getByRole('button', { name: secondary.name, exact: true }).count(), 0);
-  assert.equal(await page.locator('.source-editor-title > span').textContent(), native.entry);
-  await button('Schematic').click();
-  await canvas.focus();
-  await canvas.press('ControlOrMeta+z');
-  await settle();
-  const restoredContext = await page.evaluate(() => window.readNativeSourceContext());
-  assert.equal(
-    restoredContext.ui.sourceFile,
-    secondary.name,
-    'Restoring a file retains its resident Source selection.',
-  );
-  assert.equal(restoredContext.ui.dirty, false);
+  const exportContext = await page.evaluate(() => window.readNativeSourceContext());
+  assert.equal(exportContext.ui.sourceFile, 'circuit.kicad_sch');
+  assert.equal(exportContext.ui.dirty, false);
 
   // Agent Source changes refresh the protected draft even while its editor is hidden.
   await button('Source').click();

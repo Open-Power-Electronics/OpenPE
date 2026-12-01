@@ -269,7 +269,13 @@ test('Pi initializes only the scoped tools and refuses an unproved or extra acti
     bridgeCalls,
     [
       { tool: 'openpe_query', arguments: { name: 'core.state' } },
-      { tool: 'openpe_execute', arguments: { name: 'schematic.remove', input: { id: 'fixture' } } },
+      {
+        tool: 'openpe_execute',
+        arguments: {
+          name: 'schematic.delete',
+          input: { schematicId: 'fixture', ids: ['resistor'] },
+        },
+      },
       { tool: 'openpe_observe', arguments: {} },
     ].map((call) => ({ method: 'POST', path: bridgePath, token: capabilities.token, call })),
   );

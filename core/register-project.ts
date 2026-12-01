@@ -21,7 +21,7 @@ export function registerProjectCapabilities(
         kind: 'query',
         owner: 'core',
         available: () => {
-          if (definition.id === 'modelCad.get')
+          if (definition.id === 'modelCad.get' || definition.id.startsWith('pad.rules.'))
             return !!core.getSnapshot().project?.pcb || 'This project has no PCB layout.';
           if (definition.id === 'layout.placement.preview') {
             const snapshot = core.getSnapshot();
@@ -79,7 +79,10 @@ export function registerProjectCapabilities(
             return 'There is no edit to undo.';
           if (definition.id === 'history.redo' && !snapshot.canRedo)
             return 'There is no edit to redo.';
-          if (definition.id.startsWith('layout.') && !snapshot.project?.pcb)
+          if (
+            (definition.id.startsWith('layout.') || definition.id === 'pad.rules') &&
+            !snapshot.project?.pcb
+          )
             return 'This project has no PCB layout.';
           if (definition.id.startsWith('modelCad.') && !snapshot.project?.pcb)
             return 'This project has no PCB layout.';

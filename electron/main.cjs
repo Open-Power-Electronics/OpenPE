@@ -215,7 +215,7 @@ app.whenReady().then(async () => {
   let nativeRequests = 0;
   let rawPicker = false;
   let rawEpoch = 0;
-  let updateOrigin = 0;
+  let rendererOrigin = 0;
   const workbenchIpc = {
     handle(channel, handler) {
       ipcMain.handle(channel, async (event, ...args) => {
@@ -244,9 +244,9 @@ app.whenReady().then(async () => {
     trusted(event);
     if (args.length) throw new Error('Starting the update accepts no arguments.');
     if (!updates) throw new Error('No OpenPE update is available.');
-    const origin = updateOrigin;
+    const origin = rendererOrigin;
     await updates.start(() => {
-      if (origin !== updateOrigin) return false;
+      if (origin !== rendererOrigin) return false;
       trusted(event);
       return requestUpdateRestart();
     });
@@ -324,27 +324,44 @@ app.whenReady().then(async () => {
   // Save destinations come from native pickers or the fixed managed-example grant.
   let pendingFile = null;
   let nextOpenId = 0;
+  const openChangedMessage = 'The file opening request changed. Open the intended project again.';
   const rememberRecent = async (file) => {
     await recentProjects.remember(file);
     if (!win.isDestroyed()) win.webContents.send('openpe:recent-changed');
   };
-  const openNativeFile = async (event, file) => {
-    trusted(event);
+  const openNativeFile = async (event, file, progressRequestId) => {
+    const origin = rendererOrigin;
+    const checkOrigin = () => {
+      trusted(event);
+      if (progressRequestId !== undefined && origin !== rendererOrigin)
+        throw new Error(openChangedMessage);
+    };
+    checkOrigin();
     const existing = fileGrants.findOpen(file);
     if (existing) {
       await rememberRecent(fileGrants.location(existing));
-      trusted(event);
+      checkOrigin();
       // Closing can release the editor while Recent is being written.
       if (fileGrants.findOpen(file) === existing) return { fileId: existing };
     }
+    const reportProgress = (stage, target) => {
+      if (progressRequestId === undefined) return;
+      checkOrigin();
+      event.senderFrame.send('openpe:open-progress', progressRequestId, {
+        stage,
+        name: path.basename(target).slice(0, 240),
+      });
+    };
+    reportProgress('reading', file);
     const files = await readNativeProject(file);
+    reportProgress('validating', files.entry);
     const source = serializeProject(projectFromNativeFiles(files));
     const entryFile = path.join(path.dirname(file), files.entry);
-    trusted(event);
+    checkOrigin();
     const openProject = fileGrants.findOpen(entryFile);
     if (openProject) {
       await rememberRecent(fileGrants.location(openProject));
-      trusted(event);
+      checkOrigin();
       if (fileGrants.findOpen(entryFile) === openProject) return { fileId: openProject };
     }
     pendingFile = {
@@ -355,8 +372,14 @@ app.whenReady().then(async () => {
     };
     return { source, name: files.entry, native: true, openId: pendingFile.openId };
   };
-  workbenchIpc.handle('openpe:open', async (event) => {
+  workbenchIpc.handle('openpe:open', async (event, progressRequestId) => {
     trusted(event);
+    if (
+      progressRequestId !== undefined &&
+      (!Number.isSafeInteger(progressRequestId) || progressRequestId < 1)
+    )
+      throw new Error('Invalid project opening progress request.');
+    const origin = rendererOrigin;
     pendingFile = null;
     const result = await dialog.showOpenDialog(win, {
       title: 'Open KiCad project',
@@ -370,8 +393,10 @@ app.whenReady().then(async () => {
       properties: ['openFile'],
     });
     trusted(event);
+    if (progressRequestId !== undefined && origin !== rendererOrigin)
+      throw new Error(openChangedMessage);
     if (result.canceled) return null;
-    return openNativeFile(event, result.filePaths[0]);
+    return openNativeFile(event, result.filePaths[0], progressRequestId);
   });
   workbenchIpc.handle('openpe:open-recent', async (event, id) => {
     trusted(event);
@@ -426,8 +451,7 @@ app.whenReady().then(async () => {
   workbenchIpc.handle('openpe:accept-open', async (event, openId) => {
     trusted(event);
     if (!pendingFile) throw new Error('No validated file is waiting to open.');
-    if (openId !== pendingFile.openId)
-      throw new Error('The file opening request changed. Open the intended project again.');
+    if (openId !== pendingFile.openId) throw new Error(openChangedMessage);
     const fileId = pendingFile.path
       ? fileGrants.create(pendingFile.path)
       : fileGrants.createImport(pendingFile.source);
@@ -620,7 +644,7 @@ app.whenReady().then(async () => {
     // Loading activity can belong to a subframe or same-document navigation.
     // Revoke grants only when the renderer document itself is being replaced.
     if (!details.isMainFrame || details.isSameDocument) return;
-    ++updateOrigin;
+    ++rendererOrigin;
     service.resetAgentSessions();
     if (rawMode) {
       service.setRawKiCadMode(false);

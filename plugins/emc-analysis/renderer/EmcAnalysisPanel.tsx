@@ -415,7 +415,7 @@ export default function EmcAnalysisPanel({
         }
       }}
     >
-      <header className="editor-dock-header">
+      <header className="editor-dock-header editor-plugin-header">
         <h2>EMC Analysis</h2>
         <button
           className="tool-button"

@@ -1,4 +1,4 @@
-const selector = 'dialog[open], [role="listbox"], [role="menu"]';
+const selector = 'dialog[open], [role="listbox"], [role="menu"], [data-project-opening]';
 const registryKey = Symbol.for('openpe.overlay-query.v1');
 type OverlayState = { dirty: boolean; open: boolean; observer: MutationObserver };
 type Registry = WeakMap<Document, OverlayState>;
@@ -27,7 +27,7 @@ export function hasOpenOverlay(root: Document = document): boolean {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['role', 'open'],
+      attributeFilter: ['role', 'open', 'data-project-opening'],
     });
     states.set(root, (state = next));
   }

@@ -4,6 +4,10 @@ import type { ModelComponentFocus } from './component-highlight';
 import { useModelPanelFind, modelFindChangedEvent, type ModelFindTarget } from './model-panel-find';
 import { createPortal } from 'react-dom';
 import ComponentProperties, { type ComponentPropertiesProps } from './ComponentProperties';
+import type {
+  ComponentRuleTargetPicker,
+  StartComponentRuleTargetPick,
+} from './component-rule-target';
 import { previewAssignedModel } from '@/lib/pcb-preview-cache';
 import PropertiesEmptyState from './PropertiesEmptyState';
 import WorkspaceLoading from './WorkspaceLoading';
@@ -236,8 +240,12 @@ function PCBModelPreview({
   statusBar,
   rulePanel,
   fileId,
+  projectTitle,
   projectSource,
   getRevision,
+  onEditProjectClearance,
+  onPickRuleTarget,
+  ruleTargetPicker,
   spiceAvailable,
   onSavePartProperties,
   onFootprintChange,
@@ -263,8 +271,12 @@ function PCBModelPreview({
 }: {
   board: PCB;
   fileId?: string;
+  projectTitle?: string;
   projectSource?: string;
   getRevision?: () => number;
+  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
+  onPickRuleTarget?: StartComponentRuleTargetPick;
+  ruleTargetPicker?: ComponentRuleTargetPicker;
   spiceAvailable?: boolean;
   onSavePartProperties?: ComponentPropertiesProps['onSavePartProperties'];
   onFootprintChange?: (board: PCB, footprint: PCB['footprints'][number]) => boolean;
@@ -378,9 +390,20 @@ function PCBModelPreview({
   const selectionRef = useRef({ ids: selection, dark: darkCanvas });
   selectionRef.current = { ids: selection, dark: darkCanvas };
   const highlightModels = useRef(() => {});
-  const selectionPointer = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(
-    null,
-  );
+  const selectionPointer = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    moved: boolean;
+    ruleTargetPicker?: ComponentRuleTargetPicker;
+  } | null>(null);
+  const ruleTargetHover = useRef<{
+    clientX: number;
+    clientY: number;
+    buttons: number;
+    modified: boolean;
+  } | null>(null);
+  const refreshRuleTargetCursor = useRef(() => {});
   const pressedPointers = useRef(new Set<number>());
   const placementPointer = useRef<{ clientX: number; clientY: number } | null>(null);
   useEffect(() => {
@@ -1476,6 +1499,8 @@ function PCBModelPreview({
         : perspectiveCamera;
       const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(perspectiveCamera.fov) / 2);
       orbit = new OrbitControls(camera, renderer.domElement);
+      // OrbitControls initializes the canvas cursor inline, above the host's cursor.
+      renderer.domElement.style.cursor = 'var(--model-rule-target-cursor, auto)';
       orbit.enableDamping = true;
       orbit.minZoom = 0.01;
       orbit.maxZoom = 100;
@@ -1723,6 +1748,7 @@ function PCBModelPreview({
               width: host.current?.clientWidth || 1,
               height: host.current?.clientHeight || 1,
             });
+            refreshRuleTargetCursor.current();
           }
           try {
             drawScene(
@@ -2736,6 +2762,74 @@ function PCBModelPreview({
     />
   );
   const interacting = !measuring && !annotating && !cad.tool && !cad.pan;
+  const canPickRuleTarget =
+    active &&
+    visible &&
+    !readOnly &&
+    !sourcePending &&
+    ready &&
+    !failed &&
+    interacting &&
+    !cad.selectionBlocked &&
+    !cad.edgeSelection &&
+    modelsVisible &&
+    modelsSelectable &&
+    !explosionActive &&
+    board === latestBoard;
+  const pickingRuleTarget = canPickRuleTarget && !!ruleTargetPicker;
+  useLayoutEffect(() => {
+    if (!canPickRuleTarget) ruleTargetPicker?.cancel();
+  }, [canPickRuleTarget, ruleTargetPicker]);
+  const ruleTargetAt = useCallback(
+    (point: { x: number; y: number }, picker: ComponentRuleTargetPicker) => {
+      const id = pickInteraction.current(point).footprint;
+      const target = board.footprints.find((footprint) => footprint.id === id)?.symbolId;
+      return target && picker.accepts(target) ? target : null;
+    },
+    [board.footprints],
+  );
+  useLayoutEffect(() => {
+    const canvas = host.current;
+    if (!canvas || !pickingRuleTarget || !ruleTargetPicker) return;
+    canvas.style.setProperty('--model-rule-target-cursor', 'default');
+    let frame: number | undefined;
+    refreshRuleTargetCursor.current = () => {
+      if (frame !== undefined || !ruleTargetHover.current) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        const pointer = ruleTargetHover.current;
+        if (!pointer) return;
+        let cursor = pointer.buttons ? 'grabbing' : 'default';
+        if (!pointer.buttons && !pointer.modified) {
+          const rect = canvas.getBoundingClientRect();
+          const x = pointer.clientX - rect.left;
+          const y = pointer.clientY - rect.top;
+          if (x >= 0 && x < rect.width && y >= 0 && y < rect.height) {
+            const point = { x: (x / rect.width) * 1000, y: (y / rect.width) * 1000 };
+            if (ruleTargetAt(point, ruleTargetPicker)) cursor = 'pointer';
+          }
+        }
+        canvas.style.setProperty('--model-rule-target-cursor', cursor);
+      });
+    };
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      ruleTargetHover.current = null;
+      refreshRuleTargetCursor.current = () => {};
+      canvas.style.removeProperty('--model-rule-target-cursor');
+    };
+  }, [pickingRuleTarget, ruleTargetAt, ruleTargetPicker]);
+  function updateRuleTargetHover(event: PointerEvent) {
+    if (!pickingRuleTarget || event.pointerType === 'touch') return;
+    const { clientX, clientY, buttons, altKey, ctrlKey, metaKey, shiftKey } = event;
+    ruleTargetHover.current = {
+      clientX,
+      clientY,
+      buttons,
+      modified: altKey || ctrlKey || metaKey || shiftKey,
+    };
+    refreshRuleTargetCursor.current();
+  }
   useModelPanelFind(
     host,
     () => {
@@ -3084,7 +3178,12 @@ function PCBModelPreview({
           <div className="pcb-object-stage">
             {!ready && !failed && (
               <div className="model-loading-overlay">
-                <WorkspaceLoading panel label="Loading 3D board" />
+                <WorkspaceLoading
+                  panel
+                  heading={projectTitle ? 'Opening Model for' : undefined}
+                  detail={projectTitle}
+                  label="Loading 3D board"
+                />
               </div>
             )}
             {!readOnly && cad.placementPanel}
@@ -3095,6 +3194,7 @@ function PCBModelPreview({
               aria-label="Interactive 3D board"
               tabIndex={0}
               data-models-selectable={modelsSelectable}
+              data-rule-target-pick={pickingRuleTarget || undefined}
               data-cad-tool={cad.tool ?? 'select'}
               data-cad-selected-edges={cad.edgeSelection?.ids.length ?? 0}
               data-cad-selection-count={cad.selection.length}
@@ -3111,7 +3211,13 @@ function PCBModelPreview({
               data-sketch-plane={cad.sketch?.plane}
               data-sketch-phase={cad.sketchPhase ?? undefined}
               style={{
-                cursor: measuring || pointerTool ? 'crosshair' : cad.pan ? 'grab' : undefined,
+                cursor: pickingRuleTarget
+                  ? 'var(--model-rule-target-cursor, default)'
+                  : measuring || pointerTool
+                    ? 'crosshair'
+                    : cad.pan
+                      ? 'grab'
+                      : undefined,
               }}
               onPointerDownCapture={(e) => {
                 if (readOnly) {
@@ -3130,6 +3236,7 @@ function PCBModelPreview({
                   x: e.clientX,
                   y: e.clientY,
                   moved: false,
+                  ruleTargetPicker: pickingRuleTarget ? ruleTargetPicker : undefined,
                 };
                 if (drawingSketch) {
                   const rect = e.currentTarget.getBoundingClientRect();
@@ -3146,6 +3253,7 @@ function PCBModelPreview({
               }}
               onPointerMoveCapture={(e) => {
                 if (readOnly) return;
+                updateRuleTargetHover(e.nativeEvent);
                 if (measuring && active && !hasOpenOverlay()) {
                   const rect = e.currentTarget.getBoundingClientRect();
                   measurementPointer.current = {
@@ -3179,10 +3287,17 @@ function PCBModelPreview({
               onPointerUpCapture={(e) => {
                 if (readOnly) return;
                 pressedPointers.current.delete(e.pointerId);
+                updateRuleTargetHover(e.nativeEvent);
                 if (cad.tool) redraw.current();
                 const pointer = selectionPointer.current;
                 selectionPointer.current = null;
-                if (drawingSketch && e.button === 0 && pointer?.id === e.pointerId) {
+                if (
+                  drawingSketch &&
+                  e.button === 0 &&
+                  pointer?.id === e.pointerId &&
+                  !pointer.ruleTargetPicker &&
+                  !ruleTargetPicker
+                ) {
                   const rect = e.currentTarget.getBoundingClientRect();
                   cad.sketchInput.current?.up(
                     cadPoint.current({
@@ -3210,6 +3325,22 @@ function PCBModelPreview({
                   x: ((e.clientX - rect.left) / rect.width) * 1000,
                   y: ((e.clientY - rect.top) / rect.width) * 1000,
                 };
+                if (pointer.ruleTargetPicker || ruleTargetPicker) {
+                  const picker = pointer.ruleTargetPicker;
+                  if (
+                    pickingRuleTarget &&
+                    picker &&
+                    picker === ruleTargetPicker &&
+                    !e.altKey &&
+                    !e.ctrlKey &&
+                    !e.metaKey &&
+                    !e.shiftKey
+                  ) {
+                    const target = ruleTargetAt(point, picker);
+                    if (target) picker.select(target);
+                  }
+                  return;
+                }
                 if (measuring) {
                   measurement.place(measurePoint.current(point, !e.altKey));
                   return;
@@ -3294,6 +3425,9 @@ function PCBModelPreview({
               }}
               onPointerCancel={(e) => {
                 if (readOnly) return;
+                ruleTargetHover.current = null;
+                if (pickingRuleTarget)
+                  e.currentTarget.style.setProperty('--model-rule-target-cursor', 'default');
                 if (drawingSketch) cad.sketchInput.current?.cancelPointer();
                 pressedPointers.current.delete(e.pointerId);
                 selectionPointer.current = null;
@@ -3310,8 +3444,11 @@ function PCBModelPreview({
                 e.preventDefault();
                 cad.sketchInput.current?.closeProfile();
               }}
-              onPointerLeave={() => {
+              onPointerLeave={(e) => {
                 if (readOnly) return;
+                ruleTargetHover.current = null;
+                if (pickingRuleTarget)
+                  e.currentTarget.style.setProperty('--model-rule-target-cursor', 'default');
                 placementPointer.current = null;
                 measurementPointer.current = null;
                 if (measuring) measurement.move(null);
@@ -3361,6 +3498,7 @@ function PCBModelPreview({
                   }
                   return;
                 }
+                if (ruleTargetPicker) return;
                 if (measuring && e.key !== ' ' && e.code !== 'Space') {
                   if (e.key === 'Escape') {
                     e.preventDefault();
@@ -3431,7 +3569,7 @@ function PCBModelPreview({
             {!readOnly && (
               <CanvasContextMenu
                 target={host}
-                active={active}
+                active={active && !pickingRuleTarget}
                 identity={revision || board}
                 onError={setExportStatus}
                 actions={[
@@ -3670,6 +3808,8 @@ function PCBModelPreview({
                           fileId={fileId}
                           projectSource={projectSource}
                           getRevision={getRevision}
+                          onEditProjectClearance={onEditProjectClearance}
+                          onPickRuleTarget={canPickRuleTarget ? onPickRuleTarget : undefined}
                           spiceAvailable={spiceAvailable}
                           onRequestSave={onRequestSave}
                         />

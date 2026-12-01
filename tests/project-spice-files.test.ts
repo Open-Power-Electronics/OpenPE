@@ -34,7 +34,7 @@ const { FileGrants } = createRequire(import.meta.url)('../electron/file-grants.c
 const signal = () => new AbortController().signal;
 const key = 'a'.repeat(64);
 const flat = (root: string, name: string, stem = 'buck') =>
-  path.join(root, 'spice-simulation', stem + '.' + name);
+  path.join(root, 'schematic-spice', stem + '.' + name);
 const deck: SpiceDeck = {
   netlist: '* test',
   stop: 1,
@@ -73,7 +73,7 @@ test('project SPICE records survive a fresh store, isolate projects, and preserv
       { identityVersion: 2, solverSha256: 'f'.repeat(64) },
     );
     assert.deepEqual(
-      (await readdir(path.join(root, 'spice-simulation'))).sort(),
+      (await readdir(path.join(root, 'schematic-spice'))).sort(),
       [
         'circuit.cir',
         'manifest.json',
@@ -85,6 +85,15 @@ test('project SPICE records survive a fresh store, isolate projects, and preserv
     );
     assert.equal(await readFile(flat(root, 'waveforms.raw'), 'utf8'), 'waveforms.raw');
     assert.deepEqual(await createProjectSpiceStore(() => file).read(key, deck, signal()), result);
+    const currentDirectory = path.dirname(flat(root, 'manifest.json'));
+    const retiredDirectory = path.join(root, 'spice-simulation');
+    const manifest = await readFile(flat(root, 'manifest.json'));
+    await rename(currentDirectory, retiredDirectory);
+    assert.equal(await store.read(key, deck, signal()), null);
+    assert.equal(await store.readSettings(signal()), null);
+    assert.equal((await readdir(root)).includes('schematic-spice'), false);
+    assert.deepEqual(await readFile(path.join(retiredDirectory, 'buck.manifest.json')), manifest);
+    await rename(retiredDirectory, currentDirectory);
     assert.equal(await store.read('b'.repeat(64), deck, signal()), null);
     assert.equal(
       await createProjectSpiceStore(() => path.join(root, 'other.kicad_pro')).read(
@@ -208,7 +217,7 @@ test('saved settings reject corruption, unknown fields, linked decks and cancell
         }),
         /transient settings/,
       );
-    assert.equal((await readdir(root)).includes('spice-simulation'), false);
+    assert.equal((await readdir(root)).includes('schematic-spice'), false);
     await writeFile(path.join(source, 'circuit.cir'), '.tran 0.1 1 0 0.1\n');
     await store.write(key, source, result, signal(), deck, config, {
       identityVersion: 2,
@@ -376,7 +385,7 @@ test('SPICE storage rejects unsaved/revoked/moved grants and linked folders with
     await mkdir(outside);
     await symlink(
       outside,
-      path.join(root, 'spice-simulation'),
+      path.join(root, 'schematic-spice'),
       process.platform === 'win32' ? 'junction' : 'dir',
     );
     const linked = createProjectSpiceStore(() => file);
@@ -452,7 +461,7 @@ test('incomplete or cancelled SPICE writes never publish a completed record', as
       ),
       /regular/,
     );
-    assert.deepEqual(await readdir(path.join(root, 'spice-simulation')), []);
+    assert.deepEqual(await readdir(path.join(root, 'schematic-spice')), []);
     await assert.rejects(
       store.write(
         key,
@@ -465,7 +474,7 @@ test('incomplete or cancelled SPICE writes never publish a completed record', as
       ),
       /abort/i,
     );
-    assert.deepEqual(await readdir(path.join(root, 'spice-simulation')), []);
+    assert.deepEqual(await readdir(path.join(root, 'schematic-spice')), []);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -479,7 +488,7 @@ test('cancelled queued SPICE lookups reject even when no saved directory exists'
       const gate = new Promise<void>((resolve) => {
         release = resolve;
       });
-      const held = withAnalysisFiles(path.join(root, 'spice-simulation'), () => gate);
+      const held = withAnalysisFiles(path.join(root, 'schematic-spice'), () => gate);
       const controller = new AbortController();
       const store = createProjectSpiceStore(() => path.join(root, 'buck.kicad_pro'));
       const pending =
@@ -490,7 +499,7 @@ test('cancelled queued SPICE lookups reject even when no saved directory exists'
       release();
       await held;
       await assert.rejects(pending, /abort/i);
-      assert.equal((await readdir(root)).includes('spice-simulation'), false);
+      assert.equal((await readdir(root)).includes('schematic-spice'), false);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -520,7 +529,7 @@ test('flat SPICE publication isolates projects in one folder and protects sideca
       { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
       { identityVersion: 2, solverSha256: 'f'.repeat(64) },
     );
-    await writeFile(path.join(root, 'spice-simulation/notes.txt'), 'personal sidecar');
+    await writeFile(path.join(root, 'schematic-spice/notes.txt'), 'personal sidecar');
     const next = 'b'.repeat(64);
     await store.write(
       next,
@@ -535,11 +544,11 @@ test('flat SPICE publication isolates projects in one folder and protects sideca
     assert.deepEqual(await store.read(next, deck, signal()), result);
     assert.deepEqual(await other.read(key, deck, signal()), result);
     assert.equal(
-      await readFile(path.join(root, 'spice-simulation/notes.txt'), 'utf8'),
+      await readFile(path.join(root, 'schematic-spice/notes.txt'), 'utf8'),
       'personal sidecar',
     );
     assert.ok(
-      (await readdir(path.join(root, 'spice-simulation'), { withFileTypes: true })).every((entry) =>
+      (await readdir(path.join(root, 'schematic-spice'), { withFileTypes: true })).every((entry) =>
         entry.isFile(),
       ),
     );
@@ -582,17 +591,17 @@ test('retired nested SPICE records are ignored without reading or rewriting them
       { identityVersion: 2, solverSha256: 'f'.repeat(64) },
     );
     const manifest = JSON.parse(await readFile(flat(root, 'manifest.json'), 'utf8'));
-    const target = path.join(root, 'spice-simulation/buck', key);
+    const target = path.join(root, 'schematic-spice/buck', key);
     await mkdir(target, { recursive: true });
     for (const file of manifest.files)
-      await rename(path.join(root, 'spice-simulation', file.file), path.join(target, file.name));
+      await rename(path.join(root, 'schematic-spice', file.file), path.join(target, file.name));
     delete manifest.project;
     delete manifest.files;
     manifest.format = 'openpe-spice-v1';
     const bytes = JSON.stringify(manifest);
     await writeFile(path.join(target, 'manifest.json'), bytes);
     await rm(flat(root, 'manifest.json'));
-    const pointer = path.join(root, 'spice-simulation/buck/latest.json');
+    const pointer = path.join(root, 'schematic-spice/buck/latest.json');
     await writeFile(pointer, JSON.stringify({ format: 'openpe-spice-latest-v1', key }));
     assert.equal(await store.read(key, deck, signal()), null);
     assert.equal(await store.readSettings(signal()), null);
@@ -600,7 +609,7 @@ test('retired nested SPICE records are ignored without reading or rewriting them
     assert.equal(await store.read(key, deck, signal()), null);
     assert.equal(await readFile(path.join(target, 'manifest.json'), 'utf8'), bytes);
     assert.equal(
-      (await readdir(path.join(root, 'spice-simulation'))).includes('buck.manifest.json'),
+      (await readdir(path.join(root, 'schematic-spice'))).includes('buck.manifest.json'),
       false,
     );
   } finally {

@@ -14,7 +14,7 @@ import { parseSExpr } from '../lib/sexpr';
 import { projectFromNativeFiles, projectNativeFiles } from '../lib/kicad-project';
 import { attachOnlineFootprint } from '../lib/library-project-assets';
 import { PCBProjectSync } from '../lib/pcb-project-sync';
-import { appendSchematic, parseProject, serializeProject } from '../lib/project';
+import { parseProject, serializeProject } from '../lib/project';
 import { createComponentModelStore, prepareLibraryPackage } from '../server/component-models.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
 
@@ -113,8 +113,9 @@ test('Agent package placement retains resources, assignment and pose in one undo
   }
 });
 
-test('online symbol placement adopts packages on additional sheets and reuses them offline', async () => {
-  const { project, schematic: sheet } = appendSchematic(fixture());
+test('online symbol placement adopts packages for virtual components and reuses them offline', async () => {
+  const project = fixture();
+  const sheet = project.schematic;
   const core = new ProjectCore(project);
   const host = createCapabilityHost({ revision: () => String(core.getSnapshot().revision) });
   const previousWindow = (globalThis as any).window;
@@ -140,15 +141,19 @@ test('online symbol placement adopts packages on additional sheets and reuses th
         assert.equal(new URL(String(url)).searchParams.get('id'), id);
         return Response.json({ id, symbol, units: 1, footprint: id });
       };
-      const input = { schematicId: sheet.id, libraryId: id, x: 0, y: 0 };
+      const input = { schematicId: sheet.id, libraryId: id, x: 12.7, y: 0, section: 'simulation' };
       await host.execute('schematic.place', input, { actor: 'agent' });
       const current = core.getSnapshot();
       assert.equal(current.undoDepth, 1);
-      assert.equal(current.project!.additionalSchematics![0].parts[0].fields?.Footprint, id);
+      assert.equal(current.project!.schematic.parts[1].fields?.Footprint, id);
       assert.equal(current.project!.pcb!.footprints.length, 0);
-      assert.ok(core.getNativeFiles().files.some((file) => file.name === `footprints/${library}.pretty/${name}.kicad_mod`));
-      await host.execute('schematic.place', { ...input, x: 6.35 }, { actor: 'agent' });
-      assert.equal(core.getSnapshot().project!.additionalSchematics![0].parts.length, 2);
+      assert.ok(
+        core
+          .getNativeFiles()
+          .files.some((file) => file.name === `footprints/${library}.pretty/${name}.kicad_mod`),
+      );
+      await host.execute('schematic.place', { ...input, x: 25.4 }, { actor: 'agent' });
+      assert.equal(core.getSnapshot().project!.schematic.parts.length, 3);
       assert.equal(downloads, 1);
       core.undo();
       core.undo();

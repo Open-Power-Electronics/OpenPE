@@ -417,13 +417,12 @@ const schema = {
       id: uuid,
       name,
       schematic: ref('schematic'),
-      additionalSchematics: array(ref('schematic'), 11),
       pcb: { anyOf: [ref('pcb'), { type: 'null' }] },
       extensions: { type: 'object', additionalProperties: true },
       simulationModels,
       nativeFiles: ref('nativeFiles'),
     },
-    ['additionalSchematics', 'name', 'simulationModels', 'nativeFiles'],
+    ['name', 'simulationModels', 'nativeFiles'],
   ),
   $defs: {
     nativeFiles,
@@ -1125,23 +1124,13 @@ const documentSchema = {
       libraries: object({ symbols: schema.$defs.schematic.properties.libraries }),
       simulationModels,
       nativeFiles,
-      additionalSchematics: array(
-        object(
-          {
-            schematic: ref('schematic'),
-            libraries: object({ symbols: schema.$defs.schematic.properties.libraries }),
-          },
-          ['libraries'],
-        ),
-        11,
-      ),
       extensions: {
         type: 'object',
         description: 'Project-specific extension data and provenance only.',
         additionalProperties: true,
       },
     },
-    ['additionalSchematics', 'pcb', 'libraries', 'extensions', 'simulationModels', 'nativeFiles'],
+    ['pcb', 'libraries', 'extensions', 'simulationModels', 'nativeFiles'],
   ),
   $defs: docDefs,
 };

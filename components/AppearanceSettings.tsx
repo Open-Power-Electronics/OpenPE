@@ -314,6 +314,12 @@ export function ToggleSetting({
         aria-label={label}
         aria-checked={checked}
         disabled={disabled}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
         onClick={() => onChange(!checked)}
       >
         <span />

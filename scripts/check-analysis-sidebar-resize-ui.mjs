@@ -85,6 +85,9 @@ try {
       titleBarOverlay: false,
       connection: async () => ({ base: 'http://localhost', token: 'fixture' }),
       newFile: async () => crypto.randomUUID(),
+      listExamples: async () => ({ entries: [], warnings: [] }),
+      listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
+      onRecentChanged: () => () => {},
       releaseFile: async () => {},
       projectDirectory: async () => ({ entries: [], truncated: false }),
       setDirty: async () => {},
@@ -156,7 +159,14 @@ try {
   await page.addScriptTag({
     content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
   });
-  await page.getByTestId('schematic-canvas').waitFor();
+  try {
+    await page.getByTestId('schematic-canvas').waitFor();
+  } catch (error) {
+    const startup = await page.locator('body').innerText();
+    throw new Error(`The Schematic fixture did not open. ${[...errors, startup].join('\n')}`, {
+      cause: error,
+    });
+  }
   const button = (name) => page.getByRole('button', { name, exact: true });
   const snapshot = () =>
     page.evaluate(() => {
@@ -217,23 +227,104 @@ try {
     near(grip.y, handleBox.height / 2, 'The visible grip is centered vertically');
     return handle;
   }
+  async function assertTitleHeight(sidebar, panel, name) {
+    const toolbar = sidebar
+      .locator('..')
+      .locator(':scope > .editor-drawing-region > .editor-toolbar');
+    const [pluginHeader, editorHeader, toolbarBounds, toolbarMinimum] = await Promise.all([
+      panel.locator('header').first().boundingBox(),
+      sidebar.locator('.editor-properties-drawer > .editor-dock-header').boundingBox(),
+      toolbar.boundingBox(),
+      toolbar.evaluate((element) => parseFloat(getComputedStyle(element).minHeight)),
+    ]);
+    assert.equal(toolbarMinimum, 36);
+    assert.ok(
+      Math.abs(pluginHeader.height - editorHeader.height) < 1 &&
+        Math.abs(pluginHeader.height - toolbarMinimum) < 1,
+      `${name} uses the editor dock and toolbar header height.`,
+    );
+    if (Math.abs(toolbarBounds.height - toolbarMinimum) < 1) {
+      assert.ok(
+        Math.abs(pluginHeader.y + pluginHeader.height - toolbarBounds.y - toolbarBounds.height) < 1,
+        `${name} aligns with the single-row drawing toolbar.`,
+      );
+    }
+  }
   async function exercise({
     selector,
     canvasId,
-    ordinary,
+    sidebar,
     handleName,
     openName,
     closeName,
     minimum,
-    ordinaryHandleName,
   }) {
-    await ordinary.waitFor();
-    await assertGutter(ordinary, ordinaryHandleName, 'Ordinary sidebar');
-    const initial = (await ordinary.boundingBox()).width;
+    await sidebar.waitFor();
+    await assertGutter(sidebar, handleName, 'Editor sidebar');
+    const initial = (await sidebar.boundingBox()).width;
+    const labels = ['Properties', 'Visualization', 'Selection'];
+    const disclosures = labels.map((name) => sidebar.getByRole('button', { name, exact: true }));
+    const expansion = () =>
+      Promise.all(disclosures.map((disclosure) => disclosure.getAttribute('aria-expanded')));
+    const ordinaryExpansion = await expansion();
+    const toggle = button('Toggle right sidebar');
     await button(openName).click();
-    const panel = page.locator(selector);
+    const panel = sidebar.locator(selector);
     await panel.waitFor();
-    const handle = await assertGutter(panel, handleName, openName);
+    await panel.locator('header').first().waitFor();
+    const handle = await assertGutter(sidebar, handleName, openName);
+    assert.equal(
+      await sidebar.locator('..').locator('.inspector-resize-gutter:visible').count(),
+      1,
+    );
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await expansion(), ['false', 'false', 'false']);
+    await assertTitleHeight(sidebar, panel, openName);
+    const [sidebarBox, panelBox, ...headerBoxes] = await Promise.all([
+      sidebar.boundingBox(),
+      panel.boundingBox(),
+      ...disclosures.map((disclosure) => disclosure.boundingBox()),
+    ]);
+    assert.ok(Math.abs(panelBox.y - sidebarBox.y) <= 2, `${openName} starts at the sidebar top.`);
+    let previousBottom = panelBox.y + panelBox.height;
+    for (const headerBox of headerBoxes) {
+      assert.ok(
+        Math.abs(headerBox.y - previousBottom) <= 2,
+        `${openName} and editor section headers form a continuous stack.`,
+      );
+      previousBottom = headerBox.y + headerBox.height;
+    }
+    assert.ok(
+      Math.abs(sidebarBox.y + sidebarBox.height - previousBottom) <= 2,
+      'Selection ends at the sidebar bottom.',
+    );
+    const [properties, visualization, selection] = disclosures;
+    await properties.press('Enter');
+    await visualization.press('Space');
+    await selection.click();
+    assert.deepEqual(await expansion(), ['true', 'true', 'true']);
+    assert.equal(await panel.isVisible(), true);
+    for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+      await selection.evaluate((element, composition) => {
+        element.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, ...composition }),
+        );
+      }, composition);
+      assert.equal(await selection.getAttribute('aria-expanded'), 'true');
+    }
+    await selection.press('Escape');
+    assert.deepEqual(await expansion(), ['true', 'true', 'false']);
+    assert.equal(await selection.evaluate((element) => document.activeElement === element), true);
+    await toggle.click();
+    assert.equal(await sidebar.isVisible(), false);
+    assert.equal(await handle.isVisible(), false);
+    assert.equal(await button(openName).getAttribute('aria-pressed'), 'true');
+    await toggle.click();
+    await panel.waitFor();
+    assert.deepEqual(await expansion(), ['true', 'true', 'false']);
+    await properties.click();
+    await visualization.click();
+    assert.deepEqual(await expansion(), ['false', 'false', 'false']);
     const canvas = page.getByTestId(canvasId);
     await frame();
     const scale = await canvas.evaluate((svg) => {
@@ -245,11 +336,13 @@ try {
         page,
         ({ selector, canvasId, width, scale }) => {
           const panel = document.querySelector(selector);
+          const dock = panel?.closest('.editor-sidebar-sections');
           const svg = document.querySelector(`[data-testid="${canvasId}"]`);
-          if (!panel || !svg) return false;
+          if (!dock || !svg) return false;
           const { a, b, c, d } = svg.getScreenCTM();
           return (
-            Math.abs(panel.getBoundingClientRect().width - width) < 1.5 &&
+            Math.abs(dock.getBoundingClientRect().width - width) < 1.5 &&
+            Math.abs(panel.getBoundingClientRect().width - width) < 2.5 &&
             [a, b, c, d].every((value, i) => Math.abs(value - scale[i]) < 0.001)
           );
         },
@@ -294,12 +387,17 @@ try {
     await page.mouse.up();
     await expectWidth(initial + 48);
     await button(closeName).click();
-    await ordinary.waitFor();
-    await assertGutter(ordinary, ordinaryHandleName, 'Restored ordinary sidebar');
-    assert.ok(Math.abs((await ordinary.boundingBox()).width - initial - 48) < 1.5);
+    await panel.waitFor({ state: 'hidden' });
+    await assertGutter(sidebar, handleName, 'Editor sidebar after plugin close');
+    assert.deepEqual(await expansion(), ordinaryExpansion);
+    assert.ok(Math.abs((await sidebar.boundingBox()).width - initial - 48) < 1.5);
+    await toggle.click();
+    assert.equal(await sidebar.isVisible(), false);
     await button(openName).click();
+    await panel.waitFor();
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
     await expectWidth(initial + 48);
-    const maximum = await panel.evaluate((element) =>
+    const maximum = await sidebar.evaluate((element) =>
       Math.min(480, element.parentElement.clientWidth - 172),
     );
     await drag(-1000);
@@ -313,30 +411,71 @@ try {
     await handle.press('Home');
     await expectWidth(initial);
     await button(closeName).click();
-    await ordinary.waitFor();
+    await panel.waitFor({ state: 'hidden' });
+    assert.deepEqual(await expansion(), ordinaryExpansion);
   }
   await exercise({
     selector: '.simulation-settings-host:not([hidden])',
     canvasId: 'schematic-canvas',
-    ordinary: page.getByTestId('schematic-properties-panel'),
-    handleName: 'Resize simulation settings width',
+    sidebar: page.getByTestId('schematic-properties-panel'),
+    handleName: 'Resize properties width',
     openName: 'SPICE Simulation',
     closeName: 'Close simulation settings',
     minimum: 280,
-    ordinaryHandleName: 'Resize properties width',
   });
+  await button('SPICE Simulation').click();
+  const spiceSettings = page.getByRole('region', { name: 'Simulation settings', exact: true });
+  await spiceSettings.waitFor();
+  const schematicSidebar = page.getByTestId('schematic-properties-panel');
+  const schematicProperties = schematicSidebar.locator('aside[aria-label="Object properties"]');
+  const schematicDisclosure = schematicSidebar.getByRole('button', {
+    name: 'Properties',
+    exact: true,
+  });
+  const resistor = page.getByTestId(`symbol-hit-${project.schematic.parts[0].ref}`);
+  await resistor.dispatchEvent('dblclick');
+  await schematicProperties.waitFor();
+  assert.equal(await spiceSettings.isVisible(), true);
+  await schematicDisclosure.click();
+  await resistor.hover();
+  await page.getByTestId('schematic-canvas').press('e');
+  await schematicProperties.waitFor();
+  assert.equal(await spiceSettings.isVisible(), true);
+  await button('Close simulation settings').click();
   await button('Layout').click();
-  await page.getByTestId('layout-canvas').waitFor();
+  const layoutCanvas = page.getByTestId('layout-canvas');
+  const layoutSidebar = page.getByRole('complementary', { name: 'Layout sidebar', exact: true });
+  await layoutCanvas.waitFor();
   await exercise({
     selector: '.layout-analysis-dock:not([hidden])',
     canvasId: 'layout-canvas',
-    ordinary: page.getByRole('complementary', { name: 'Layout sidebar', exact: true }),
+    sidebar: layoutSidebar,
     handleName: 'Resize layout sidebar width',
     openName: 'Layout Thermal',
     closeName: 'Close Layout Thermal',
     minimum: 224,
-    ordinaryHandleName: 'Resize layout sidebar width',
   });
+  const parasitics = layoutSidebar.getByRole('region', { name: 'Layout Parasitics', exact: true });
+  const emc = layoutSidebar.getByRole('region', { name: 'EMC Analysis', exact: true });
+  await button('Layout Parasitics').click();
+  await parasitics.waitFor();
+  await assertTitleHeight(layoutSidebar, parasitics, 'Layout Parasitics');
+  assert.equal(await layoutCanvas.getAttribute('data-layout-net-pick'), 'true');
+  await button('EMC Analysis').click();
+  await emc.waitFor();
+  await assertTitleHeight(layoutSidebar, emc, 'EMC Analysis');
+  await parasitics.waitFor({ state: 'hidden' });
+  assert.equal(await layoutCanvas.getAttribute('data-layout-net-pick'), null);
+  const track = project.pcb.tracks[0];
+  const at = await layoutCanvas.evaluate((svg, { start, end }) => {
+    const midpoint = new DOMPoint((start.x + end.x) / 2, (start.y + end.y) / 2);
+    const { x, y } = midpoint.matrixTransform(svg.getScreenCTM());
+    return { x, y };
+  }, track);
+  await page.mouse.dblclick(at.x, at.y);
+  await layoutSidebar.getByRole('complementary', { name: 'Layout properties' }).waitFor();
+  assert.equal(await emc.isVisible(), true, 'Inspecting a route retains the active EMC panel.');
+  await button('Close EMC Analysis').click();
   await button('Model').click();
   const modelSidebar = page.getByRole('complementary', { name: 'Model sidebar', exact: true });
   const modelHandle = await assertGutter(modelSidebar, 'Resize model properties width', 'Model');
@@ -359,7 +498,7 @@ try {
   assert.deepEqual(executionRequests, [], 'Resizing and reopening never execute a solver.');
   assert.deepEqual(errors, [], 'The analysis docks remain free of renderer errors.');
   console.log(
-    'Sidebar resize passed: centered 12px gutters and compact custom cursors in Schematic/Layout/Model/SPICE/Thermal; analysis pointer and keyboard resize, IME guards, Escape rollback, retained widths, bounds/reset, camera scale and native cleanliness.',
+    'Editor and analysis sidebars passed: shared title height and resize gutter, compact bottom sections, keyboard and IME guards, retained panel state, resize bounds and rollback, camera scale and native cleanliness.',
   );
 } finally {
   await browser.close();

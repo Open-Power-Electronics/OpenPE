@@ -82,7 +82,7 @@ clearing assignment removes its package and retains copper. Manual Layout
 placement updates the schematic assignment.
 
 Loaded boards remain authoritative until relevant primary-sheet inputs change.
-Opening, saving and other-sheet edits do not refetch or normalize packages.
+Opening and saving do not refetch or normalize packages.
 Source aliases survive until explicit reassignment. Ordinary Value, simulation
 and custom captions retain native nets, fills and packages while refreshing
 linked captions; power-symbol Values remain electrical. Participation-only

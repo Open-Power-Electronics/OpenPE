@@ -76,7 +76,7 @@ OpenPE connects to Agent runtimes you install separately. Supported runtimes sha
 | --- | --- | --- |
 | [SPICE Simulation](docs/SIMULATION.md) | Runs supported transients and shows waveforms | Bundled ngspice 47; not production validation |
 | [Layout Thermal](docs/THERMAL.md) | Estimates steady PCB temperature with Gmsh and Elmer | Board temperature, not junction temperature; no airflow model |
-| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | Inspects copper networks, measures between terminals and produces SPICE subcircuits or an editable R/L schematic | Ideal pads and branch self partial inductance |
+| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | Inspects copper networks, measures between terminals and produces SPICE subcircuits or adds an editable R/L block to the project schematic | Ideal pads and branch self partial inductance |
 | [EMC Analysis](docs/EMC.md) | Reviews PCB geometry for EMC risks and records reports | A design review, not an emission or compliance verdict |
 | PE Layout Skill | Gives Agents power-electronics PCB design guidance | Guidance only; not an autorouter |
 

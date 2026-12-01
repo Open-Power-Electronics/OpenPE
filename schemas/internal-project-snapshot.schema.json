@@ -131,38 +131,6 @@
       ],
       "additionalProperties": false
     },
-    "additionalSchematics": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "schematic": {
-            "$ref": "#/$defs/schematic"
-          },
-          "libraries": {
-            "type": "object",
-            "properties": {
-              "symbols": {
-                "type": "object",
-                "maxProperties": 2000,
-                "additionalProperties": {
-                  "$ref": "#/$defs/sexpr"
-                }
-              }
-            },
-            "required": [
-              "symbols"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "schematic"
-        ],
-        "additionalProperties": false
-      },
-      "maxItems": 11
-    },
     "extensions": {
       "type": "object",
       "description": "Project-specific extension data and provenance only.",

@@ -4,7 +4,7 @@ OpenPE provides read-only schematic ERC and Layout DRC for the supported editor 
 
 ## Running and locating
 
-Open **Rule** from the Error/Warning summary at the left edge of the editor footer. It opens a compact, non-modal **Rule** popup in the lower-left of the editor. Schematic and Source show **ERC**, Layout shows **DRC**, and Model shows its preview checks. Opening ERC or DRC immediately displays any retained report and queues one idle refresh. SPICE Simulation and Layout Thermal appear in their respective editors’ left-aligned Plugins group after the editing tools. ERC targets the active schematic; independent schematic files have no cross-file electrical joins. DRC targets the project's board, which belongs to its primary schematic. Pending Source and a project-close barrier disable Rule; Layout and Model require a PCB to open Rule. Synchronizing or failed board data blocks DRC. Pointer and keyboard activation respect IME composition.
+Open **Rule** from the Error/Warning summary at the left edge of the editor footer. It opens a compact, non-modal **Rule** popup in the lower-left of the editor. Schematic and Source show **ERC**, Layout shows **DRC**, and Model shows its preview checks. Opening ERC or DRC immediately displays any retained report and queues one idle refresh. SPICE Simulation and Layout Thermal appear in their respective editors’ left-aligned Plugins group after the editing tools. ERC targets the project schematic. DRC targets the linked board. Pending Source and a project-close barrier disable Rule; Layout and Model require a PCB to open Rule. Synchronizing or failed board data blocks DRC. Pointer and keyboard activation respect IME composition.
 
 The footer summary uses the same two severity counters in every view: Error and Warning. It shows ERC results for Schematic and Source, DRC results for Layout, and Model preview checks for Model. Core coverage notes remain separate from issues. Only a current report supplies numbers. A complete current report with zero errors replaces the error icon with a distinct green check icon and green zero count; positive errors retain the red error icon. The warning triangle is amber for positive counts and gray for zero or unknown counts. Zero errors in a partial report and unknown error counts use neutral circles. Counts awaiting a refreshed report show em dashes without a status label. First checks and manual checks show their normal Not checked or Checking… states when applicable. Failed checks show Check failed, with known Model preview errors retained as described below. Counts and report state stay within their originating project.
 
@@ -55,21 +55,23 @@ The Schematic severity selector shows Error, Warning or Off. Output conflicts an
 
 DRC inspects visible and hidden board copper. Transformed pads, straight and arc tracks, supported vias and copper graphics, and stored zone fills retain their actual copper layers, holes and board cutouts. Same-net contact is permitted. Different copper layers require a physical connection to create a short. Unassigned copper contacts produce warnings and incomplete coverage.
 
-| Rule                              | Reported condition                                                                                                 |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `pcb.outline`                     | Missing, open, intersecting or otherwise unusable Edge.Cuts prevents board-edge checks.                            |
-| `pcb.courtyard-malformed`         | A footprint courtyard contains open, degenerate or intersecting contours.                                          |
-| `pcb.courtyard-overlap`           | Two footprint courtyards overlap on the same side of the board.                                                    |
-| `pcb.short` / `pcb.clearance`     | Known different-net copper touches or is closer than the chosen clearance on a shared layer.                       |
-| `pcb.track-width`                 | A track is narrower than the chosen minimum.                                                                       |
-| `pcb.via-drill` / `pcb.pad-drill` | A supported primary drill is smaller than the board minimum or a backdrill cutter cannot remove its barrel.        |
-| `pcb.via-diameter`                | A via land diameter is smaller than the chosen minimum.                                                            |
-| `pcb.annular-ring`                | A via or plated through-hole pad has insufficient annular ring.                                                    |
-| `pcb.copper-edge`                 | Copper extends outside the board, into a cutout or too close to an edge.                                           |
-| `pcb.copper-hole`                 | Copper is too close to a non-plated or foreign-net plated hole; legitimate same-net plated contacts are permitted. |
-| `pcb.holes-co-located`            | Primary round drills share a centre on overlapping drill spans.                                                    |
-| `pcb.keepout`                     | Copper enters a keepout whose track/via/pad/pour flag applies.                                                     |
-| `pcb.unrouted`                    | Assigned pads of a net remain in disconnected copper groups.                                                       |
+| Rule                              | Reported condition                                                                                                     |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `pcb.outline`                     | Missing, open, intersecting or otherwise unusable Edge.Cuts prevents board-edge checks.                                |
+| `pcb.courtyard-malformed`         | A footprint courtyard contains open, degenerate or intersecting contours.                                              |
+| `pcb.courtyard-overlap`           | Two footprint courtyards overlap on the same side of the board.                                                        |
+| `pcb.component-clearance`         | Two placed component envelopes are closer than the project clearance.                                                  |
+| `pcb.component-distance`          | A configured pair's component clearance is outside its local distance limits.                                          |
+| `pcb.short` / `pcb.clearance`     | Known different-net copper touches or is closer than the chosen clearance on a shared layer.                           |
+| `pcb.track-width`                 | A track is narrower than the chosen minimum.                                                                           |
+| `pcb.via-drill` / `pcb.pad-drill` | A supported primary drill is smaller than the board minimum or a backdrill cutter cannot remove its barrel.            |
+| `pcb.via-diameter`                | A via land diameter is smaller than the chosen minimum.                                                                |
+| `pcb.annular-ring`                | A via or plated through-hole pad has insufficient annular ring.                                                        |
+| `pcb.copper-edge`                 | Copper extends outside the board, into a cutout or too close to an edge.                                               |
+| `pcb.copper-hole`                 | Copper is too close to a non-plated or foreign-net plated hole; legitimate same-net plated contacts are permitted.     |
+| `pcb.holes-co-located`            | Primary round drills share a centre on overlapping drill spans.                                                        |
+| `pcb.keepout`                     | Copper enters a keepout whose track/via/pad/pour flag applies.                                                         |
+| `pcb.unrouted`                    | Assigned pads of a net remain in disconnected copper groups.                                                           |
 
 OpenPE assembles closed board and footprint `Edge.Cuts` shapes into material contours for board-edge checks. Saved zone fills on `Edge.Cuts` remain technical artwork and are excluded from the material contour and copper checks. Native curved board edges, including cubic Bézier segments, are subdivided to a maximum 0.0005 mm error. A clearance within 0.0006 mm of a curved outline decision boundary may yield a partial result with `pcb.geometry-limit`. OpenPE runs these checks locally with the stored board geometry. [KiCad 10 outline assembly](https://github.com/KiCad/kicad-source-mirror/blob/10.0/pcbnew/convert_shape_list_to_polygon.cpp)
 
@@ -162,11 +164,89 @@ Copper-to-hole checks use a spatial index to find nearby drill candidates, then 
 
 DRC bounds include 15,000 copper objects, 120,000 vertices, two million geometry operations and the shared connectivity analyzer's limits. Excessive or invalid geometry returns an incomplete report with an actionable note in the query result. The issue list retains up to 1,000 findings. Checks continue within the geometry bounds after the report fills. The panel shows individual findings and identifies a truncated issue list. A no-issues conclusion requires a complete current report.
 
+### Component placement rules
+
+**Rules → Layout → Component placement** sets one project-wide minimum
+component clearance from 0 to 1,000 mm. The default of 0 mm requires no extra
+spacing. A positive clearance applies to placed components across the PCB,
+including pairs without local rules and pairs on opposite board faces.
+The severity selector beside the clearance field offers Error, Warning and
+Off. Error is the default. Off skips the project clearance check and retains
+its saved value. Existing same-side courtyard overlap remains a separate check.
+
+Component rules set a minimum with **Keep away** or a maximum with **Keep close**.
+Each direction chooses its own [distance type](#placement-distance-types).
+Both Euclidean bounds between components must allow the project clearance.
+A blank Euclidean Keep away inherits the project clearance, even when the
+separate project-wide clearance check is Off. A blank Euclidean Keep close
+keeps the direction and produces a coverage warning unless the reciprocal rule
+has a numeric Euclidean maximum.
+
+Adding a target or committing a rule edit updates the next automatic or manual
+Layout DRC. The **Component distance** finding names the direction and uses
+the severity under **Rules → Layout → Severity levels → Component placement**.
+Clicking the finding locates both footprints. Placement edits remain available
+while DRC reports violations.
+
+### Pad placement rules
+
+Select a PCB pad and open **Properties → Rule** to add a target pad or
+component. In a component's Rule tab, choose a native PCB pad on another
+footprint, including before placing the owning component. An empty pad distance
+preserves a qualitative placement preference for the Agent. DRC checks explicit
+pad distances. The project component clearance applies to Euclidean gaps
+between whole components.
+
+The **Pad distance** severity is under **Rules → Layout → Severity levels →
+Component placement**. A distance finding identifies the pad and its target by
+native IDs and locates the pair in Layout.
+
+Agents read pad-owned rules through `pad.rules.list` or the per-pad query, and
+component-owned pad targets through `part.rules.get`. A preference guides the
+choice among feasible placements and carries no numerical threshold.
+[API](API.md#pad-placement-capabilities)
+
+### Placement distance types
+
+New rule directions default to **Routed**. Distances are in
+millimetres. A blank routed distance records a qualitative Keep away or Keep
+close preference. Numerical rules authored from both ends of a pair use the
+strictest bounds for each distance type separately.
+
+**Euclidean** measures the shortest edge-to-edge gap in the PCB's XY
+plane. Whole components use native courtyard contours from both faces,
+including cutouts. A footprint without courtyard artwork uses an oriented
+rectangle around its local pads and body artwork. Pads use their copper lands.
+Malformed courtyards, missing geometry, ambiguous placements and distances
+within the contour precision limit can produce coverage warnings. Hidden
+layers do not change the measurement.
+
+**Routed** measures the shortest supported centerline path
+along existing same-net tracks and track arcs between distinct pads. Via and
+plated pad transitions add zero centerline length. A whole component uses the
+shortest supported path from any of its pads to the target pad or to a pad on
+the target component. This measurement uses routed traces even when zones
+provide additional electrical connectivity. When a numerical bound has no
+measurable path due to disconnection, unavailable endpoints, unsupported
+contacts or the route analysis work limit, DRC reports incomplete coverage.
+
+Both distance types run in the `placement` scope. Electrical copper clearance
+and courtyard overlap run independently.
+
 ## Verification
 
 With `KICAD_CLI` pointing to KiCad 10, run `node --import tsx scripts/check-home-drc-kicad.ts`. It compares minimum-size and copper-clearance findings by rule, severity and object UUID on all ten native Home boards. The comparison applies supported board minima, saved zone and net-class clearances and supported conditional rules. KiCad runs with `--all-track-errors` for a per-pair comparison. Reports and the remaining native finding counts are saved under `test-results/home-kicad-drc/`.
 
 `tests/reference-drc.test.ts` checks all nine curated boards with the shared defaults, requiring zero errors, warnings only for missing fills and unchanged board data. The TPS61046 check also enables the saved-zone clearance source. `tests/pcb-drc.test.ts` checks missing-fill warnings, explicit refilling, shared sloped keepout boundaries, genuine filled-area intrusion and an issue-free native EMC Flyback report with unchanged board data. The native portability test requires complete, issue-free ERC reports for all ten Home examples after a Save as round trip. `tests/pcb-dynamic-fill.test.ts` covers automatic fill refresh as part of accepted Core edits.
+
+The component placement cases in `tests/pcb-drc.test.ts` cover project clearance,
+reciprocal declarations, multiple targets, footprint positions on either side of
+the board and partial reports for unquantified limits and missing placement.
+Pad placement cases cover pad-to-pad and pad-to-component gaps and distinguish
+numeric DRC limits from qualitative Agent preferences. Routed placement cases
+check metric-specific limits and incomplete coverage when a path is unavailable.
+`tests/pcb-routed-distance.test.ts` covers branches, arcs, via layers and
+unavailable paths.
 
 The EMC refill regression checks single-zone and all-zone commands, native Save/readback and exact undo/redo against the accepted net classes and conditional clearances. Fill, Worker and dynamic-edit regressions also cover reversed operand order, last-rule precedence, board floors, rule-only edits, unsupported-rule rejection and GUI/Agent native-file parity.
 

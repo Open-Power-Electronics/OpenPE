@@ -99,10 +99,12 @@ import {
 import {
   defaultSchematicSelectionFilters,
   selectableSchematicIds,
+  selectableSchematicOutlineIds,
   type SchematicSelectionFilters,
 } from '@/lib/schematic-selection-filters';
 import { isCommandModifier } from '@/lib/command-modifier';
 import usePanelFindCanvas, { panelFindCanvasView } from './usePanelFindCanvas';
+import type { ComponentRuleTargetPicker } from './component-rule-target';
 
 export type SchematicMoveRequest = { id: number; schematicId: string; connected: boolean };
 export type SchematicNavigationRequest = {
@@ -110,7 +112,7 @@ export type SchematicNavigationRequest = {
   basis: Circuit;
   tool: Tool;
   partId?: string;
-  objectIds?: string[];
+  bounds?: { x: number; y: number; width: number; height: number };
   cancelPending?: boolean;
 };
 type Pickup = {
@@ -156,8 +158,8 @@ export type CanvasViewport = {
 type Props = {
   capabilityHost?: CapabilityHost;
   ruleFocus?: RuleCheckFocus | null;
+  ruleTargetPicker?: ComponentRuleTargetPicker;
   showRuleMarker?: boolean;
-  initialViewport?: CanvasViewport;
   onViewportChange?: (viewport: CanvasViewport) => void;
   active?: boolean;
   editingBlocked?: boolean;
@@ -198,8 +200,8 @@ type Props = {
 export default function Canvas({
   capabilityHost,
   ruleFocus,
+  ruleTargetPicker,
   showRuleMarker = true,
-  initialViewport,
   onViewportChange,
   active = true,
   editingBlocked = false,
@@ -244,7 +246,14 @@ export default function Canvas({
   const annotationController = useRef<CanvasAnnotationsHandle>(null);
   const [annotationMode, setAnnotationMode] = useState<AnnotationMode>('element');
   const [probeHover, setProbeHover] = useState<ProbeTarget | null>(null);
-  const canProbe = probing && (tool === 'select' || tool === 'annotate');
+  const canProbe = !ruleTargetPicker && probing && (tool === 'select' || tool === 'annotate');
+  const ruleTargetPress = useRef<{
+    picker: ComponentRuleTargetPicker;
+    circuit: Circuit;
+    pointerId: number;
+    position: Point;
+    partId?: string;
+  } | null>(null);
   const probeClick = useRef<{
     pointerId: number;
     x: number;
@@ -259,10 +268,10 @@ export default function Canvas({
   } | null>(null);
   const canvasId = useId();
   const gridId = `${canvasId}-grid`;
-  const [view, setView] = useState(initialViewport?.view ?? { x: 0, y: 14, width: 185 });
-  const [ratio, setRatio] = useState(initialViewport?.ratio ?? 0.75);
-  const [canvasWidth, setCanvasWidth] = useState(initialViewport?.canvasWidth ?? 800);
-  const [zoomBaseWidth, setZoomBaseWidth] = useState(initialViewport?.zoomBaseWidth ?? 800);
+  const [view, setView] = useState({ x: 0, y: 14, width: 185 });
+  const [ratio, setRatio] = useState(0.75);
+  const [canvasWidth, setCanvasWidth] = useState(800);
+  const [zoomBaseWidth, setZoomBaseWidth] = useState(800);
   useEffect(() => {
     onViewportChange?.({ view, ratio, canvasWidth, zoomBaseWidth });
   }, [view, ratio, canvasWidth, zoomBaseWidth, onViewportChange]);
@@ -380,11 +389,17 @@ export default function Canvas({
     ],
     [doc.parts, doc.libraries, doc.wires, layers.symbols, layers.wires, visibleIds],
   );
-  const selectableIds = useMemo(
-    () => selectableSchematicIds(doc, layers, selectionFilters, sectionView),
-    [doc, layers, selectionFilters, sectionView],
-  );
   const editable = tool === 'select' || tool === 'drag';
+  const outlineIds = useMemo(
+    () =>
+      editable ? selectableSchematicOutlineIds(doc, layers, selectionFilters) : new Set<string>(),
+    [doc, layers, selectionFilters, editable],
+  );
+  const selectableIds = useMemo(() => {
+    const ids = selectableSchematicIds(doc, layers, selectionFilters, sectionView);
+    for (const id of outlineIds) ids.add(id);
+    return ids;
+  }, [doc, layers, selectionFilters, sectionView, outlineIds]);
   const drawing = pickup?.preview ?? (drag?.moved && drag.connected ? (drag.preview ?? doc) : doc);
   const drawingSectionIds = useMemo(
     () => (sectionView === 'all' ? undefined : schematicSectionEmphasisIds(drawing, sectionView)),
@@ -456,7 +471,10 @@ export default function Canvas({
       return;
     }
     const mode = selectionMode(e);
-    if (tool === 'select' && !pointerDragsObject(leftButtonDrag, selection.includes(id))) {
+    if (
+      outlineIds.has(id) ||
+      (tool === 'select' && !pointerDragsObject(leftButtonDrag, selection.includes(id)))
+    ) {
       setBox({
         start: point(e, false),
         end: point(e, false),
@@ -472,10 +490,11 @@ export default function Canvas({
       onSelection(applySelection(selection, [id], mode));
       return;
     }
-    const ids = selection.includes(id)
+    const selectedIds = selection.includes(id)
       ? selection.filter((selectedId) => selectableIds.has(selectedId))
       : [id];
-    onSelection(ids);
+    onSelection(selectedIds);
+    const ids = selectedIds.filter((selectedId) => !outlineIds.has(selectedId));
     const wire = doc.wires.find((w) => w.id === id);
     const origin = objectPosition(doc, id) || wire?.a;
     if (!origin) return;
@@ -517,6 +536,7 @@ export default function Canvas({
     pickupRejected.current = null;
     setPickup(null);
     probeClick.current = null;
+    ruleTargetPress.current = null;
     pan.current = null;
     setPanning(false);
     storeDrag(null);
@@ -544,6 +564,17 @@ export default function Canvas({
     cancelGesture();
   }, [selectionFilters, leftButtonDrag]);
   useEffect(() => {
+    if (ruleTargetPress.current && ruleTargetPress.current.picker !== ruleTargetPicker)
+      cancelGesture();
+  }, [ruleTargetPicker]);
+  useLayoutEffect(() => {
+    if (!ruleTargetPicker) return;
+    const element = surface.current;
+    return () => {
+      element?.style.removeProperty('--rule-target-cursor');
+    };
+  }, [ruleTargetPicker]);
+  useEffect(() => {
     if (tool !== 'annotate') return;
     const next = selection.filter((id) => selectableIds.has(id));
     if (next.length !== selection.length) onSelection(next);
@@ -556,10 +587,15 @@ export default function Canvas({
     const id = node.closest<SVGElement>('[data-selection-id]')?.dataset.selectionId;
     return id && selectableIds.has(id) ? { id, node } : null;
   }
-  function actionSelection() {
+  function actionSelection(includeOutlines = false) {
     const ids = selection.filter((id) => selectableIds.has(id));
     const hit = hovered();
-    return applySelection([], ids.length ? ids : hit ? [hit.id] : [], 'replace');
+    const targets = ids.length ? ids : hit ? [hit.id] : [];
+    return applySelection(
+      [],
+      includeOutlines ? targets : targets.filter((id) => !outlineIds.has(id)),
+      'replace',
+    );
   }
   function updatePickup(next: Omit<Pickup, 'preview'>) {
     try {
@@ -701,11 +737,6 @@ export default function Canvas({
           setView((current) =>
             resizeDrawingView(current, before, b, windowResized ? 'center' : 'screen'),
           );
-        } else if (initialViewport) {
-          setView((current) => ({
-            ...current,
-            width: (current.width * b.width) / initialViewport.canvasWidth,
-          }));
         } else setZoomBaseWidth(b.width);
         setRatio(b.height / b.width);
         setCanvasWidth(b.width);
@@ -806,7 +837,7 @@ export default function Canvas({
     const width = Math.max(maxX - minX, (maxY - minY) / ratio);
     setView({ x: (minX + maxX - width) / 2, y: (minY + maxY - width * ratio) / 2, width });
   }
-  const fittedKey = useRef<number | null>(initialViewport ? fitKey : null);
+  const fittedKey = useRef<number | null>(null);
   usePanelFindCanvas(svg, (matchedId, range) => {
     if (!active || editingBlocked || hasOpenOverlay() || tool !== 'select') return false;
     const owner = selectedField(matchedId)?.id ?? matchedId;
@@ -933,14 +964,8 @@ export default function Canvas({
         pendingWire.current = null;
         updateWireDraft(null);
       }
-      if (navigationRequest.objectIds?.length) {
-        const ids = navigationRequest.objectIds.filter((id) => live.visibleIds.has(id));
-        let target: ReturnType<typeof annotationSelectionBounds>;
-        try {
-          target = annotationSelectionBounds(canvas, ids);
-        } catch {
-          return;
-        }
+      if (navigationRequest.bounds) {
+        const target = navigationRequest.bounds;
         const aspect = bounds.height / bounds.width;
         const width = Math.max(8, target.width + 8, (target.height + 8) / aspect);
         cancelGesture();
@@ -1217,6 +1242,14 @@ export default function Canvas({
       return;
     }
     const raw = point(e, false, bounds);
+    if (ruleTargetPicker) {
+      updateRuleTargetCursor(e);
+      const press = ruleTargetPress.current;
+      if (press && Math.hypot(e.clientX - press.position.x, e.clientY - press.position.y) > 3)
+        press.partId = undefined;
+      onPosition({ x: snap(raw.x), y: snap(raw.y) });
+      return;
+    }
     const pointerDragging = !!dragRef.current && !pickupRef.current;
     // Pointer drag follows its original anchor plus the raw pointer delta below.
     // Its readout only needs the grid; searching every fixed pin cannot affect
@@ -1346,6 +1379,21 @@ export default function Canvas({
       return { kind: 'voltage', id };
     return null;
   }
+  function ruleTargetAt(hit: Element | null) {
+    const id = hit?.closest<SVGElement>('[data-selection-id]')?.dataset.selectionId;
+    if (!id || !selectableIds.has(id) || !svg.current?.contains(hit)) return;
+    const partId = selectedField(id)?.id ?? id;
+    if (selectableIds.has(partId) && ruleTargetPicker?.accepts(partId)) return partId;
+  }
+  function updateRuleTargetCursor(e: React.PointerEvent<SVGSVGElement>) {
+    const style = surface.current?.style;
+    if (!ruleTargetPicker || !style) return;
+    const hit = e.target instanceof Element ? e.target : null;
+    const canPick = !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && ruleTargetAt(hit);
+    const cursor = canPick ? 'pointer' : 'default';
+    if (style.getPropertyValue('--rule-target-cursor') !== cursor)
+      style.setProperty('--rule-target-cursor', cursor);
+  }
   function up(e: React.PointerEvent<SVGSVGElement>) {
     if (!active || editingBlocked) {
       cancelGesture();
@@ -1404,6 +1452,7 @@ export default function Canvas({
             box.start,
             point(e, false),
             measuredSelectionBounds(),
+            outlineIds,
           )
         : box.clickId
           ? [box.clickId]
@@ -1434,7 +1483,7 @@ export default function Canvas({
     if (!inverse || !svg.current) return bounds;
     for (const node of svg.current.querySelectorAll<SVGGraphicsElement>('[data-selection-id]')) {
       const id = node.dataset.selectionId!;
-      // Symbols use model body/pin geometry; their fields remain separate objects.
+      // Symbols and outlines use native geometry instead of measured bounds.
       if (!visibleIds.has(id) || node.matches('.part, .part-annotations')) continue;
       const matrix = node.getCTM();
       if (!matrix || getComputedStyle(node).display === 'none') continue;
@@ -1488,6 +1537,7 @@ export default function Canvas({
     });
   }
   const menuSelection = selection.filter((id) => selectableIds.has(id));
+  const mutableMenuSelection = menuSelection.filter((id) => !outlineIds.has(id));
   const menuIdle = tool === 'select' && !pickup && !drag && !wireDraft;
   const electricalSelection = menuSelection.some((id) =>
     [...doc.parts, ...doc.wires, ...doc.labels, ...doc.junctions].some((item) => item.id === id),
@@ -1495,7 +1545,8 @@ export default function Canvas({
   const propertiesTarget = menuSelection.length === 1 ? menuSelection[0] : undefined;
   const canInspectSelection =
     propertiesTarget &&
-    (selectedField(propertiesTarget) ||
+    (outlineIds.has(propertiesTarget) ||
+      selectedField(propertiesTarget) ||
       [...doc.parts, ...doc.wires, ...doc.labels, ...schematicTexts(doc.original)].some(
         (item) => item.id === propertiesTarget,
       ));
@@ -1513,13 +1564,14 @@ export default function Canvas({
       const id = selectedField(menuSelection[0])?.id ?? menuSelection[0];
       if (doc.parts.some((part) => part.id === id)) menuActions.push(...getComponentActions(id));
     }
-    menuActions.push({
-      id: 'move',
-      label: 'Move',
-      icon: Move,
-      disabled: editingBlocked,
-      run: () => beginPickup(false, false),
-    });
+    if (mutableMenuSelection.length)
+      menuActions.push({
+        id: 'move',
+        label: 'Move',
+        icon: Move,
+        disabled: editingBlocked,
+        run: () => beginPickup(false, false),
+      });
     if (electricalSelection)
       menuActions.push({
         id: 'drag',
@@ -1529,8 +1581,10 @@ export default function Canvas({
         run: () => beginPickup(true, false),
       });
     if (
-      menuSelection.length > 1 ||
-      [...doc.parts, ...doc.wires, ...doc.labels].some((item) => menuSelection.includes(item.id))
+      mutableMenuSelection.length > 1 ||
+      [...doc.parts, ...doc.wires, ...doc.labels].some((item) =>
+        mutableMenuSelection.includes(item.id),
+      )
     )
       menuActions.push({
         id: 'rotate',
@@ -1538,17 +1592,17 @@ export default function Canvas({
         icon: RotateCw,
         disabled: editingBlocked,
         run: () => {
-          onCommit(transformSelection(doc, menuSelection, 'rotate'));
+          onCommit(transformSelection(doc, mutableMenuSelection, 'rotate'));
         },
       });
-    if (onDelete)
+    if (onDelete && mutableMenuSelection.length)
       menuActions.push({
         id: 'delete',
         label: 'Delete selection',
         icon: Trash2,
         destructive: true,
         disabled: editingBlocked,
-        run: () => onDelete(menuSelection),
+        run: () => onDelete(mutableMenuSelection),
       });
   }
   if (tool !== 'select' || pickup || drag || wireDraft)
@@ -1588,12 +1642,13 @@ export default function Canvas({
   return (
     <div
       ref={surface}
-      className={`canvas-wrap tool-${tool}${panning ? ' is-panning' : ''}`}
+      className={`canvas-wrap tool-${ruleTargetPicker ? 'rule-target' : tool}${panning ? ' is-panning' : ''}`}
       data-schematic-theme={darkCanvas ? 'dark' : 'light'}
       style={
         {
           '--schematic-selection-tone': darkCanvas ? '#ffffff' : '#000000',
           '--schematic-selection-ink': darkCanvas ? '#66b3ff' : '#1d4ed8',
+          cursor: ruleTargetPicker && !panning ? 'var(--rule-target-cursor, default)' : undefined,
         } as React.CSSProperties
       }
       data-probe-kind={canProbe ? probeHover?.kind : undefined}
@@ -1604,6 +1659,7 @@ export default function Canvas({
         data-wire-undo={tool === 'wire' && wireDraft ? true : undefined}
         data-wire-redo={tool === 'wire' && wireDraftRedo.current.length ? true : undefined}
         data-pointer-focus={pointerFocused || undefined}
+        data-rule-target-pick={ruleTargetPicker ? true : undefined}
         data-move-preview={pickup ? (pickup.connected ? 'drag' : 'move') : undefined}
         aria-label="Schematic canvas"
         tabIndex={0}
@@ -1623,6 +1679,23 @@ export default function Canvas({
             e.stopPropagation();
             return;
           }
+          if (ruleTargetPicker && e.button === 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (pointerId.current !== null || !e.isPrimary) return;
+            ruleTargetPress.current = {
+              picker: ruleTargetPicker,
+              circuit: doc,
+              pointerId: e.pointerId,
+              position: { x: e.clientX, y: e.clientY },
+              partId:
+                e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !(e.target instanceof Element)
+                  ? undefined
+                  : ruleTargetAt(e.target),
+            };
+            capturePointer(e.pointerId);
+            return;
+          }
           if (pickupRef.current && e.button === 0) {
             e.preventDefault();
             e.stopPropagation();
@@ -1637,6 +1710,28 @@ export default function Canvas({
               : null;
         }}
         onPointerUpCapture={(e) => {
+          const press = ruleTargetPress.current;
+          if (press?.pointerId === e.pointerId && e.button === 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            cancelGesture();
+            if (
+              active &&
+              !editingBlocked &&
+              !hasOpenOverlay() &&
+              ruleTargetPicker === press.picker &&
+              doc === press.circuit &&
+              press.partId &&
+              !e.ctrlKey &&
+              !e.metaKey &&
+              !e.shiftKey &&
+              !e.altKey &&
+              Math.hypot(e.clientX - press.position.x, e.clientY - press.position.y) <= 3 &&
+              ruleTargetAt(document.elementFromPoint(e.clientX, e.clientY)) === press.partId
+            )
+              ruleTargetPicker.select(press.partId);
+            return;
+          }
           const click = probeClick.current;
           probeClick.current = null;
           if (
@@ -1648,7 +1743,7 @@ export default function Canvas({
         }}
         onPointerDown={down}
         onDoubleClick={(e) => {
-          if (!active || hasOpenOverlay()) return;
+          if (!active || ruleTargetPicker || hasOpenOverlay()) return;
           if (tool === 'wire') {
             finishWire(wirePoint(e), true);
             return;
@@ -1672,6 +1767,16 @@ export default function Canvas({
           if (!active || hasOpenOverlay() || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
             return;
           const key = e.key.toLowerCase();
+          if (ruleTargetPicker) {
+            if (
+              (!e.altKey && !e.ctrlKey && !e.metaKey && ['a', 'v'].includes(key)) ||
+              (isCommandModifier(e) && ['a', 'c', 'd', 'v', 'x', 'y', 'z'].includes(key))
+            ) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+            return;
+          }
           const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
           const currentPickup = pickupRef.current;
           if (e.key === 'Escape') cancelPlacement();
@@ -1847,17 +1952,19 @@ export default function Canvas({
           ) {
             e.preventDefault();
             e.stopPropagation();
+            const ids = selection.filter((id) => !outlineIds.has(id));
+            if (!ids.length) return;
             try {
               onCommit(
                 moveSelection(
                   doc,
-                  selection,
+                  ids,
                   {
                     x: e.key === 'ArrowLeft' ? -1.27 : e.key === 'ArrowRight' ? 1.27 : 0,
                     y: e.key === 'ArrowUp' ? -1.27 : e.key === 'ArrowDown' ? 1.27 : 0,
                   },
                   tool === 'drag' ||
-                    selection.some((id) =>
+                    ids.some((id) =>
                       [...doc.parts, ...doc.wires, ...doc.labels].some(
                         (object) => object.id === id,
                       ),
@@ -1912,7 +2019,7 @@ export default function Canvas({
           if (editable && plain && !e.shiftKey && key === 'e') {
             e.preventDefault();
             e.stopPropagation();
-            const ids = actionSelection();
+            const ids = actionSelection(true);
             if (!editingBlocked && ids.length && !e.repeat) onProperties?.(ids.at(-1)!);
             return;
           }
@@ -1938,10 +2045,12 @@ export default function Canvas({
         onPointerEnter={(e) => {
           pointerInside.current = true;
           pointerPosition.current = { clientX: e.clientX, clientY: e.clientY };
+          updateRuleTargetCursor(e);
         }}
         onPointerLeave={(e) => {
           pointerInside.current = false;
           pointerPosition.current = { clientX: e.clientX, clientY: e.clientY };
+          surface.current?.style.removeProperty('--rule-target-cursor');
           setProbeHover(null);
         }}
         onPointerUp={up}
@@ -1996,6 +2105,7 @@ export default function Canvas({
           selection={selection}
           layers={layers}
           hitPadding={hitPadding}
+          outlineHits={outlineIds.size > 0}
           offset={offset}
           onPointerDown={beginRetained}
           onPinPointerDown={pinPointerDownRetained}
@@ -2132,7 +2242,7 @@ export default function Canvas({
       />
       <CanvasContextMenu
         target={svg}
-        active={active}
+        active={active && !ruleTargetPicker}
         identity={contextIdentity}
         onError={(message) => onNotify?.(message)}
         onOpen={(target) => {

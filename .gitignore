@@ -43,11 +43,13 @@ node_modules/
 /tests/fixtures/**/models/
 
 # Solver results and publication backups beside native example/test projects
+/examples/**/schematic-spice/
 /examples/**/spice-simulation/
 /examples/**/layout-thermal/
 /examples/**/spice/
 /examples/**/thermal/
 /examples/**/*-backups/
+/tests/fixtures/**/schematic-spice/
 /tests/fixtures/**/spice-simulation/
 /tests/fixtures/**/layout-thermal/
 /tests/fixtures/**/spice/

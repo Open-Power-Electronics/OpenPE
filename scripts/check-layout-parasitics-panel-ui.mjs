@@ -16,15 +16,15 @@ Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window
 const host={
 query:(id,args,options)=>new Promise((resolve,reject)=>window.requests.push({id,args,options,resolve,reject})),
 execute:(id,args,options)=>new Promise((resolve,reject)=>window.imports.push({id,args,options,resolve,reject}))};
-function Fixture(){const [state,setState]=useState({board,schematic:{parts:[]},revision:1,
+function Fixture(){const [state,setState]=useState({board,schematic:{id:'schematic',parts:[],wires:[]},revision:1,
   mode:'net',terminalIds:[],selectedNetId:undefined,visible:true});const composing=useRef(false);
 window.updatePanel=patch=>setState(current=>({...current,...patch}));
 return state.visible&&<LayoutParasiticsPanel {...state} host={host} composing={composing}
   onSelectNet={({netId})=>window.updatePanel({selectedNetId:netId})}
   onModeChange={mode=>window.updatePanel({mode})}
-  onClearTerminals={()=>window.updatePanel({terminalIds:[]})}
+  onClearSelection={()=>window.updatePanel(state.mode==='net'?{selectedNetId:undefined}:{terminalIds:[]})}
   getImportBlock={()=>window.importBlocked}
-  onImported={(id)=>window.imported.push(id)}
+  onImported={(result)=>window.imported.push(result)}
   onClose={()=>window.updatePanel({visible:false})}/>;}
 createRoot(document.getElementById('root')).render(<Fixture/>);`,
     resolveDir: process.cwd(),
@@ -60,7 +60,20 @@ try {
   const close = panel.getByRole('button', { name: 'Close Layout Parasitics', exact: true });
   const netField = panel.getByRole('combobox', { name: 'PCB net' });
   const copy = panel.getByRole('button', { name: 'Copy SPICE subcircuits' });
+  const clearSelection = panel.getByRole('button', { name: 'Clear selection' });
   const importButton = panel.getByRole('button', { name: 'Import into Schematic' });
+  const expectEvenFooterGaps = async () => {
+    const [clear, clipboard, schematic] = await Promise.all(
+      [clearSelection, copy, importButton].map((button) => button.boundingBox()),
+    );
+    assert.ok(clear && clipboard && schematic);
+    const beforeCopy = clipboard.x - clear.x - clear.width;
+    const afterCopy = schematic.x - clipboard.x - clipboard.width;
+    assert.ok(
+      beforeCopy > 0 && Math.abs(beforeCopy - afterCopy) < 1,
+      `Expected equal footer button gaps, received ${beforeCopy}px and ${afterCopy}px.`,
+    );
+  };
   const tabList = panel.getByRole('tablist', { name: 'Parasitics analysis' });
   const netTab = tabList.getByRole('tab', { name: 'Net', exact: true });
   const netPanel = panel.getByRole('tabpanel', { name: 'Net', exact: true });
@@ -199,10 +212,26 @@ try {
   assert.equal(await frequencyUnit.textContent(), 'Hz');
   await panel.getByText('Frequency', { exact: true }).waitFor();
   assert.equal(await panel.getByText('Frequency (DC)', { exact: true }).count(), 0);
+  const plating = panel.getByRole('textbox', { name: 'Via plating thickness', exact: true });
+  const [frequencyRow, copperRow, platingRow] = await Promise.all(
+    [frequency, copper, plating].map((field) =>
+      field.locator('xpath=ancestor::label[1]').boundingBox(),
+    ),
+  );
+  assert.ok(
+    frequencyRow &&
+      copperRow &&
+      platingRow &&
+      frequencyRow.y + frequencyRow.height <= copperRow.y + 1 &&
+      Math.abs(copperRow.y - platingRow.y) <= 1 &&
+      copperRow.x + copperRow.width <= platingRow.x + 1,
+    'Frequency precedes the side-by-side Copper thickness and Via plating fields.',
+  );
   assert.match(await netField.textContent(), /Select a net/);
   assert.equal(await netPanel.getByRole('region', { name: 'Results' }).count(), 0);
   assert.equal(await requests(), 0);
   assert.equal(await copy.isDisabled(), true);
+  assert.equal(await clearSelection.isDisabled(), true);
   assert.equal(await importButton.isDisabled(), true);
   await netField.click();
   assert.deepEqual(await page.getByRole('option').allTextContents(), ['OTHER', 'SIGNAL']);
@@ -230,7 +259,7 @@ try {
   const diagram = connections.getByRole('img', { name: 'Copper connections' });
   await diagram.getByText('J1.1', { exact: true }).waitFor();
   await diagram.getByText('U1.2', { exact: true }).waitFor();
-  const displayedBranches = panel.getByText('Displayed branches', { exact: true });
+  const displayedBranches = panel.getByText('Branches', { exact: true });
   assert.equal(await displayedBranches.locator('..').locator('dd').textContent(), '1');
   assert.equal(await diagram.locator('path,line,polyline').count(), 1);
   assert.equal(await diagram.locator('circle').count(), 0);
@@ -265,6 +294,7 @@ try {
     '.layout-parasitics-settings',
     '.layout-parasitics-connections',
     '.layout-parasitics-branch-values',
+    '.layout-parasitics-actions',
   ]);
   await page.mouse.move(1, 1);
   await copper.focus();
@@ -278,9 +308,30 @@ try {
   assert.equal(await isFocused(), false);
   assert.equal(await stroke.getAttribute('data-active'), 'false');
   await panel.getByText('F.Cu mesh pitch', { exact: true }).waitFor();
+  await expectEvenFooterGaps();
   await copy.click();
   await page.waitForFunction(() => window.copies.length === 1);
   assert.equal(await page.evaluate(() => window.copies[0]), result.spice);
+  await panel.getByText('Copied', { exact: true }).waitFor();
+  await expectEvenFooterGaps();
+  const checkFullSchematic = async () => {
+    await page.evaluate(() =>
+      window.updatePanel({
+        schematic: {
+          id: 'schematic',
+          parts: Array(1999).fill({ id: 'unrelated', ref: 'R1' }),
+          wires: [],
+        },
+      }),
+    );
+    await panel.getByText('Too many nodes to calculate.', { exact: true }).waitFor();
+    assert.equal(await importButton.isDisabled(), true);
+    assert.equal(await copy.isEnabled(), true);
+    await page.evaluate(() =>
+      window.updatePanel({ schematic: { id: 'schematic', parts: [], wires: [] } }),
+    );
+  };
+  await checkFullSchematic();
 
   await page.evaluate(() => {
     window.importBlocked = 'Finish the Properties edit.';
@@ -303,8 +354,21 @@ try {
   await page.evaluate(() => window.imports[0].reject(new Error('Fixture import rejected.')));
   await panel.getByRole('alert').filter({ hasText: 'Fixture import rejected.' }).waitFor();
   await importButton.click();
-  await page.evaluate(() => window.imports[1].resolve({ schematicId: 'new-sheet' }));
-  await page.waitForFunction(() => window.imported[0] === 'new-sheet');
+  const importResponse = (revision) => ({
+    schematicId: 'schematic',
+    revision,
+    bounds: { x: 20, y: 30, width: 90, height: 20 },
+  });
+  const resolveImport = async (request, index) => {
+    const response = importResponse(index + 3);
+    await page.evaluate(({ request, response }) => window.imports[request].resolve(response), {
+      request,
+      response,
+    });
+    await page.waitForFunction((index) => Boolean(window.imported[index]), index);
+    assert.deepEqual(await page.evaluate((index) => window.imported[index], index), response);
+  };
+  await resolveImport(1, 0);
 
   await copper.fill('0');
   await panel.getByRole('alert').filter({ hasText: 'Enter thicknesses' }).waitFor();
@@ -348,6 +412,9 @@ try {
   assert.equal(await copper.inputValue(), '0.07', 'Both tabs share copper geometry.');
   await page.evaluate(() => window.updatePanel({ terminalIds: ['start'] }));
   await terminalPanel.getByText('J1.1', { exact: true }).waitFor();
+  await terminalPanel.getByText('SIGNAL', { exact: true }).waitFor();
+  assert.equal(await clearSelection.isEnabled(), true);
+  assert.equal(await copy.isDisabled(), true);
   await terminalPanel
     .getByText('Select a second pad or via on the same net.', { exact: true })
     .waitFor();
@@ -380,6 +447,7 @@ try {
     shortestLengthMm: 7.5,
     shortestResistanceOhm: 0.015,
     routeSelfInductanceNh: 3.25,
+    spice: '.subckt route 1 2\nR1 1 rl1 0.015\nL1 rl1 2 3.25e-9\n.ends route\n',
   };
   await reply(6, measured);
   assert.equal(await measurements.count(), 0);
@@ -396,6 +464,7 @@ try {
   await reply(9, measured);
   await measurements.getByText('Equivalent resistance', { exact: true }).waitFor();
   await measurements.getByText('Route length', { exact: true }).waitFor();
+  assert.equal(await displayedBranches.locator('..').locator('dd').textContent(), '1');
   assert.match(await measurements.innerText(), /12\.5(?:0*)?\s*mΩ/);
   assert.match(await measurements.innerText(), /7\.5(?:0*)?\s*mm/);
   const routeConnections = measurements.getByRole('region', { name: 'Connections' });
@@ -415,11 +484,16 @@ try {
   assert.match(await routeRows.first().innerText(), /J1\.1[\s\S]*U1\.2/);
   assert.deepEqual(await routeRows.first().getByRole('cell').allTextContents(), ['15', '3.25']);
   assert.equal(await importButton.isEnabled(), true);
+  await copy.click();
+  await page.waitForFunction(() => window.copies.length === 2);
+  assert.equal(await page.evaluate(() => window.copies[1]), measured.spice);
+  await checkFullSchematic();
   await expectNarrowDock([
     '.layout-parasitics-body',
     '.layout-parasitics-settings',
     '[aria-label="Results"]',
     '.layout-parasitics-branch-values',
+    '.layout-parasitics-actions',
   ]);
 
   await frequencyUnit.click();
@@ -436,6 +510,7 @@ try {
     'A previous result is hidden during editing.',
   );
   assert.equal(await requests(), 10, 'IME composition does not start measurement.');
+  assert.equal(await copy.isDisabled(), true);
   assert.equal(await importButton.isDisabled(), true);
   await frequency.dispatchEvent('compositionend');
   await expectRequest(10, { ...terminalInput, frequencyHz: 125_000 }, '2', 'parasitics.measure');
@@ -463,8 +538,7 @@ try {
     revision: '2',
   });
   assert.equal(await importButton.isDisabled(), true);
-  await page.evaluate(() => window.imports[2].resolve({ schematicId: 'terminal-ac-sheet' }));
-  await page.waitForFunction(() => window.imported[1] === 'terminal-ac-sheet');
+  await resolveImport(2, 1);
 
   await netTab.click();
   assert.equal(await frequency.inputValue(), '250', 'Both tabs share the frequency.');
@@ -482,8 +556,7 @@ try {
     return { id, args, revision: options.expectedRevision };
   });
   assert.deepEqual(acImport, { id: 'parasitics.importSchematic', args: acInput, revision: '2' });
-  await page.evaluate(() => window.imports[3].resolve({ schematicId: 'ac-sheet' }));
-  await page.waitForFunction(() => window.imported[2] === 'ac-sheet');
+  await resolveImport(3, 2);
 
   await frequency.fill('1000001');
   await panel
@@ -505,20 +578,59 @@ try {
   await reply(13, measured);
   await measurements.getByText('Equivalent resistance', { exact: true }).waitFor();
 
-  await panel.getByRole('button', { name: 'Clear terminals' }).click();
+  await clearSelection.click();
   await clearFrames();
   assert.equal(await requests(), 14);
   assert.equal(await measurements.count(), 0);
+  assert.equal(await clearSelection.isDisabled(), true);
+  assert.equal(await copy.isDisabled(), true);
   assert.equal(await importButton.isDisabled(), true);
+  await netTab.click();
+  await expectRequest(14, updated, '2');
+  await reply(14, {
+    ...result,
+    netId: 'other',
+    meshLayers: [],
+    islands: [{ id: 1, ports: ['n1', 'n5', 'n9'] }],
+    nodes: [
+      result.nodes[0],
+      { id: 'n2', island: 1, junction: { layer: 'F.Cu', x: 12.5, y: 22.25 } },
+      result.nodes[3],
+      { id: 'n9', island: 1, pad: { reference: 'C3', number: '1' } },
+    ],
+    branches: ['n1', 'n5', 'n9'].map((from, index) => ({
+      ...result.branches[0],
+      id: index + 1,
+      from,
+      to: 'n2',
+    })),
+  });
+  const junctionDiagram = connections.getByRole('img', { name: 'Copper connections' });
+  await junctionDiagram.getByText('n1', { exact: true }).waitFor();
+  const junction = junctionDiagram.locator('[data-copper-junction]');
+  assert.equal(await junction.locator('title').textContent(), 'n1 · F.Cu · 12.5, 22.25 mm');
+  assert.equal(await junctionDiagram.locator('path').count(), 3);
+  for (const name of ['J1.1', 'U1.2', 'C3.1']) {
+    const row = connections.getByRole('row').filter({ hasText: name });
+    await row.getByText('n1', { exact: true }).waitFor();
+  }
+  assert.equal(await connections.getByText(/use separate R and L equivalents/).count(), 0);
+  await clearSelection.click();
+  await clearFrames();
+  assert.equal(await cancelled(14), true);
+  assert.match(await netField.textContent(), /Select a net/);
+  assert.equal(await clearSelection.isDisabled(), true);
+  assert.equal(await copy.isDisabled(), true);
+  await terminalTab.click();
   await page.evaluate(() => window.updatePanel({ terminalIds: ['start', 'end'] }));
-  await expectRequest(14, terminalInput, '2', 'parasitics.measure');
+  await expectRequest(15, terminalInput, '2', 'parasitics.measure');
   await close.click();
   await panel.waitFor({ state: 'detached' });
-  assert.equal(await cancelled(14), true);
-  await reply(14, measured);
+  assert.equal(await cancelled(15), true);
+  await reply(15, measured);
   assert.deepEqual(errors, []);
   console.log(
-    'Layout Parasitics panel passed: Net and Terminal tabs, DC and SI frequency settings, frequency-aware extraction, measurement and import requests, pad connections, SPICE copy, invalid/stale results, IME and cancellation.',
+    'Layout Parasitics panel passed: Net and Terminal tabs, DC and SI frequency settings, frequency-aware extraction, measurement and import requests, pad and junction connections, SPICE copy, invalid/stale results, IME and cancellation.',
   );
 } finally {
   await browser.close();

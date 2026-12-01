@@ -27,9 +27,11 @@ import {
   moveText,
   placeNoConnect,
   pasteSchematicSelection,
+  prepareSchematicNoteProperties,
   saveAnnotation,
   saveLabel,
   simplifyWires,
+  type SchematicNoteProperties,
 } from '../lib/schematic-edit';
 import { projectFromNativeFiles } from '../lib/kicad-project';
 import { displayName } from '../lib/display-name';
@@ -345,6 +347,76 @@ test('GUI and Agent label Properties and text position preserve identity and met
       );
     },
   );
+});
+
+test('GUI and Agent schematic note Properties produce identical native files and undo', async () => {
+  const effects = '(effects (font (size 1.27 1.27) (bold yes)) (justify left top))';
+  const stroke = '(stroke (width 0.15) (type dash)) (fill (type none))';
+  const cases: { native: string; changes: SchematicNoteProperties }[] = [
+    {
+      native: `text "Original note" (at 20 25 0) ${effects}`,
+      changes: { x: 20.123, y: 26.246, text: 'Edited note\nSecond line', textSize: 1.42 },
+    },
+    {
+      native: `text_box "Original box" (at 20 25 0) (size 35 12) ${stroke} ${effects}`,
+      changes: { width: 30.5, height: 10.25, lineWidth: 0, lineStyle: 'dot', text: '' },
+    },
+    {
+      native: `rectangle (start 5 7) (end 20 25) ${stroke}`,
+      changes: { x: 3.125, y: 4.25, width: 17.5, height: 20, lineStyle: 'dash_dot' },
+    },
+    {
+      native: `polyline (pts (xy 5 7) (xy 20 7) (xy 20 25) (xy 5 25) (xy 5 7)) ${stroke}`,
+      changes: { x: 3.125, y: 4.25, width: 25.5, height: 15, lineWidth: 0.425 },
+    },
+  ];
+  for (const { native, changes } of cases) {
+    const id = uid();
+    await parity(
+      'schematic.note.properties',
+      (project) => ({ schematicId: project.schematic.id, id, changes }),
+      (core, project) => {
+        core.replaceSchematic(prepareSchematicNoteProperties(project.schematic, id, changes));
+      },
+      undefined,
+      () => {
+        const project = fixture();
+        project.schematic.original!.push(parseSExpr(`(${native} (uuid "${id}"))`));
+        return project;
+      },
+    );
+  }
+});
+
+test('schematic note Properties rejects invalid changes and accepts no-ops without history', async () => {
+  const prepare = mock.fn((project: Project) => project);
+  const core = new ProjectCore(fixture(), { prepare });
+  const host = createCapabilityHost();
+  registerProjectCapabilities(host, core);
+  try {
+    const before = core.getSnapshot();
+    const preparationCount = prepare.mock.callCount();
+    const schematic = before.project!.schematic;
+    const note = schematicTexts(schematic.original)[0];
+    const edit = (changes: object, id = note.id) =>
+      host.execute(
+        'schematic.note.properties',
+        { schematicId: schematic.id, id, changes },
+        { actor: 'agent' },
+      );
+    for (const changes of [{}, { lineStyle: 'foreign' }, { width: 10 }, { text: ' ' }]) {
+      await assert.rejects(edit(changes));
+      assert.equal(core.getSnapshot(), before);
+    }
+    await assert.rejects(edit({ text: 'Replacement' }, uid()));
+    assert.deepEqual(await edit({ text: note.text, x: note.x }), {
+      revision: String(before.revision),
+    });
+    assert.equal(core.getSnapshot(), before);
+    assert.equal(prepare.mock.callCount(), preparationCount);
+  } finally {
+    host.dispose();
+  }
 });
 
 test('GUI and Agent no-connect placement and wire simplification use identical topology', async () => {

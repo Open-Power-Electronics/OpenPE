@@ -5453,7 +5453,7 @@ var manifest_default = {
       "simulation.presentation"
     ]
   },
-  projectDirectory: "spice-simulation"
+  projectDirectory: "schematic-spice"
 };
 
 // plugins/layout-thermal/manifest.json
@@ -5666,7 +5666,8 @@ function pluginProjectDirectory(id) {
 var spiceProjectDirectory = pluginProjectDirectory(SPICE_PLUGIN_ID);
 var directories = new Set(bundledPlugins.map((plugin) => plugin.projectDirectory));
 function isPluginProjectData(name) {
-  return isPluginProjectDirectory(name.split("/")[0]);
+  const root = name.split("/")[0].toLowerCase();
+  return root === "spice-simulation" || isPluginProjectDirectory(root);
 }
 function isPluginProjectDirectory(name) {
   const root = name.toLowerCase();
@@ -6413,6 +6414,17 @@ function symbolAnnotation(part, library, field) {
 }
 
 // lib/schematic-text.ts
+var schematicNoteStrokeTypes = [
+  "default",
+  "solid",
+  "dash",
+  "dot",
+  "dash_dot",
+  "dash_dot_dot"
+];
+function isSchematicNoteStrokeType(value) {
+  return schematicNoteStrokeTypes.some((type) => type === value);
+}
 function readNote(node, geometry) {
   const effects = child(node, "effects") || [];
   const font = child(effects, "font") || [];
@@ -6459,7 +6471,7 @@ function schematicTextBoxes(original) {
     const margin = Number((lineWidth / 2).toFixed(6)) + Number((note.size * 0.75).toFixed(6));
     const margins = marginsRecord?.slice(1).map(Number) ?? [margin, margin, margin, margin];
     const [left, top, right, bottom] = margins;
-    if (size?.length !== 3 || ![width, height].every((n) => Number.isFinite(n) && n > 0 && n <= 1e5) || Math.abs(note.x + width) > 1e5 || Math.abs(note.y + height) > 1e5 || stroke?.length !== 3 || child(stroke, "width")?.length !== 2 || child(stroke, "type")?.length !== 2 || !Number.isFinite(lineWidth) || lineWidth < 0 || lineWidth > 100 || !["default", "solid", "dash", "dot", "dash_dot", "dash_dot_dot"].includes(lineType) || fill && (fill.length !== 2 || child(fill, "type")?.length !== 2 || val(child(fill, "type")) !== "none") || margins.length !== 4 || !margins.every((n) => Number.isFinite(n) && n >= 0) || left + right >= width || top + bottom >= height)
+    if (size?.length !== 3 || ![width, height].every((n) => Number.isFinite(n) && n > 0 && n <= 1e5) || Math.abs(note.x + width) > 1e5 || Math.abs(note.y + height) > 1e5 || stroke?.length !== 3 || child(stroke, "width")?.length !== 2 || child(stroke, "type")?.length !== 2 || !Number.isFinite(lineWidth) || lineWidth < 0 || lineWidth > 100 || !isSchematicNoteStrokeType(lineType) || fill && (fill.length !== 2 || child(fill, "type")?.length !== 2 || val(child(fill, "type")) !== "none") || margins.length !== 4 || !margins.every((n) => Number.isFinite(n) && n >= 0) || left + right >= width || top + bottom >= height)
       throw new Error(
         "Unsupported schematic text box. Use finite unfilled rectangular notes. The original file was not modified."
       );
@@ -6480,7 +6492,7 @@ function schematicPolylines(original) {
     const fill = child(node, "fill");
     if (!known(node, [...rectangle ? ["start", "end"] : ["pts"], "stroke", "fill", "uuid"]) || !stroke || fill && (fill.length !== 2 || !child(fill, "type") || child(fill, "type").length !== 2 || val(child(fill, "type")) !== "none") || (rectangle ? points2[0].x === points2[1].x || points2[0].y === points2[1].y : !pts || !known(pts, ["xy"])) || !known(stroke, ["width", "type"]) || points2.length < 2 || points2.length > 4096 || vertices.some(
       (p) => p.length !== 3 || typeof p[1] !== "string" || typeof p[2] !== "string"
-    ) || points2.some((p) => ![p.x, p.y].every((v) => Number.isFinite(v) && Math.abs(v) <= 1e5)) || !Number.isFinite(width) || width < 0 || width > 100 || !["default", "solid", "dash", "dot", "dash_dot", "dash_dot_dot"].includes(type) || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))
+    ) || points2.some((p) => ![p.x, p.y].every((v) => Number.isFinite(v) && Math.abs(v) <= 1e5)) || !Number.isFinite(width) || width < 0 || width > 100 || !isSchematicNoteStrokeType(type) || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))
       throw new Error(
         `Unsupported schematic ${node[0]}. Use finite unfilled native outlines. The original file was not modified.`
       );
@@ -6582,6 +6594,9 @@ function schematicImages(original) {
 
 // lib/circuit.ts
 var labelShapes = ["input", "output", "bidirectional", "tri_state", "passive"];
+function localLabelFacesLeft({ rotation = 0, scope }) {
+  return scope !== "global" && Math.abs(rotation % 360) === 180;
+}
 var uid = () => crypto.randomUUID();
 var fmt = (v) => String(Number(v.toFixed(4)));
 function emptyCircuit() {
@@ -6706,16 +6721,22 @@ function serializeCircuitContent(d) {
       root.push(cached2);
       continue;
     }
+    const at = ["at", fmt(l.x), fmt(l.y), String(l.rotation || 0)];
     const n = l.raw ? structuredClone(l.raw) : [
       "label",
       quote(l.text),
-      ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", "left", "bottom"]],
+      at,
+      [
+        "effects",
+        ["font", ["size", "1.27", "1.27"]],
+        ["justify", localLabelFacesLeft(l) ? "right" : "left", "bottom"]
+      ],
       ["uuid", quote(l.id)]
     ];
     n[1] = quote(l.text);
     n[0] = l.scope === "global" ? "global_label" : "label";
     if (l.scope === "global") replace(n, "shape", ["shape", l.shape || "input"]);
-    replace(n, "at", ["at", fmt(l.x), fmt(l.y), String(l.rotation || 0)]);
+    replace(n, "at", at);
     root.push(rememberMaterializedObject(l, n));
   }
   for (const p of d.parts) {
@@ -10450,6 +10471,7 @@ var pcbDesignRuleScopes = {
     "pcb.silk-text-thickness"
   ],
   courtyards: ["pcb.courtyard-malformed", "pcb.courtyard-overlap"],
+  placement: ["pcb.component-clearance", "pcb.component-distance", "pcb.pad-distance"],
   keepouts: ["pcb.keepout"],
   connectivity: ["pcb.unrouted"]
 };
@@ -10956,7 +10978,7 @@ function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
     if (networks.length) result2.nets = networks;
     return result2;
   };
-  const { schematic, pcb, additionalSchematics } = document2;
+  const { schematic, pcb } = document2;
   let board;
   if (pcb) {
     const cached2 = shareGeometry ? ownedBoardDocuments.get(pcb) : void 0;
@@ -11005,11 +11027,6 @@ function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
   result.schematic = groupSheet(schematic, project.schematic, project.pcb);
   if (board) result.pcb = board;
   else delete result.pcb;
-  if (additionalSchematics?.length)
-    result.additionalSchematics = additionalSchematics.map((file, index) => ({
-      ...file,
-      schematic: groupSheet(file.schematic, project.additionalSchematics[index])
-    }));
   return result;
 }
 
@@ -11096,15 +11113,6 @@ function projectDocumentFields(project, reuseOwnedGeometry, sheet) {
     } : {},
     ...project.simulationModels?.length ? {
       simulationModels: reuseOwnedGeometry ? project.simulationModels : structuredClone(project.simulationModels)
-    } : {},
-    ...project.additionalSchematics?.length ? {
-      additionalSchematics: project.additionalSchematics.map((schematic) => {
-        const file = toEditorDocument(
-          { ...project, schematic, additionalSchematics: void 0, pcb: null },
-          reuseOwnedGeometry
-        );
-        return { schematic: file.schematic, libraries: file.libraries };
-      })
     } : {}
   };
 }
@@ -11251,20 +11259,6 @@ function toEditorDocument(project, reuseOwnedGeometry = false) {
     } : {},
     ...project.simulationModels?.length ? {
       simulationModels: reuseOwnedGeometry ? project.simulationModels : structuredClone(project.simulationModels)
-    } : {},
-    ...project.additionalSchematics?.length ? {
-      additionalSchematics: project.additionalSchematics.map((schematic2) => {
-        const file = toEditorDocument(
-          {
-            ...project,
-            schematic: schematic2,
-            additionalSchematics: void 0,
-            pcb: null
-          },
-          reuseOwnedGeometry
-        );
-        return { schematic: file.schematic, libraries: file.libraries };
-      })
     } : {}
   };
   const schematic = document2.schematic;
@@ -12447,10 +12441,242 @@ import {
   createProject as createProject2,
   exportKiCadSchematicTree,
   MAX_PROJECT_BYTES as MAX_PROJECT_BYTES2,
-  MAX_SCHEMATIC_FILES,
-  projectSchematics,
   validateProject as validateProject2
 } from "./project-format.mjs";
+
+// lib/placement-distance.ts
+var placementDistanceDirections = [
+  ["minimumMm", "minimumRoutedMm"],
+  ["maximumMm", "maximumRoutedMm"]
+];
+var placementDistanceKeys = placementDistanceDirections.flat();
+function hasConflictingPlacementDistances(rule) {
+  return placementDistanceDirections.some((keys3) => keys3.every((key2) => Object.hasOwn(rule, key2)));
+}
+
+// lib/schematic-section.ts
+function partSchematicSection(part) {
+  return !partFootprint(part) || val(child(part.raw ?? [], "on_board")) === "no" ? "simulation" : "hardware";
+}
+
+// lib/component-rules.ts
+var MAX_COMPONENT_DISTANCE_MM = 1e3;
+var MAX_COMPONENT_RULES = 1e3;
+var DEFAULT_COMPONENT_CLEARANCE_MM = 0;
+var maxComponentIdLength = 200;
+function componentClearance(bounds) {
+  return bounds.clearanceMm ?? DEFAULT_COMPONENT_CLEARANCE_MM;
+}
+function isComponentDistance(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= MAX_COMPONENT_DISTANCE_MM;
+}
+function ruleObject(value, keys3) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key2) => !keys3.includes(key2)))
+    throw new Error("Invalid component rule settings.");
+  return value;
+}
+function ruleIdentity(value) {
+  if (typeof value !== "string" || !value.length || value.length > maxComponentIdLength)
+    throw new Error("Choose a valid component for the distance rule.");
+  return value;
+}
+function readDistance(value) {
+  if (!isComponentDistance(value))
+    throw new Error(`Enter a component distance from 0 to ${MAX_COMPONENT_DISTANCE_MM} mm.`);
+  return value;
+}
+function effectiveComponentPairs(document2, routed) {
+  const pairs = /* @__PURE__ */ new Map();
+  const inheritedClearance = componentClearance(document2.bounds);
+  for (const rule of document2.rules) {
+    if (rule.targetKind === "pad") continue;
+    const minimum = routed ? rule.minimumRoutedMm ?? void 0 : rule.minimumMm;
+    const maximum = routed ? rule.maximumRoutedMm ?? void 0 : rule.maximumMm;
+    if (minimum === void 0 && maximum === void 0) continue;
+    const [componentId, targetId] = [rule.componentId, rule.targetId].sort();
+    const key2 = JSON.stringify([componentId, targetId]);
+    const pair = pairs.get(key2) ?? {
+      componentId,
+      targetId,
+      unquantifiedMaximum: false
+    };
+    if (minimum !== void 0)
+      pair.minimumMm = Math.max(pair.minimumMm ?? 0, minimum ?? inheritedClearance);
+    if (typeof maximum === "number") pair.maximumMm = Math.min(pair.maximumMm ?? Infinity, maximum);
+    pair.unquantifiedMaximum ||= maximum === null;
+    pairs.set(key2, pair);
+  }
+  return Array.from(pairs.values(), (pair) => ({
+    ...pair,
+    unquantifiedMaximum: pair.unquantifiedMaximum && pair.maximumMm === void 0
+  }));
+}
+function effectiveComponentRulePairs(document2) {
+  return effectiveComponentPairs(document2, false);
+}
+function effectiveComponentRoutedRulePairs(document2) {
+  return effectiveComponentPairs(document2, true);
+}
+function validateIntervals(document2) {
+  const clearance = componentClearance(document2.bounds);
+  const directed = /* @__PURE__ */ new Set();
+  for (const rule of document2.rules) {
+    const key2 = JSON.stringify([rule.componentId, rule.targetKind ?? null, rule.targetId]);
+    if (directed.has(key2) || rule.targetKind !== "pad" && rule.componentId === rule.targetId)
+      throw new Error("Choose each other placement target only once.");
+    directed.add(key2);
+    if (rule.targetKind === "pad") {
+      if ((rule.minimumMm ?? 0) > (rule.maximumMm ?? Infinity) || (rule.minimumRoutedMm ?? 0) > (rule.maximumRoutedMm ?? Infinity))
+        throw new Error("The minimum and maximum distances for a component and pad conflict.");
+      continue;
+    }
+    if (typeof rule.minimumMm === "number" && rule.minimumMm < clearance)
+      throw new Error("Keep away distance must meet the project clearance.");
+    if (typeof rule.maximumMm === "number" && rule.maximumMm < clearance)
+      throw new Error("Keep close distance must allow the project clearance.");
+  }
+  for (const pair of [
+    ...effectiveComponentRulePairs(document2),
+    ...effectiveComponentRoutedRulePairs(document2)
+  ])
+    if ((pair.minimumMm ?? 0) > (pair.maximumMm ?? Infinity))
+      throw new Error("The minimum and maximum distances for a component pair conflict.");
+}
+function validateComponentRuleDocument(input) {
+  const doc = ruleObject(input, ["version", "bounds", "rules"]);
+  if (doc.version !== 1 || !Array.isArray(doc.rules) || doc.rules.length > MAX_COMPONENT_RULES)
+    throw new Error(`Use version 1 and at most ${MAX_COMPONENT_RULES} component rules.`);
+  const sourceBounds = ruleObject(doc.bounds, ["clearanceMm"]);
+  const bounds = Object.hasOwn(sourceBounds, "clearanceMm") ? { clearanceMm: readDistance(sourceBounds.clearanceMm) } : {};
+  const rules = doc.rules.map((input2) => {
+    const row = ruleObject(input2, [
+      "componentId",
+      "targetId",
+      "targetKind",
+      ...placementDistanceKeys
+    ]);
+    if (Object.hasOwn(row, "targetKind") && row.targetKind !== "pad")
+      throw new Error("Use targetKind pad for a PCB pad target.");
+    const rule = {
+      componentId: ruleIdentity(row.componentId),
+      targetId: ruleIdentity(row.targetId)
+    };
+    if (!placementDistanceKeys.some((key2) => Object.hasOwn(row, key2)))
+      throw new Error("Choose a minimum or maximum component distance.");
+    if (hasConflictingPlacementDistances(row))
+      throw new Error("Choose one distance type for each component rule direction.");
+    for (const key2 of placementDistanceKeys)
+      if (Object.hasOwn(row, key2)) rule[key2] = row[key2] === null ? null : readDistance(row[key2]);
+    return row.targetKind === "pad" ? { ...rule, targetKind: "pad" } : rule;
+  });
+  const document2 = { version: 1, bounds, rules };
+  validateIntervals(document2);
+  return document2;
+}
+function componentRuleParts(schematic) {
+  const eligible = schematic.parts.filter((part) => partSchematicSection(part) === "hardware");
+  const byReference = /* @__PURE__ */ new Map();
+  for (const part of eligible) {
+    const current = byReference.get(part.ref);
+    if (!current || (part.unit ?? 1) < (current.unit ?? 1)) byReference.set(part.ref, part);
+  }
+  return new Map(eligible.map((part) => [part.id, byReference.get(part.ref)]));
+}
+function canonicalComponentRules(schematic, document2) {
+  const parts = componentRuleParts(schematic);
+  return document2.rules.map((rule) => ({
+    ...rule,
+    componentId: parts.get(rule.componentId)?.id ?? rule.componentId,
+    targetId: rule.targetKind === "pad" ? rule.targetId : parts.get(rule.targetId)?.id ?? rule.targetId
+  }));
+}
+function validateComponentRuleParts(schematic, document2) {
+  if (document2.rules.length)
+    validateIntervals({ ...document2, rules: canonicalComponentRules(schematic, document2) });
+}
+
+// lib/pad-placement-rules.ts
+var MAX_PAD_PLACEMENT_RULES = 1e3;
+function effectivePadPlacementPairs(document2, routed) {
+  const pairs = /* @__PURE__ */ new Map();
+  for (const rule of document2.rules) {
+    const { targetKind } = rule;
+    const minimumMm = routed ? rule.minimumRoutedMm : rule.minimumMm;
+    const maximumMm = routed ? rule.maximumRoutedMm : rule.maximumMm;
+    if (typeof minimumMm !== "number" && typeof maximumMm !== "number") continue;
+    const reciprocal = targetKind === "pad" && rule.padId > rule.targetId;
+    const padId = reciprocal ? rule.targetId : rule.padId;
+    const targetId = reciprocal ? rule.padId : rule.targetId;
+    const key2 = JSON.stringify([padId, targetKind, targetId]);
+    const pair = pairs.get(key2) ?? { padId, targetId, targetKind };
+    if (typeof minimumMm === "number") pair.minimumMm = Math.max(pair.minimumMm ?? 0, minimumMm);
+    if (typeof maximumMm === "number")
+      pair.maximumMm = Math.min(pair.maximumMm ?? Infinity, maximumMm);
+    pairs.set(key2, pair);
+  }
+  return [...pairs.values()];
+}
+function effectivePadPlacementRulePairs(document2) {
+  return effectivePadPlacementPairs(document2, false);
+}
+function effectivePadRoutedPlacementRulePairs(document2) {
+  return effectivePadPlacementPairs(document2, true);
+}
+function ruleObject2(value, keys3) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key2) => !keys3.includes(key2)))
+    throw new Error("Invalid pad placement rule settings.");
+  return value;
+}
+function ruleId(value) {
+  if (typeof value !== "string" || !value.length || value.length > 200)
+    throw new Error("Choose a valid PCB pad or footprint for the distance rule.");
+  return value;
+}
+function validatePadPlacementRuleDocument(input) {
+  const doc = ruleObject2(input, ["version", "rules"]);
+  if (doc.version !== 1 || !Array.isArray(doc.rules) || doc.rules.length > MAX_PAD_PLACEMENT_RULES)
+    throw new Error(`Use version 1 and at most ${MAX_PAD_PLACEMENT_RULES} pad placement rules.`);
+  const directed = /* @__PURE__ */ new Set();
+  const rules = doc.rules.map((input2) => {
+    const row = ruleObject2(input2, ["padId", "targetId", "targetKind", ...placementDistanceKeys]);
+    if (row.targetKind !== "pad" && row.targetKind !== "footprint")
+      throw new Error("Choose a pad or a footprint as the rule target.");
+    const rule = {
+      padId: ruleId(row.padId),
+      targetId: ruleId(row.targetId),
+      targetKind: row.targetKind
+    };
+    if (rule.padId === rule.targetId)
+      throw new Error("Choose a different object from the rule\u2019s pad.");
+    const key2 = JSON.stringify([rule.padId, rule.targetKind, rule.targetId]);
+    if (directed.has(key2)) throw new Error("Choose each pad placement rule target once.");
+    directed.add(key2);
+    if (!placementDistanceKeys.some((field) => Object.hasOwn(row, field)))
+      throw new Error("Choose a minimum or maximum pad distance.");
+    if (hasConflictingPlacementDistances(row))
+      throw new Error("Choose one distance type for each pad rule direction.");
+    for (const field of placementDistanceKeys) {
+      if (!Object.hasOwn(row, field)) continue;
+      const value = row[field];
+      if (value !== null && !isComponentDistance(value))
+        throw new Error(
+          `Enter a pad distance from 0 to ${MAX_COMPONENT_DISTANCE_MM} mm or leave it blank.`
+        );
+      rule[field] = value;
+    }
+    return rule;
+  });
+  const result = { version: 1, rules };
+  for (const pair of [
+    ...effectivePadPlacementRulePairs(result),
+    ...effectivePadRoutedPlacementRulePairs(result)
+  ])
+    if ((pair.minimumMm ?? 0) > (pair.maximumMm ?? Infinity))
+      throw new Error("The minimum and maximum distances for a pad placement pair conflict.");
+  return result;
+}
+
+// lib/kicad-project.ts
 var MAX_NATIVE_PROJECT_FILES = 128;
 var MAX_NATIVE_PROJECT_BYTES = 96e6;
 var encoder = new TextEncoder();
@@ -12458,6 +12684,9 @@ var utf8Size = (source) => typeof source === "string" && !/[^\x00-\x7f]/.test(so
 var ownedNativeFileSizes = /* @__PURE__ */ new WeakMap();
 var MODEL_VARIABLE = "OPENPE_SIMULATION_MODELS";
 var PROJECT_NAME_VARIABLE = "OPENPE_PROJECT_NAME";
+var COMPONENT_RULES_VARIABLE = "OPENPE_COMPONENT_RULES";
+var PAD_PLACEMENT_RULES_VARIABLE = "OPENPE_PAD_PLACEMENT_RULES";
+var MAX_PLACEMENT_RULE_SOURCE_LENGTH = 512e3;
 var ext = (name, suffix) => name.toLowerCase().endsWith(suffix);
 var stem = (name) => name.replace(/\.kicad_(?:pro|sch|pcb)$/i, "");
 var fail5 = (message) => {
@@ -12523,8 +12752,8 @@ function validateKiCadProjectFiles(input) {
     fail5("open one KiCad project at a time.");
   if (bundle.files.filter((file) => ext(file.name, ".kicad_pcb")).length > 1)
     fail5("a project supports one PCB layout.");
-  if (bundle.files.filter((file) => ext(file.name, ".kicad_sch")).length > MAX_SCHEMATIC_FILES)
-    fail5(`a project supports up to ${MAX_SCHEMATIC_FILES} schematic files.`);
+  if (bundle.files.filter((file) => ext(file.name, ".kicad_sch")).length > 1)
+    fail5("a project supports one schematic file.");
   for (const { file, size } of checked) ownedNativeFileSizes.set(file, size);
 }
 function projectSettings(source) {
@@ -12599,6 +12828,28 @@ function nativeModelCad(settings) {
   }
   return validateModelCad(input);
 }
+function nativePlacementRuleValue(settings, variable, label) {
+  const variables = settings.text_variables;
+  if (variables !== void 0 && (!variables || typeof variables !== "object" || Array.isArray(variables)))
+    return fail5("native text_variables must be an object.");
+  const value = variables?.[variable];
+  if (value === void 0) return void 0;
+  if (typeof value !== "string" || value.length > MAX_PLACEMENT_RULE_SOURCE_LENGTH)
+    return fail5(`${label} must be a bounded native text variable string.`);
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fail5(`${label} are invalid JSON.`);
+  }
+}
+function nativeComponentRules(settings) {
+  const input = nativePlacementRuleValue(settings, COMPONENT_RULES_VARIABLE, "component rules");
+  return input === void 0 ? { version: 1, bounds: {}, rules: [] } : validateComponentRuleDocument(input);
+}
+function nativePadPlacementRules(settings) {
+  const input = nativePlacementRuleValue(settings, PAD_PLACEMENT_RULES_VARIABLE, "pad placement rules");
+  return input === void 0 ? { version: 1, rules: [] } : validatePadPlacementRuleDocument(input);
+}
 var blankNativeSchematic = (name) => ({
   ...emptyCircuit(),
   id: nativeIdentity(stem(name) + ":schematic"),
@@ -12627,7 +12878,7 @@ function nativeSchematicFingerprint(project, circuit) {
   const cached2 = owned ? ownedNativeSchematicFingerprints.get(circuit) : void 0;
   if (cached2 !== void 0) return cached2;
   const { schematic, libraries } = toProjectDocument(
-    { ...project, schematic: circuit, additionalSchematics: void 0, pcb: null },
+    { ...project, schematic: circuit, pcb: null },
     true
   );
   const components = schematic.components?.map((component) => {
@@ -12661,8 +12912,10 @@ function parseFiles(bundle, owner) {
   if (cached2) return cached2;
   validateKiCadProjectFiles(bundle);
   const projectFile = bundle.files.find((file) => ext(file.name, ".kicad_pro"));
-  if (projectFile) {
-    const settings = projectSettings(projectFile.source);
+  const settings = projectFile && projectSettings(projectFile.source);
+  const componentRules = settings && nativeComponentRules(settings);
+  if (settings) {
+    nativePadPlacementRules(settings);
     readKiCadPCBDesignRuleLimits(settings);
     referencedModels(settings);
     if (settings.text_variables && typeof settings.text_variables === "object" && Object.hasOwn(settings.text_variables, "OPENPE_ENCLOSURE"))
@@ -12670,22 +12923,16 @@ function parseFiles(bundle, owner) {
     nativeModelCad(settings);
     nativeProjectName(settings);
   }
-  const projectStem = stem(projectFile?.name ?? bundle.entry).toLowerCase();
-  const schematics = bundle.files.filter((file) => ext(file.name, ".kicad_sch")).map((file) => {
-    const root = parseSExpr(file.source);
-    return { file, circuit: parseCircuitTree(root), root };
-  });
-  const primary = schematics.findIndex(
-    (item) => stem(item.file.name).toLowerCase() === projectStem
-  );
-  if (primary > 0) schematics.unshift(...schematics.splice(primary, 1));
+  const schematicFile = bundle.files.find((file) => ext(file.name, ".kicad_sch"));
+  const root = schematicFile && parseSExpr(schematicFile.source);
+  const nativeSchematic = schematicFile && root ? { file: schematicFile, circuit: parseCircuitTree(root), root } : void 0;
   const boardFile = bundle.files.find((file) => ext(file.name, ".kicad_pcb"));
-  const schematic = schematics[0]?.circuit ?? blankNativeSchematic(projectFile?.name ?? bundle.entry);
+  const schematic = nativeSchematic?.circuit ?? blankNativeSchematic(projectFile?.name ?? bundle.entry);
+  if (componentRules) validateComponentRuleParts(schematic, componentRules);
   const board = boardFile ? parseKiCadPCB(boardFile.source, schematic, schematic.id).board : null;
-  if (projectFile && nativeModelCad(projectSettings(projectFile.source)) && !board)
-    fail5("Model CAD requires its PCB layout.");
-  if (!schematics.length && !board) fail5("no supported schematic or PCB file was found.");
-  const parsed = { schematics, board, ...projectFile ? { projectFile } : {} };
+  if (settings && nativeModelCad(settings) && !board) fail5("Model CAD requires its PCB layout.");
+  if (!nativeSchematic && !board) fail5("no supported schematic or PCB file was found.");
+  const parsed = { schematic: nativeSchematic, board, projectFile };
   if (trustedOwner) ownedParsedFiles.set(bundle, parsed);
   return parsed;
 }
@@ -13166,9 +13413,8 @@ function projectNativeFilesSnapshot(project, entryName) {
       (match, prefix, uri) => paths2.has(uri) ? prefix + paths2.get(uri) : match
     );
   };
-  const nativeSchematicNames = new Set(parsed?.schematics.map((item) => item.file.name) ?? []);
   const files2 = (retained?.files ?? []).filter(
-    (file) => !nativeSchematicNames.has(file.name) && !ext(file.name, ".kicad_pcb") && !ext(file.name, ".kicad_pro")
+    (file) => !ext(file.name, ".kicad_sch") && !ext(file.name, ".kicad_pcb") && !ext(file.name, ".kicad_pro")
   ).map((file) => ({ ...file, name: rename(file.name), source: renameLibraryTable(file) }));
   let settings = oldProject?.source ?? newSettings(entry.split("/").at(-1));
   const data = projectSettings(settings);
@@ -13211,70 +13457,45 @@ function projectNativeFilesSnapshot(project, entryName) {
   }
   if (settingsChanged) settings = JSON.stringify(data, null, 2) + "\n";
   files2.unshift({ name: entry, source: settings });
-  const used = new Set(files2.map((file) => file.name.toLowerCase()));
-  const unique = (preferred) => {
-    let name2 = preferred, index = 2;
-    while (used.has(name2.toLowerCase()))
-      name2 = preferred.replace(/\.kicad_sch$/i, `-${index++}.kicad_sch`);
-    used.add(name2.toLowerCase());
-    return name2;
-  };
-  const renamedSchematics = [];
-  const cleanSchematics = [];
-  for (const [index, schematic] of projectSchematics(project).entries()) {
-    const previous2 = parsed?.schematics.find((item) => item.circuit.id === schematic.id);
-    const name2 = unique(
-      previous2 ? rename(previous2.file.name) : index === 0 ? targetStem + ".kicad_sch" : baseName(schematic.title) + ".kicad_sch"
-    );
-    const unchanged = previous2 && (previous2.fingerprint ??= nativeSchematicFingerprint(
-      { ...project, schematic: previous2.circuit, additionalSchematics: void 0 },
-      previous2.circuit
-    )) === nativeSchematicFingerprint(project, schematic);
-    if (unchanged)
-      cleanSchematics.push({
-        schematic,
-        original: previous2.file,
-        root: previous2.root,
-        projectName: targetStem.split("/").at(-1)
-      });
-    let source = unchanged ? previous2.file.source : exportKiCadSchematicTree(project, schematic.id);
-    if (previous2 && !unchanged) {
-      const paper = child(previous2.root, "paper");
-      if (paper) {
-        const root = source;
-        root.push(paper);
-      }
-    }
-    if (!unchanged || projectRenamed) {
-      const projectName = targetStem.split("/").at(-1);
-      const reusable = unchanged && isOwnedProject(project) && isOwnedProjectNode(previous2.file);
-      const cached3 = reusable ? ownedRenamedSchematicSources.get(schematic)?.get(projectName) : void 0;
-      if (cached3 && cached3.original === previous2?.file) source = cached3.source;
-      else {
-        source = schematicProjectInstances(
-          source,
-          previous2?.root,
-          schematic,
-          projectName,
-          isOwnedProject(project)
-        );
-        if (reusable)
-          renamedSchematics.push({ schematic, projectName, original: previous2.file, source });
-      }
-    }
-    files2.push({ name: name2, source });
+  const schematic = project.schematic;
+  const previousSchematic = parsed?.schematic;
+  const original = previousSchematic?.circuit.id === schematic.id ? previousSchematic : void 0;
+  const schematicName = original ? rename(original.file.name) : targetStem + ".kicad_sch";
+  const unchanged = original && (original.fingerprint ??= nativeSchematicFingerprint(project, original.circuit)) === nativeSchematicFingerprint(project, schematic);
+  const projectName = targetStem.split("/").at(-1);
+  let source = unchanged ? original.file.source : exportKiCadSchematicTree(project);
+  if (original && !unchanged) {
+    const paper = child(original.root, "paper");
+    if (paper) source.push(paper);
   }
+  let renamedSchematicSource;
+  if (!unchanged || projectRenamed) {
+    const reusable = unchanged && isOwnedProject(project) && isOwnedProjectNode(original.file);
+    const cached3 = reusable ? ownedRenamedSchematicSources.get(schematic)?.get(projectName) : void 0;
+    if (cached3 && cached3.original === original?.file) source = cached3.source;
+    else {
+      source = schematicProjectInstances(
+        source,
+        original?.root,
+        schematic,
+        projectName,
+        isOwnedProject(project)
+      );
+      if (reusable) renamedSchematicSource = source;
+    }
+  }
+  files2.push({ name: schematicName, source });
   let boardSource2;
   let encodeBoardSource;
   if (project.pcb) {
     const previous2 = retained?.files.find((file) => ext(file.name, ".kicad_pcb"));
     boardSource2 = isOwnedProject(project) ? ownedNativeBoardSources.get(project) : void 0;
     if (boardSource2 === void 0) {
-      const originalSchematic = parsed?.schematics[0]?.circuit ?? project.schematic;
+      const originalSchematic = parsed?.schematic?.circuit ?? project.schematic;
       const currentBoardSource = serializePCB(project.pcb, project.schematic);
-      const unchanged = parsed?.board && (previous2?.source === currentBoardSource || (parsed.boardSource ??= serializePCB(parsed.board, originalSchematic)) === currentBoardSource);
-      boardSource2 = previous2 && unchanged ? previous2.source : currentBoardSource;
-      if (previous2 && unchanged)
+      const unchanged2 = parsed?.board && (previous2?.source === currentBoardSource || (parsed.boardSource ??= serializePCB(parsed.board, originalSchematic)) === currentBoardSource);
+      boardSource2 = previous2 && unchanged2 ? previous2.source : currentBoardSource;
+      if (previous2 && unchanged2)
         seedCleanBoardSource(
           previous2,
           currentBoardSource,
@@ -13282,7 +13503,7 @@ function projectNativeFilesSnapshot(project, entryName) {
           originalSchematic.id,
           project
         );
-      if (previous2 && !unchanged)
+      if (previous2 && !unchanged2)
         boardSource2 = mergeBoardSource(
           previous2,
           boardSource2,
@@ -13306,15 +13527,15 @@ function projectNativeFilesSnapshot(project, entryName) {
   const bundle = owned ? ownProjectData({
     entry,
     files: files2.map((file) => {
-      const original = previous?.get(file.name);
-      if (!original || original.source !== file.source || original.encoding !== file.encoding)
+      const original2 = previous?.get(file.name);
+      if (!original2 || original2.source !== file.source || original2.encoding !== file.encoding)
         return file;
-      if (original.name === file.name) return original;
-      if (!isOwnedProjectNode(original)) return file;
-      const cached3 = ownedRenamedNativeFiles.get(original)?.get(file.name);
+      if (original2.name === file.name) return original2;
+      if (!isOwnedProjectNode(original2)) return file;
+      const cached3 = ownedRenamedNativeFiles.get(original2)?.get(file.name);
       if (cached3) return cached3;
       const renamed = ownProjectData(file);
-      renamedFiles.push({ original, file: renamed });
+      renamedFiles.push({ original: original2, file: renamed });
       return renamed;
     })
   }) : { entry, files: files2 };
@@ -13324,18 +13545,18 @@ function projectNativeFilesSnapshot(project, entryName) {
     if (file) rememberNativeSourceJson(file, encodeBoardSource);
   }
   if (owned) {
-    for (const { schematic, original, root, projectName } of cleanSchematics)
-      seedCleanSchematicSource(project, schematic, original, root, projectName);
-    for (const { original, file } of renamedFiles) {
-      const destinations = ownedRenamedNativeFiles.get(original) ?? /* @__PURE__ */ new Map();
+    if (unchanged)
+      seedCleanSchematicSource(project, schematic, original.file, original.root, projectName);
+    for (const { original: original2, file } of renamedFiles) {
+      const destinations = ownedRenamedNativeFiles.get(original2) ?? /* @__PURE__ */ new Map();
       destinations.set(file.name, file);
       while (destinations.size > 3) destinations.delete(destinations.keys().next().value);
-      ownedRenamedNativeFiles.set(original, destinations);
+      ownedRenamedNativeFiles.set(original2, destinations);
     }
     if (boardSource2 !== void 0) ownedNativeBoardSources.set(project, boardSource2);
-    for (const { schematic, projectName, original, source } of renamedSchematics) {
+    if (original && renamedSchematicSource !== void 0) {
       const destinations = ownedRenamedSchematicSources.get(schematic) ?? /* @__PURE__ */ new Map();
-      destinations.set(projectName, { original, source });
+      destinations.set(projectName, { original: original.file, source: renamedSchematicSource });
       while (destinations.size > 3) destinations.delete(destinations.keys().next().value);
       ownedRenamedSchematicSources.set(schematic, destinations);
     }
@@ -14619,10 +14840,6 @@ function computeSchematicPCBNets(circuit) {
   }
   circuit.labels.forEach((l) => names.push({ name: l.text, index: add(l) }));
   circuit.junctions.forEach(add);
-  if (points2.length > 3e4 || points2.length * circuit.wires.length > 5e6)
-    fail7(
-      "This schematic exceeds the PCB connectivity update limit. Reduce its size before updating."
-    );
   const cell = 10;
   const bucketKey = (x, y) => `${x},${y}`;
   const buckets = /* @__PURE__ */ new Map();
@@ -14653,11 +14870,17 @@ function computeSchematicPCBNets(circuit) {
     return segment;
   });
   const coordinates = /* @__PURE__ */ new Map();
+  let comparisons = 0;
   points2.forEach((p, i) => {
     const previous = coordinates.get(key(p));
     if (previous !== void 0) join(i, previous);
     coordinates.set(key(p), i);
     const nearby = buckets.get(bucketKey(Math.floor(p.x / cell), Math.floor(p.y / cell))) ?? [];
+    comparisons += nearby.length + long.length;
+    if (comparisons > 5e6)
+      fail7(
+        "This schematic exceeds the PCB connectivity update limit. Reduce its size before updating."
+      );
     let local = 0, distant = 0;
     while (local < nearby.length || distant < long.length) {
       const j = distant === long.length || local < nearby.length && nearby[local] < long[distant] ? nearby[local++] : long[distant++];

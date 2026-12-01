@@ -10,7 +10,8 @@ import {
   extractLayoutParasiticsNetwork,
   type LayoutParasiticsNetwork,
 } from '../plugins/layout-parasitics/domain/network';
-import { simplifyCopperConnections } from '../plugins/layout-parasitics/renderer/connection-simplification';
+import { simplifyCopperConnections } from '../plugins/layout-parasitics/domain/connection-simplification';
+import { terminalRouteSpice } from '../plugins/layout-parasitics/domain/spice';
 import type { Point } from '../lib/circuit';
 import {
   serializePCB,
@@ -497,12 +498,95 @@ test('analytical tracks preserve off-center contact lengths and split at a prove
   }
 });
 
-test('unsupported centerline joins, stale nets, invalid geometry and over-budget meshes fail visibly', () => {
+test('analytical and meshed tracks do not connect a pad that only touches at a point', () => {
   const board = makeBoard();
+  board.footprints.push(footprint('tangent', { x: 2, y: 0.525 }));
+  board.tracks = [track('main', origin, finish)];
+  const assertDisconnected = (net: LayoutParasiticsNetwork) => {
+    const start = net.nodes.find(({ pad }) => pad?.id === 'start-pad')!;
+    const end = net.nodes.find(({ pad }) => pad?.id === 'end-pad')!;
+    const tangent = net.nodes.find(({ pad }) => pad?.id === 'tangent-pad')!;
+    assert.ok(start.island);
+    assert.equal(end.island, start.island);
+    assert.notEqual(tangent.island, start.island);
+  };
+  const analytic = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  assert.deepEqual(analytic.meshLayers, []);
+  assertDisconnected(analytic);
+
+  board.tracks.push(track('branch', { x: 7, y: 0 }, { x: 7, y: 2 }));
+  const meshed = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  assert.equal(meshed.meshLayers.length, 1);
+  assertDisconnected(meshed);
   assert.throws(
-    () => extractLayoutParasiticsNetwork(board, boardOnly, { netId }),
-    /no modeled copper/,
+    () => measureLayoutParasitics(board, { startId: 'start-pad', endId: 'tangent-pad' }),
+    /disconnected/,
   );
+});
+
+test('same-net track overlaps use one drilled sheet, including T joins and coincident tracks', () => {
+  const board = makeBoard();
+  board.footprints.push(footprint('tee', { x: 5, y: 3 }));
+  board.tracks = [track('main', origin, finish), track('branch', { x: 5, y: 0 }, { x: 5, y: 3 })];
+  const result = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  assert.equal(result.meshLayers.length, 1);
+  assert.deepEqual(result.meshLayers[0].zoneIds, []);
+  assert.deepEqual(result.meshLayers[0].trackIds, ['main', 'branch']);
+  assert.equal(result.islands.length, 1);
+  assert.equal(result.islands[0].ports.length, 3);
+  assert.ok(result.branches.every(({ kind }) => kind === 'zone'));
+  const junctions = (network: LayoutParasiticsNetwork) =>
+    network.nodes.flatMap(({ junction }) => (junction ? [junction] : []));
+  assert.deepEqual(junctions(result), [{ x: 5, y: 0, layer: 'F.Cu' }]);
+  const terminals = { startId: 'start-pad', endId: 'tee-pad' };
+  const measured = measureLayoutParasitics(board, terminals);
+  assert.ok(measured.equivalentResistanceOhm > 0 && measured.routeSelfInductanceNh > 0);
+
+  board.tracks.push(track('coincident', origin, finish));
+  const duplicate = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  assert.equal(duplicate.branches.length, result.branches.length);
+  assert.deepEqual(junctions(duplicate), junctions(result));
+  assert.deepEqual(measureLayoutParasitics(board, terminals), measured);
+
+  board.zones = [zone('around-fork', rectangle(4, -1, 6, 1))];
+  const filled = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  assert.deepEqual(junctions(filled), []);
+});
+
+test('an interior crossing is a physical junction only on the same copper layer', () => {
+  const board = makeBoard();
+  const upper = { x: 5, y: -3 };
+  const lower = { x: 5, y: 3 };
+  board.footprints.push(footprint('upper', upper), footprint('lower', lower));
+  board.tracks = [track('horizontal', origin, finish), track('vertical', upper, lower)];
+  const crossing = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  const junctions = crossing.nodes.filter(({ junction }) => junction);
+  assert.equal(junctions.length, 1);
+  assert.deepEqual(junctions[0].junction, { x: 5, y: 0, layer: 'F.Cu' });
+  assert.equal(crossing.islands.length, 1);
+  assert.equal(crossing.islands[0].ports.length, 4);
+
+  board.footprints.splice(
+    2,
+    2,
+    footprint('upper', upper, 'B.Cu'),
+    footprint('lower', lower, 'B.Cu'),
+  );
+  board.tracks[1] = track('vertical', upper, lower, 'B.Cu');
+  const stacked = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  assert.ok(stacked.nodes.every(({ junction }) => !junction));
+  assert.deepEqual(
+    stacked.islands.map(({ ports }) => ports.length),
+    [2, 2],
+  );
+});
+
+test('stale nets, invalid geometry and over-budget meshes fail visibly', () => {
+  const board = makeBoard();
+  const empty = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  assert.deepEqual(empty.branches, []);
+  assert.deepEqual(empty.islands, []);
+  assert.ok(empty.nodes.every(({ island }) => island === null));
   assert.throws(
     () => extractLayoutParasiticsNetwork(board, boardOnly, { netId: 'gone' }),
     /no longer/,
@@ -510,11 +594,6 @@ test('unsupported centerline joins, stale nets, invalid geometry and over-budget
   assert.throws(
     () => extractLayoutParasiticsNetwork(board, boardOnly, { netId, copperThicknessMm: 0 }),
     /between/,
-  );
-  board.tracks = [track('main', origin, finish), track('branch', { x: 5, y: 0 }, { x: 5, y: 3 })];
-  assert.throws(
-    () => extractLayoutParasiticsNetwork(board, boardOnly, { netId }),
-    /shared endpoint/,
   );
   board.zones = [zone('dense', rectangle(0, 0, 5, 5))];
   board.zones[0].filledPolygons = Array.from({ length: 400 }, (_, index) => ({
@@ -581,6 +660,16 @@ test('terminal measurement separates the shortest route from parallel copper res
     result.routeSelfInductanceNh,
     straightPartialInductance(10, Math.exp(-1.5) * (0.25 + copperThicknessMm)),
   );
+  assert.deepEqual(terminalRouteSpice(result, 'J1.1\ncontinued', 'J2.1').trimEnd().split('\n'), [
+    '* OpenPE copper R/L for shortest route on net Signal',
+    '',
+    '.subckt openpe_copper_route p1 p2',
+    '* p1 = J1.1 continued',
+    '* p2 = J2.1',
+    `R1 p1 rl1 ${result.shortestResistanceOhm}`,
+    `L1 rl1 p2 ${result.routeSelfInductanceNh * 1e-9}`,
+    '.ends openpe_copper_route',
+  ]);
   const reverse = measureLayoutParasitics(board, {
     ...input,
     startId: input.endId,
@@ -755,9 +844,6 @@ test('terminal measurement rejects stale, unassigned, mixed, non-copper and disc
   pad.netId = netId;
   pad.layers = [];
   assert.throws(() => measureLayoutParasitics(board, request), /modeled copper/);
-  pad.layers = ['F.Cu'];
-  board.tracks = [track('one', origin, finish), track('overlap', origin, finish)];
-  assert.throws(() => measureLayoutParasitics(board, request), /overlapping segments/);
 });
 
 test('network extraction and terminal measurement reject out-of-range frequencies', () => {
