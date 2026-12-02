@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile, mkdir, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { fetchModelResponse } from './model-download.mjs';
 import models from '../resources/catalog-models-lock.json' with { type: 'json' };
 import { decodeTiModel, downloadTiModelArchive } from './ti-models.mjs';
 
@@ -32,12 +33,38 @@ export async function readCatalogModel(id, directory, signal, fetcher = fetch, d
   if (model.archive)
     bytes = decodeTiModel(await downloadTiModelArchive(model.archive, bounded, fetcher), model);
   else {
-    const response = await fetcher(model.source, {
-      signal: bounded,
-      redirect: 'error',
-      credentials: 'omit',
-    });
-    if (!response.ok || !response.body) throw new Error(id + ' model HTTP ' + response.status);
+    const source = new URL(model.source);
+    let target = source,
+      response;
+    for (let redirect = 0; redirect < 5; redirect++) {
+      if (
+        target.origin !== source.origin ||
+        target.protocol !== 'https:' ||
+        target.username ||
+        target.password
+      )
+        throw new Error(id + ' model redirect left its approved manufacturer origin.');
+      response = await fetchModelResponse(
+        fetcher,
+        target.href,
+        {
+          signal: bounded,
+          redirect: 'manual',
+          credentials: 'omit',
+          headers: { 'User-Agent': 'OpenPE model compatibility check' },
+        },
+        model.manufacturer,
+      );
+      if (response.status < 300 || response.status >= 400) break;
+      const location = response.headers.get('location');
+      await response.body?.cancel();
+      if (!location) throw new Error(id + ' model redirect is missing its target.');
+      target = new URL(location, target);
+    }
+    if (!response?.ok || !response.body) {
+      await response?.body?.cancel();
+      throw new Error(id + ' model HTTP ' + response?.status);
+    }
     const chunks = [];
     let size = 0;
     for await (const block of response.body) {
