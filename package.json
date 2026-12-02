@@ -109,6 +109,8 @@
     "files": [
       "out/**/*",
       "electron/**/*",
+      "resources/catalog-models-lock.json",
+      "resources/catalog-compact-models/*.lib",
       "resources/example-catalog/manifest.json",
       "resources/example-catalog/home-manifest.json",
       "resources/example-catalog/emc-flyback-assets.json",

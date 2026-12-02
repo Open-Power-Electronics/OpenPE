@@ -730,3 +730,10 @@ References: [official libraries](https://www.kicad.org/libraries/download/),
 [parser source](https://github.com/kovacsv/occt-import-js/tree/0.0.23).
 
 Local plugin execution uses `quickjs-emscripten` 0.32.0 and its QuickJS WebAssembly runtime. Their MIT notices are included in `public/licenses/quickjs.txt` and About OpenPE. [Plugin execution boundaries](PLUGINS.md#plugin-packages-and-sdk)
+
+
+## Headless model and datasheet lookup
+
+Catalog placement resolves a live manufacturer identity and native physical pins. Reviewed analog and discrete bindings are listed in `resources/catalog-models-lock.json` with exact orderable parts, pin order, source and SHA-256. Manufacturer files are fetched and verified by the host before inclusion in an editable project. A bundled nominal MMBT5551 approximation has its own provenance. The supported families include OPA197, INA240A1, TPS7A1650, LM4040A-2.5 and IRF5210. Binding requires the reviewed pin names at the physical pin numbers. A valid native symbol without a model remains placeable.
+
+The trusted headless adapter can request one text page from the PDF associated with an exact NextPCB identity. Catalog winding-resistance fields such as `79.2MOHM` in uppercase inductor descriptions use milliohms. Other SI quantities retain their own prefix interpretation. Ceramic descriptors include CAP CER and X7S.

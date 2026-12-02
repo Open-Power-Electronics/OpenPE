@@ -1,3 +1,4 @@
+import { readCatalogModel } from './catalog-model-store.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import homeManifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
@@ -12,6 +13,7 @@ export function createSimulationModelStore(
 ) {
   const ti = createTiModelStore(dataDir, fetcher);
   return async (id, signal) => {
+    if (id.startsWith('catalog-')) return readCatalogModel(id, dataDir, signal, fetcher);
     const model = emcFlybackModelLock.models.find((entry) => entry.id === id);
     if (!model) return ti(id, signal);
     signal.throwIfAborted();

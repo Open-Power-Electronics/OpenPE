@@ -1,4 +1,10 @@
 import { createLibraryPart, child, children, unitGraphics, val } from '../lib/library.ts';
+import {
+  catalogModelFor,
+  catalogPinsMatch,
+  catalogSimulationFields,
+  catalogModels,
+} from '../lib/catalog-models.ts';
 import { createPart, emptyCircuit, pinPositions } from '../lib/circuit.ts';
 import { createReferenceExample, referenceExamples } from '../lib/reference-examples.ts';
 import { datasheetRecord } from '../lib/example-datasheets.ts';
@@ -22,9 +28,23 @@ export function reviewedDatasheet(product) {
 }
 
 export function reviewedFamilies(query = '') {
-  return records
-    .filter((r) => r.ic.family.includes(query.trim().toUpperCase()))
-    .map((r) => ({ family: r.ic.family, variant: r.ic.datasheet_variant, package: r.ic.package }));
+  return [
+    ...records
+      .filter((r) => r.ic.family.includes(query.trim().toUpperCase()))
+      .map((r) => ({
+        family: r.ic.family,
+        variant: r.ic.datasheet_variant,
+        package: r.ic.package,
+      })),
+    ...catalogModels
+      .filter((m) => m.family.toLowerCase().includes(query.trim().toLowerCase()))
+      .map((m) => ({
+        family: m.family,
+        variant: m.mpns.join(', '),
+        source: m.source,
+        modelSha256: m.modelSha256,
+      })),
+  ];
 }
 
 function readUnit(text, units) {
@@ -76,7 +96,7 @@ function passiveBinding(product) {
           model: 'Polarized capacitor, family ESR approximation 50 mΩ',
           series: 0.05,
         };
-      if (/ceramic|MLCC|chip capacitor|[XC][057][GR]|陶瓷/i.test(d))
+      if (/ceramic|\bCAP\s+CER\b|MLCC|chip capacitor|\b(?:C0G|X[5-8][GRST])\b|陶瓷/i.test(d))
         return {
           kind: 'C',
           value,
@@ -87,7 +107,9 @@ function passiveBinding(product) {
   }
   if (/inductor|电感|\bIND\b/i.test(d)) {
     const value = readUnit(d, '(?:H|[Hh][Ee][Nn][Rr](?:[Yy]|[Ii][Ee][Ss]))');
-    const resistance = readUnit(d, '(?:Ω|[Oo][Hh][Mm][Ss]?)');
+    // NextPCB's uppercase inductor DCR field uses MOHM for milliohms.
+    // Explicit MΩ, megohms and resistor values retain their own SI meaning.
+    const resistance = readUnit(d.replace(/(\d)\s*MOHMS?\b/g, '$1 mΩ'), '(?:Ω|[Oo][Hh][Mm][Ss]?)');
     if (value > 0)
       return {
         ref: 'L1',
@@ -187,10 +209,37 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
     anchors.get(key).add(val(child(definitions[i], 'number')));
   }
   const stackedPins = [...anchors.values()].filter((p) => p.size > 1).map((p) => [...p]);
+  const candidate = catalogModelFor(product.mpn, product.manufacturer);
+  const binding = candidate && catalogPinsMatch(candidate, pins) ? candidate : null;
+  if (binding) {
+    template.part.fields = {
+      ...template.part.fields,
+      ...catalogSimulationFields(binding),
+      'OpenPE.ModelSource': 'external',
+    };
+    model =
+      (binding.bundled
+        ? 'OpenPE nominal datasheet approximation '
+        : 'Pinned manufacturer SPICE model ') + binding.subcircuit;
+  }
   const cap = Boolean(model?.toLowerCase().includes('capacitor'));
   const listedV = readUnit(product.description ?? '', '(?:V|[Vv]olts?)');
+  const desc = product.description ?? '';
+  const fraction = /(?:^|[ ,])1\/(2|4|8|10|16|20|32)\s*W\b/i.exec(desc);
+  const powerRatingW = fraction ? 1 / Number(fraction[1]) : readUnit(desc, '(?:W|[Ww]atts?)');
+  // Yageo RC-series maximum working voltages from the manufacturer's RC_L data sheet.
+  const rc = /^RC(0603|0805|1206)FR-/.exec(product.mpn);
+  const working =
+    product.manufacturer === 'Yageo' && rc ? { '0603': 75, '0805': 150, 1206: 200 }[rc[1]] : null;
+  // CRA2512-FZ 3 W working voltage follows sqrt(rated power times resistance).
+  const shunt = product.manufacturer === 'Bourns' && /^CRA2512-FZ-/.test(product.mpn);
   const icMax = known?.parameters?.input_voltage_absolute_maximum?.values?.max;
-  const voltageRatingV = known ? (icMax ?? null) : listedV > 0 ? listedV : null;
+  const voltageRatingV = known
+    ? (icMax ?? null)
+    : (binding?.voltage ??
+      (listedV > 0
+        ? listedV
+        : (working ?? (shunt && Number(value) > 0 ? Math.sqrt(3 * Number(value)) : null))));
   const ratedPin = known
     ? Object.keys(pins).find((k) => /^(?:VIN|V_IN|IN)$/i.test(pins[k]))
     : undefined;
@@ -203,7 +252,22 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
     value,
     series,
     voltageRatingV,
-    ratedPin,
+    ratedPin: ratedPin ?? binding?.roles.inputSupply,
+    ratedPair: binding?.roles.ratedPair,
+    groundPin:
+      binding?.roles.ground ??
+      (known ? Object.keys(pins).find((k) => /^(?:GND|PGND|AGND)$/i.test(pins[k])) : null),
+    powerRatingW: powerRatingW || (shunt ? 3 : null),
+    componentClass: /zener/i.test(desc) ? 'zener' : null,
+    binding: binding
+      ? {
+          id: binding.id,
+          source: binding.source,
+          sha256: binding.modelSha256,
+          pinOrder: binding.pins,
+          roles: binding.roles,
+        }
+      : null,
     capacitanceF: cap ? Number(value) : null,
     polarized: model?.startsWith('Polarized') === true,
   };

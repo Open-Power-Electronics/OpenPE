@@ -95,3 +95,37 @@ test('coincident pins of one native symbol can share a net and cannot silently s
   );
   assert.equal(session.inspect().revision, obs.revision);
 });
+
+test('catalog inductor DCR, megaohm resistors and X7S ceramic values keep their units', async () => {
+  const resolve = (mpn: string, description: string) =>
+    resolveHeadlessComponent(
+      { id: 'NextPCB:1_' + mpn, mpn, manufacturer: 'Test', description, package: '0805' },
+      async () => {
+        throw Error('Unexpected symbol lookup');
+      },
+      new AbortController().signal,
+    );
+  assert.equal((await resolve('L', 'FIXED IND 220UH 2A 79.2MOHM')).series, 0.0792);
+  assert.equal((await resolve('R', 'RES 2 MOHM 1% 0805')).value, '2000000');
+  const cap = await resolve('C', 'CAP CER 10UF 25V X7S');
+  assert.equal(cap.value, '0.00001');
+  assert.equal(cap.series, 0.01);
+  assert.equal(cap.voltageRatingV, 25);
+});
+
+test('catalog subcircuits require exact manufacturer, identity and physical port correspondence', async () => {
+  const { catalogModelFor, catalogPinsMatch, catalogSimulationFields } =
+    await import('../lib/catalog-models');
+  const part = catalogModelFor('OPA197IDBVR', 'Texas Instruments (TI)')!;
+  assert.ok(part);
+  assert.equal(catalogModelFor('OPA197IDBVR', 'Another manufacturer'), undefined);
+  assert.equal(
+    catalogPinsMatch(part, { '1': 'OUT', '2': 'V-', '3': 'IN+', '4': 'IN-', '5': 'V+' }),
+    true,
+  );
+  assert.equal(
+    catalogPinsMatch(part, { '1': 'OUT', '2': 'V-', '3': 'IN-', '4': 'IN+', '5': 'V+' }),
+    false,
+  );
+  assert.equal(catalogSimulationFields(part)['Sim.Pins'], '3=1 4=2 5=3 2=4 1=5');
+});

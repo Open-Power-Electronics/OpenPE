@@ -103,6 +103,8 @@ export function createHeadlessCatalog({
 
   const shutdown = new AbortController();
   const nextpcb = createNextPcbLibrary({ fetcher });
+  let readPage;
+
   const requestSignal = (signal) => {
     const signals = [shutdown.signal];
     if (parentSignal) signals.push(parentSignal);
@@ -262,6 +264,36 @@ export function createHeadlessCatalog({
       if (!parseNextPcbIdentity(identity))
         throw new HeadlessCatalogError('INVALID_INPUT', 'Choose a NextPCB identity.');
       return nextpcb.datasheetReference(identity, requestSignal(signal));
+    },
+
+    /** Read a bounded text page through the same identity and PDF admission as the desktop. */
+    async readNextPcbDatasheetPage({ identity, page, signal }) {
+      if (
+        !parseNextPcbIdentity(identity) ||
+        !Number.isSafeInteger(page) ||
+        page < 1 ||
+        page > 10000
+      )
+        throw new HeadlessCatalogError(
+          'INVALID_INPUT',
+          'Choose an exact NextPCB ID and a one-based datasheet page.',
+        );
+      const { createLibraryDatasheetReader } = await import('../server/library-datasheets.mjs');
+      readPage ??= createLibraryDatasheetReader({
+        shutdown: shutdown.signal,
+        fetcher,
+        textOnly: true,
+        reference: async ({ id }, owner) => ({
+          value: await nextpcb.datasheetReference(id, owner),
+        }),
+      });
+      const result = await readPage(
+        { id: identity, kind: 'symbols', source: 'huaqiu', page },
+        requestSignal(signal),
+      );
+      return result
+        ? { identity, page: result.page, pageCount: result.pageCount, text: result.text }
+        : { identity, status: 'unavailable' };
     },
 
     close() {

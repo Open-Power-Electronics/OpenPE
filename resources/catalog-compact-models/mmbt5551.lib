@@ -1,0 +1,8 @@
+* OpenPE nominal 25 C small-signal approximation, onsemi MMBT5551LT1G.
+* Source: https://www.onsemi.com/pdf/datasheet/mmbt5551-d.pdf
+* DC gain 100 within the specified 10 mA range, fT 100 MHz and Cobo 6 pF.
+* Exponential junction estimate: 0.66 V at 1 mA. No avalanche or thermal/SOA model.
+.subckt OPENPE_MMBT5551 C B E
+Q1 C B E OPENPE_MMBT5551_NPN
+.model OPENPE_MMBT5551_NPN NPN(IS=8e-15 BF=100 RB=2 RC=1 RE=.1 CJC=6p TF=1.59n)
+.ends OPENPE_MMBT5551

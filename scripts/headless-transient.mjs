@@ -1,3 +1,4 @@
+import { readCatalogModel } from '../server/catalog-model-store.mjs';
 import { compileInstrumentBench } from './headless-instruments.mjs';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -111,12 +112,20 @@ async function resolveModel(reference, options, signal) {
     }
     const emc = emcFlybackModelLock.models.some(({ id }) => id === reference.id);
     const cache = options.modelCacheDirectory;
-    const bytes = emc
-      ? await readProjectModelFile(bundledEmcProject, reference)
-      : cache &&
-        (options.allowModelDownload
-          ? await createTiModelStore(cache)(reference.id, signal)
-          : await readCachedTiModel(cache, reference.id));
+    const bytes = reference.id.startsWith('catalog-')
+      ? await readCatalogModel(
+          reference.id,
+          cache,
+          signal,
+          fetch,
+          options.allowModelDownload === true,
+        )
+      : emc
+        ? await readProjectModelFile(bundledEmcProject, reference)
+        : cache &&
+          (options.allowModelDownload
+            ? await createTiModelStore(cache)(reference.id, signal)
+            : await readCachedTiModel(cache, reference.id));
     signal.throwIfAborted();
     if (!bytes) throw new Error(`Verified simulation model ${reference.id} is unavailable.`);
     return verifyProjectModelBytes(reference, bytes);

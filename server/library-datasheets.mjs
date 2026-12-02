@@ -71,7 +71,7 @@ function isPreviewRequest(input) {
 }
 
 /** Preview data is private to this service and scoped to the resolved catalog ID. */
-export function createLibraryDatasheetReader({ reference, fetcher, shutdown }) {
+export function createLibraryDatasheetReader({ reference, fetcher, shutdown, textOnly = false }) {
   const cache = new Map();
   shutdown.addEventListener('abort', () => cache.clear(), { once: true });
   let active = 0;
@@ -105,8 +105,8 @@ export function createLibraryDatasheetReader({ reference, fetcher, shutdown }) {
         if (bytes.subarray(0, 5).toString('ascii') !== '%PDF-')
           throw new Error('The catalog did not return a PDF.');
       }
-      const result = await renderDatasheetPage(bytes, page, true, undefined, signal, {
-        includeText: false,
+      const result = await renderDatasheetPage(bytes, page, !textOnly, undefined, signal, {
+        includeText: textOnly,
       });
       signal.throwIfAborted();
       if (!saved || saved.bytes !== bytes) {
@@ -114,8 +114,9 @@ export function createLibraryDatasheetReader({ reference, fetcher, shutdown }) {
         while (cache.size > 2) cache.delete(cache.keys().next().value);
       }
       return result;
-    } catch {
-      throw new Error('Could not load the datasheet. Try again.');
+    } catch (cause) {
+      signal.throwIfAborted();
+      throw new Error('Could not load the datasheet. Try again.', { cause });
     } finally {
       active--;
     }

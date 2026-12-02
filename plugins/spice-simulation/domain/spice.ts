@@ -64,6 +64,7 @@ export type SpiceTrace = {
 export type SpiceDeck = {
   modelId?: string;
   modelIds?: string[];
+  modelInstances?: { element: string; id: string; subcircuit: string; ports: number }[];
   compatibility?: 'ps' | 'psa';
   netlist: string;
   traces: SpiceTrace[];
@@ -250,6 +251,9 @@ export function spiceNets(d: Circuit, groundNames: readonly string[] = []) {
     if (!nodeNames.has(r)) nodeNames.set(r, `n${nodeNames.size}`);
     return nodeNames.get(r)!;
   };
+  // Assign physical nets once, in native part/pin order. A fixture asking for
+  // a subset of probes must obtain the same vectors as the netlist compiler.
+  for (const terminals of pins.values()) for (const index of terminals.values()) name(index);
   const node = (p: Part, pin: string) => {
     const index = pins.get(p.id)?.get(pin);
     if (index === undefined) throw new Error(`${p.ref}: missing simulation pin ${pin}.`);
@@ -379,8 +383,14 @@ export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
     drain = node(sw, '2'),
     switching = node(sw, '3'),
     out = node(output, '1');
-  if (new Set(['0', vin, gate, switching, out]).size !== 5 || drain !== vin || node(pwm, '1') !== gate)
-    throw new Error('For a high-side Buck, connect input to switch pin 2 (drain), PWM to pin 1 (gate), and keep output, ground and pin 3 (source) on separate nets.');
+  if (
+    new Set(['0', vin, gate, switching, out]).size !== 5 ||
+    drain !== vin ||
+    node(pwm, '1') !== gate
+  )
+    throw new Error(
+      'For a high-side Buck, connect input to switch pin 2 (drain), PWM to pin 1 (gate), and keep output, ground and pin 3 (source) on separate nets.',
+    );
   const lines = ['OpenPE ideal switching transient', '.options reltol=0.001 abstol=1e-9'];
   const initialConditions: SpiceInitialCondition[] = [];
   const adjacency = new Map<string, Set<string>>();
@@ -438,7 +448,8 @@ export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
       currentTraces.push({
         label: `I(${p.ref}) · pin ${kind ? '1 → 2' : '2 → 1'}`,
         unit: 'A',
-        vector: kind === 'L'
+        vector:
+          kind === 'L'
             ? `i(${name.toLowerCase()})`
             : `@${name.toLowerCase()}[${kind ? 'i' : 'id'}]`,
         targets: [{ kind: 'current', id: p.id }],
@@ -474,14 +485,14 @@ export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
     }
   const period = 1 / c.frequency,
     edge = period / 1000;
-    lines.push(
-      `VINPUT ${vin} 0 DC ${c.voltage}`,
-      `VPWM ${gate} ${switching} PULSE(0 10 ${period / 10} ${edge} ${edge} ${(period * c.duty) / 100 - edge} ${period})`,
-      `VSENSESW ${drain} sensesw 0`,
-      `SMAIN sensesw ${switching} ${gate} ${switching} OPENPE_SWITCH`,
-      '.model OPENPE_SWITCH SW(Ron=0.02 Roff=1e9 Vt=5 Vh=0)',
-      '.model OPENPE_DIODE D(Is=1e-6 N=1.05 Rs=0.02 Cjo=0 Tt=0)',
-    );
+  lines.push(
+    `VINPUT ${vin} 0 DC ${c.voltage}`,
+    `VPWM ${gate} ${switching} PULSE(0 10 ${period / 10} ${edge} ${edge} ${(period * c.duty) / 100 - edge} ${period})`,
+    `VSENSESW ${drain} sensesw 0`,
+    `SMAIN sensesw ${switching} ${gate} ${switching} OPENPE_SWITCH`,
+    '.model OPENPE_SWITCH SW(Ron=0.02 Roff=1e9 Vt=5 Vh=0)',
+    '.model OPENPE_DIODE D(Is=1e-6 N=1.05 Rs=0.02 Cjo=0 Tt=0)',
+  );
   const traces: SpiceTrace[] = [
     { label: `V(${output.ref})`, unit: 'V', vector: `v(${out})` },
     { label: `V(${sw.ref}:S)`, unit: 'V', vector: `v(${switching})` },
@@ -510,26 +521,26 @@ export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
     targets: [{ kind: 'current', id: source.id }],
   });
   currentTraces.push(
-      {
-        label: `I(${sw.ref}) · pin 2 → 3`,
-        unit: 'A',
-        vector: 'i(vsensesw)',
-        targets: [{ kind: 'current', id: sw.id }],
-        dissipation: {
-          positivePin: '2',
-          negativePin: '3',
-          positiveNode: drain,
-          negativeNode: switching,
-          method: 'switch',
-        },
+    {
+      label: `I(${sw.ref}) · pin 2 → 3`,
+      unit: 'A',
+      vector: 'i(vsensesw)',
+      targets: [{ kind: 'current', id: sw.id }],
+      dissipation: {
+        positivePin: '2',
+        negativePin: '3',
+        positiveNode: drain,
+        negativeNode: switching,
+        method: 'switch',
       },
-      {
-        label: `I(${pwm.ref}) · into PWM source`,
-        unit: 'A',
-        vector: 'i(vpwm)',
-        targets: [{ kind: 'current', id: pwm.id }],
-      },
-    );
+    },
+    {
+      label: `I(${pwm.ref}) · into PWM source`,
+      unit: 'A',
+      vector: 'i(vpwm)',
+      targets: [{ kind: 'current', id: pwm.id }],
+    },
+  );
   for (const trace of currentTraces)
     if (!traces.some((t) => t.vector === trace.vector)) traces.push(trace);
   const vectors = traces.map((t) => t.vector).join(' ');
@@ -554,10 +565,10 @@ export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
     traces,
     stop: c.stop,
     assumptions: [
-          `${sw.ref}: ideal voltage-controlled switch, Ron 20 mΩ / Roff 1 GΩ; no MOSFET body diode or switching losses.`,
-          'Diodes: generic model, Is 1 µA, N 1.05, Rs 20 mΩ; no charge storage or junction capacitance.',
-          'R, L and C use schematic values; ratings after / are ignored. No ESR, winding resistance, saturation or thermal model.',
-          'PWM is a 0–10 V source referenced to the switch source. DC operating point precedes the transient; this is open-loop operation.',
-        ],
+      `${sw.ref}: ideal voltage-controlled switch, Ron 20 mΩ / Roff 1 GΩ; no MOSFET body diode or switching losses.`,
+      'Diodes: generic model, Is 1 µA, N 1.05, Rs 20 mΩ; no charge storage or junction capacitance.',
+      'R, L and C use schematic values; ratings after / are ignored. No ESR, winding resistance, saturation or thermal model.',
+      'PWM is a 0–10 V source referenced to the switch source. DC operating point precedes the transient; this is open-loop operation.',
+    ],
   };
 }

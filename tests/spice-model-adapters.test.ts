@@ -208,3 +208,30 @@ test('simulation route rejects renderer adapter flags and private netlists befor
     service.close();
   }
 });
+
+test('two supplier libraries with the same internal or exported name receive isolated scopes', () => {
+  const mixed = {
+    ...deck(),
+    modelIds: ['first', 'second'],
+    modelInstances: [
+      { id: 'first', subcircuit: 'STAGE', element: 'X1', ports: 2 },
+      { id: 'second', subcircuit: 'STAGE', element: 'X2', ports: 2 },
+    ],
+    netlist:
+      'Mixed\n.include example-model-0.lib\n.include example-model-1.lib\nX1 n1 n2 STAGE\nX2 n2 n3 STAGE\n.save v(n3)\n.end',
+  };
+  const out = adaptSpiceModels(mixed, new Map()).netlist;
+  assert.match(out, /X1 n1 n2 OPENPE_SCOPED_0/);
+  assert.match(out, /X2 n2 n3 OPENPE_SCOPED_1/);
+  for (const index of [0, 1])
+    assert.ok(
+      out.includes(
+        '.subckt OPENPE_SCOPED_' +
+          index +
+          ' p1 p2\n.include example-model-' +
+          index +
+          '.lib\nX900001 p1 p2 STAGE\n.ends OPENPE_SCOPED_' +
+          index,
+      ),
+    );
+});

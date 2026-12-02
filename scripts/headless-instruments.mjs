@@ -173,6 +173,21 @@ export function compileInstrumentBench(project, bench) {
     }
     lines.splice(at, 1, ...stamp);
   }
+  for (const probe of bench.stressProbes ?? []) {
+    if (!/^stress[VI][0-9]+$/.test(probe.name)) throw new Error('Invalid stress probe');
+    const p = circuit.parts.find((p) => p.ref === probe.ref);
+    if (!p) throw new Error('Missing stress probe device ' + probe.ref);
+    if (probe.kind === 'voltage') {
+      const node = nets.node(p, probe.pin);
+      if (node === '0') throw new Error('Unexpected grounded stress probe ' + probe.name);
+      channel(probe.name, 'v(' + node + ')', 'V');
+    } else if (probe.kind === 'current') {
+      const trace = deck.traces.find(
+        (t) => t.unit === 'A' && t.targets?.some((x) => x.kind === 'current' && x.id === p.id),
+      );
+      if (trace) channel(probe.name, trace.vector, 'A');
+    } else throw new Error('Unknown stress probe kind.');
+  }
   const traces = [...channels.values()];
   const saved = traces.map((t) => t.vector).join(' ');
   const netlist = lines

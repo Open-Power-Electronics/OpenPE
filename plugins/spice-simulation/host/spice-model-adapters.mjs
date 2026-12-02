@@ -83,7 +83,7 @@ A_DAC [state_d] [q] OPENPE_COMPAT_DAC
  * @param {Map<string, Buffer>} modelBytesMap
  * @returns {import('../domain/spice').SpiceDeck}
  */
-export function adaptSpiceModels(deck, modelBytesMap) {
+function adaptControllerModels(deck, modelBytesMap) {
   deck = adaptLm2596Adjustable(deck, modelBytesMap);
   deck = adaptLm25017(deck, modelBytesMap);
   const ids = deck.modelIds || [];
@@ -125,4 +125,68 @@ export function adaptSpiceModels(deck, modelBytesMap) {
       'LMR70503 uses an approximate ngspice event-state closure with the original timing RC/reset network; near-reset pulse timing may differ from PSpice.',
     ],
   };
+}
+
+// Give each pinned library its own SPICE subcircuit scope so private helpers and
+// device model names in different supplier files cannot shadow one another.
+// The frozen original files and their hashes are unchanged.
+export function adaptSpiceModels(deck, bytes) {
+  const ids = deck.modelIds ?? [];
+  if (ids.length < 2 || !deck.modelInstances?.length) return adaptControllerModels(deck, bytes);
+  const lines = deck.netlist.split('\n'),
+    aliases = new Map(),
+    definitions = [];
+  const assumptions = new Set(deck.assumptions);
+  let compatibility = deck.compatibility;
+  for (const [index, id] of ids.entries()) {
+    const instances = deck.modelInstances.filter((x) => x.id === id);
+    if (!instances.length) throw new Error('Missing model port mapping for ' + id);
+    for (const instance of instances) {
+      const key = id + '/' + instance.subcircuit;
+      if (aliases.has(key)) continue;
+      const alias = 'OPENPE_SCOPED_' + aliases.size;
+      const ports = Array.from({ length: instance.ports }, (_, i) => 'p' + (i + 1)).join(' ');
+      const prototype = adaptControllerModels(
+        {
+          ...deck,
+          modelIds: [id],
+          netlist: [
+            'OpenPE library scope',
+            '.include example-model-0.lib',
+            'X900001 ' + ports + ' ' + instance.subcircuit,
+            '.save v(p1)',
+          ].join('\n'),
+        },
+        bytes,
+      );
+      if (prototype.compatibility === 'psa') compatibility = 'psa';
+      for (const a of prototype.assumptions) assumptions.add(a);
+      const body = prototype.netlist
+        .split('\n')
+        .slice(1)
+        .filter((line) => !/^\.save /i.test(line))
+        .map((line) =>
+          line === '.include example-model-0.lib'
+            ? '.include example-model-' + index + '.lib'
+            : line,
+        );
+      definitions.push('.subckt ' + alias + ' ' + ports, ...body, '.ends ' + alias);
+      aliases.set(key, alias);
+    }
+  }
+  const byElement = new Map(deck.modelInstances.map((x) => [x.element.toLowerCase(), x]));
+  const netlist = lines
+    .flatMap((line) => {
+      if (/^\.include example-model-\d+\.lib$/i.test(line)) return [];
+      if (/^\.save /i.test(line)) return [...definitions, line];
+      const words = line.trim().split(/\s+/),
+        item = byElement.get(words[0].toLowerCase());
+      if (!item) return [line];
+      if (words[item.ports + 1]?.toUpperCase() !== item.subcircuit.toUpperCase())
+        throw new Error('Invalid controller call at ' + item.element);
+      words[item.ports + 1] = aliases.get(item.id + '/' + item.subcircuit);
+      return [words.join(' ')];
+    })
+    .join('\n');
+  return { ...deck, netlist, compatibility, assumptions: [...assumptions] };
 }

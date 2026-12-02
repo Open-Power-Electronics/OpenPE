@@ -1,3 +1,8 @@
+import {
+  catalogModelFor,
+  catalogPinsMatch,
+  catalogSimulationFields,
+} from '../../../lib/catalog-models';
 import { numericSimulationParameters as parameters } from '../../../lib/simulation-parameters';
 import {
   simulationSourceValues,
@@ -153,6 +158,34 @@ export function exampleSimulationProfile(d: Circuit) {
         value: p.value,
       };
     const binding = fields(d, p);
+    const item = catalogModelFor(binding.MPN ?? '', binding.Manufacturer ?? '');
+    if (
+      item &&
+      binding['Sim.Library'] === catalogSimulationFields(item)['Sim.Library'] &&
+      binding['Sim.Name'] === item.subcircuit
+    ) {
+      const physical = Object.fromEntries(
+        unitGraphics(d.libraries[p.libId], p.unit || 1)
+          .flatMap((u) => children(u, 'pin'))
+          .map((pin) => [val(child(pin, 'number')), val(child(pin, 'name'))]),
+      );
+      if (!catalogPinsMatch(item, physical))
+        throw new Error(
+          p.ref + ': physical pin map differs from the verified ' + item.family + ' package.',
+        );
+      return {
+        ref: p.ref,
+        libId: p.libId,
+        signature: actualSignature,
+        kind: 'X',
+        terminals: item.pins,
+        pinOrder: item.pins,
+        sim: catalogSimulationFields(item),
+        modelId: item.id,
+        modelName: item.subcircuit,
+        value: p.value,
+      };
+    }
     const definition = known.find(
       (def) =>
         def.signature === actualSignature &&
@@ -201,7 +234,11 @@ export function exampleSimulationProfile(d: Circuit) {
     if (
       !parts.some((p) => p.kind === 'V') ||
       !parts.some((p) => ['R', 'L', 'C'].includes(p.kind)) ||
-      parts.some((p) => !['V', 'R', 'C', 'L', 'D', 'power', 'excluded'].includes(p.kind))
+      parts.some(
+        (p) =>
+          !['V', 'R', 'C', 'L', 'D', 'power', 'excluded'].includes(p.kind) &&
+          !p.modelId.startsWith('catalog-'),
+      )
     )
       return undefined;
     return {
@@ -211,15 +248,20 @@ export function exampleSimulationProfile(d: Circuit) {
       stop: 0.01,
       step: 1e-6,
       directives: [],
-      options: { method: 'gear' },
+      options: parts.some((p) => p.modelId.startsWith('catalog-'))
+        ? { method: 'gear', reltol: '0.005', itl4: '200', rshunt: '1e9', cshunt: '2f' }
+        : { method: 'gear' },
+      initialConditions: parts.some((p) => p.modelId.startsWith('catalog-')),
     } as Profile;
   }
-  const controllers = parts.filter((p) => p.kind === 'X');
-  if (controllers.length > 1 && controllers.some((p) => p.modelName !== controllers[0].modelName))
-    return undefined;
+  const activeModels = new Set(parts.filter((p) => p.kind === 'X').map((p) => p.modelId));
+  const participating = candidates.filter((candidate) =>
+    candidate.parts.some((p) => p.kind === 'X' && activeModels.has(p.modelId)),
+  );
   const magnetic = parts.find((p) => p.kind === 'T');
   return {
     ...base,
+    options: Object.assign({}, ...participating.map((p) => p.options)),
     parts,
     ...(base.magnetic && magnetic ? { magnetic: { ...base.magnetic, ref: magnetic.ref } } : {}),
   };
@@ -390,53 +432,82 @@ function validate(d: Circuit, profile: Profile) {
     const sourceDefinitions = profile.parts.filter(
       (p) => p.kind === 'V' && active.some((part) => part.ref === p.ref),
     );
-    if (sourceDefinitions.length !== 1)
-      throw new Error('This official chip profile requires one input voltage source.');
-    const sourcePart = d.parts.find((p) => p.ref === sourceDefinitions[0].ref)!;
-    const f = fields(d, sourcePart),
-      type = f['Sim.Type'];
-    const values = simulationSourceValues(
-      type,
-      f['Sim.Params'] || '',
-      sourcePart.value,
-      sourcePart.ref,
-    );
-    const voltage =
-      type === 'DC'
-        ? values.dc
-        : type === 'PULSE'
-          ? values.y2
-          : (values.dc ?? 0) + Math.abs(values.ampl);
-    if (
-      !Number.isFinite(voltage) ||
-      voltage < profile.input.minimum ||
-      voltage > profile.input.maximum ||
-      (type === 'PULSE' && values.y1 !== 0) ||
-      (type === 'SIN' && (values.dc ?? 0) - Math.abs(values.ampl) < 0)
-    )
-      throw new Error(
-        `Use ${profile.input.minimum}–${profile.input.maximum} V at the chip input; a startup pulse must start at 0 V.`,
-      );
+    if (!sourceDefinitions.length)
+      throw new Error('Include a grounded input voltage source for the controller circuit.');
     const nets = spiceNets(d);
-    const controllers = active.filter((p) =>
-      profile.parts.some((def) => def.ref === p.ref && def.kind === 'X'),
+    const sources = new Map<string, { minimum: number; maximum: number }>();
+    for (const definition of sourceDefinitions) {
+      const sourcePart = active.find((part) => part.ref === definition.ref)!;
+      if (nets.node(sourcePart, '2') !== '0')
+        throw new Error(sourcePart.ref + ': ground the input voltage source return.');
+      const f = fields(d, sourcePart),
+        type = f['Sim.Type'];
+      const v = simulationSourceValues(
+        type,
+        f['Sim.Params'] || '',
+        sourcePart.value,
+        sourcePart.ref,
+      );
+      const maximum =
+        type === 'DC' ? v.dc : type === 'PULSE' ? v.y2 : (v.dc ?? 0) + Math.abs(v.ampl);
+      const minimum = type === 'SIN' ? (v.dc ?? 0) - Math.abs(v.ampl) : maximum;
+      if (!Number.isFinite(maximum) || (type === 'PULSE' && v.y1 !== 0) || minimum < 0)
+        throw new Error(
+          sourcePart.ref + ': use a nonnegative input voltage; a startup pulse must start at 0 V.',
+        );
+      sources.set(nets.node(sourcePart, '1'), { minimum, maximum });
+    }
+    const controllers = profile.parts.filter(
+      (p) => p.kind === 'X' && !p.modelId.startsWith('catalog-'),
     );
     if (!controllers.length)
       throw new Error('Include the official controller in simulation before running this profile.');
-    if (
-      nets.node(sourcePart, '2') !== '0' ||
-      controllers.some((p) => nets.node(sourcePart, '1') !== nets.node(p, profile.input!.pin))
-    )
-      throw new Error('Connect the input voltage source to the controller VIN and ground pins.');
+    const inputLimits = controllers.map((def) => {
+      const limits = profiles.find(
+        (p) =>
+          p.input &&
+          p.parts.some(
+            (part) =>
+              part.kind === 'X' && part.modelId === def.modelId && part.modelName === def.modelName,
+          ),
+      )!.input!;
+      const device = active.find((p) => p.ref === def.ref)!;
+      const rail = nets.node(device, limits.pin);
+      const direct = sources.get(rail);
+      if (
+        rail === '0' ||
+        !profile.parts.some(
+          (other) =>
+            other.ref !== def.ref &&
+            !['power', 'excluded'].includes(other.kind) &&
+            other.terminals.some(
+              (pin) =>
+                nets.node(
+                  active.find((p) => p.ref === other.ref)!,
+                  pin,
+                ) === rail,
+            ),
+        )
+      )
+        throw new Error(
+          def.ref + ': connect the controller VIN pin ' + limits.pin + ' to a powered rail.',
+        );
+      if (direct && (direct.maximum < limits.minimum || direct.maximum > limits.maximum))
+        throw new Error(
+          `${def.ref}: use ${limits.minimum}–${limits.maximum} V at the chip input (pin ${limits.pin}).`,
+        );
+      return limits.initialLimit;
+    });
+    const initialLimit = Math.max(...inputLimits);
     for (const p of active)
       if (
         (activePassiveModel(partFields(p)) ??
           profile.parts.find((def) => def.ref === p.ref)?.kind) === 'C'
       ) {
         const voltage = initialVoltage(d, p);
-        if (voltage !== undefined && Math.abs(voltage) > profile.input.initialLimit)
+        if (voltage !== undefined && Math.abs(voltage) > initialLimit)
           throw new Error(
-            `${p.ref}: initial voltage exceeds this chip model's ${profile.input.initialLimit} V limit.`,
+            `${p.ref}: initial voltage exceeds this chip model's ${initialLimit} V limit.`,
           );
       }
   }
@@ -474,8 +545,14 @@ export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
       'Electrical settings are read from the schematic. Only Duration and Max. time step can be changed.',
     );
   validateTransientTiming(c);
+  const usedPins = new Map(profile.parts.map((def) => [def.ref, new Set(def.pinOrder)]));
   if (
-    hasSimulationNoConnects(d) ||
+    hasSimulationNoConnects(d, (part, index) => {
+      const number = unitGraphics(d.libraries[part.libId], part.unit ?? 1).flatMap((u) =>
+        children(u, 'pin'),
+      )[index];
+      return !number || usedPins.get(part.ref)?.has(val(child(number, 'number'))) === true;
+    }) ||
     d.parts.length > 200 ||
     d.wires.length > 1000 ||
     d.labels.length + d.junctions.length > 1000
@@ -526,6 +603,7 @@ export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
     '.model OPENPE_DEFAULT_M VDMOS',
     '.model OPENPE_BOOST_D D(Is=1u N=1.05 Rs=0.02)',
   ];
+  const modelInstances: NonNullable<SpiceDeck['modelInstances']> = [];
   const initialConditions: SpiceInitialCondition[] = [];
   const currents: SpiceTrace[] = [];
   const identifiers = new Map<string, string>();
@@ -538,6 +616,13 @@ export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
     const ns = def.pinOrder.map((pin) => nets.node(p, pin));
     const name = `${def.kind}${i + 1}`;
     identifiers.set(p.ref.toLowerCase(), name);
+    if (def.kind === 'X' && def.modelId)
+      modelInstances.push({
+        element: name,
+        id: def.modelId,
+        subcircuit: def.modelName,
+        ports: ns.length,
+      });
     if (def.kind === 'T') {
       const magnetic = profile.magnetic;
       if (!magnetic || magnetic.ref !== p.ref || ns.length !== 4)
@@ -682,6 +767,7 @@ export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
     traces,
     stop: c.stop,
     modelIds,
+    modelInstances,
     compatibility: 'ps',
     assumptions: [
       profile.id.startsWith('reference-')

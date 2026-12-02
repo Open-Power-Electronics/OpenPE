@@ -1,0 +1,292 @@
+[
+  {
+    "id": "catalog-opa197",
+    "family": "OPA197",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "OPA197IDBVR",
+      "OPA197IDBVT"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMA34",
+    "archive": "SBOMA34",
+    "file": "OPAx197.LIB",
+    "sha256": "9e55fcaa23d54cee025dda3fa9872b11c41c531f82e0802c2b93d51e943666e5",
+    "modelSha256": "fc5b020e63346e511bd808bf41c856b0150b000bcf8a41fe00eeececb1f422a5",
+    "subcircuit": "OPAx197",
+    "pins": [
+      "3",
+      "4",
+      "5",
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "3": [
+        "+",
+        "IN+"
+      ],
+      "4": [
+        "-",
+        "IN-"
+      ],
+      "5": [
+        "V+",
+        "VCC"
+      ],
+      "2": [
+        "V-",
+        "VEE"
+      ],
+      "1": [
+        "~",
+        "OUT"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "4"
+      ],
+      "output": "1",
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 36
+  },
+  {
+    "id": "catalog-ina240a1",
+    "family": "INA240A1",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA240A1DR",
+      "INA240A1D"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMBE4",
+    "archive": "SBOMBE4",
+    "file": "ina240a1.lib",
+    "sha256": "9076581fe4e24655997c421fdd4fc691f275a3644a6f0a0043cc18b2796c5586",
+    "modelSha256": "aa16f4a9bab8f769dd234e825cda6bb90865b69bd977c94f2560bf1eeaea6c21",
+    "subcircuit": "INA240A1",
+    "pins": [
+      "5",
+      "8",
+      "1",
+      "7",
+      "3",
+      "6",
+      "2"
+    ],
+    "pinNames": {
+      "1": [
+        "-",
+        "IN-"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "REF2"
+      ],
+      "5": [
+        "~",
+        "OUT"
+      ],
+      "6": [
+        "V+",
+        "VS"
+      ],
+      "7": [
+        "REF1"
+      ],
+      "8": [
+        "+",
+        "IN+"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "1",
+        "8"
+      ],
+      "output": "5",
+      "inputSupply": "6",
+      "ground": "2"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-tps7a1650",
+    "family": "TPS7A1650",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPS7A1650DGNR",
+      "TPS7A1650DGN"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBVM893",
+    "archive": "SBVM893",
+    "file": "TPS7A1650.lib",
+    "sha256": "918096a4968d4b1315c54110c6b67d3b92c305edb6902797c9553b0ada410c73",
+    "modelSha256": "afd560a75aa94e2624747ec13ceb79a80263613e26e802453d5aaaaba257bb39",
+    "subcircuit": "TPS7A1650",
+    "pins": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "7",
+      "8",
+      "9"
+    ],
+    "pinNames": {
+      "1": [
+        "OUT"
+      ],
+      "2": [
+        "DNC",
+        "FB_DNC"
+      ],
+      "3": [
+        "PG"
+      ],
+      "4": [
+        "GND"
+      ],
+      "5": [
+        "EN"
+      ],
+      "7": [
+        "DELAY"
+      ],
+      "8": [
+        "IN"
+      ],
+      "9": [
+        "EP",
+        "PAD",
+        "PWPD"
+      ]
+    },
+    "roles": {
+      "inputSupply": "8",
+      "ground": "4"
+    },
+    "voltage": 60
+  },
+  {
+    "id": "catalog-lm4040a25",
+    "family": "LM4040-N A 2.5 V",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "LM4040AIM3-2.5/NOPB",
+      "LM4040AIM3X-2.5/NOPB"
+    ],
+    "source": "https://www.ti.com/lit/zip/SNOM526",
+    "archive": "SNOM526",
+    "file": "LM4040_NA2P5_PSPICE_TRANS/LM4040_NA2P5_TRANS.lib",
+    "sha256": "b990a01f2cb8f5ee0cfc6f64001ae7136c066923c6a511b29124c73087e89e97",
+    "modelSha256": "8e1e252008162dd3ef6039b3169260d4f82e9b798876e015dbc1088d6d3eaaec",
+    "subcircuit": "LM4040_NA2P5",
+    "pins": [
+      "1",
+      "2"
+    ],
+    "pinNames": {
+      "1": [
+        "+",
+        "CATHODE",
+        "K"
+      ],
+      "2": [
+        "-",
+        "ANODE",
+        "A"
+      ]
+    },
+    "roles": {},
+    "voltage": null
+  },
+  {
+    "id": "catalog-irf5210",
+    "family": "IRF5210",
+    "manufacturer": "Infineon",
+    "mpns": [
+      "IRF5210PBF",
+      "IRF5210"
+    ],
+    "source": "https://www.infineon.com/dgdl/irf5210.spi?fileId=5546d462533600a4015356fb0f4236c8",
+    "archive": null,
+    "file": "irf5210.spi",
+    "sha256": "acc672823c6921952d603413c61baeafbafe3fe414c27a800236244de4bf5215",
+    "modelSha256": "acc672823c6921952d603413c61baeafbafe3fe414c27a800236244de4bf5215",
+    "subcircuit": "irf5210",
+    "pins": [
+      "2",
+      "1",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "G",
+        "GATE"
+      ],
+      "2": [
+        "D",
+        "DRAIN"
+      ],
+      "3": [
+        "S",
+        "SOURCE"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "2",
+        "3"
+      ]
+    },
+    "voltage": 100
+  },
+  {
+    "id": "catalog-mmbt5551",
+    "family": "MMBT5551",
+    "manufacturer": "ON Semiconductor",
+    "mpns": [
+      "MMBT5551LT1G",
+      "MMBT5551LT3G"
+    ],
+    "source": "https://www.onsemi.com/pdf/datasheet/mmbt5551-d.pdf",
+    "archive": null,
+    "file": "mmbt5551.lib",
+    "sha256": "9a1b7b9cf863f35033136aff0219f4c1fa6681541d0337dd2bae989256336bd1",
+    "modelSha256": "9a1b7b9cf863f35033136aff0219f4c1fa6681541d0337dd2bae989256336bd1",
+    "subcircuit": "OPENPE_MMBT5551",
+    "pins": [
+      "3",
+      "1",
+      "2"
+    ],
+    "pinNames": {
+      "3": [
+        "C",
+        "COLLECTOR"
+      ],
+      "1": [
+        "B",
+        "BASE"
+      ],
+      "2": [
+        "E",
+        "EMITTER"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "3",
+        "2"
+      ]
+    },
+    "voltage": 160,
+    "bundled": true
+  }
+]

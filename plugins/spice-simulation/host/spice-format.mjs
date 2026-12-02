@@ -5461,13 +5461,13 @@ function participatesInSimulation(part) {
 function simulationParts(circuit) {
   return circuit.parts.filter(participatesInSimulation);
 }
-function hasSimulationNoConnects(circuit) {
+function hasSimulationNoConnects(circuit, terminalUsed) {
   if (!circuit.noConnects?.length) return false;
   const at = (a, b) => Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4;
   const pins = circuit.parts.flatMap(
-    (part) => pinPositions(part, circuit.libraries[part.libId]).map((point) => ({
+    (part) => pinPositions(part, circuit.libraries[part.libId]).map((point, index) => ({
       ...point,
-      included: participatesInSimulation(part)
+      included: participatesInSimulation(part) && (terminalUsed?.(part, index) ?? true)
     }))
   );
   return (circuit.noConnects ?? []).some((marker) => {
@@ -6444,6 +6444,322 @@ var checkModel = compileCapabilitySchema(modelCadSchema);
 var checkShape = compileCapabilitySchema(modelCadShapeSchema);
 var checkProfile = compileCapabilitySchema(modelCadProfileSchema);
 
+// resources/catalog-models-lock.json
+var catalog_models_lock_default = [
+  {
+    id: "catalog-opa197",
+    family: "OPA197",
+    manufacturer: "Texas Instruments (TI)",
+    mpns: [
+      "OPA197IDBVR",
+      "OPA197IDBVT"
+    ],
+    source: "https://www.ti.com/lit/zip/SBOMA34",
+    archive: "SBOMA34",
+    file: "OPAx197.LIB",
+    sha256: "9e55fcaa23d54cee025dda3fa9872b11c41c531f82e0802c2b93d51e943666e5",
+    modelSha256: "fc5b020e63346e511bd808bf41c856b0150b000bcf8a41fe00eeececb1f422a5",
+    subcircuit: "OPAx197",
+    pins: [
+      "3",
+      "4",
+      "5",
+      "2",
+      "1"
+    ],
+    pinNames: {
+      "3": [
+        "+",
+        "IN+"
+      ],
+      "4": [
+        "-",
+        "IN-"
+      ],
+      "5": [
+        "V+",
+        "VCC"
+      ],
+      "2": [
+        "V-",
+        "VEE"
+      ],
+      "1": [
+        "~",
+        "OUT"
+      ]
+    },
+    roles: {
+      inputs: [
+        "3",
+        "4"
+      ],
+      output: "1",
+      inputSupply: "5",
+      ground: "2"
+    },
+    voltage: 36
+  },
+  {
+    id: "catalog-ina240a1",
+    family: "INA240A1",
+    manufacturer: "Texas Instruments (TI)",
+    mpns: [
+      "INA240A1DR",
+      "INA240A1D"
+    ],
+    source: "https://www.ti.com/lit/zip/SBOMBE4",
+    archive: "SBOMBE4",
+    file: "ina240a1.lib",
+    sha256: "9076581fe4e24655997c421fdd4fc691f275a3644a6f0a0043cc18b2796c5586",
+    modelSha256: "aa16f4a9bab8f769dd234e825cda6bb90865b69bd977c94f2560bf1eeaea6c21",
+    subcircuit: "INA240A1",
+    pins: [
+      "5",
+      "8",
+      "1",
+      "7",
+      "3",
+      "6",
+      "2"
+    ],
+    pinNames: {
+      "1": [
+        "-",
+        "IN-"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "REF2"
+      ],
+      "5": [
+        "~",
+        "OUT"
+      ],
+      "6": [
+        "V+",
+        "VS"
+      ],
+      "7": [
+        "REF1"
+      ],
+      "8": [
+        "+",
+        "IN+"
+      ]
+    },
+    roles: {
+      inputs: [
+        "1",
+        "8"
+      ],
+      output: "5",
+      inputSupply: "6",
+      ground: "2"
+    },
+    voltage: 5.5
+  },
+  {
+    id: "catalog-tps7a1650",
+    family: "TPS7A1650",
+    manufacturer: "Texas Instruments (TI)",
+    mpns: [
+      "TPS7A1650DGNR",
+      "TPS7A1650DGN"
+    ],
+    source: "https://www.ti.com/lit/zip/SBVM893",
+    archive: "SBVM893",
+    file: "TPS7A1650.lib",
+    sha256: "918096a4968d4b1315c54110c6b67d3b92c305edb6902797c9553b0ada410c73",
+    modelSha256: "afd560a75aa94e2624747ec13ceb79a80263613e26e802453d5aaaaba257bb39",
+    subcircuit: "TPS7A1650",
+    pins: [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "7",
+      "8",
+      "9"
+    ],
+    pinNames: {
+      "1": [
+        "OUT"
+      ],
+      "2": [
+        "DNC",
+        "FB_DNC"
+      ],
+      "3": [
+        "PG"
+      ],
+      "4": [
+        "GND"
+      ],
+      "5": [
+        "EN"
+      ],
+      "7": [
+        "DELAY"
+      ],
+      "8": [
+        "IN"
+      ],
+      "9": [
+        "EP",
+        "PAD",
+        "PWPD"
+      ]
+    },
+    roles: {
+      inputSupply: "8",
+      ground: "4"
+    },
+    voltage: 60
+  },
+  {
+    id: "catalog-lm4040a25",
+    family: "LM4040-N A 2.5 V",
+    manufacturer: "Texas Instruments (TI)",
+    mpns: [
+      "LM4040AIM3-2.5/NOPB",
+      "LM4040AIM3X-2.5/NOPB"
+    ],
+    source: "https://www.ti.com/lit/zip/SNOM526",
+    archive: "SNOM526",
+    file: "LM4040_NA2P5_PSPICE_TRANS/LM4040_NA2P5_TRANS.lib",
+    sha256: "b990a01f2cb8f5ee0cfc6f64001ae7136c066923c6a511b29124c73087e89e97",
+    modelSha256: "8e1e252008162dd3ef6039b3169260d4f82e9b798876e015dbc1088d6d3eaaec",
+    subcircuit: "LM4040_NA2P5",
+    pins: [
+      "1",
+      "2"
+    ],
+    pinNames: {
+      "1": [
+        "+",
+        "CATHODE",
+        "K"
+      ],
+      "2": [
+        "-",
+        "ANODE",
+        "A"
+      ]
+    },
+    roles: {},
+    voltage: null
+  },
+  {
+    id: "catalog-irf5210",
+    family: "IRF5210",
+    manufacturer: "Infineon",
+    mpns: [
+      "IRF5210PBF",
+      "IRF5210"
+    ],
+    source: "https://www.infineon.com/dgdl/irf5210.spi?fileId=5546d462533600a4015356fb0f4236c8",
+    archive: null,
+    file: "irf5210.spi",
+    sha256: "acc672823c6921952d603413c61baeafbafe3fe414c27a800236244de4bf5215",
+    modelSha256: "acc672823c6921952d603413c61baeafbafe3fe414c27a800236244de4bf5215",
+    subcircuit: "irf5210",
+    pins: [
+      "2",
+      "1",
+      "3"
+    ],
+    pinNames: {
+      "1": [
+        "G",
+        "GATE"
+      ],
+      "2": [
+        "D",
+        "DRAIN"
+      ],
+      "3": [
+        "S",
+        "SOURCE"
+      ]
+    },
+    roles: {
+      ratedPair: [
+        "2",
+        "3"
+      ]
+    },
+    voltage: 100
+  },
+  {
+    id: "catalog-mmbt5551",
+    family: "MMBT5551",
+    manufacturer: "ON Semiconductor",
+    mpns: [
+      "MMBT5551LT1G",
+      "MMBT5551LT3G"
+    ],
+    source: "https://www.onsemi.com/pdf/datasheet/mmbt5551-d.pdf",
+    archive: null,
+    file: "mmbt5551.lib",
+    sha256: "9a1b7b9cf863f35033136aff0219f4c1fa6681541d0337dd2bae989256336bd1",
+    modelSha256: "9a1b7b9cf863f35033136aff0219f4c1fa6681541d0337dd2bae989256336bd1",
+    subcircuit: "OPENPE_MMBT5551",
+    pins: [
+      "3",
+      "1",
+      "2"
+    ],
+    pinNames: {
+      "3": [
+        "C",
+        "COLLECTOR"
+      ],
+      "1": [
+        "B",
+        "BASE"
+      ],
+      "2": [
+        "E",
+        "EMITTER"
+      ]
+    },
+    roles: {
+      ratedPair: [
+        "3",
+        "2"
+      ]
+    },
+    voltage: 160,
+    bundled: true
+  }
+];
+
+// lib/catalog-models.ts
+var catalogModels = catalog_models_lock_default;
+var catalogModelFile = (model) => "models/" + model.id + ".lib";
+function catalogModelFor(mpn, manufacturer) {
+  return catalogModels.find(
+    (model) => model.manufacturer === manufacturer && model.mpns.includes(mpn)
+  );
+}
+function catalogPinsMatch(model, pins) {
+  return Object.entries(model.pinNames).every(
+    ([n, names]) => names?.includes((pins[n] ?? "").toUpperCase())
+  );
+}
+function catalogSimulationFields(model) {
+  return {
+    "Sim.Library": catalogModelFile(model),
+    "Sim.Name": model.subcircuit,
+    "Sim.Device": "SUBCKT",
+    "Sim.Pins": model.pins.map((n, i) => n + "=" + (i + 1)).join(" ")
+  };
+}
+
 // resources/reference-models-lock.json
 var reference_models_lock_default = {
   version: 1,
@@ -6592,7 +6908,8 @@ var simulationModelDefinitions = [
     sha256: model.modelSha256,
     file: `models/${model.id.replace(/^reference-/, "").toUpperCase()}.lib`
   })),
-  ...emc_flyback_models_lock_default.models
+  ...emc_flyback_models_lock_default.models,
+  ...catalogModels.map((m) => ({ id: m.id, sha256: m.modelSha256, file: catalogModelFile(m) }))
 ];
 var definitionsByFile = /* @__PURE__ */ new Map();
 var caseInsensitiveFiles = /* @__PURE__ */ new Set();
@@ -17967,6 +18284,28 @@ function exampleSimulationProfile(d) {
         value: p.value
       };
     const binding = fields(d, p);
+    const item = catalogModelFor(binding.MPN ?? "", binding.Manufacturer ?? "");
+    if (item && binding["Sim.Library"] === catalogSimulationFields(item)["Sim.Library"] && binding["Sim.Name"] === item.subcircuit) {
+      const physical = Object.fromEntries(
+        unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap((u) => children(u, "pin")).map((pin) => [val(child(pin, "number")), val(child(pin, "name"))])
+      );
+      if (!catalogPinsMatch(item, physical))
+        throw new Error(
+          p.ref + ": physical pin map differs from the verified " + item.family + " package."
+        );
+      return {
+        ref: p.ref,
+        libId: p.libId,
+        signature: actualSignature,
+        kind: "X",
+        terminals: item.pins,
+        pinOrder: item.pins,
+        sim: catalogSimulationFields(item),
+        modelId: item.id,
+        modelName: item.subcircuit,
+        value: p.value
+      };
+    }
     const definition = known.find(
       (def) => def.signature === actualSignature && (def.kind === "X" ? binding["Sim.Library"] === def.sim["Sim.Library"] && binding["Sim.Name"] === def.sim["Sim.Name"] : def.libId === p.libId)
     );
@@ -18000,7 +18339,9 @@ function exampleSimulationProfile(d) {
     };
   });
   if (!base) {
-    if (!parts.some((p) => p.kind === "V") || !parts.some((p) => ["R", "L", "C"].includes(p.kind)) || parts.some((p) => !["V", "R", "C", "L", "D", "power", "excluded"].includes(p.kind)))
+    if (!parts.some((p) => p.kind === "V") || !parts.some((p) => ["R", "L", "C"].includes(p.kind)) || parts.some(
+      (p) => !["V", "R", "C", "L", "D", "power", "excluded"].includes(p.kind) && !p.modelId.startsWith("catalog-")
+    ))
       return void 0;
     return {
       id: "reference-lumped",
@@ -18009,15 +18350,18 @@ function exampleSimulationProfile(d) {
       stop: 0.01,
       step: 1e-6,
       directives: [],
-      options: { method: "gear" }
+      options: parts.some((p) => p.modelId.startsWith("catalog-")) ? { method: "gear", reltol: "0.005", itl4: "200", rshunt: "1e9", cshunt: "2f" } : { method: "gear" },
+      initialConditions: parts.some((p) => p.modelId.startsWith("catalog-"))
     };
   }
-  const controllers = parts.filter((p) => p.kind === "X");
-  if (controllers.length > 1 && controllers.some((p) => p.modelName !== controllers[0].modelName))
-    return void 0;
+  const activeModels = new Set(parts.filter((p) => p.kind === "X").map((p) => p.modelId));
+  const participating = candidates.filter(
+    (candidate) => candidate.parts.some((p) => p.kind === "X" && activeModels.has(p.modelId))
+  );
   const magnetic = parts.find((p) => p.kind === "T");
   return {
     ...base,
+    options: Object.assign({}, ...participating.map((p) => p.options)),
     parts,
     ...base.magnetic && magnetic ? { magnetic: { ...base.magnetic, ref: magnetic.ref } } : {}
   };
@@ -18159,35 +18503,67 @@ function validate(d, profile) {
     const sourceDefinitions = profile.parts.filter(
       (p) => p.kind === "V" && active.some((part) => part.ref === p.ref)
     );
-    if (sourceDefinitions.length !== 1)
-      throw new Error("This official chip profile requires one input voltage source.");
-    const sourcePart = d.parts.find((p) => p.ref === sourceDefinitions[0].ref);
-    const f = fields(d, sourcePart), type = f["Sim.Type"];
-    const values = simulationSourceValues(
-      type,
-      f["Sim.Params"] || "",
-      sourcePart.value,
-      sourcePart.ref
-    );
-    const voltage = type === "DC" ? values.dc : type === "PULSE" ? values.y2 : (values.dc ?? 0) + Math.abs(values.ampl);
-    if (!Number.isFinite(voltage) || voltage < profile.input.minimum || voltage > profile.input.maximum || type === "PULSE" && values.y1 !== 0 || type === "SIN" && (values.dc ?? 0) - Math.abs(values.ampl) < 0)
-      throw new Error(
-        `Use ${profile.input.minimum}\u2013${profile.input.maximum} V at the chip input; a startup pulse must start at 0 V.`
-      );
+    if (!sourceDefinitions.length)
+      throw new Error("Include a grounded input voltage source for the controller circuit.");
     const nets = spiceNets(d);
-    const controllers = active.filter(
-      (p) => profile.parts.some((def) => def.ref === p.ref && def.kind === "X")
+    const sources2 = /* @__PURE__ */ new Map();
+    for (const definition of sourceDefinitions) {
+      const sourcePart = active.find((part) => part.ref === definition.ref);
+      if (nets.node(sourcePart, "2") !== "0")
+        throw new Error(sourcePart.ref + ": ground the input voltage source return.");
+      const f = fields(d, sourcePart), type = f["Sim.Type"];
+      const v = simulationSourceValues(
+        type,
+        f["Sim.Params"] || "",
+        sourcePart.value,
+        sourcePart.ref
+      );
+      const maximum = type === "DC" ? v.dc : type === "PULSE" ? v.y2 : (v.dc ?? 0) + Math.abs(v.ampl);
+      const minimum = type === "SIN" ? (v.dc ?? 0) - Math.abs(v.ampl) : maximum;
+      if (!Number.isFinite(maximum) || type === "PULSE" && v.y1 !== 0 || minimum < 0)
+        throw new Error(
+          sourcePart.ref + ": use a nonnegative input voltage; a startup pulse must start at 0 V."
+        );
+      sources2.set(nets.node(sourcePart, "1"), { minimum, maximum });
+    }
+    const controllers = profile.parts.filter(
+      (p) => p.kind === "X" && !p.modelId.startsWith("catalog-")
     );
     if (!controllers.length)
       throw new Error("Include the official controller in simulation before running this profile.");
-    if (nets.node(sourcePart, "2") !== "0" || controllers.some((p) => nets.node(sourcePart, "1") !== nets.node(p, profile.input.pin)))
-      throw new Error("Connect the input voltage source to the controller VIN and ground pins.");
+    const inputLimits = controllers.map((def) => {
+      const limits = profiles.find(
+        (p) => p.input && p.parts.some(
+          (part) => part.kind === "X" && part.modelId === def.modelId && part.modelName === def.modelName
+        )
+      ).input;
+      const device = active.find((p) => p.ref === def.ref);
+      const rail = nets.node(device, limits.pin);
+      const direct = sources2.get(rail);
+      if (rail === "0" || !profile.parts.some(
+        (other) => other.ref !== def.ref && !["power", "excluded"].includes(other.kind) && other.terminals.some(
+          (pin) => nets.node(
+            active.find((p) => p.ref === other.ref),
+            pin
+          ) === rail
+        )
+      ))
+        throw new Error(
+          def.ref + ": connect the controller VIN pin " + limits.pin + " to a powered rail."
+        );
+      if (direct && (direct.maximum < limits.minimum || direct.maximum > limits.maximum))
+        throw new Error(
+          `${def.ref}: use ${limits.minimum}\u2013${limits.maximum} V at the chip input (pin ${limits.pin}).`
+        );
+      return limits.initialLimit;
+    });
+    const initialLimit = Math.max(...inputLimits);
     for (const p of active)
       if ((activePassiveModel(partFields(p)) ?? profile.parts.find((def) => def.ref === p.ref)?.kind) === "C") {
-        const voltage2 = initialVoltage(d, p);
-        if (voltage2 !== void 0 && Math.abs(voltage2) > profile.input.initialLimit)
+        const voltage = initialVoltage(d, p);
+        if (voltage !== void 0 && Math.abs(voltage) > initialLimit)
           throw new Error(
-            `${p.ref}: initial voltage exceeds this chip model's ${profile.input.initialLimit} V limit.`
+            `${p.ref}: initial voltage exceeds this chip model's ${initialLimit} V limit.`
           );
       }
   }
@@ -18216,7 +18592,13 @@ function buildExampleSpice(d, c) {
       "Electrical settings are read from the schematic. Only Duration and Max. time step can be changed."
     );
   validateTransientTiming(c);
-  if (hasSimulationNoConnects(d) || d.parts.length > 200 || d.wires.length > 1e3 || d.labels.length + d.junctions.length > 1e3)
+  const usedPins = new Map(profile.parts.map((def) => [def.ref, new Set(def.pinOrder)]));
+  if (hasSimulationNoConnects(d, (part, index) => {
+    const number2 = unitGraphics(d.libraries[part.libId], part.unit ?? 1).flatMap(
+      (u) => children(u, "pin")
+    )[index];
+    return !number2 || usedPins.get(part.ref)?.has(val(child(number2, "number"))) === true;
+  }) || d.parts.length > 200 || d.wires.length > 1e3 || d.labels.length + d.junctions.length > 1e3)
     throw new Error("Unsupported simulation circuit size or no-connect markers.");
   const nets = spiceNets(d);
   const connections = /* @__PURE__ */ new Map();
@@ -18255,6 +18637,7 @@ function buildExampleSpice(d, c) {
     ".model OPENPE_DEFAULT_M VDMOS",
     ".model OPENPE_BOOST_D D(Is=1u N=1.05 Rs=0.02)"
   ];
+  const modelInstances = [];
   const initialConditions = [];
   const currents = [];
   const identifiers = /* @__PURE__ */ new Map();
@@ -18267,6 +18650,13 @@ function buildExampleSpice(d, c) {
     const ns = def.pinOrder.map((pin) => nets.node(p, pin));
     const name = `${def.kind}${i + 1}`;
     identifiers.set(p.ref.toLowerCase(), name);
+    if (def.kind === "X" && def.modelId)
+      modelInstances.push({
+        element: name,
+        id: def.modelId,
+        subcircuit: def.modelName,
+        ports: ns.length
+      });
     if (def.kind === "T") {
       const magnetic = profile.magnetic;
       if (!magnetic || magnetic.ref !== p.ref || ns.length !== 4)
@@ -18386,6 +18776,7 @@ function buildExampleSpice(d, c) {
     traces,
     stop: c.stop,
     modelIds,
+    modelInstances,
     compatibility: "ps",
     assumptions: [
       profile.id.startsWith("reference-") ? `${profile.parts.some((p) => p.modelName === lm2596AdjustableDerivedModel.subcircuit) ? lm2596AdjustableDerivedModel.description : "Hash-verified official TI controller models and source-embedded pins."} Electrical values and explicit initial conditions follow the current schematic; generic diodes and ideal coupled inductors remain approximations.` : "Verified KiCad demo models and original Sim.Pins. Electrical values follow the current schematic.",
@@ -20081,6 +20472,7 @@ function spiceNets(d, groundNames = []) {
     if (!nodeNames.has(r)) nodeNames.set(r, `n${nodeNames.size}`);
     return nodeNames.get(r);
   };
+  for (const terminals of pins.values()) for (const index of terminals.values()) name(index);
   const node = (p, pin) => {
     const index = pins.get(p.id)?.get(pin);
     if (index === void 0) throw new Error(`${p.ref}: missing simulation pin ${pin}.`);
@@ -20186,7 +20578,9 @@ function buildSpiceDeck(d, input) {
   const { node, probeNodes } = spiceNets(d);
   const vin = node(source2, "1"), gate = node(sw, "1"), drain = node(sw, "2"), switching = node(sw, "3"), out = node(output, "1");
   if ((/* @__PURE__ */ new Set(["0", vin, gate, switching, out])).size !== 5 || drain !== vin || node(pwm, "1") !== gate)
-    throw new Error("For a high-side Buck, connect input to switch pin 2 (drain), PWM to pin 1 (gate), and keep output, ground and pin 3 (source) on separate nets.");
+    throw new Error(
+      "For a high-side Buck, connect input to switch pin 2 (drain), PWM to pin 1 (gate), and keep output, ground and pin 3 (source) on separate nets."
+    );
   const lines = ["OpenPE ideal switching transient", ".options reltol=0.001 abstol=1e-9"];
   const initialConditions = [];
   const adjacency = /* @__PURE__ */ new Map();
