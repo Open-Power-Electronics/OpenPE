@@ -467,7 +467,10 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     const packageQuery = allowPackageQuery ? libraryPackageQuery(query) : undefined;
     const packageKind = packageQuery && libraryPackageCodeKind(packageQuery);
     if (packageKind && !category)
-      return searchPackageSample({ kind, query: packageQuery, packageKind, offset, scanLimit }, signal);
+      return searchPackageSample(
+        { kind, query: packageQuery, packageKind, offset, scanLimit },
+        signal,
+      );
     if (packageQuery === '')
       return { entries: [], total: 0, nextOffset: null, libraries: ['NextPCB'] };
     // With a category, browse its package metadata independently of the provider's text index.
@@ -657,6 +660,18 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
         const [result] = await readNextpcbSupplyPrices(fetcher, [part], signal);
         if (result.error) throw new Error(result.error);
         return result.quote;
+      });
+    },
+    async componentInfo(id, signal) {
+      return run(signal, async (signal) => {
+        const source = await componentRecord(id, signal);
+        return {
+          id,
+          ...decodeIdentity(id),
+          manufacturer: text(source.mfg ?? '', 200),
+          description: description(source.description ?? ''),
+          package: text(source.mfPackageCode ?? '', 200),
+        };
       });
     },
     pricingPart: (id, signal) => run(signal, (signal) => pricingPart(id, signal)),

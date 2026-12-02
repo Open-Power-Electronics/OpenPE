@@ -113,6 +113,19 @@ export function createHeadlessCatalog({
   return Object.freeze({
     /** Read the live NextPCB product identified by a previously observed catalog ID.
      * @param {{identity:string,signal?:AbortSignal}} input */
+    async describeNextPcb({ identity, signal }) {
+      return nextpcb.componentInfo(identity, requestSignal(signal));
+    },
+    /** @param {{identity:string,signal?:AbortSignal}} input */
+    async readNextPcbSymbol({ identity, signal }) {
+      return nextpcb.request({
+        action: 'detail',
+        kind: 'symbols',
+        id: identity,
+        signal: requestSignal(signal),
+      });
+    },
+    /** @param {{identity:string,signal?:AbortSignal}} input */
     async readNextPcbIdentity({ identity, signal }) {
       const parsed = parseNextPcbIdentity(identity);
       if (!parsed) throw new HeadlessCatalogError('INVALID_INPUT', 'Choose a NextPCB identity.');

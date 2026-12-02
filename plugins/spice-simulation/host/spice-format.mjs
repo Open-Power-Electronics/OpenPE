@@ -17948,11 +17948,8 @@ function exampleSimulationProfile(d) {
   const controller = d.parts.find(
     (p) => controllerLibraries.has(fields(d, p)["Sim.Library"]) || candidates.some((profile) => profile.parts.some((def) => isKnownController(p, def)))
   );
-  if (!controller) return void 0;
-  const base = candidates.find(
-    (profile) => profile.parts.some((def) => isKnownController(controller, def))
-  );
-  if (!base) return void 0;
+  const base = controller ? candidates.find((profile) => profile.parts.some((def) => isKnownController(controller, def))) : void 0;
+  if (controller && !base) return void 0;
   const known = candidates.flatMap((p) => p.parts);
   const parts = d.parts.map((p) => {
     const actualSignature = signature(d, p);
@@ -18002,7 +17999,22 @@ function exampleSimulationProfile(d) {
       value: p.value
     };
   });
-  if (parts.filter((p) => p.kind === "X").length > 1) return void 0;
+  if (!base) {
+    if (!parts.some((p) => p.kind === "V") || !parts.some((p) => ["R", "L", "C"].includes(p.kind)) || parts.some((p) => !["V", "R", "C", "L", "D", "power", "excluded"].includes(p.kind)))
+      return void 0;
+    return {
+      id: "reference-lumped",
+      title: "Lumped circuit",
+      parts,
+      stop: 0.01,
+      step: 1e-6,
+      directives: [],
+      options: { method: "gear" }
+    };
+  }
+  const controllers = parts.filter((p) => p.kind === "X");
+  if (controllers.length > 1 && controllers.some((p) => p.modelName !== controllers[0].modelName))
+    return void 0;
   const magnetic = parts.find((p) => p.kind === "T");
   return {
     ...base,
@@ -18162,12 +18174,13 @@ function validate(d, profile) {
       throw new Error(
         `Use ${profile.input.minimum}\u2013${profile.input.maximum} V at the chip input; a startup pulse must start at 0 V.`
       );
-    const nets = spiceNets(d), controller = active.find(
-      (p) => profile.parts.find((def) => def.ref === p.ref)?.kind === "X"
+    const nets = spiceNets(d);
+    const controllers = active.filter(
+      (p) => profile.parts.some((def) => def.ref === p.ref && def.kind === "X")
     );
-    if (!controller)
+    if (!controllers.length)
       throw new Error("Include the official controller in simulation before running this profile.");
-    if (nets.node(sourcePart, "1") !== nets.node(controller, profile.input.pin) || nets.node(sourcePart, "2") !== "0")
+    if (nets.node(sourcePart, "2") !== "0" || controllers.some((p) => nets.node(sourcePart, "1") !== nets.node(p, profile.input.pin)))
       throw new Error("Connect the input voltage source to the controller VIN and ground pins.");
     for (const p of active)
       if ((activePassiveModel(partFields(p)) ?? profile.parts.find((def) => def.ref === p.ref)?.kind) === "C") {

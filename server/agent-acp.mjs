@@ -611,6 +611,12 @@ export async function runACPAgent(provider, request, emit, signal, options) {
               throw new Error('DeepSeek Harness did not apply the selected reasoning effort.');
           }
         }
+        if (model !== undefined)
+          emit({
+            type: 'agent-info',
+            model,
+            ...(reasoning && { reasoningEffort: reasoning.currentValue }),
+          });
         const images =
           options.images ??
           (request.annotations || []).map((annotation) => ({
@@ -666,12 +672,6 @@ export async function runACPAgent(provider, request, emit, signal, options) {
             `${agentName(provider)} stopped before completing the response (${result?.stopReason || 'unknown'}).`,
           );
         if (!hasText) throw new Error('The Agent returned no response content.');
-        if (model !== undefined)
-          emit({
-            type: 'agent-info',
-            model,
-            ...(reasoning && { reasoningEffort: reasoning.currentValue }),
-          });
         return { outcome: 'completed' };
       },
     );

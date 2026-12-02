@@ -1369,7 +1369,7 @@ Use Node.js 24 with the project's `tsx` loader. Import the following modules fro
 
 | Module under `scripts/` | Contract |
 | --- | --- |
-| `headless-project.mjs` | `createHeadlessProject({templates, io})` creates a blank project. `applyDesign(instances)` replaces the schematic in one validated transaction using native symbols, physical pin numbers and net names. Assign `null` to an intentional no-connect. `inspect()` returns the physical pin graph and `erc()` checks the current schematic. `createHeadlessNativeIO({directory,filename})` grants an existing directory and one entry. `save()` writes the native set and `reopen()` constructs a new session from disk. |
+| `headless-project.mjs` | `createHeadlessProject({templates, io})` creates a blank project. `applyDesign(instances, resolvedTemplates?)` replaces the schematic in one validated transaction using native symbols, physical pin numbers and net names. Assign `null` to an intentional no-connect. `inspect()` returns the physical pin graph and `erc()` checks the current schematic. `createHeadlessNativeIO({directory,filename})` grants an existing directory and one entry. `save()` writes the native set and `reopen()` constructs a new session from disk. |
 | `headless-catalog.mjs` | `createHeadlessCatalog()` provides exact MPN search, quantity-specific HQ Online USD offers, datasheet references, TI product model search and archive inspection/import. Treat upstream failures separately from empty search results, unquoted identities and stock quantity. Close the catalog at the end of the session. |
 | `headless-transient.mjs` | `runHeadlessTransient(project, bench, options)` drives the existing controller compiler and bundled solver. The host selects a source and grounded load, input voltage, resistance and transient timing. Results include native time samples, source and load terminal voltages and currents, and model, solver and deck hashes. `setSimulationModels(result.models)` on the session and `materializeHeadlessModels(destination,result.models,options)` preserve references and verified model files for native reopening. |
 
@@ -1378,6 +1378,10 @@ Keep paths, model bytes, the full `project()` snapshot and benchmark-private cas
 For an independent replay, set `options.projectFile` to the reopened native entry and `options.requireProjectModels` to `true`. Every required model must then exist beside that submission and match its declared SHA-256. A damaged or missing submitted model produces a model diagnostic. Solver installation, provider I/O and disk failures produce infrastructure diagnostics.
 
 After supplier selection, `readNextPcbIdentity({identity, signal})` retrieves the live product detail for that exact manufacturer/MPN pair. Use the same ID with `quoteNextPcb` for current tiers and stock. Keyword search remains available for part discovery.
+
+A standalone host can resolve an observed supplier identity with `describeNextPcb` and `readNextPcbSymbol`. `scripts/headless-components.mjs` binds unambiguous passives and supported controller variants or returns a native single-unit symbol with an explicit unbound model. The resolver accepts an exact live identity, documents approximate passive losses, and returns physical pin numbers. Resolved templates apply only to the receiving design transaction.
+
+An instrument bench specifies a stop time, maximum timestep and a list of native fixture references, unique measurement names and numeric stimuli. Supported kinds are voltage (constant or PWL), probe, series sense, resistance, current and power. Current loads derate linearly below their voltage floor. Power loads use a resistive low-voltage region. One native time axis serves every channel. Voltage-source current is positive out of the source. Other branch currents are positive from native pin 1 to pin 2. Loading a project for evidence replay uses only its verified bundled external models.
 
 ## Agent tools
 

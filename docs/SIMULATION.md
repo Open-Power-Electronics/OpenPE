@@ -197,6 +197,10 @@ adapter changes.
 
 The model uses constant inductance; simulated current is an observation rather than a hardware measurement or saturation model. Compatibility and a settled voltage do not establish component ratings, thermal margins, hardware safety or production suitability.
 
+### Standalone instrument benches
+
+Grounded voltage sources and validated networks of supported R, L, C and diode primitives can run without a controller. Multiple instances of the same reviewed controller model can share one directly connected input rail. Model package, variant, pin, voltage and size checks still apply. The trusted Node host can attach numeric constant or piecewise-linear voltage excitation, grounded constant-current and constant-power loads with a low-voltage rolloff, high-impedance probes and series branch meters to specified native test fixtures. It reads each requested channel at native adaptive timesteps. See the [headless API](API.md#headless-node-api).
+
 ## Ideal high-side Buck path
 
 This path supports one open-loop high-side switch with unchanged embedded KiCad pins:

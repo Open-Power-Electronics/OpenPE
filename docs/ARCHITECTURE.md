@@ -332,7 +332,7 @@ geometry, native bytes and undo remain in Core.
 
 ### Standalone Node project sessions
 
-Trusted Node hosts can compose three development scripts without starting Electron. Each session owns a separate ProjectCore and an optional native destination granted by its caller. The host chooses symbol and model templates, data providers, test equipment and solver resources. An external agent receives only the operations its host explicitly publishes. [Headless Node API](API.md#headless-node-api)
+Trusted Node hosts can compose three development scripts without starting Electron. Each session owns a separate ProjectCore and an optional native destination granted by its caller. The host chooses data providers, test equipment and solver resources. It may resolve a live supplier identity into a native template for one transaction. Trusted numeric instruments attach to a private execution copy and return synchronous native samples. An external agent receives only the operations its host explicitly publishes. [Headless Node API](API.md#headless-node-api)
 
 ### Startup and plugin lifecycle
 

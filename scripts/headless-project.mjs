@@ -54,7 +54,7 @@ const protectedFields = new Set([
  *   revision: string, schematicId: string
  * }} HeadlessERC */
 /** @typedef {{project(): Project, inspect(): DesignObservation,
- *   applyDesign(instances: Instance[]): DesignObservation, erc(): Promise<HeadlessERC>,
+ *   applyDesign(instances: Instance[], resolvedTemplates?: PartTemplate[]): DesignObservation, erc(): Promise<HeadlessERC>,
  *   setSimulationModels(models: SimulationModelReference[]): {revision: string},
  *   save(): Promise<{revision: string}>, reopen(): Promise<HeadlessSession>
  * }} HeadlessSession */
@@ -444,8 +444,14 @@ export function createHeadlessProject({
       project,
       inspect,
       /** @param {Instance[]} instances */
-      applyDesign(instances) {
-        core.replaceSchematic(buildSchematic(project().schematic, prepared, instances));
+      applyDesign(instances, resolvedTemplates = []) {
+        const available = new Map(prepared);
+        for (const [id, template] of checkedTemplates(resolvedTemplates)) {
+          if (available.has(id))
+            throw new Error('Resolved template conflicts with a session template.');
+          available.set(id, template);
+        }
+        core.replaceSchematic(buildSchematic(project().schematic, available, instances));
         return inspect();
       },
       /** Replace the reviewed references as one validated project edit. */

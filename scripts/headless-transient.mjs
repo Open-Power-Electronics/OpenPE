@@ -1,3 +1,4 @@
+import { compileInstrumentBench } from './headless-instruments.mjs';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
@@ -294,7 +295,9 @@ export async function runHeadlessTransient(project, bench, options = {}) {
   signal.throwIfAborted();
   let compiled;
   try {
-    compiled = compileBench(project, bench);
+    compiled = bench.instruments
+      ? compileInstrumentBench(project, bench)
+      : compileBench(project, bench);
   } catch (error) {
     if (error instanceof HeadlessTransientError) throw error;
     throw new HeadlessTransientError('HEADLESS_TRANSIENT_DESIGN', error);
@@ -330,34 +333,27 @@ export async function runHeadlessTransient(project, bench, options = {}) {
         read: async () => null,
         async write(key, directory, result, runSignal, executedDeck, _config, identity) {
           const time = [];
-          const sourceVoltage = [];
-          const sourceCurrent = [];
-          const outputVoltage = [];
-          const loadCurrent = [];
+          const names = Object.keys(measurement.vectors);
+          const samples = Object.fromEntries(names.map((name) => [name, []]));
           const columns = Object.values(measurement.vectors).map(
             (vector) => 1 + executedDeck.traces.findIndex((trace) => trace.vector === vector),
           );
           if (columns.some((column) => column === 0))
             throw new Error('Executed solver deck is missing a bench waveform.');
-          const [vin, iin, vout, iload] = columns;
+          const signs = measurement.signs ?? { sourceCurrent: -1 };
           await readNativeSpiceRows(
             path.join(directory, 'waveforms.raw'),
             executedDeck,
             (row) => {
               time.push(row[0]);
-              sourceVoltage.push(row[vin]);
-              sourceCurrent.push(-row[iin]);
-              outputVoltage.push(row[vout]);
-              loadCurrent.push(row[iload]);
+              for (let i = 0; i < names.length; i++)
+                samples[names[i]].push((signs[names[i]] ?? 1) * row[columns[i]]);
             },
             runSignal,
           );
           captured = {
             time,
-            sourceVoltage,
-            sourceCurrent,
-            outputVoltage,
-            loadCurrent,
+            ...(bench.instruments ? { signals: samples } : samples),
             solverVersion: result.version,
             solverSha256: identity.solverSha256,
             deckSha256: sha256(await readFile(path.join(directory, 'circuit.cir'))),

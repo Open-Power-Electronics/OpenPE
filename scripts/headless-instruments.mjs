@@ -1,0 +1,187 @@
+import {
+  buildSpiceDeck,
+  defaultTransient,
+  simulationSpiceNets,
+} from '../plugins/spice-simulation/host/spice-format.mjs';
+import { partFields } from '../lib/library.ts';
+
+function finite(v) {
+  if (!Number.isFinite(v)) throw new Error('Non-finite instrument parameter.');
+  return v;
+}
+function source(spec, stop) {
+  if (Number.isFinite(spec.value)) return 'DC ' + spec.value;
+  if (!Array.isArray(spec.pwl) || spec.pwl.length < 2 || spec.pwl[0][0] !== 0)
+    throw new Error('Specify a constant voltage or an ordered PWL waveform beginning at zero.');
+  let previous = -1;
+  for (const [t, v] of spec.pwl) {
+    if (finite(t) <= previous || t > stop) throw new Error('Invalid PWL time.');
+    finite(v);
+    previous = t;
+  }
+  return 'PWL(' + spec.pwl.flat().join(' ') + ')';
+}
+
+// The trusted host selects native fixture references and numeric stimuli. The compiler owns
+// every SPICE identifier and directive. No part value, filename or caller expression is spliced in.
+export function compileInstrumentBench(project, bench) {
+  const { stop, step, instruments } = bench;
+  if (
+    !Number.isFinite(stop) ||
+    !Number.isFinite(step) ||
+    step <= 0 ||
+    stop <= step ||
+    !instruments.length
+  )
+    throw new Error('Invalid transient instrument settings.');
+  let circuit = project.schematic;
+  if (bench.storage) {
+    const physical = bench.storage.refs;
+    if (!Array.isArray(physical) || !physical.length)
+      throw new Error('No storage capacitor is connected to the measured terminal.');
+    circuit = {
+      ...circuit,
+      parts: circuit.parts.map((p) =>
+        physical.includes(p.ref)
+          ? {
+              ...p,
+              fields: {
+                ...partFields(p),
+                'OpenPE.InitialVoltage': String(finite(bench.storage.voltage)),
+              },
+            }
+          : p,
+      ),
+    };
+  }
+  // Have the reviewed controller compiler check the applied peak, not just the
+  // nominal source value stored in the project before the host attaches its instruments.
+  circuit = {
+    ...circuit,
+    parts: circuit.parts.map((part) => {
+      if (!['Simulation_SPICE:VDC', 'Simulation_SPICE:VPULSE'].includes(part.libId)) return part;
+      const stimulus = instruments.find((i) => i.ref === part.ref && i.kind === 'voltage');
+      if (!stimulus) return part;
+      source(stimulus, stop);
+      const volts = stimulus.pwl?.map((pair) => pair[1]) ?? [stimulus.value];
+      if (volts.some((v) => v < 0))
+        throw new Error('Negative input voltage is outside supported model coverage.');
+      return {
+        ...part,
+        fields: {
+          ...partFields(part),
+          'OpenPE.ModelSource': 'basic',
+          'OpenPE.SourceType': 'DC',
+          'Sim.Params': 'dc=' + Math.max(...volts),
+        },
+      };
+    }),
+  };
+  const config = { ...defaultTransient(circuit), stop, step },
+    deck = buildSpiceDeck(circuit, config);
+  const nets = simulationSpiceNets(circuit);
+  const vectors = {},
+    signs = {},
+    units = {},
+    channels = new Map(),
+    bound = new Set();
+  const lines = deck.netlist.split('\n');
+  function channel(name, vector, unit, sign = 1) {
+    if (Object.hasOwn(vectors, name)) throw new Error('Duplicate instrument channel ' + name);
+    vectors[name] = vector;
+    signs[name] = sign;
+    units[name] = unit;
+    channels.set(vector, { label: name, vector, unit });
+  }
+  for (const [index, spec] of instruments.entries()) {
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(spec.name) || bound.has(spec.ref))
+      throw new Error('Invalid or duplicate instrument.');
+    bound.add(spec.ref);
+    const part = circuit.parts.find((p) => p.ref === spec.ref);
+    if (!part || part.excludeFromSimulation)
+      throw new Error('Missing participating fixture ' + spec.ref);
+    const a = nets.node(part, '1'),
+      b = nets.node(part, '2');
+    if (a === b || a === '0' || (spec.kind !== 'sense' && b !== '0'))
+      throw new Error('Invalid native instrument terminals at ' + part.ref);
+    if (spec.kind !== 'sense') channel(spec.name + 'V', 'v(' + a + ')', 'V');
+    const current = deck.traces.find(
+      (t) => t.unit === 'A' && t.targets?.some((t) => t.kind === 'current' && t.id === part.id),
+    );
+    const element =
+      /^i\((v\d+)\)$/.exec(current?.vector)?.[1] ?? /^@(r\d+)\[i\]$/.exec(current?.vector)?.[1];
+    if (!element)
+      throw new Error('Expected a native voltage-source or resistor fixture at ' + part.ref);
+    const at = lines.findIndex((l) => l.split(' ')[0].toLowerCase() === element);
+    if (at < 0) throw new Error('Missing compiler-owned fixture stamp.');
+    const stem = 'meter' + index,
+      branch = 'v' + stem;
+    let stamp;
+    switch (spec.kind) {
+      case 'voltage':
+        stamp = [branch + ' ' + a + ' ' + b + ' ' + source(spec, stop)];
+        channel(spec.name + 'A', 'i(' + branch + ')', 'A', -1);
+        break;
+      case 'probe':
+        stamp = ['R' + stem + ' ' + a + ' 0 1e12'];
+        break;
+      case 'sense':
+        stamp = [branch + ' ' + a + ' ' + b + ' 0'];
+        channel(spec.name + 'A', 'i(' + branch + ')', 'A');
+        break;
+      case 'resistance':
+      case 'current':
+      case 'power': {
+        let load;
+        if (spec.kind === 'resistance' && finite(spec.value) > 0)
+          load = 'R' + stem + ' ' + stem + ' 0 ' + spec.value;
+        if (spec.kind === 'current' && finite(spec.value) >= 0 && finite(spec.floor) > 0)
+          load =
+            'B' +
+            stem +
+            ' ' +
+            stem +
+            ' 0 I={' +
+            spec.value +
+            '*max(0,min(1,V(' +
+            stem +
+            ')/' +
+            spec.floor +
+            '))}';
+        if (spec.kind === 'power' && finite(spec.value) > 0 && finite(spec.floor) > 0)
+          load =
+            'B' +
+            stem +
+            ' ' +
+            stem +
+            ' 0 I={' +
+            spec.value +
+            '*max(V(' +
+            stem +
+            '),0)/max(abs(V(' +
+            stem +
+            ')),' +
+            spec.floor +
+            ')^2}';
+        if (!load) throw new Error('Invalid grounded load settings.');
+        stamp = [branch + ' ' + a + ' ' + stem + ' 0', load];
+        channel(spec.name + 'A', 'i(' + branch + ')', 'A');
+        break;
+      }
+      default:
+        throw new Error('Unknown instrument kind.');
+    }
+    lines.splice(at, 1, ...stamp);
+  }
+  const traces = [...channels.values()];
+  const saved = traces.map((t) => t.vector).join(' ');
+  const netlist = lines
+    .join('\n')
+    .replace(/^\.save .+$/m, '.save ' + saved)
+    .replace(/^wrdata waveforms.txt .+$/m, 'wrdata waveforms.txt ' + saved);
+  return {
+    config,
+    deck: { ...deck, netlist, traces },
+    measurement: { vectors, signs, units, instruments },
+  };
+}

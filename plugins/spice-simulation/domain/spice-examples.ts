@@ -132,11 +132,10 @@ export function exampleSimulationProfile(d: Circuit) {
       controllerLibraries.has(fields(d, p)['Sim.Library']) ||
       candidates.some((profile) => profile.parts.some((def) => isKnownController(p, def))),
   );
-  if (!controller) return undefined;
-  const base = candidates.find((profile) =>
-    profile.parts.some((def) => isKnownController(controller, def)),
-  );
-  if (!base) return undefined;
+  const base = controller
+    ? candidates.find((profile) => profile.parts.some((def) => isKnownController(controller, def)))
+    : undefined;
+  if (controller && !base) return undefined;
   const known = candidates.flatMap((p) => p.parts);
   const parts = d.parts.map((p) => {
     const actualSignature = signature(d, p);
@@ -197,7 +196,27 @@ export function exampleSimulationProfile(d: Circuit) {
       value: p.value,
     };
   });
-  if (parts.filter((p) => p.kind === 'X').length > 1) return undefined;
+  if (!base) {
+    // A native grounded voltage source plus reviewed lumped parts also forms a useful bench.
+    if (
+      !parts.some((p) => p.kind === 'V') ||
+      !parts.some((p) => ['R', 'L', 'C'].includes(p.kind)) ||
+      parts.some((p) => !['V', 'R', 'C', 'L', 'D', 'power', 'excluded'].includes(p.kind))
+    )
+      return undefined;
+    return {
+      id: 'reference-lumped',
+      title: 'Lumped circuit',
+      parts,
+      stop: 0.01,
+      step: 1e-6,
+      directives: [],
+      options: { method: 'gear' },
+    } as Profile;
+  }
+  const controllers = parts.filter((p) => p.kind === 'X');
+  if (controllers.length > 1 && controllers.some((p) => p.modelName !== controllers[0].modelName))
+    return undefined;
   const magnetic = parts.find((p) => p.kind === 'T');
   return {
     ...base,
@@ -398,15 +417,15 @@ function validate(d: Circuit, profile: Profile) {
       throw new Error(
         `Use ${profile.input.minimum}–${profile.input.maximum} V at the chip input; a startup pulse must start at 0 V.`,
       );
-    const nets = spiceNets(d),
-      controller = active.find(
-        (p) => profile.parts.find((def) => def.ref === p.ref)?.kind === 'X',
-      )!;
-    if (!controller)
+    const nets = spiceNets(d);
+    const controllers = active.filter((p) =>
+      profile.parts.some((def) => def.ref === p.ref && def.kind === 'X'),
+    );
+    if (!controllers.length)
       throw new Error('Include the official controller in simulation before running this profile.');
     if (
-      nets.node(sourcePart, '1') !== nets.node(controller, profile.input.pin) ||
-      nets.node(sourcePart, '2') !== '0'
+      nets.node(sourcePart, '2') !== '0' ||
+      controllers.some((p) => nets.node(sourcePart, '1') !== nets.node(p, profile.input!.pin))
     )
       throw new Error('Connect the input voltage source to the controller VIN and ground pins.');
     for (const p of active)

@@ -1,0 +1,196 @@
+import { createLibraryPart, child, children, unitGraphics, val } from '../lib/library.ts';
+import { createPart, emptyCircuit } from '../lib/circuit.ts';
+import { createReferenceExample, referenceExamples } from '../lib/reference-examples.ts';
+import { datasheetRecord } from '../lib/example-datasheets.ts';
+
+const sheets = new Map();
+const records = referenceExamples.map(({ id }) => datasheetRecord(id)).filter(Boolean);
+const buck = 'reference-lm2596-to220-5-buck';
+
+// These are symbol/model families for every project. They do not enumerate saleable parts.
+export function referenceTemplate(example, ref, id) {
+  if (!sheets.has(example)) sheets.set(example, createReferenceExample(example).schematic);
+  const sheet = sheets.get(example);
+  const part = sheet.parts.find((p) => p.ref === ref);
+  return { id, part, library: sheet.libraries[part.libId] };
+}
+
+export function reviewedDatasheet(product) {
+  const key = product.trim().toUpperCase();
+  const row = records.find((r) => r.ic.family === key);
+  return row ? { ic: row.ic, document: row.datasheet, parameters: row.parameters } : null;
+}
+
+export function reviewedFamilies(query = '') {
+  return records
+    .filter((r) => r.ic.family.includes(query.trim().toUpperCase()))
+    .map((r) => ({ family: r.ic.family, variant: r.ic.datasheet_variant, package: r.ic.package }));
+}
+
+function readUnit(text, units) {
+  const pattern = new RegExp(
+    '(?:^|[^A-Za-z0-9.])([0-9]+(?:[.][0-9]+)?)\\s*(meg|[pnuµμmkKM]?)\\s*' + units + '(?![A-Za-z])',
+    'g',
+  );
+  const scales = {
+    '': 1,
+    p: 1e-12,
+    n: 1e-9,
+    u: 1e-6,
+    µ: 1e-6,
+    μ: 1e-6,
+    m: 1e-3,
+    k: 1e3,
+    K: 1e3,
+    M: 1e6,
+    meg: 1e6,
+  };
+  const values = [...text.matchAll(pattern)].map((m) => Number(m[1]) * scales[m[2]]);
+  return values.length && values.every((v) => v === values[0]) ? values[0] : null;
+}
+
+function passiveBinding(product) {
+  const d = product.description ?? '';
+  if (
+    /array|network|dual|bridge|transformer|coupled|common.mode|trimmer|potentiometer|thermistor|varistor|current.sense amplifier/i.test(
+      d,
+    )
+  )
+    return null;
+  if (/\b(?:resistors?|res)\b|电阻器/i.test(d)) {
+    const value = readUnit(d, '(?:Ω|[Oo][Hh][Mm][Ss]?)');
+    if (value > 0) return { ref: 'R1', value, model: 'Ideal resistor using catalog resistance' };
+  }
+  if (/capacitor|电容|\bCAP\b/i.test(d)) {
+    const value = readUnit(d, '(?:F|[Ff][Aa][Rr][Aa][Dd][Ss]?)');
+    if (value > 0) {
+      if (/aluminum|aluminium|electrolytic|铝电解/i.test(d))
+        return {
+          ref: 'C1',
+          value,
+          model: 'Polarized capacitor, family ESR approximation 50 mΩ',
+          series: 0.05,
+        };
+      if (/ceramic|MLCC|chip capacitor|[XC][057][GR]|陶瓷/i.test(d))
+        return {
+          kind: 'C',
+          value,
+          model: 'Ceramic capacitor, family ESR approximation 10 mΩ',
+          series: 0.01,
+        };
+    }
+  }
+  if (/inductor|电感|\bIND\b/i.test(d)) {
+    const value = readUnit(d, '(?:H|[Hh][Ee][Nn][Rr](?:[Yy]|[Ii][Ee][Ss]))');
+    const resistance = readUnit(d, '(?:Ω|[Oo][Hh][Mm][Ss]?)');
+    if (value > 0)
+      return {
+        ref: 'L1',
+        value,
+        series: resistance ?? 0,
+        model: resistance
+          ? 'Inductor with catalog winding resistance'
+          : 'Ideal inductor; winding resistance unavailable',
+      };
+  }
+  if (
+    /schottky|肖特基/i.test(d) &&
+    /\b(?:SMA|SMB|SMC|SOD[- ]?(?:123|323)|DO-214[A-Z]*)\b/i.test(d + ' ' + product.package)
+  )
+    return { ref: 'D1', model: 'Generic single Schottky diode approximation, pin 1 cathode' };
+  return null;
+}
+
+function controllerBinding(product) {
+  if (!/^Texas Instruments(?:\s*\(TI\))?$/i.test(product.manufacturer)) return null;
+  const mpn = product.mpn.toUpperCase().replace(/\/NOPB$/, '');
+  // Accept certified electrical variants only. Orderable suffixes and alternative packages
+  // must not silently select a numerically similar controller.
+  return records.find(({ ic }) => {
+    const exact = ic.schematic_value.toUpperCase();
+    if (exact === mpn && /^(LM2596T-ADJ|LM2598T-ADJ)$/.test(exact)) return true;
+    const packages = {
+      LM2598: /^LM2598T-ADJ$/,
+      LMR12010: /^LMR12010XMK(?:X|E)?$/,
+      LM25017: /^LM25017SD(?:X|E)?$/,
+      LM27761: /^LM27761DSG[RT]$/,
+      TPS61046: /^TPS61046YFF[RT]$/,
+      LM5001: /^LM5001MA(?:X)?$/,
+      LM2735: /^LM2735YMM(?:X)?$/,
+      LMR70503: /^LMR70503TM(?:X)?$/,
+    };
+    return packages[ic.family]?.test(mpn) ?? false;
+  });
+}
+
+export async function resolveHeadlessComponent(product, readSymbol, signal) {
+  const id = product.id;
+  const known = controllerBinding(product);
+  let template, value, model, series;
+  if (known) {
+    template = referenceTemplate(known.example.id, known.ic.reference, id);
+    model =
+      known.ic.family === 'LM2596'
+        ? 'OpenPE adjustable derivative of the verified fixed 5 V TI model'
+        : 'Reviewed OpenPE controller binding for ' + known.ic.schematic_value;
+  } else {
+    const passive = passiveBinding(product);
+    if (passive) {
+      if (passive.kind === 'C') {
+        const circuit = emptyCircuit();
+        const part = createPart(circuit, 'C', 0, 0);
+        template = { id, part, library: circuit.libraries[part.libId] };
+      } else {
+        template = referenceTemplate(buck, passive.ref, id);
+      }
+      value =
+        passive.value === undefined ? undefined : String(Number(passive.value.toPrecision(12)));
+      model = passive.model;
+      series = passive.series;
+    } else {
+      let detail;
+      try {
+        detail = await readSymbol({ identity: id, signal });
+      } catch (error) {
+        if (/no native KiCad symbol|symbol unit|ambiguous symbol/i.test(error.message))
+          throw Object.assign(new Error(error.message), {
+            code: 'COMPONENT_SYMBOL_UNAVAILABLE',
+            product,
+          });
+        throw error;
+      }
+      if (detail.units !== 1)
+        throw Object.assign(new Error('Use a supported single-unit symbol.'), {
+          code: 'COMPONENT_SYMBOL_UNAVAILABLE',
+          product,
+        });
+      const part = createLibraryPart(emptyCircuit(), detail.symbol, 0, 0);
+      template = { id, part, library: detail.symbol };
+      model = null;
+    }
+  }
+  const pins = Object.fromEntries(
+    unitGraphics(template.library, template.part.unit ?? 1)
+      .flatMap((unit) => children(unit, 'pin'))
+      .map((pin) => [val(child(pin, 'number')), val(child(pin, 'name'))]),
+  );
+  const cap = Boolean(model?.toLowerCase().includes('capacitor'));
+  const listedV = readUnit(product.description ?? '', '(?:V|[Vv]olts?)');
+  const icMax = known?.parameters?.input_voltage_absolute_maximum?.values?.max;
+  const voltageRatingV = known ? (icMax ?? null) : listedV > 0 ? listedV : null;
+  const ratedPin = known
+    ? Object.keys(pins).find((k) => /^(?:VIN|V_IN|IN)$/i.test(pins[k]))
+    : undefined;
+  return {
+    template,
+    product,
+    pins,
+    model,
+    value,
+    series,
+    voltageRatingV,
+    ratedPin,
+    capacitanceF: cap ? Number(value) : null,
+    polarized: model?.startsWith('Polarized') === true,
+  };
+}
