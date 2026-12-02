@@ -174,3 +174,37 @@ test('completed native heat rejects malformed headers, incomplete rows, invalid 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('packed native bench samples preserve aliases, sign, native time and all samples', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-packed-wave-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'test.raw');
+  const { readHeadlessBenchSamples } = await import('../scripts/headless-transient.mjs');
+  await writeFile(
+    file,
+    nativeRows([
+      [0, 2, 0.3],
+      [0.4, 3, -0.5],
+      [1, 4, 1.5],
+    ]),
+  );
+  const measurement = { vectors: { a: 'v(out)', b: 'i(r1)', aliasB: 'i(r1)' }, signs: { b: -1 } };
+  const standard = await readHeadlessBenchSamples(file, deck, measurement);
+  const packed = await readHeadlessBenchSamples(file, deck, measurement, { packedSamples: true });
+  assert.ok(Array.isArray(standard.time));
+  assert.ok(packed.time instanceof Float64Array);
+  assert.deepEqual(Array.from(packed.time), standard.time);
+  for (const name of Object.keys(measurement.vectors))
+    assert.deepEqual(Array.from(packed.signals[name]), standard.signals[name]);
+  assert.deepEqual(Array.from(packed.signals.b), [-0.3, 0.5, -1.5]);
+  assert.deepEqual(Array.from(packed.signals.aliasB), [0.3, -0.5, 1.5]);
+  await assert.rejects(
+    readHeadlessBenchSamples(
+      file,
+      deck,
+      { vectors: { unknown: 'v(no)' } },
+      { packedSamples: true },
+    ),
+    /missing a bench waveform/,
+  );
+});

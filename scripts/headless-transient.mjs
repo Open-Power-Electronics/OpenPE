@@ -48,7 +48,7 @@ class HeadlessTransientError extends Error {
  * @typedef {{
  *   signal?: AbortSignal, resourceRoot?: string, projectFile?: string,
  *   modelCacheDirectory?: string, modelSearchDirectories?: readonly string[],
- *   allowModelDownload?: boolean, requireProjectModels?: boolean
+ *   allowModelDownload?: boolean, requireProjectModels?: boolean, packedSamples?: boolean
  * }} HostOptions
  * @typedef {{id: string, sha256: string, file: string}} ModelReference
  */
@@ -292,6 +292,62 @@ function compileBench(project, bench) {
   return { deck, config, measurement };
 }
 
+// File, trace vectors and signal signs are supplied by the trusted bench compiler.
+// Validated count allows large measurements to use exact-size, off-heap storage.
+/**
+ * @param {string} file
+ * @param {import('../plugins/spice-simulation/domain/spice').SpiceDeck} deck
+ * @param {{vectors: Record<string,string>, signs?: Record<string,number>}} measurement
+ * @param {{signal?: AbortSignal, packedSamples?: boolean}} [options]
+ */
+export async function readHeadlessBenchSamples(
+  file,
+  deck,
+  measurement,
+  { signal, packedSamples = false } = {},
+) {
+  const names = Object.keys(measurement.vectors);
+  const columns = names.map(
+    (name) => 1 + deck.traces.findIndex((t) => t.vector === measurement.vectors[name]),
+  );
+  if (columns.includes(0)) throw new Error('Executed solver deck is missing a bench waveform.');
+  const signs = names.map((name) => (measurement.signs ?? { sourceCurrent: -1 })[name] ?? 1);
+  const time = [],
+    channels = names.map(() => []);
+  let packedTime,
+    packedChannels,
+    index = 0;
+  await readNativeSpiceRows(
+    file,
+    deck,
+    (row) => {
+      if (packedTime) {
+        packedTime[index] = row[0];
+        for (let i = 0; i < names.length; i++)
+          packedChannels[i][index] = signs[i] * row[columns[i]];
+      } else {
+        time.push(row[0]);
+        for (let i = 0; i < names.length; i++) channels[i].push(signs[i] * row[columns[i]]);
+      }
+      index++;
+    },
+    signal,
+    (size) => {
+      if (!packedSamples) return;
+      try {
+        packedTime = new Float64Array(size);
+        packedChannels = names.map(() => new Float64Array(size));
+      } catch (cause) {
+        throw new HeadlessTransientError('HEADLESS_TRANSIENT_INFRASTRUCTURE', cause);
+      }
+    },
+  );
+  return {
+    time: packedTime ?? time,
+    signals: Object.fromEntries(names.map((name, i) => [name, (packedChannels ?? channels)[i]])),
+  };
+}
+
 /**
  * Runs on a validated private Project. Bench settings and paths are host inputs.
  * Currents are positive when the source supplies power or the load draws current.
@@ -341,28 +397,15 @@ export async function runHeadlessTransient(project, bench, options = {}) {
       {
         read: async () => null,
         async write(key, directory, result, runSignal, executedDeck, _config, identity) {
-          const time = [];
-          const names = Object.keys(measurement.vectors);
-          const samples = Object.fromEntries(names.map((name) => [name, []]));
-          const columns = Object.values(measurement.vectors).map(
-            (vector) => 1 + executedDeck.traces.findIndex((trace) => trace.vector === vector),
-          );
-          if (columns.some((column) => column === 0))
-            throw new Error('Executed solver deck is missing a bench waveform.');
-          const signs = measurement.signs ?? { sourceCurrent: -1 };
-          await readNativeSpiceRows(
+          const { time, signals } = await readHeadlessBenchSamples(
             path.join(directory, 'waveforms.raw'),
             executedDeck,
-            (row) => {
-              time.push(row[0]);
-              for (let i = 0; i < names.length; i++)
-                samples[names[i]].push((signs[names[i]] ?? 1) * row[columns[i]]);
-            },
-            runSignal,
+            measurement,
+            { signal: runSignal, packedSamples: options.packedSamples === true },
           );
           captured = {
             time,
-            ...(bench.instruments ? { signals: samples } : samples),
+            ...(bench.instruments ? { signals } : signals),
             solverVersion: result.version,
             solverSha256: identity.solverSha256,
             deckSha256: sha256(await readFile(path.join(directory, 'circuit.cir'))),

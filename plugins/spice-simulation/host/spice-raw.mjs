@@ -78,8 +78,15 @@ async function readExactly(handle, bytes, position, signal) {
  * @param {import('../domain/spice').SpiceDeck} deck
  * @param {(values: number[]) => void} receive
  * @param {AbortSignal} [signal]
+ * @param {(completeRows: number) => void} [prepare]
  */
-export async function readNativeSpiceRows(file, deck, receive, signal = undefined) {
+export async function readNativeSpiceRows(
+  file,
+  deck,
+  receive,
+  signal = undefined,
+  prepare = undefined,
+) {
   signal?.throwIfAborted();
   const initial = await lstat(file);
   if (!initial.isFile() || initial.isSymbolicLink())
@@ -102,6 +109,7 @@ export async function readNativeSpiceRows(file, deck, receive, signal = undefine
       payload / rowBytes !== header.sampleCount
     )
       throw new Error('Incomplete native waveform payload.');
+    prepare?.(header.sampleCount);
     const rowsPerChunk = Math.max(1, Math.floor(1048576 / rowBytes));
     let count = 0,
       previousTime = -1;
