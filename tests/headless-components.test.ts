@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveHeadlessComponent } from '../scripts/headless-components.mjs';
+import { child, children, unitGraphics } from '../lib/library';
+import { referenceTemplate, resolveHeadlessComponent } from '../scripts/headless-components.mjs';
 import { createHeadlessProject } from '../scripts/headless-project.mjs';
 
 test('a resolved identity supplies values and pin metadata to one atomic transaction', async () => {
@@ -51,4 +52,46 @@ test('a matching MPN from another manufacturer cannot inherit a reviewed control
     ),
     { code: 'COMPONENT_SYMBOL_UNAVAILABLE' },
   );
+});
+
+test('uppercase SI prefixes on catalog capacitors retain real capacitance and voltage ratings', async () => {
+  const item = await resolveHeadlessComponent(
+    {
+      id: 'NextPCB:1_STORAGE',
+      mpn: 'STORAGE',
+      manufacturer: 'Supplier',
+      description: 'CAP ALUM 10000UF 20% 63V SNAP',
+      package: 'SNAP',
+    },
+    async () => {
+      throw Error('Unexpected CAD lookup');
+    },
+    new AbortController().signal,
+  );
+  assert.equal(item.capacitanceF, 0.01);
+  assert.equal(item.voltageRatingV, 63);
+  assert.equal(item.polarized, true);
+});
+
+test('coincident pins of one native symbol can share a net and cannot silently short two nets', () => {
+  const template = structuredClone(
+    referenceTemplate('reference-lm2596-to220-5-buck', 'R1', 'stack'),
+  );
+  const pins = unitGraphics(template.library, 1).flatMap((unit) => children(unit, 'pin'));
+  const a = child(pins[0], 'at')!,
+    b = child(pins[1], 'at')!;
+  b[1] = a[1];
+  b[2] = a[2];
+  const session = createHeadlessProject({ templates: [template] });
+  const p = { ref: 'R1', template: 'stack', x: 25.4, y: 25.4, nets: { 1: 'COMMON', 2: 'COMMON' } };
+  const obs = session.applyDesign([p]);
+  assert.deepEqual(
+    obs.pins.map((pin) => pin.net),
+    ['COMMON', 'COMMON'],
+  );
+  assert.throws(
+    () => session.applyDesign([{ ...p, nets: { 1: 'VIN', 2: 'VOUT' } }]),
+    /Stacked pins/,
+  );
+  assert.equal(session.inspect().revision, obs.revision);
 });

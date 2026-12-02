@@ -356,8 +356,14 @@ function buildSchematic(current, templates, instances) {
       const key = documentPhysicalPinKey(part.ref, number);
       const anchor = coordinateKey(position);
       const duplicate = anchors.get(anchor);
-      if (duplicate && duplicate.key !== key)
-        throw new Error(`Conflicting pin anchors at ${part.ref}.${number}.`);
+      if (duplicate && duplicate.key !== key) {
+        if (duplicate.part !== part)
+          throw new Error(`Conflicting pin anchors at ${part.ref}.${number}.`);
+        if (net === null || duplicate.net !== net)
+          throw new Error(
+            `Stacked pins ${part.ref}.${duplicate.number} and ${number} require the same connected net.`,
+          );
+      }
       if (!duplicate) anchors.set(anchor, { ...pin, key, part, net });
       expected.set(key, { part, number, net });
       if (anchors.size > 5000) throw new Error('The design exceeds the 5,000-anchor limit.');

@@ -1,5 +1,5 @@
 import { createLibraryPart, child, children, unitGraphics, val } from '../lib/library.ts';
-import { createPart, emptyCircuit } from '../lib/circuit.ts';
+import { createPart, emptyCircuit, pinPositions } from '../lib/circuit.ts';
 import { createReferenceExample, referenceExamples } from '../lib/reference-examples.ts';
 import { datasheetRecord } from '../lib/example-datasheets.ts';
 
@@ -29,13 +29,18 @@ export function reviewedFamilies(query = '') {
 
 function readUnit(text, units) {
   const pattern = new RegExp(
-    '(?:^|[^A-Za-z0-9.])([0-9]+(?:[.][0-9]+)?)\\s*(meg|[pnuµμmkKM]?)\\s*' + units + '(?![A-Za-z])',
+    '(?:^|[^A-Za-z0-9.])([0-9]+(?:[.][0-9]+)?)\\s*(meg|[pPnNuUµμmkKM]?)\\s*' +
+      units +
+      '(?![A-Za-z])',
     'g',
   );
   const scales = {
     '': 1,
+    P: 1e-12,
     p: 1e-12,
+    N: 1e-9,
     n: 1e-9,
+    U: 1e-6,
     u: 1e-6,
     µ: 1e-6,
     μ: 1e-6,
@@ -64,7 +69,7 @@ function passiveBinding(product) {
   if (/capacitor|电容|\bCAP\b/i.test(d)) {
     const value = readUnit(d, '(?:F|[Ff][Aa][Rr][Aa][Dd][Ss]?)');
     if (value > 0) {
-      if (/aluminum|aluminium|electrolytic|铝电解/i.test(d))
+      if (/alum(?:inum|inium)?\b|electrolytic|铝电解/i.test(d))
         return {
           ref: 'C1',
           value,
@@ -169,11 +174,19 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
       model = null;
     }
   }
-  const pins = Object.fromEntries(
-    unitGraphics(template.library, template.part.unit ?? 1)
-      .flatMap((unit) => children(unit, 'pin'))
-      .map((pin) => [val(child(pin, 'number')), val(child(pin, 'name'))]),
+  const definitions = unitGraphics(template.library, template.part.unit ?? 1).flatMap((unit) =>
+    children(unit, 'pin'),
   );
+  const pins = Object.fromEntries(
+    definitions.map((pin) => [val(child(pin, 'number')), val(child(pin, 'name'))]),
+  );
+  const anchors = new Map();
+  for (const [i, position] of pinPositions(template.part, template.library).entries()) {
+    const key = position.x.toFixed(4) + ',' + position.y.toFixed(4);
+    if (!anchors.has(key)) anchors.set(key, new Set());
+    anchors.get(key).add(val(child(definitions[i], 'number')));
+  }
+  const stackedPins = [...anchors.values()].filter((p) => p.size > 1).map((p) => [...p]);
   const cap = Boolean(model?.toLowerCase().includes('capacitor'));
   const listedV = readUnit(product.description ?? '', '(?:V|[Vv]olts?)');
   const icMax = known?.parameters?.input_voltage_absolute_maximum?.values?.max;
@@ -185,6 +198,7 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
     template,
     product,
     pins,
+    stackedPins,
     model,
     value,
     series,
