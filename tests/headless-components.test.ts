@@ -129,3 +129,27 @@ test('catalog subcircuits require exact manufacturer, identity and physical port
   );
   assert.equal(catalogSimulationFields(part)['Sim.Pins'], '3=1 4=2 5=3 2=4 1=5');
 });
+
+test('resistor manufacturer series bounds are distinct from the bench voltage', async () => {
+  const { reviewedResistorRating } = await import('../scripts/headless-components.mjs');
+  const shunt = reviewedResistorRating(
+    { mpn: 'RSMF2JTR220', manufacturer: 'Stackpole Electronics' },
+    0.22,
+    2,
+  );
+  assert.equal(shunt?.voltageV, Math.sqrt(0.44));
+  const input = reviewedResistorRating(
+    { mpn: 'RN73H2BTTD1003B25', manufacturer: 'KOA' },
+    100000,
+    0.25,
+  );
+  assert.equal(input?.voltageV, Math.sqrt(25000));
+  assert.equal(
+    reviewedResistorRating({ mpn: 'RSMF2JTR220', manufacturer: 'Other' }, 0.22, 2),
+    null,
+  );
+  assert.equal(
+    reviewedResistorRating({ mpn: 'RSMF25JTR220', manufacturer: 'Stackpole Electronics' }, 0.22, 2),
+    null,
+  );
+});

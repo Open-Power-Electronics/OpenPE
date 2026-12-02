@@ -150,6 +150,33 @@ function controllerBinding(product) {
   });
 }
 
+// Manufacturer family tables apply to any live part with the matching identity.
+// The electrical working limit is bounded by both the package and rated power.
+export function reviewedResistorRating(product, resistanceOhms, listedPowerW) {
+  if (!(Number.isFinite(resistanceOhms) && resistanceOhms > 0)) return null;
+  let row, source;
+  if (['KOA', 'KOA Speer Electronics'].includes(product.manufacturer)) {
+    const code = /^RN73H(1E|2A|2B|2E)[A-Z]/.exec(product.mpn)?.[1];
+    row = { '1E': [0.063, 50], '2A': [0.125, 150], '2B': [0.25, 200], '2E': [0.25, 200] }[code];
+    source = 'https://www.koaspeer.com/pdfs/RN73H.pdf';
+  } else if (product.manufacturer === 'Stackpole Electronics') {
+    const code = /^RSMF(12|1|2|3|5)[FGJ]/.exec(product.mpn)?.[1];
+    row = { 12: [0.5, 250], 1: [1, 350], 2: [2, 350], 3: [3, 500], 5: [5, 1000] }[code];
+    source = 'https://www.seielect.com/catalog/sei-rsf_rsmf.pdf';
+  }
+  if (!row) return null;
+  const [standardPowerW, maximumWorkingV] = row;
+  const powerW =
+    Number.isFinite(listedPowerW) && listedPowerW > 0
+      ? Math.min(standardPowerW, listedPowerW)
+      : standardPowerW;
+  return {
+    powerW,
+    voltageV: Math.min(maximumWorkingV, Math.sqrt(powerW * resistanceOhms)),
+    source,
+  };
+}
+
 export async function resolveHeadlessComponent(product, readSymbol, signal) {
   const id = product.id;
   const known = controllerBinding(product);
@@ -233,13 +260,18 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
     product.manufacturer === 'Yageo' && rc ? { '0603': 75, '0805': 150, 1206: 200 }[rc[1]] : null;
   // CRA2512-FZ 3 W working voltage follows sqrt(rated power times resistance).
   const shunt = product.manufacturer === 'Bourns' && /^CRA2512-FZ-/.test(product.mpn);
+  const resistorRating = model?.includes('resistor')
+    ? reviewedResistorRating(product, Number(value), powerRatingW)
+    : null;
   const icMax = known?.parameters?.input_voltage_absolute_maximum?.values?.max;
   const voltageRatingV = known
     ? (icMax ?? null)
     : (binding?.voltage ??
       (listedV > 0
         ? listedV
-        : (working ?? (shunt && Number(value) > 0 ? Math.sqrt(3 * Number(value)) : null))));
+        : (resistorRating?.voltageV ??
+          working ??
+          (shunt && Number(value) > 0 ? Math.sqrt(3 * Number(value)) : null))));
   const ratedPin = known
     ? Object.keys(pins).find((k) => /^(?:VIN|V_IN|IN)$/i.test(pins[k]))
     : undefined;
@@ -257,7 +289,8 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
     groundPin:
       binding?.roles.ground ??
       (known ? Object.keys(pins).find((k) => /^(?:GND|PGND|AGND)$/i.test(pins[k])) : null),
-    powerRatingW: powerRatingW || (shunt ? 3 : null),
+    powerRatingW: resistorRating?.powerW ?? (powerRatingW || (shunt ? 3 : null)),
+    ratingSource: resistorRating?.source ?? null,
     componentClass: /zener/i.test(desc) ? 'zener' : null,
     binding: binding
       ? {
