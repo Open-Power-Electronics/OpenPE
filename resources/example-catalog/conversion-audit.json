@@ -502,8 +502,8 @@
   },
   {
     "id": "reference-lm5001-soic8-boost",
-    "sha256": "5cf128189efbdd2bb6be88904d5ba9496f81c82f9cbd86bd48b3eb846100aac2",
-    "bytes": 448456,
+    "sha256": "24e09d724f9e4fa240646d21ae13daeaf1e88ce533cdc957610ae93b43761396",
+    "bytes": 448452,
     "schematic": {
       "components": 30,
       "wires": 46

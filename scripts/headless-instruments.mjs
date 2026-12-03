@@ -1,8 +1,5 @@
-import {
-  buildSpiceDeck,
-  defaultTransient,
-  simulationSpiceNets,
-} from '../plugins/spice-simulation/host/spice-format.mjs';
+import { simulationSpiceNets } from '../plugins/spice-simulation/host/spice-format.mjs';
+import { headlessTransientDeck } from './headless-transient-deck.mjs';
 import { partFields } from '../lib/library.ts';
 
 function finite(v) {
@@ -77,8 +74,7 @@ export function compileInstrumentBench(project, bench) {
       };
     }),
   };
-  const config = { ...defaultTransient(circuit), stop, step },
-    deck = buildSpiceDeck(circuit, config);
+  const { config, deck } = headlessTransientDeck(circuit, stop, step);
   const nets = simulationSpiceNets(circuit);
   const vectors = {},
     signs = {},

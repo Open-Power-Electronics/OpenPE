@@ -9309,6 +9309,140 @@ var catalog_models_lock_default = [
     },
     voltage: 160,
     bundled: true
+  },
+  {
+    id: "catalog-tip127",
+    family: "TIP127",
+    manufacturer: "ON Semiconductor",
+    mpns: [
+      "TIP127",
+      "TIP127G",
+      "TIP127TU"
+    ],
+    source: "https://www.onsemi.com/pub/Collateral/TIP127.LIB",
+    archive: null,
+    file: "TIP127.LIB",
+    sha256: "5fd969eaeffc488f38726138cb32fb27e262ec7fa29eecb8c774b9ca05583255",
+    modelSha256: "5fd969eaeffc488f38726138cb32fb27e262ec7fa29eecb8c774b9ca05583255",
+    subcircuit: "tip127",
+    pins: [
+      "2",
+      "1",
+      "3"
+    ],
+    pinNames: {
+      "1": [
+        "B"
+      ],
+      "2": [
+        "C"
+      ],
+      "3": [
+        "E"
+      ]
+    },
+    roles: {
+      ratedPair: [
+        "2",
+        "3"
+      ]
+    },
+    voltage: 100
+  },
+  {
+    id: "catalog-tip122",
+    family: "TIP122",
+    manufacturer: "ON Semiconductor",
+    mpns: [
+      "TIP122",
+      "TIP122G"
+    ],
+    source: "https://www.onsemi.com/pub/Collateral/TIP122.LIB",
+    archive: null,
+    file: "TIP122.LIB",
+    sha256: "afc5e16e6b3e65314a665c4ca54acd98c0b9a0701c2f99458b04ab674c9a7e47",
+    modelSha256: "afc5e16e6b3e65314a665c4ca54acd98c0b9a0701c2f99458b04ab674c9a7e47",
+    subcircuit: "tip122",
+    pins: [
+      "2",
+      "1",
+      "3"
+    ],
+    pinNames: {
+      "1": [
+        "B"
+      ],
+      "2": [
+        "C"
+      ],
+      "3": [
+        "E"
+      ]
+    },
+    roles: {
+      ratedPair: [
+        "2",
+        "3"
+      ]
+    },
+    voltage: 100
+  },
+  {
+    id: "catalog-mc33063a",
+    family: "MC33063A",
+    manufacturer: "Texas Instruments (TI)",
+    mpns: [
+      "MC33063ADR",
+      "MC33063AD"
+    ],
+    source: "https://www.ti.com/lit/zip/sllm444",
+    archive: "SLLM444",
+    file: "MC33063A-Q1_PSPICE_TRANS/MC33063A-Q1_TRANS.lib",
+    sha256: "496a7cfa714d48a2122e68f22517cb108e26e98b77f0cc82d1f8b256ba2894c5",
+    modelSha256: "57e43d65b95ce59ec083b3ead419fc59ddfe1d0a86067e3e10d7ecd8fd0ac28c",
+    subcircuit: "MC33063A-Q1_TRANS",
+    pins: [
+      "5",
+      "8",
+      "4",
+      "7",
+      "1",
+      "2",
+      "3",
+      "6"
+    ],
+    pinNames: {
+      "1": [
+        "SWC"
+      ],
+      "2": [
+        "SWE"
+      ],
+      "3": [
+        "TCAP"
+      ],
+      "4": [
+        "GND"
+      ],
+      "5": [
+        "COMP-"
+      ],
+      "6": [
+        "VCC"
+      ],
+      "7": [
+        "IPK"
+      ],
+      "8": [
+        "DRC"
+      ]
+    },
+    roles: {
+      inputSupply: "6",
+      ground: "4",
+      feedback: "5"
+    },
+    voltage: 40
   }
 ];
 
@@ -12084,7 +12218,7 @@ var reference_simulation_default = {
           sim: {},
           modelId: "",
           modelName: "",
-          value: "100"
+          value: "320"
         },
         {
           ref: "#PWR1",

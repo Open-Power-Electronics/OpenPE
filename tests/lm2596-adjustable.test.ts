@@ -37,7 +37,7 @@ async function original(context: { skip(message: string): void }) {
 const example = () => createReferenceExample('reference-lm2596-to220-5-buck');
 
 test('input-power evidence follows the exact verified model bytes', () => {
-  for (const family of ['LM2596', 'LM2598']) {
+  for (const family of ['LM2596', 'LM2598', 'MC33063A']) {
     const [limit] = familyMeasurementEvidence(family).measurementLimits!;
     assert.equal(limit.metric, 'efficiency');
     assert.deepEqual(measurementLimitsForModels([{ id: limit.modelId, sha256: limit.sha256 }]), [
@@ -45,7 +45,7 @@ test('input-power evidence follows the exact verified model bytes', () => {
     ]);
     assert.deepEqual(measurementLimitsForModels([{ id: limit.modelId, sha256: 'other' }]), []);
   }
-  assert.deepEqual(familyMeasurementEvidence('LM5001'), {});
+  assert.deepEqual(familyMeasurementEvidence('LM5001'), {maximumTransientStepSeconds:1e-8});
 });
 
 test('ADJ model changes only the named controller feedback path and preserves original notice/helper bytes', async (context) => {

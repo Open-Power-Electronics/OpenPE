@@ -6,11 +6,8 @@ import { constants } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  buildSpiceDeck,
-  defaultTransient,
-  simulationSpiceNets,
-} from '../plugins/spice-simulation/host/spice-format.mjs';
+import { simulationSpiceNets } from '../plugins/spice-simulation/host/spice-format.mjs';
+import { headlessTransientDeck } from './headless-transient-deck.mjs';
 import { readNativeSpiceRows } from '../plugins/spice-simulation/host/spice-raw.mjs';
 import { runSimulation } from '../plugins/spice-simulation/host/spice.mjs';
 import { emcFlybackModelLock } from '../server/example-models-lock.mjs';
@@ -224,8 +221,7 @@ function compileBench(project, bench) {
       return part;
     }),
   };
-  const config = { ...defaultTransient(schematic), stop, step };
-  const deck = buildSpiceDeck(schematic, config);
+  const { config, deck } = headlessTransientDeck(schematic, stop, step);
   const { node, probeNodes } = simulationSpiceNets(schematic);
   const sourceNode = node(source, '1');
   const loadNode = node(load, '1');
@@ -443,7 +439,11 @@ export async function runHeadlessTransient(project, bench, options = {}) {
   return {
     ...captured,
     models: resolvedModels,
-    measurement,
+    measurement: {
+      ...measurement,
+      requestedMaxStepSeconds: bench.step,
+      appliedMaxStepSeconds: config.step,
+    },
     ...(measurementLimits.length && { measurementLimits }),
   };
 }

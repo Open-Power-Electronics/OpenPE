@@ -2568,7 +2568,7 @@
         (font
           (size 1.27 1.27))
         (justify left)))
-    (property "Value" "100"
+    (property "Value" "320"
       (at 162.306 26.8 0)
       (effects
         (font

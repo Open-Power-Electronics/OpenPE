@@ -4,6 +4,24 @@ import { child, children, unitGraphics } from '../lib/library';
 import { referenceTemplate, resolveHeadlessComponent } from '../scripts/headless-components.mjs';
 import { createHeadlessProject } from '../scripts/headless-project.mjs';
 
+test('uppercase supplier MH and MOHM give a millihenry choke and its winding resistance', async () => {
+  const p = await resolveHeadlessComponent(
+    {
+      id: 'NextPCB:1044_1140-332K-RC',
+      mpn: '1140-332K-RC',
+      manufacturer: 'Bourns',
+      description: 'FIXED IND 3.3MH 1.9A 773 MOHM TH',
+      package: 'Radial',
+    },
+    async () => {
+      throw Error('A passive identity has a native template');
+    },
+    new AbortController().signal,
+  );
+  assert.equal(Number(p.value), 0.0033);
+  assert.equal(p.series, 0.773);
+});
+
 test('a resolved identity supplies values and pin metadata to one atomic transaction', async () => {
   const id = 'NextPCB:8475_TEST';
   const product = {

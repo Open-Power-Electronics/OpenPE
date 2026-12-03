@@ -66,7 +66,11 @@ for (const entry of referenceExamples)
     );
     assert.equal(loads.length, entry.id.includes('lm25017') ? 2 : 1);
     for (const load of loads) {
-      assert.equal(load.value, entry.id.includes('tps61046') ? '1000' : '100');
+      const expected = new Map([
+        ['reference-tps61046-bga6-boost', '1000'],
+        ['reference-lm5001-soic8-boost', '320'],
+      ]);
+      assert.equal(load.value, expected.get(entry.id) ?? '100');
       assert.equal(spiceNets(d).node(load, '2'), '0');
     }
     const upstream = manifest.examples.find((e) => e.id === entry.id)!;

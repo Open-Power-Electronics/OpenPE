@@ -42,7 +42,7 @@ const settings: Record<
     pins: ['3', '4', '7', '5', '2'],
     values: { R2: '180k' },
   },
-  'reference-lm5001': { voltage: 24, load: 100, pins: ['1', '2', '3', '4', '5', '6', '7', '8'] },
+  'reference-lm5001': { voltage: 24, load: 320, pins: ['1', '2', '3', '4', '5', '6', '7', '8'] },
   'reference-lm27761': {
     voltage: 5,
     load: 100,

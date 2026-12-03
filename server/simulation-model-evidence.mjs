@@ -1,4 +1,5 @@
 import { controllerModelSources } from './reference-model-format.mjs';
+import catalogModels from '../resources/catalog-models-lock.json' with { type: 'json' };
 
 // Bound to the verified source used by both the fixed and adjustable variants.
 // The switching-waveform checks do not qualify the input-power loss mechanisms.
@@ -16,10 +17,26 @@ const limits = [
     reference: `https://www.ti.com/lit/ds/symlink/${family.toLowerCase()}.pdf#page=${page}`,
   }),
 );
+const mc = catalogModels.find((m) => m.id === 'catalog-mc33063a');
+limits.push(
+  Object.freeze({
+    family: mc.family,
+    modelId: mc.id,
+    sha256: mc.modelSha256,
+    metric: 'efficiency',
+    code: 'UNQUALIFIED_INPUT_POWER',
+    reason:
+      'TI SLLM444 models switching and current limiting. Its vendor notes exclude quiescent current and temperature effects.',
+    reference: mc.source,
+  }),
+);
 
 export function familyMeasurementEvidence(family) {
   const limit = limits.find((l) => l.family === family);
-  return limit ? { measurementLimits: [limit] } : {};
+  return {
+    ...(limit && { measurementLimits: [limit] }),
+    ...(family === 'LM5001' && { maximumTransientStepSeconds: 1e-8 }),
+  };
 }
 
 export function measurementLimitsForModels(models) {

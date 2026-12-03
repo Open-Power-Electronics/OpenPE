@@ -18,6 +18,7 @@ export type CatalogModel = {
     output?: string;
     inputSupply?: string;
     ground?: string;
+    feedback?: string;
     ratedPair?: string[];
   };
   voltage: number | null;

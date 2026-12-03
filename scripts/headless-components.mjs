@@ -52,6 +52,7 @@ export function reviewedFamilies(query = '') {
         variant: m.mpns.join(', '),
         source: m.source,
         modelSha256: m.modelSha256,
+        ...familyMeasurementEvidence(m.family),
       })),
   ];
 }
@@ -115,7 +116,10 @@ function passiveBinding(product) {
     }
   }
   if (/inductor|电感|\bIND\b/i.test(d)) {
-    const value = readUnit(d, '(?:H|[Hh][Ee][Nn][Rr](?:[Yy]|[Ii][Ee][Ss]))');
+    const value = readUnit(
+      d.replace(/(\d)\s*MH\b/g, '$1 mH'),
+      '(?:H|[Hh][Ee][Nn][Rr](?:[Yy]|[Ii][Ee][Ss]))',
+    );
     // NextPCB's uppercase inductor DCR field uses MOHM for milliohms.
     // Explicit MΩ, megohms and resistor values retain their own SI meaning.
     const resistance = readUnit(d.replace(/(\d)\s*MOHMS?\b/g, '$1 mΩ'), '(?:Ω|[Oo][Hh][Mm][Ss]?)');
@@ -290,7 +294,7 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
     pins,
     stackedPins,
     model,
-    ...familyMeasurementEvidence(known?.ic.family),
+    ...familyMeasurementEvidence(known?.ic.family ?? binding?.family),
     value,
     series,
     voltageRatingV,
