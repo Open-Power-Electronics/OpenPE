@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { adaptLm2596Adjustable } from './spice-lm2596-adj.mjs';
+import { adaptTiBuckRuntime } from './spice-ti-buck-compat.mjs';
 import { adaptLm25017 } from './spice-lm25017.mjs';
 
 const modelId = 'reference-lmr70503';
@@ -85,6 +86,7 @@ A_DAC [state_d] [q] OPENPE_COMPAT_DAC
  */
 function adaptControllerModels(deck, modelBytesMap) {
   deck = adaptLm2596Adjustable(deck, modelBytesMap);
+  deck = adaptTiBuckRuntime(deck, modelBytesMap);
   deck = adaptLm25017(deck, modelBytesMap);
   const ids = deck.modelIds || [];
   if (!ids.includes(modelId)) return deck;

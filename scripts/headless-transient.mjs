@@ -1,5 +1,6 @@
 import { readCatalogModel } from '../server/catalog-model-store.mjs';
 import { compileInstrumentBench } from './headless-instruments.mjs';
+import { measurementLimitsForModels } from '../server/simulation-model-evidence.mjs';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
@@ -437,5 +438,12 @@ export async function runHeadlessTransient(project, bench, options = {}) {
       'HEADLESS_TRANSIENT_INFRASTRUCTURE',
       'Native waveforms are missing.',
     );
-  return { ...captured, models: [...models.values()], measurement };
+  const resolvedModels = [...models.values()];
+  const measurementLimits = measurementLimitsForModels(resolvedModels);
+  return {
+    ...captured,
+    models: resolvedModels,
+    measurement,
+    ...(measurementLimits.length && { measurementLimits }),
+  };
 }

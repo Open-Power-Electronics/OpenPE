@@ -140,6 +140,10 @@ count as completing within the deadline.
 
 ### LM2596 derivative boundary
 
+The private ngspice deck translates two pinned TI PSpice libraries, LM2596 SNVMA62 and LM2598 SNVMAE2. The source timing current `1Adc` denotes one ampere. ngspice interprets its leading `A` as the atto multiplier. The adapter writes an unambiguous `1` and evaluates the supplier switches with the PSpice interpolation of logarithmic resistance. It preserves the vendor's ON/OFF endpoints, control shunts, soft-start network and current-limit circuitry. The translated netlist enters the run identity. Portable projects retain the original hashed TI library. [PSpice Reference Guide, S device](https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/234/PSpice_5F00_ReferenceguideOrCAD.pdf#page=221)
+
+`node --import tsx scripts/check-ti-buck-timing.mjs` uses the real solver on independent single-rail circuits. It checks frequency against the 25 °C limits for both chips. The LM2596 case also checks mean output, switching-cycle output ripple and inductor ripple against the continuous-conduction example. The oscillator, switch waveform and datasheet efficiency are distinct measurements. The two transient libraries understate operating supply current and switch conduction loss relative to TI's typical device data. Simulated efficiency from either remains diagnostic. [LM2596, Figure 9-11 and electrical characteristics](https://www.ti.com/lit/ds/symlink/lm2596.pdf) · [LM2598 electrical characteristics](https://www.ti.com/lit/ds/symlink/lm2598.pdf)
+
 Home uses `LM2596T-ADJ` with `OpenPE:lm2596-adj-derived` / `OPENPE_DERIVED_LM2596_ADJ_TRANS`; `plugins/spice-simulation/host/spice-lm2596-adj.mjs` implements that scoped private derivative. It is an OpenPE model derived from pinned official bytes, not a TI-issued ADJ model or proof of hardware equivalence. The external E96 divider is R1 = 3.09 kΩ (VOUT–FB), R2 = 1.01 kΩ (FB–GND): 4.993 V with the datasheet's 1.23 V reference, or 5.013 V with the original model's retained 1.235 V reference.
 
 The default LM2596 bench uses the declared 5 V output initialization and 100 Ω

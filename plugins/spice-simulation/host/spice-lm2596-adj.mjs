@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { translateTimingCurrent } from './spice-ti-buck-compat.mjs';
 import { lm2596AdjustableDerivedModel as model } from '../../../server/reference-model-format.mjs';
 
 function fail(detail) {
@@ -104,7 +105,7 @@ export function adaptLm2596Adjustable(deck, modelBytesMap) {
     compatibility: 'psa',
     netlist: deck.netlist.replace(
       /^\.save[ \t]/im,
-      `* ${model.description}\n* Verified original SHA-256: ${model.sourceSha256}\n${controller}\n.save `,
+      `* ${model.description}\n* Verified original SHA-256: ${model.sourceSha256}\n${translateTimingCurrent(controller, 'U2_N16797592')}\n.save `,
     ),
     assumptions: [...deck.assumptions, model.description],
   };

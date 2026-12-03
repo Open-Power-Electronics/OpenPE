@@ -8,6 +8,7 @@ import {
 import { createPart, emptyCircuit, pinPositions } from '../lib/circuit.ts';
 import { createReferenceExample, referenceExamples } from '../lib/reference-examples.ts';
 import { datasheetRecord } from '../lib/example-datasheets.ts';
+import { familyMeasurementEvidence } from '../server/simulation-model-evidence.mjs';
 
 const sheets = new Map();
 const records = referenceExamples.map(({ id }) => datasheetRecord(id)).filter(Boolean);
@@ -24,7 +25,14 @@ export function referenceTemplate(example, ref, id) {
 export function reviewedDatasheet(product) {
   const key = product.trim().toUpperCase();
   const row = records.find((r) => r.ic.family === key);
-  return row ? { ic: row.ic, document: row.datasheet, parameters: row.parameters } : null;
+  return row
+    ? {
+        ic: row.ic,
+        document: row.datasheet,
+        parameters: row.parameters,
+        ...familyMeasurementEvidence(row.ic.family),
+      }
+    : null;
 }
 
 export function reviewedFamilies(query = '') {
@@ -35,6 +43,7 @@ export function reviewedFamilies(query = '') {
         family: r.ic.family,
         variant: r.ic.datasheet_variant,
         package: r.ic.package,
+        ...familyMeasurementEvidence(r.ic.family),
       })),
     ...catalogModels
       .filter((m) => m.family.toLowerCase().includes(query.trim().toLowerCase()))
@@ -281,6 +290,7 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
     pins,
     stackedPins,
     model,
+    ...familyMeasurementEvidence(known?.ic.family),
     value,
     series,
     voltageRatingV,

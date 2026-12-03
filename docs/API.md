@@ -1365,6 +1365,8 @@ revision after the successful import.
 
 ## Headless Node API
 
+Reviewed family, part and datasheet lookups can include `measurementLimits` describing known limitations for a metric. A completed headless transient returns the applicable entries for its verified model IDs and source hashes. A limitation carries its metric, code, physical reason and reference. Native time samples remain available for independent review.
+
 Use Node.js 24 with the project's `tsx` loader. Import the following modules from a trusted host.
 
 | Module under `scripts/` | Contract |

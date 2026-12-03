@@ -8,6 +8,10 @@ import {
   adaptLm2596Adjustable,
 } from '../plugins/spice-simulation/host/spice-lm2596-adj.mjs';
 import { adaptSpiceModels } from '../plugins/spice-simulation/host/spice-model-adapters.mjs';
+import {
+  familyMeasurementEvidence,
+  measurementLimitsForModels,
+} from '../server/simulation-model-evidence.mjs';
 import { createReferenceExample } from '../lib/reference-examples';
 import {
   buildSpiceDeck,
@@ -31,6 +35,18 @@ async function original(context: { skip(message: string): void }) {
   }
 }
 const example = () => createReferenceExample('reference-lm2596-to220-5-buck');
+
+test('input-power evidence follows the exact verified model bytes', () => {
+  for (const family of ['LM2596', 'LM2598']) {
+    const [limit] = familyMeasurementEvidence(family).measurementLimits!;
+    assert.equal(limit.metric, 'efficiency');
+    assert.deepEqual(measurementLimitsForModels([{ id: limit.modelId, sha256: limit.sha256 }]), [
+      limit,
+    ]);
+    assert.deepEqual(measurementLimitsForModels([{ id: limit.modelId, sha256: 'other' }]), []);
+  }
+  assert.deepEqual(familyMeasurementEvidence('LM5001'), {});
+});
 
 test('ADJ model changes only the named controller feedback path and preserves original notice/helper bytes', async (context) => {
   const bytes = await original(context);
@@ -161,7 +177,10 @@ test('only verified generated ADJ calls activate the derivative; fixed-output mo
     prepared.netlist,
     /^\.SUBCKT OPENPE_DERIVED_LM2596_ADJ_TRANS VIN FB OUT GND ON_OFF_N$/m,
   );
-  assert.match(prepared.netlist, /^\.include example-model-0\.lib$/m);
+  assert.doesNotMatch(prepared.netlist, /^\.include example-model-0\.lib$/m);
+  assert.doesNotMatch(prepared.netlist, /DC\s+1Adc\b|\.model[^\n]*\bVSWITCH\b/i);
+  assert.equal(prepared.netlist.match(/^I_U2_I1\s+0\s+U2_N16797592\s+DC\s+1\b/gm)?.length, 2);
+  assert.equal(prepared.netlist.match(/^B_S_U[12]_S[134] 3 4 I=/gm)?.length, 4);
   assert.notEqual(
     createHash('sha256').update(prepared.netlist).digest('hex'),
     createHash('sha256').update(deck.netlist).digest('hex'),
@@ -171,6 +190,19 @@ test('only verified generated ADJ calls activate the derivative; fixed-output mo
     netlist: deck.netlist.replaceAll(model.subcircuit, model.sourceSubcircuit),
   };
   assert.equal(adaptLm2596Adjustable(fixed, new Map()), fixed);
+  const legacy = {
+    ...fixed,
+    modelIds: [],
+    modelId: model.sourceModelId,
+    netlist: fixed.netlist.replace('example-model-0.lib', 'ti-model.lib'),
+  };
+  for (const native of [fixed, legacy]) {
+    const translated = adaptSpiceModels(native, models);
+    assert.match(translated.netlist, /^\.SUBCKT LM2596_5P0_TRANS VIN FB OUT GND ON_OFF_N$/m);
+    assert.doesNotMatch(translated.netlist, /DC\s+1Adc\b|\.model[^\n]*\bVSWITCH\b/i);
+    assert.deepEqual(models.get(model.sourceModelId), bytes);
+    assert.throws(() => adaptSpiceModels(native, new Map()), /pinned TI library/);
+  }
   for (const invalid of [
     { ...deck, modelIds: [] },
     { ...deck, modelIds: [model.sourceModelId, model.sourceModelId] },
