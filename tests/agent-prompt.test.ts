@@ -37,18 +37,30 @@ test('live schematic drafting guidance works without the optional PCB guide and 
   const text = makePrompt(request);
   const guidance = draftingGuidance(text);
   assert.doesNotMatch(text, /<bundled-pcb-design-guidance>/);
-  assert.match(guidance, /short orthogonal wires for local connections/);
+  assert.match(guidance, /align the switch output, inductor and output tap/);
+  assert.match(guidance, /2–4 schematic grid steps \(2\.54–5\.08 mm\).*short local connection/);
+  assert.match(guidance, /Widen a gap where a larger symbol, longer text, a wire crossing/);
+  assert.match(guidance, /straight runs between aligned pins, a short orthogonal bend/);
+  assert.match(guidance, /references and values upright outside the bodies/);
   assert.match(guidance, /Reserve labels for power, interfaces or distant nets/);
   assert.match(guidance, /schematic\.drafting/);
   assert.match(guidance, /canonical field IDs for schematic\.text\.position/);
   assert.match(guidance, /schematic\.wires/);
   assert.doesNotMatch(guidance, /schematic\.(position|connections|arrange|batch)/);
   assert.match(guidance, /explicit polylines/);
+  assert.match(guidance, /wire command creates the junction/);
+  assert.match(guidance, /library\.search with kind:"symbols"/);
+  assert.match(guidance, /exact id into schematic\.place as libraryId/);
+  assert.match(guidance, /library\.detail with that same kind and id/);
   assert.match(guidance, /OpenPE does not autoroute them/);
   assert.match(guidance, /retaining exact existing anchors/);
   assert.match(guidance, /Preserve the drawing for value, model or simulation tuning/);
   assert.match(guidance, /Prefer targeted commands to whole-project replacement/);
   assert.match(guidance, /schematic\.erc separately/);
+  assert.match(
+    guidance,
+    /Before routing, use the current schematic\.drafting report[\s\S]*schematic\.wires for explicit polylines[\s\S]*After wiring, query schematic\.drafting again/,
+  );
   assert.equal(
     draftingGuidance(makePrompt(request, 'Optional PCB engineering methodology')),
     guidance,
@@ -88,6 +100,7 @@ test('live Agent instructions reuse discovery within a turn and inspect simulati
   assert.equal(prompt.split(agentDiscoveryGuidance).length, 2);
   assert.equal(prompt.split(agentSimulationGuidance).length, 2);
   assert.match(agentDiscoveryGuidance, /includeSchema:false/);
+  assert.match(agentDiscoveryGuidance, /ids arrays only from exact IDs returned by discovery/);
   assert.match(agentDiscoveryGuidance, /Fetch full schemas in one request/);
   assert.match(agentDiscoveryGuidance, /Reuse definitions within the turn/);
   assert.match(agentDiscoveryGuidance, /Refresh only for new IDs/);

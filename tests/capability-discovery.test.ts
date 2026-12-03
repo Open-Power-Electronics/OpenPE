@@ -59,6 +59,10 @@ test('discovery filters live capabilities and omits schemas only on explicit com
       { search: 'edit' },
     ])
       await assert.rejects(host.query('capabilities.list', input));
+    await assert.rejects(
+      host.query('capabilities.list', { ids: ['example.edit', 'schematic.junction'] }),
+      /not registered \("schematic\.junction"\).*compact capability index/,
+    );
     unregister();
     await assert.rejects(
       host.query('capabilities.list', { ids: ['example.edit'] }),

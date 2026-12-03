@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   Search,
   Terminal,
+  TriangleAlert,
   X,
 } from 'lucide-react';
 import type { AgentToolActivity, ToolPreview, ToolStatus } from '@/lib/agent-tool-activity';
@@ -23,7 +24,7 @@ const labels: Record<ToolStatus, string> = {
   applying: 'Applying…',
   applied: 'Applied',
   rejected: 'Rejected',
-  failed: 'Failed',
+  failed: 'Call failed',
   cancelled: 'Cancelled',
 };
 
@@ -74,11 +75,16 @@ export default memo(function AgentToolCall({
     [onRetireFocus, activity.messageId],
   );
   const Icon = tool === 'openpe_query' ? Search : tool === 'openpe_observe' ? Eye : Terminal;
+  const succeeded = status === 'completed' || status === 'applied';
+  const deliveryFailed = succeeded && !!activity.deliveryError;
+  const summaryLabel = activity.deliveryError
+    ? `${labels[status]}. Result delivery failed.`
+    : labels[status];
   const StateIcon =
     status === 'running' || status === 'applying'
       ? LoaderCircle
-      : status === 'failed'
-        ? CircleAlert
+      : status === 'failed' || deliveryFailed
+        ? TriangleAlert
         : status === 'cancelled' || status === 'rejected'
           ? CircleSlash
           : status === 'review'
@@ -97,22 +103,31 @@ export default memo(function AgentToolCall({
       }}
     >
       <details>
-        <summary aria-label={`${tool} ${name}: ${labels[status]}`}>
+        <summary aria-label={`${tool} ${name}: ${summaryLabel}`}>
           <Icon size={15} aria-hidden="true" />
           <span className="tool-identity">
             <strong>{name}</strong>
           </span>
-          <span className="tool-state" role="status" aria-label={labels[status]}>
+          <span
+            className="tool-state"
+            data-success={(succeeded && !deliveryFailed) || undefined}
+            role="status"
+            aria-label={summaryLabel}
+          >
             <StateIcon
               size={13}
               className={status === 'running' || status === 'applying' ? 'spin' : ''}
               aria-hidden="true"
             />
-            {status !== 'completed' && status !== 'applied' && labels[status]}
+            {deliveryFailed ? 'Delivery failed' : !succeeded && labels[status]}
           </span>
           <ChevronRight size={14} className="tool-chevron" aria-hidden="true" />
         </summary>
         <div className="tool-details">
+          {activity.error && <AgentDiagnostic label="Tool error" text={activity.error} />}
+          {activity.deliveryError && (
+            <AgentDiagnostic label="Result delivery error" text={activity.deliveryError} />
+          )}
           <Preview label={`${name} arguments`} heading="Arguments" preview={activity.arguments} />
           {reviewCommand && activity.arguments.truncated && (
             <details
@@ -178,10 +193,6 @@ export default memo(function AgentToolCall({
             {status === 'applying' ? 'Applying…' : 'Apply'}
           </button>
         </div>
-      )}
-      {activity.error && <AgentDiagnostic label="Tool error" text={activity.error} />}
-      {activity.deliveryError && (
-        <AgentDiagnostic label="Result delivery error" text={activity.deliveryError} />
       )}
     </div>
   );

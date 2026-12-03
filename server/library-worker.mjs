@@ -199,7 +199,10 @@ parentPort.on(
         };
       } else if (action === 'detail') {
         const file = files.get(`${kind}:${id}`);
-        if (!file) throw new Error('Unknown library entry.');
+        if (!file)
+          throw new Error(
+            `Unknown library entry ${JSON.stringify(id)} in ${kind}. Search the same kind and use an exact ID from the results.`,
+          );
         const entry = catalogs[kind].find((e) => e.id === id);
         if (kind === 'symbols') {
           const symbol = resolveSymbol(await symbols(file), entry.name, entry.library);

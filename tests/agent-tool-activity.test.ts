@@ -103,7 +103,9 @@ test('tool result markup is literal and delivery failures preserve the execution
     }),
   );
   assert.match(html, /data-tool-status="completed"/);
+  assert.match(html, /Completed\. Result delivery failed\./);
   assert.match(html, /Result delivery failed: disconnected/);
+  assert.ok(html.indexOf('Result delivery failed: disconnected') < html.indexOf('</details>'));
   assert.doesNotMatch(html, /1.2s|tool-duration/);
   assert.doesNotMatch(html, /<img/);
   assert.match(html, /&lt;img/);

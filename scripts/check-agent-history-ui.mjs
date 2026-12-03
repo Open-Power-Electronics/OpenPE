@@ -370,6 +370,7 @@ try {
     'Immediate Enter then Tab reaches a freshly mounted completed-work reading region.',
   );
   await page.evaluate(() => window.showDeliveryError());
+  await page.locator('[data-tool-delivery-error] > details > summary').press('Enter');
   const deliveryDiagnostic = page.getByRole('region', {
     name: 'Result delivery error',
     exact: true,

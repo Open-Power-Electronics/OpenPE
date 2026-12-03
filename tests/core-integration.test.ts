@@ -373,10 +373,12 @@ test('official library placement shares grid/reference rules and rejects a docum
   let waiting: Promise<void> | undefined;
   let release: (() => void) | undefined;
   let loaded: (() => void) | undefined;
+  let requests = 0;
   (globalThis as any).window = {
     openpe: { connection: async () => ({ base: 'http://127.0.0.1:1', token: 'fixture' }) },
   };
   globalThis.fetch = async (url, options) => {
+    requests++;
     assert.match(String(url), /^http:\/\/127\.0\.0\.1:1\/api\/libraries\/symbols\?id=/);
     assert.equal((options!.headers as Record<string, string>)['X-OpenPE-Token'], 'fixture');
     loaded?.();
@@ -388,6 +390,16 @@ test('official library placement shares grid/reference rules and rejects a docum
   const unregister = registerLibraryCapabilities(host, core);
   try {
     const input = { schematicId: schematic.id, libraryId: existing.libId, x: 3, y: 6 };
+    await assert.rejects(
+      host.execute('schematic.place', { ...input, schematicId: uid() }, { actor: 'agent' }),
+      /Choose a schematic in this project/,
+    );
+    assert.equal(requests, 0, 'An unknown sheet must not request library detail.');
+    await assert.rejects(
+      host.execute('schematic.place', { ...input, unit: 2 }, { actor: 'agent' }),
+      /only unit 1.*Requested unit 2/,
+    );
+    assert.equal(core.getSnapshot().undoDepth, 0);
     await host.execute('schematic.place', input, { actor: 'agent', expectedRevision: '0' });
     const placed = core.getSnapshot().project!.schematic.parts[1];
     assert.equal(placed.ref, 'R2');

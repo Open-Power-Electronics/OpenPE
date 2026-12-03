@@ -505,9 +505,9 @@ async function runChecks() {
     exact: true,
   });
   await aggregate.waitFor();
-  const failedTurn = issueSummary.getByText('Failed', { exact: true });
+  const failedTurn = issueSummary.getByText('Run failed', { exact: true });
   await failedTurn.waitFor();
-  assert.equal(await aggregate.textContent(), '2');
+  assert.equal(await aggregate.textContent(), '2 tool issues');
   assert.deepEqual((await issueSummary.getAttribute('aria-describedby')).split(' '), [
     await failedTurn.getAttribute('id'),
     await aggregate.getAttribute('id'),
@@ -529,7 +529,13 @@ async function runChecks() {
   assert.ok(await issueSummary.evaluate((element) => element === document.activeElement));
   await issueGroups.last().press('Enter');
   const deliveryRow = issueReply.locator('[data-tool-delivery-error]');
-  await deliveryRow.getByRole('region', { name: 'Result delivery error', exact: true }).waitFor();
+  const deliverySummary = deliveryRow.locator(':scope > details > summary');
+  const deliveryDiagnostic = deliveryRow.getByRole('region', {
+    name: 'Result delivery error',
+    exact: true,
+  });
+  await deliverySummary.getByText('Delivery failed', { exact: true }).waitFor();
+  assert.equal(await deliveryDiagnostic.isVisible(), false);
   await page.waitForFunction(() => {
     const row = document.querySelector('[data-tool-delivery-error]');
     const body = row?.closest('.agent-tool-history-body');
@@ -552,12 +558,14 @@ async function runChecks() {
   );
   assert.equal(await deliveryHistory.evaluate((element) => element.scrollTop), manualTail);
   assert.equal(await deliveryRow.getAttribute('data-tool-status'), 'completed');
+  await deliverySummary.press('Enter');
+  await deliveryDiagnostic.waitFor();
   await issueGroups.last().press('Enter');
   await issueGroups.first().press('Enter');
-  await issueReply
-    .locator('[data-tool-status="failed"]')
-    .getByRole('region', { name: 'Tool error', exact: true })
-    .waitFor();
+  const failedCall = issueReply.locator('[data-tool-status="failed"]');
+  await failedCall.getByText('Call failed', { exact: true }).waitFor();
+  await failedCall.locator(':scope > details > summary').press('Enter');
+  await failedCall.getByRole('region', { name: 'Tool error', exact: true }).waitFor();
   await issueWork.evaluate((element) => {
     element.scrollTop = 0;
   });
@@ -583,6 +591,10 @@ async function runChecks() {
     const badge = await aggregate.boundingBox();
     const failed = await failedTurn.boundingBox();
     assert.ok(failed.x + failed.width < badge.x && badge.x + badge.width < elapsed.x);
+    assert.notEqual(
+      await failedTurn.evaluate((element) => getComputedStyle(element).color),
+      await aggregate.evaluate((element) => getComputedStyle(element).color),
+    );
     await issueSummary.screenshot({ path: `test-results/agent-tools/issues-${theme}-328.png` });
   }
   await issuePanel.evaluate((panel, width) => {
@@ -592,6 +604,13 @@ async function runChecks() {
     delete document.documentElement.dataset.theme;
     document.documentElement.style.removeProperty('--font-step');
   });
+  const recoveredCalls = await send([query(''), query('core.state')]);
+  assert.ok(recoveredCalls[0].error && recoveredCalls[1].result);
+  const recoveredReply = page.locator('.message.assistant').last();
+  const recoveredSummary = recoveredReply.locator('.agent-process > summary');
+  await recoveredSummary.getByRole('img', executionIssue).waitFor();
+  assert.equal(await recoveredSummary.getByText('1 tool issue', { exact: true }).count(), 1);
+  assert.equal(await recoveredReply.locator('[data-outcome="failed"]').count(), 0);
   if (process.argv.includes('--timeline-only')) {
     assert.deepEqual(errors, []);
     console.log(
@@ -1059,7 +1078,7 @@ async function runChecks() {
   const failedTool = failedReply.locator('.agent-tool-call').last();
   await failedTool.waitFor();
   assert.equal(await failedTool.getAttribute('data-tool-status'), 'failed');
-  assert.match(await failedTool.innerText(), /Source|source/);
+  await failedTool.locator(':scope > details > summary').press('Enter');
   const toolError = failedTool.getByRole('region', { name: 'Tool error', exact: true });
   const requestsBeforeReadingError = await page.evaluate(() => [
     window.chatRequests.length,

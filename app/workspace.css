@@ -1951,9 +1951,11 @@ body[data-workspace-resizing='true'] * {
 }
 
 .agent-tool-issues {
-  color: var(--error-ink);
+  color: var(--muted);
   font-size: var(--font-caption);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .agent-process,
@@ -2412,11 +2414,7 @@ body[data-workspace-resizing='true'] * {
   color: var(--text-strong);
 }
 
-.agent-tool-call[data-tool-status='failed'] .tool-state {
-  color: var(--error-ink);
-}
-
-.agent-tool-call:is([data-tool-status='completed'], [data-tool-status='applied']) .tool-state svg {
+.tool-state[data-success] svg {
   color: var(--brand-ink);
 }
 
@@ -2512,10 +2510,6 @@ body[data-workspace-resizing='true'] * {
 .tool-actions .proposal-apply[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
-}
-
-.agent-tool-call > .agent-diagnostic {
-  padding-inline: var(--space-1);
 }
 
 .proposal {

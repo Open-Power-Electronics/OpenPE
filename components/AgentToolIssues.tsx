@@ -1,4 +1,3 @@
-import { CircleAlert } from 'lucide-react';
 import type { AgentToolActivity } from '@/lib/agent-tool-activity';
 
 export function summarizeToolIssues(entries: readonly AgentToolActivity[]) {
@@ -37,8 +36,9 @@ export default function AgentToolIssues({ issues, id }: { issues: ToolIssues; id
       aria-label={issues.label}
       title={issues.label}
     >
-      <CircleAlert size={13} aria-hidden="true" />
-      <span aria-hidden="true">{issues.count}</span>
+      <span aria-hidden="true">
+        {issues.count} tool {issues.count === 1 ? 'issue' : 'issues'}
+      </span>
     </span>
   );
 }

@@ -472,7 +472,7 @@ export function registerLibraryCapabilities(
       id: 'library.detail',
       kind: 'query',
       description:
-        'Read a validated KiCad, NextPCB or JLCPCB symbol or footprint by its catalog identity.',
+        'Read a validated KiCad, NextPCB or JLCPCB symbol or footprint. Pass the original id from library.search with the same kind.',
       inputSchema: object({ kind, id: identity }, ['kind', 'id']),
       handler: ({ kind, id }, { signal }) => detail(kind, id, signal),
     }),
@@ -513,7 +513,7 @@ export function registerLibraryCapabilities(
       mutation: 'document',
       review: 'optional',
       description:
-        'Place a unit of a validated KiCad, NextPCB or JLCPCB symbol in an explicitly selected schematic, using the same reference, grid and participation rules as the chooser.',
+        'Place a validated symbol on the specified current schematic. Pass the exact symbol id from library.search as libraryId. Unit defaults to 1. Uses the same reference, grid and participation rules as the chooser.',
       inputSchema: object(
         {
           schematicId: identity,
@@ -538,18 +538,19 @@ export function registerLibraryCapabilities(
           String(snapshot.revision) !== context.expectedRevision
         )
           throw new Error('The project changed. Query it before placing a symbol.');
+        const schematic = snapshot.project && findSchematic(snapshot.project, schematicId);
+        if (!schematic) throw new Error('Choose a schematic in this project.');
         const resolved = (await detail('symbols', libraryId, context.signal)) as SymbolDetail;
         context.signal.throwIfAborted();
         if (core.getSnapshot().revision !== snapshot.revision)
           throw new Error('The project changed while loading the symbol. Try again.');
-        const schematic = snapshot.project && findSchematic(snapshot.project, schematicId);
-        if (!schematic) throw new Error('Choose a schematic in this project.');
-        if (
-          !Array.isArray(resolved.symbol) ||
-          val(resolved.symbol) !== libraryId ||
-          unit > symbolUnits(resolved.symbol)
-        )
-          throw new Error('Choose a valid loaded symbol unit.');
+        if (!Array.isArray(resolved.symbol) || val(resolved.symbol) !== libraryId)
+          throw new Error('The loaded symbol does not match the catalog entry.');
+        const units = symbolUnits(resolved.symbol);
+        if (unit > units)
+          throw new Error(
+            `Symbol ${libraryId} has ${units === 1 ? 'only unit 1' : `units 1–${units}`}. Requested unit ${unit}.`,
+          );
         const next = structuredClone(schematic);
         const part = createLibraryPart(next, resolved.symbol, x, y, unit);
         part.rotation = rotation;

@@ -48,7 +48,8 @@ export default function AgentProcess({
   }
   const liveExpanded = running && !collapsed;
   const outcomeLabel =
-    !running && (outcome === 'cancelled' ? 'Stopped' : outcome === 'failed' ? 'Failed' : undefined);
+    !running &&
+    (outcome === 'cancelled' ? 'Stopped' : outcome === 'failed' ? 'Run failed' : undefined);
   const header = (
     <>
       {heading}

@@ -1185,7 +1185,7 @@ try {
     0,
   );
   const failedHeader = failedStartup.locator('.message-author');
-  await failedHeader.getByText('Failed', { exact: true }).waitFor();
+  await failedHeader.getByText('Run failed', { exact: true }).waitFor();
   const diagnosticDetails = failedStartup.locator('.agent-response-diagnostic');
   const diagnosticSummary = diagnosticDetails.locator('summary');
   await diagnosticSummary
@@ -1272,7 +1272,7 @@ try {
       document.querySelector('main').style.setProperty('--chat-width', '328px');
     }, theme);
     assert.ok((await failedStartup.boundingBox()).width <= 328);
-    const failedBadge = await failedHeader.getByText('Failed', { exact: true }).boundingBox();
+    const failedBadge = await failedHeader.getByText('Run failed', { exact: true }).boundingBox();
     const elapsed = await failedHeader.getByLabel('Elapsed time', { exact: true }).boundingBox();
     assert.ok(failedBadge.x + failedBadge.width < elapsed.x);
     await chat.evaluate((element) => {

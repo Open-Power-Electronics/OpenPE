@@ -3,7 +3,7 @@ import { Agent, request as httpRequest } from 'node:http';
 
 const namePattern = /^[a-zA-Z][a-zA-Z0-9_.:-]{0,127}$/;
 export const agentDiscoveryGuidance =
-  'Discover available IDs via capabilities.list with includeSchema:false and optional prefix/kind. Fetch full schemas in one request for the needed IDs before use. Reuse definitions within the turn. Refresh only for new IDs, capability or plugin changes, or a host error about availability. The host rechecks availability on every call.';
+  'Discover available IDs via capabilities.list with includeSchema:false and optional prefix/kind. Build ids arrays only from exact IDs returned by discovery. Fetch full schemas in one request for the needed IDs before use. For an unregistered capability, discover its domain with prefix and choose a returned ID. Reuse definitions within the turn. Refresh only for new IDs, capability or plugin changes, or a host error about availability. The host rechecks availability on every call.';
 export const agentSimulationGuidance =
   'Await simulation.run and reuse its result. Use simulation.status for needed progress, errors, probes or measurements. Avoid duplicate runs, tight polling and discovery as a progress check.';
 export const agentExecutionGuidance =
@@ -22,7 +22,8 @@ export const agentQuestionResultBytes = 4 * 1024 * 1024;
 export const agentCapabilityTools = [
   {
     name: 'openpe_query',
-    description: 'Read a current OpenPE query. Use capabilities.list to discover IDs and schemas.',
+    description:
+      'Read a current OpenPE query. Discover with capabilities.list and use exact IDs from its results.',
     inputSchema: {
       type: 'object',
       properties: { name: { type: 'string' }, input: {} },
@@ -33,7 +34,7 @@ export const agentCapabilityTools = [
   {
     name: 'openpe_execute',
     description:
-      'Invoke an advertised OpenPE command through the workbench. The result can require review.',
+      'Invoke a command using its exact ID and schema returned by capabilities.list. The result can require review.',
     inputSchema: {
       type: 'object',
       properties: {

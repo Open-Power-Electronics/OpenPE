@@ -313,13 +313,14 @@ owns the exact report type and current observation limits.
 
 ### Selective discovery
 
-Discovery filters combine with AND. ids accepts 1–64 unique exact IDs; an
-unregistered requested ID fails explicitly. prefix is a literal ID prefix,
-not fuzzy search. Availability is evaluated live in full and compact results.
-Use includeSchema:false for a compact index, then fetch complete schemas only
-for the selected IDs before constructing arguments. Omitted input retains full
-discovery; catalog() remains the complete in-process method. Filtering changes
-neither commands nor execution authority.
+Discovery filters combine with AND. `ids` accepts 1–64 unique exact IDs. If any
+requested ID is unregistered, the request fails and lists the missing IDs.
+`prefix` matches literal ID prefixes. Availability is evaluated live in full and
+compact results. Use `includeSchema:false` for a compact index, then use exact
+returned IDs to fetch their full schemas before constructing arguments. If a
+capability ID is unregistered, query the relevant prefix and choose a returned
+ID. Omitted input retains full discovery. `catalog()` remains the complete
+in-process method. The host enforces the same command authority with any filter.
 
 Live Agent instructions reuse the discovered index and complete tool definitions
 within the current turn, batching schema requests for required IDs not yet known.
@@ -1074,7 +1075,7 @@ Owner is `host`. Queries have mutation `false`; placement/assignment are object-
 | `schematic.place`    | command | `{schematicId, libraryId, x, y, unit?:integer, rotation?:number, section?:'hardware'/'simulation'}`                             | `{id,reference,revision}`; unit defaults to 1, rotation to 0, requested section to `hardware` (Real). Unit 1–100, coordinates ±100,000 mm, rotation ±360°. A missing Footprint still places the component in Virtual.                                                                                                                                                                                                                                                |
 | `part.footprint`     | command | `{schematicId, partId, libraryId:string}`                                                                                       | `RevisionResult`; empty `libraryId` clears assignment and the linked package while retaining copper.                                                                                                                                                                                                                                                                                                                                                                 |
 
-Search entries include `id`, `name`, `library`, `description`, `keywords` and optional footprint information. Online catalog entries may also include `manufacturer` and `package` strings of at most 200 characters from the provider's corresponding fields. Footprint detail includes a `footprint` S-expression, `pads:string[]` and `models:[{path,offset,scale,rotate}]`. Online symbol detail can report `footprintPreview` as `unavailable`, `2d` or `2d-and-3d`. These values describe verified package conversion and the presence of a supported model reference. Model geometry is verified on demand. Temporary package-read failures can return a warning without a confirmed preview state. The authenticated routes accept catalog identities and cancel online requests on disconnect.
+Search entries include `id`, `name`, `library`, `description`, `keywords` and optional footprint information. Pass the original search result ID and kind to `library.detail`. Pass the original symbol ID as `libraryId` to `schematic.place`. An unknown bundled entry reports the requested kind and ID. Placement checks the target schematic before loading the symbol and reports the supported units if the requested unit is unavailable. Online catalog entries may also include `manufacturer` and `package` strings of at most 200 characters from the provider's corresponding fields. Footprint detail includes a `footprint` S-expression, `pads:string[]` and `models:[{path,offset,scale,rotate}]`. Online symbol detail can report `footprintPreview` as `unavailable`, `2d` or `2d-and-3d`. These values describe verified package conversion and the presence of a supported model reference. Model geometry is verified on demand. Temporary package-read failures can return a warning without a confirmed preview state. The authenticated routes accept catalog identities and cancel online requests on disconnect.
 
 Library search and detail HTTP responses use `Cache-Control: no-store`. Recognized package codes such as `query: '0603'` and `query: 'SOT-23'` search package metadata directly. Prefix a query with `package:` to search for a different package label. With no category, a recognized NextPCB package search counts deduplicated matches in the bounded catalog sample. Other online totals count upstream rows before package and footprint filters. Pass `nextOffset` as the next request’s `offset`, even after an empty batch. A null cursor ends the scan. KiCad totals count actual matching entries. [Libraries](LIBRARIES.md#catalog-service-and-chooser)
 
