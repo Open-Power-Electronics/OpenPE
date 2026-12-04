@@ -12,6 +12,7 @@ export type CatalogModel = {
   modelSha256: string;
   subcircuit: string;
   pins: string[];
+  openCircuitPins?: string[];
   pinNames: Partial<Record<string, string[]>>;
   roles: {
     inputs?: string[];

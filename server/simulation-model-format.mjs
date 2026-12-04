@@ -131,6 +131,11 @@ var catalog_models_lock_default = [
     sha256: "918096a4968d4b1315c54110c6b67d3b92c305edb6902797c9553b0ada410c73",
     modelSha256: "afd560a75aa94e2624747ec13ceb79a80263613e26e802453d5aaaaba257bb39",
     subcircuit: "TPS7A1650",
+    openCircuitPins: [
+      "2",
+      "3",
+      "7"
+    ],
     pins: [
       "1",
       "2",

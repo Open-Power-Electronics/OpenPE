@@ -42,7 +42,7 @@ import { lm2596AdjustableDerivedModel } from '../../../lib/reference-models';
 import {
   participatesInSimulation,
   simulationParts,
-  hasSimulationNoConnects,
+  simulationNoConnectIssue,
 } from '../../../lib/simulation-participation';
 
 type Definition = {
@@ -52,6 +52,7 @@ type Definition = {
   kind: string;
   terminals: string[];
   pinOrder: string[];
+  openCircuitPins?: string[];
   sim: Record<string, string>;
   modelId: string;
   modelName: string;
@@ -180,6 +181,7 @@ export function exampleSimulationProfile(d: Circuit) {
         kind: 'X',
         terminals: item.pins,
         pinOrder: item.pins,
+        openCircuitPins: item.openCircuitPins,
         sim: catalogSimulationFields(item),
         modelId: item.id,
         modelName: item.subcircuit,
@@ -545,19 +547,22 @@ export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
       'Electrical settings are read from the schematic. Only Duration and Max. time step can be changed.',
     );
   validateTransientTiming(c);
-  const usedPins = new Map(profile.parts.map((def) => [def.ref, new Set(def.pinOrder)]));
-  if (
-    hasSimulationNoConnects(d, (part, index) => {
-      const number = unitGraphics(d.libraries[part.libId], part.unit ?? 1).flatMap((u) =>
-        children(u, 'pin'),
-      )[index];
-      return !number || usedPins.get(part.ref)?.has(val(child(number, 'number'))) === true;
-    }) ||
-    d.parts.length > 200 ||
-    d.wires.length > 1000 ||
-    d.labels.length + d.junctions.length > 1000
-  )
-    throw new Error('Unsupported simulation circuit size or no-connect markers.');
+  if (d.parts.length > 200 || d.wires.length > 1000 || d.labels.length + d.junctions.length > 1000)
+    throw new Error(
+      'Simulation supports up to 200 components, 1,000 wires, and 1,000 labels and junctions combined.',
+    );
+  const definitions = new Map(profile.parts.map((def) => [def.ref, def]));
+  const markerIssue = simulationNoConnectIssue(d, (part, index) => {
+    const pin = unitGraphics(d.libraries[part.libId], part.unit ?? 1).flatMap((u) =>
+      children(u, 'pin'),
+    )[index];
+    if (!pin) return true;
+    const number = val(child(pin, 'number')),
+      def = definitions.get(part.ref);
+    if (def?.openCircuitPins?.includes(number)) return 'optional';
+    return def?.pinOrder.includes(number) === true;
+  });
+  if (markerIssue) throw new Error(markerIssue);
   const nets = spiceNets(d);
   const connections = new Map<string, Set<string>>();
   for (const p of simulationParts(d)) {

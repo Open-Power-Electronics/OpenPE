@@ -5461,19 +5461,34 @@ function participatesInSimulation(part) {
 function simulationParts(circuit) {
   return circuit.parts.filter(participatesInSimulation);
 }
-function hasSimulationNoConnects(circuit, terminalUsed) {
-  if (!circuit.noConnects?.length) return false;
+function simulationNoConnectIssue(circuit, terminalUsed) {
+  if (!circuit.noConnects?.length) return "";
   const at = (a, b) => Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4;
   const pins = circuit.parts.flatMap(
     (part) => pinPositions(part, circuit.libraries[part.libId]).map((point, index) => ({
       ...point,
-      included: participatesInSimulation(part) && (terminalUsed?.(part, index) ?? true)
+      part,
+      index,
+      use: participatesInSimulation(part) && (terminalUsed?.(part, index) ?? true)
     }))
   );
-  return (circuit.noConnects ?? []).some((marker) => {
+  for (const marker of circuit.noConnects) {
     const terminals = pins.filter((pin) => at(pin, marker));
-    return !terminals.length || terminals.some((pin) => pin.included) || circuit.wires.some((wire) => onWire(marker, wire));
-  });
+    if (!terminals.length || terminals.some((pin) => pin.use === true) || circuit.wires.some((wire) => onWire(marker, wire)) || terminals.some((pin) => pin.use === "optional") && (terminals.length !== 1 || circuit.labels.some((label) => at(label, marker)) || circuit.junctions.some((junction) => at(junction, marker)))) {
+      const refs = terminals.map(({ part, index }) => {
+        const pin = unitGraphics(circuit.libraries[part.libId], part.unit || 1).flatMap(
+          (group) => children(group, "pin")
+        )[index];
+        return pin ? part.ref + "." + val(child(pin, "number")) : part.ref;
+      });
+      const where = refs.length ? refs.join(", ") : "unattached position " + marker.x + ", " + marker.y;
+      return "Unsupported no-connect marker at " + where + ". The marker must be on an isolated terminal that the simulation permits to float.";
+    }
+  }
+  return "";
+}
+function hasSimulationNoConnects(circuit, terminalUsed) {
+  return Boolean(simulationNoConnectIssue(circuit, terminalUsed));
 }
 
 // lib/pcb-layer-stack.ts
@@ -6575,6 +6590,11 @@ var catalog_models_lock_default = [
     sha256: "918096a4968d4b1315c54110c6b67d3b92c305edb6902797c9553b0ada410c73",
     modelSha256: "afd560a75aa94e2624747ec13ceb79a80263613e26e802453d5aaaaba257bb39",
     subcircuit: "TPS7A1650",
+    openCircuitPins: [
+      "2",
+      "3",
+      "7"
+    ],
     pins: [
       "1",
       "2",
@@ -18434,6 +18454,7 @@ function exampleSimulationProfile(d) {
         kind: "X",
         terminals: item.pins,
         pinOrder: item.pins,
+        openCircuitPins: item.openCircuitPins,
         sim: catalogSimulationFields(item),
         modelId: item.id,
         modelName: item.subcircuit,
@@ -18726,14 +18747,21 @@ function buildExampleSpice(d, c) {
       "Electrical settings are read from the schematic. Only Duration and Max. time step can be changed."
     );
   validateTransientTiming(c);
-  const usedPins = new Map(profile.parts.map((def) => [def.ref, new Set(def.pinOrder)]));
-  if (hasSimulationNoConnects(d, (part, index) => {
-    const number2 = unitGraphics(d.libraries[part.libId], part.unit ?? 1).flatMap(
+  if (d.parts.length > 200 || d.wires.length > 1e3 || d.labels.length + d.junctions.length > 1e3)
+    throw new Error(
+      "Simulation supports up to 200 components, 1,000 wires, and 1,000 labels and junctions combined."
+    );
+  const definitions2 = new Map(profile.parts.map((def) => [def.ref, def]));
+  const markerIssue = simulationNoConnectIssue(d, (part, index) => {
+    const pin = unitGraphics(d.libraries[part.libId], part.unit ?? 1).flatMap(
       (u) => children(u, "pin")
     )[index];
-    return !number2 || usedPins.get(part.ref)?.has(val(child(number2, "number"))) === true;
-  }) || d.parts.length > 200 || d.wires.length > 1e3 || d.labels.length + d.junctions.length > 1e3)
-    throw new Error("Unsupported simulation circuit size or no-connect markers.");
+    if (!pin) return true;
+    const number2 = val(child(pin, "number")), def = definitions2.get(part.ref);
+    if (def?.openCircuitPins?.includes(number2)) return "optional";
+    return def?.pinOrder.includes(number2) === true;
+  });
+  if (markerIssue) throw new Error(markerIssue);
   const nets = spiceNets(d);
   const connections = /* @__PURE__ */ new Map();
   for (const p of simulationParts(d)) {
