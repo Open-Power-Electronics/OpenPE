@@ -470,3 +470,14 @@ test('Authenticated chat forwards the complete workspace to the selected provide
     await rm(dataDir, { recursive: true, force: true });
   }
 });
+
+test('a scoped host advertises its own capability catalog while the desktop retains drafting guidance', () => {
+  const request = { prompt: 'Create a schematic', context: {}, capabilities: true };
+  const desktop = makePrompt(request);
+  const scoped = makePrompt(request, '', {}, true);
+  assert.match(desktop, /schematic\.wires/);
+  assert.match(scoped, /capabilities\.list/);
+  assert.match(scoped, /Use only the tools OpenPE exposes/);
+  assert.doesNotMatch(scoped, /schematic\.wires|layout\.get|simulation\.run|<schematic-drafting-guidance>/);
+  assert.equal(makePrompt(request, '', undefined, false), desktop);
+});
