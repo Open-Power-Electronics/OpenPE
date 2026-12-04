@@ -78,9 +78,13 @@ export function boundedAgentJSON(value, maxBytes) {
   return json;
 }
 
-const imageQueries = new Set(['project.datasheet.page', 'library.datasheet.page']);
+const imageQueries = new Set([
+  'project.datasheet.page',
+  'library.datasheet.page',
+  'schematic.preview',
+]);
 
-/** Only explicit datasheet page queries may attach host-rendered images to tools. */
+/** Only explicit page or schematic preview queries may attach host-rendered images to tools. */
 export function agentCapabilityContent(tool, args, result) {
   const json = boundedAgentJSON(result, agentCapabilityLimits.resultBytes);
   if (tool !== 'openpe_query' || !imageQueries.has(args?.name) || !result?.image)

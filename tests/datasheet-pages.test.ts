@@ -408,6 +408,10 @@ test('native tool and MCP results deliver actual PNG content without base64 in m
     agentCapabilityContent('openpe_query', { name: 'library.datasheet.page' }, result),
     content,
   );
+  assert.deepEqual(
+    agentCapabilityContent('openpe_query', { name: 'schematic.preview' }, result),
+    content,
+  );
   assert.equal(
     agentCapabilityContent('openpe_query', { name: 'other.query' }, result).image,
     undefined,

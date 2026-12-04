@@ -13,7 +13,7 @@ import {
   serializeCircuit,
   uid,
 } from '../lib/circuit.ts';
-import { projectFromNativeFiles } from '../lib/kicad-project.ts';
+import { projectFromNativeFiles, projectWithNativeFiles } from '../lib/kicad-project.ts';
 import { displayPartValue, partFields, symbolUnits, unitGraphics } from '../lib/library.ts';
 import { preparePartGeometry, preparePartProperties } from '../lib/part-properties.ts';
 import { documentPhysicalPinKey, projectNetGroups } from '../lib/project-net-groups.ts';
@@ -47,14 +47,15 @@ const protectedFields = new Set([
  *   write(files: NativeFiles): void | Promise<void>
  * }} NativeIO */
 /** @typedef {{ref: string, number: string, net: string | null, noConnect: boolean,
- *   positions: import('../lib/circuit.ts').Point[], connection: string
+ *   positions: import('../lib/circuit.ts').Point[], connection: string, connected: boolean
  * }} PinObservation */
 /** @typedef {{revision: string, schematicId: string, pins: PinObservation[]}} DesignObservation */
 /** @typedef {import('../lib/design-rule-checks.ts').RuleCheckResult & {
  *   revision: string, schematicId: string
  * }} HeadlessERC */
 /** @typedef {{project(): Project, inspect(): DesignObservation,
- *   applyDesign(instances: Instance[], resolvedTemplates?: PartTemplate[]): DesignObservation, erc(): Promise<HeadlessERC>,
+ *   applyDesign(instances: Instance[], resolvedTemplates?: PartTemplate[]): DesignObservation,
+ *   replaceSchematic(circuit: import('../lib/circuit.ts').Circuit | string): DesignObservation, erc(): Promise<HeadlessERC>,
  *   setSimulationModels(models: SimulationModelReference[]): {revision: string},
  *   save(): Promise<{revision: string}>, reopen(): Promise<HeadlessSession>
  * }} HeadlessSession */
@@ -289,6 +290,7 @@ function pinGraph(circuit) {
     for (const pin of terminals) {
       pin.net = [...names][0] ?? null;
       pin.connection = terminalKeys[0];
+      pin.connected = terminalKeys.length > 1;
       pin.noConnect = pin.positions.every((point) => markers.has(coordinateKey(point)));
       if (
         pin.positions.some((point) => markers.has(coordinateKey(point))) &&
@@ -301,6 +303,17 @@ function pinGraph(circuit) {
 }
 
 /** @param {Instance[]} instances */
+/** Read the same physical pin partitions as a headless session, including unnamed wire networks. */
+export function inspectHeadlessPins(circuit) {
+  return [...pinGraph(circuit).values()].map(({ implicit, ...pin }) => pin);
+}
+
+/** Place one host-resolved native symbol without attaching wires or inventing a net name. */
+export function prepareHeadlessSymbol(circuit, template, instance) {
+  const [prepared] = checkedTemplates([template]).values();
+  return { part: placedPart(circuit, prepared.part, instance), library: prepared.library };
+}
+
 function buildSchematic(current, templates, instances) {
   if (!Array.isArray(instances) || instances.length > 1000)
     throw new Error('Provide up to 1,000 schematic instances.');
@@ -443,12 +456,37 @@ export function createHeadlessProject({
     const project = () => /** @type {Project} */ (core.getSnapshot().project);
     const inspect = () => {
       const circuit = project().schematic;
-      const pins = [...pinGraph(circuit).values()].map(({ implicit, ...pin }) => pin);
+      const pins = inspectHeadlessPins(circuit);
       return { revision: String(core.getSnapshot().revision), schematicId: circuit.id, pins };
     };
     return Object.freeze({
       project,
       inspect,
+      // The caller is a trusted host. Validate the serialized geometry before publishing the edit.
+      replaceSchematic(circuit) {
+        if (typeof circuit === 'string') {
+          const bundle = core.getNativeFiles();
+          const next = projectWithNativeFiles(project(), {
+            ...bundle,
+            files: bundle.files.map((file) =>
+              file.name.endsWith('.kicad_sch') ? { ...file, source: circuit } : file,
+            ),
+          });
+          if (next.schematic.id !== project().schematic.id)
+            throw new Error('This schematic file is no longer in the project.');
+          const pins = inspectHeadlessPins(next.schematic);
+          core.commitProject(next);
+          return {
+            revision: String(core.getSnapshot().revision),
+            schematicId: next.schematic.id,
+            pins,
+          };
+        }
+        const verified = parseCircuit(serializeCircuit(circuit));
+        const pins = inspectHeadlessPins(verified);
+        core.replaceSchematic(verified);
+        return { revision: String(core.getSnapshot().revision), schematicId: verified.id, pins };
+      },
       /** @param {Instance[]} instances */
       applyDesign(instances, resolvedTemplates = []) {
         const available = new Map(prepared);

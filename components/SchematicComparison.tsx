@@ -10,6 +10,7 @@ import {
   displayPartValue,
   extraSymbolAnnotations,
   symbolAnnotation,
+  symbolFieldTransform,
   symbolUnits,
 } from '@/lib/library';
 import {
@@ -73,6 +74,7 @@ const Drawing = memo(function Drawing({
             {!ground && (
               <text
                 className="schematic-ref"
+                transform={symbolFieldTransform(part, 'Reference', reference)}
                 x={reference?.x ?? part.x + 4}
                 y={reference?.y ?? part.y - 1.8}
                 textAnchor={reference?.anchor ?? 'start'}
@@ -83,6 +85,7 @@ const Drawing = memo(function Drawing({
             )}
             <text
               className="schematic-value"
+              transform={symbolFieldTransform(part, 'Value', value)}
               x={value?.x ?? part.x + 4}
               y={value?.y ?? part.y + 2}
               textAnchor={value?.anchor ?? 'start'}

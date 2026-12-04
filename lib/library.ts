@@ -410,6 +410,19 @@ export function extraSymbolAnnotations(part: Part): ExtraSymbolAnnotation[] {
   return annotations;
 }
 
+/** KiCad keeps instance field positions in sheet coordinates, but rotates their
+ * text relative to the symbol. It keeps vertical text readable through 180° and mirrors. */
+export function symbolFieldTransform(
+  part: Part,
+  name: 'Reference' | 'Value',
+  point: { x: number; y: number } | null,
+) {
+  if (!point || !part.raw) return undefined;
+  const field = children(part.raw, 'property').find((p) => val(p) === name);
+  const angle = (((part.rotation + num(child(field ?? [], 'at'), 3)) % 180) + 180) % 180;
+  return angle ? `rotate(${-angle} ${point.x} ${point.y})` : undefined;
+}
+
 export function symbolAnnotation(
   part: Part,
   library: SExpr,

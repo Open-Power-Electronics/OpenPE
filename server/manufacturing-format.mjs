@@ -6801,14 +6801,14 @@ function serializeCircuitContent(d) {
         "property",
         '"Reference"',
         quote(p.ref),
-        ["at", fmt(refAt?.x ?? textX), fmt(refAt?.y ?? refY), "0"],
+        ["at", fmt(refAt?.x ?? textX), fmt(refAt?.y ?? refY), horizontal ? "90" : "0"],
         hidden ? ["effects", ["font", ["size", "1.27", "1.27"]], "hide"] : annotation(refAt?.anchor)
       ],
       [
         "property",
         '"Value"',
         quote(p.value),
-        ["at", fmt(valueAt?.x ?? textX), fmt(valueAt?.y ?? valueY), "0"],
+        ["at", fmt(valueAt?.x ?? textX), fmt(valueAt?.y ?? valueY), horizontal ? "90" : "0"],
         annotation(valueAt?.anchor)
       ]
     ];

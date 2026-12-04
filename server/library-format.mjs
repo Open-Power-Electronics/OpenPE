@@ -791,6 +791,12 @@ function extraSymbolAnnotations(part) {
   }
   return annotations;
 }
+function symbolFieldTransform(part, name, point) {
+  if (!point || !part.raw) return void 0;
+  const field = children(part.raw, "property").find((p) => val(p) === name);
+  const angle = ((part.rotation + num(child(field ?? [], "at"), 3)) % 180 + 180) % 180;
+  return angle ? `rotate(${-angle} ${point.x} ${point.y})` : void 0;
+}
 function symbolAnnotation(part, library, field) {
   const property = children(part.raw || library, "property").find((p) => val(p) === field);
   const at = property && child(property, "at");
@@ -896,6 +902,7 @@ export {
   searchLibrary,
   singleSimulationParameter,
   symbolAnnotation,
+  symbolFieldTransform,
   symbolUnits,
   unitGraphics,
   val,

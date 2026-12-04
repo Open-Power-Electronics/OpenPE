@@ -6,6 +6,7 @@ import {
   displayPartValue,
   extraSymbolAnnotations,
   symbolAnnotation,
+  symbolFieldTransform,
   symbolUnits,
 } from '@/lib/library';
 import SchematicSelectionPaint from './SchematicSelectionPaint';
@@ -66,6 +67,7 @@ export default memo(function SchematicPartAnnotations({
             y={refAt?.y ?? (p.rotation === 90 ? p.y - 8 : p.y - 1.8)}
             textAnchor={refAt?.anchor ?? (p.rotation === 90 ? 'middle' : 'start')}
             className="schematic-ref"
+            transform={symbolFieldTransform(p, 'Reference', refAt)}
             data-testid={`annotation-ref-${p.ref}`}
             data-selection-id={refId}
             onPointerDown={(e) => onPointerDown(e, refId)}
@@ -82,6 +84,7 @@ export default memo(function SchematicPartAnnotations({
           textAnchor={valueAt?.anchor ?? (ground || p.rotation === 90 ? 'middle' : 'start')}
           display={values ? undefined : 'none'}
           className="schematic-value"
+          transform={symbolFieldTransform(p, 'Value', valueAt)}
           data-testid={`annotation-value-${p.ref}`}
           data-selection-id={valueId}
           onPointerDown={(e) => onPointerDown(e, valueId)}

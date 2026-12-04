@@ -299,7 +299,7 @@ advice is separate from electrical rule and simulation results.
 
 ### Geometry and paint
 
-Use an infinite millimetre canvas with 1.27 mm snap. Native Save retains loaded paper records; editor/generated content and standalone export omit paper controls. New symbols use validated catalog geometry; loaded embedded units/fields remain authoritative. Hit transformed body/pins/fields independently. Keep reference/value upright outside bodies and honor imported positions.
+Use an infinite millimetre canvas with 1.27 mm snap. Native Save retains loaded paper records; editor/generated content and standalone export omit paper controls. New symbols use validated catalog geometry; loaded embedded units/fields remain authoritative. Hit transformed body/pins/fields independently. Place new reference/value fields upright outside bodies. Render imported reference/value fields at their native positions and sheet-relative KiCad text angle in both the canvas and comparison view.
 
 Examples use measured text layout without electrical/pinned-source changes. Preserve aligned virtual-source/load anchors. Voltage-source circles gain a renderer-only upright V. Physical/virtual follows assigned nonblank Footprint independently of simulation metadata: charcoal/light bodies versus orange/amber; ground/power/no-connect stay neutral. Connectivity is deep green, references/pins blue, values violet, other fields/notes slate.
 
