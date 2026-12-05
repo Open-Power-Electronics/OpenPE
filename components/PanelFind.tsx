@@ -19,13 +19,17 @@ export default function PanelFind({
   scope,
   request,
   composition,
+  closing,
   onClose,
+  onAfterClose,
 }: {
   root: Element;
   scope: FindScope;
   request: number;
   composition: RefObject<boolean>;
+  closing: boolean;
   onClose: () => void;
+  onAfterClose: (request: number) => void;
 }) {
   const [query, setQuery] = useState('');
   const [term, setTerm] = useState('');
@@ -75,10 +79,26 @@ export default function PanelFind({
     reveal();
   }
   useLayoutEffect(() => {
-    input.current?.focus({ preventScroll: true });
-    input.current?.select();
-  }, [request]);
+    if (!closing) {
+      input.current?.focus({ preventScroll: true });
+      input.current?.select();
+      return;
+    }
+    const motion = bar.current?.getAnimations();
+    if (!motion?.length) {
+      onAfterClose(request);
+      return;
+    }
+    let active = true;
+    void Promise.allSettled(motion.map((animation) => animation.finished)).then(() => {
+      if (active) onAfterClose(request);
+    });
+    return () => {
+      active = false;
+    };
+  }, [closing, request, onAfterClose]);
   useEffect(() => {
+    if (closing) return;
     let frame = 0;
     const rebuild = (navigate = false) => {
       const previous = matches.current[index.current];
@@ -145,8 +165,9 @@ export default function PanelFind({
       clear();
       matches.current = [];
     };
-  }, [root, term]);
+  }, [closing, root, term]);
   useEffect(() => {
+    if (closing) return;
     const key = (event: KeyboardEvent) => {
       if (
         composing.current ||
@@ -190,6 +211,8 @@ export default function PanelFind({
       ref={bar}
       className="panel-find"
       data-panel-find={scope}
+      data-closing={closing || undefined}
+      inert={closing || undefined}
       role="search"
       aria-label={`Find in ${scope === 'agent' ? 'Agent' : 'Preview'}`}
       onCompositionStart={() => {

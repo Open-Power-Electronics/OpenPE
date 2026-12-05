@@ -5,6 +5,9 @@ import type { PCB } from '@/lib/pcb';
 export type ModelCheckIssue = {
   code:
     | 'board-preview'
+    | 'surface-preview-budget'
+    | 'drill-preview-budget'
+    | 'component-preview-budget'
     | 'cad-geometry'
     | 'track-mask'
     | 'graphic-mask'
@@ -13,6 +16,7 @@ export type ModelCheckIssue = {
     | 'via-rings'
     | 'copper-preview'
     | 'solder-mask-artwork'
+    | 'mask-preview'
     | 'model-unassigned'
     | 'model-unavailable'
     | 'model-load';

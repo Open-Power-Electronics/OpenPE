@@ -12,6 +12,7 @@ import {
 } from './flat-analysis-files.mjs';
 import { logicalSuffixOfCanonical } from './host-path.cjs';
 import {
+  THERMAL_LIMITS,
   thermalFingerprint,
   validateThermalConfig,
   validateThermalResult,
@@ -111,10 +112,10 @@ function checkedModel(input) {
     !Array.isArray(model.dielectricLayers) ||
     model.dielectricLayers.length !== model.layers.length - 1 ||
     !Array.isArray(model.barrels) ||
-    model.barrels.length > 3000 ||
+    model.barrels.length > THERMAL_LIMITS.vertices ||
     !Array.isArray(model.sources) ||
     !model.sources.length ||
-    model.sources.length > 256 ||
+    model.sources.length > THERMAL_LIMITS.sources ||
     !Array.isArray(model.notices) ||
     !Array.isArray(model.assumptions) ||
     [model.notices, model.assumptions].some(

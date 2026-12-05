@@ -18,13 +18,13 @@ import {
   type SchematicLayers,
 } from './schematic-layers';
 
-export const textSizeOptions = [
-  { value: 'small', label: 'Small · 13 px' },
-  { value: 'compact', label: 'Compact · 14 px' },
-  { value: 'standard', label: 'Standard · 15 px' },
-  { value: 'large', label: 'Large · 17 px' },
-  { value: 'extra-large', label: 'Extra large · 19 px' },
-] as const;
+export const textSizePresets = {
+  small: 13,
+  compact: 14,
+  standard: 15,
+  large: 17,
+  'extra-large': 19,
+} as const;
 
 export const sourceWhitespaceOptions = [
   { value: 'guides', label: 'Colored lines' },
@@ -33,12 +33,12 @@ export const sourceWhitespaceOptions = [
 
 export const fontOptions = [
   { value: 'system', label: 'System' },
-  { value: 'technical', label: 'Technical · Bahnschrift' },
-  { value: 'sans', label: 'Sans · Arial' },
-  { value: 'serif', label: 'Serif · Georgia' },
+  { value: 'technical', label: 'Bahnschrift' },
+  { value: 'sans', label: 'Arial' },
+  { value: 'serif', label: 'Georgia' },
 ] as const;
 export const codeFontOptions = [
-  { value: 'system', label: 'System monospace' },
+  { value: 'system', label: 'System' },
   { value: 'consolas', label: 'Consolas' },
   { value: 'courier', label: 'Courier New' },
 ] as const;
@@ -84,7 +84,7 @@ export type Appearance = {
   layoutGridSpacing: LayoutGridSpacing;
   modelGridSpacing: GridSpacing;
   theme: 'light' | 'dark' | 'system';
-  textSize: (typeof textSizeOptions)[number]['value'];
+  textSize: keyof typeof textSizePresets;
   motion: 'system' | 'reduced' | 'full';
   sourceWhitespace: (typeof sourceWhitespaceOptions)[number]['value'];
   uiSize: number | null;
@@ -168,7 +168,7 @@ export function validateAppearance(value: unknown): Appearance {
     typeof settings.theme !== 'string' ||
     !['light', 'dark', 'system'].includes(settings.theme) ||
     typeof settings.textSize !== 'string' ||
-    !textSizeOptions.some((option) => option.value === settings.textSize) ||
+    !Object.hasOwn(textSizePresets, settings.textSize) ||
     typeof settings.motion !== 'string' ||
     !['system', 'reduced', 'full'].includes(settings.motion)
   )
@@ -263,9 +263,7 @@ export function activeProfile(settings: Appearance, mode: 'light' | 'dark') {
   return settings.profiles[settings.separateModes ? mode : 'shared'];
 }
 export function appearanceSizes(settings: Appearance) {
-  const base = { small: 13, compact: 14, standard: 15, large: 17, 'extra-large': 19 }[
-    settings.textSize
-  ];
+  const base = textSizePresets[settings.textSize];
   return {
     ui: settings.uiSize ?? base,
     content: settings.contentSize ?? base,

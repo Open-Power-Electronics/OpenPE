@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
   appearanceKey,
   defaultAppearance,
@@ -7,7 +7,6 @@ import {
   layoutPreferencesKey,
   parseAppearance,
   validateLayoutPreferences,
-  textSizeOptions,
   sourceWhitespaceOptions,
   activeProfile,
   appearanceSizes,
@@ -178,35 +177,52 @@ function NumberSetting({
 }) {
   const [draft, setDraft] = useState(String(value));
   const [invalid, setInvalid] = useState(false);
+  const composing = useRef(false);
+  const edited = useRef(false);
   useEffect(() => {
+    edited.current = false;
     setDraft(String(value));
     setInvalid(false);
   }, [value]);
   function commit() {
+    if (!edited.current || composing.current || disabled) return;
     const n = Number(draft);
     if (!draft.trim() || !Number.isInteger(n) || n < 12 || n > max) {
       setInvalid(true);
       return;
     }
+    edited.current = false;
     setInvalid(false);
     onChange(n);
   }
   return (
     <div className="appearance-row">
-      <span>{label}</span>
+      <span>{label} (px)</span>
       <div className="appearance-number">
         <input
           type="number"
           aria-label={label}
+          aria-description="Pixels"
           min={12}
           max={max}
           step={1}
           value={draft}
           disabled={disabled}
           aria-invalid={invalid}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            edited.current = true;
+            setDraft(e.target.value);
+          }}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
           onBlur={commit}
           onKeyDown={(e) => {
+            if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+              return;
             if (e.key === 'Enter') {
               e.preventDefault();
               commit();
@@ -214,12 +230,12 @@ function NumberSetting({
             if (e.key === 'Escape') {
               e.preventDefault();
               e.stopPropagation();
+              edited.current = false;
               setDraft(String(value));
               setInvalid(false);
             }
           }}
         />
-        <span>px</span>
         {invalid && <small role="alert">Use 12–{max} whole pixels.</small>}
       </div>
     </div>
@@ -291,6 +307,22 @@ function ColorSetting({
   );
 }
 
+function AppearanceSelect(props: ComponentProps<typeof Select>) {
+  const label = props.options.find((option) => option.value === props.value)?.label;
+  return (
+    <Select
+      {...props}
+      displayValue={
+        label && (
+          <span className="select-value" title={label}>
+            {label}
+          </span>
+        )
+      }
+    />
+  );
+}
+
 export function ToggleSetting({
   label,
   checked,
@@ -339,8 +371,6 @@ export default function AppearanceSettings({
   const profile = appearance.profiles[target];
   const colors = profileColors(profile, target === 'shared' ? resolvedTheme : target);
   const sizes = appearanceSizes(appearance);
-  const customSizes =
-    appearance.uiSize !== null || appearance.contentSize !== null || appearance.codeSize !== null;
   function changeProfile(changes: Partial<VisualProfile>) {
     update({
       ...appearance,
@@ -353,14 +383,16 @@ export default function AppearanceSettings({
       'preset' | 'uiFont' | 'contentFont' | 'codeFont' | 'uiStyle' | 'contentStyle' | 'codeStyle',
     options: readonly { value: string; label: string }[],
   ) {
+    const fontFamily = key === 'uiFont' || key === 'contentFont' || key === 'codeFont';
     return (
       <div className="appearance-row">
         <span>{label}</span>
-        <Select
+        <AppearanceSelect
           label={label}
           disabled={!ready}
           value={profile[key]}
           options={[...options]}
+          popupClassName={fontFamily ? 'appearance-font-menu' : undefined}
           onChange={(value) =>
             changeProfile(
               key === 'preset'
@@ -408,7 +440,7 @@ export default function AppearanceSettings({
         {appearance.separateModes && (
           <div className="appearance-row">
             <span>Editing mode</span>
-            <Select
+            <AppearanceSelect
               label="Editing mode"
               value={target}
               disabled={!ready}
@@ -441,26 +473,20 @@ export default function AppearanceSettings({
         />
         {profileSelect('Interface font', 'uiFont', fontOptions)}
       </div>
-      <div className="appearance-card appearance-row">
-        <span>Text size</span>
-        <Select
+      <div className="appearance-card appearance-group">
+        <NumberSetting
           label="Text size"
+          value={sizes.ui}
+          max={20}
           disabled={!ready}
-          value={customSizes ? 'custom' : appearance.textSize}
-          onChange={(textSize) =>
-            textSize !== 'custom' &&
+          onChange={(size) =>
             update({
               ...appearance,
-              textSize: textSize as Appearance['textSize'],
-              uiSize: null,
-              contentSize: null,
-              codeSize: null,
+              uiSize: size,
+              contentSize: size,
+              codeSize: Math.max(12, size - 1),
             })
           }
-          options={[
-            ...textSizeOptions,
-            ...(customSizes ? [{ value: 'custom', label: 'Custom' }] : []),
-          ]}
         />
       </div>
       <details className="appearance-advanced">
@@ -524,7 +550,7 @@ export default function AppearanceSettings({
         <div className="appearance-card appearance-group">
           {profileSelect('Interface font style', 'uiStyle', fontStyleOptions)}
           {profileSelect('Content font', 'contentFont', [
-            { value: 'inherit', label: 'Same as interface' },
+            { value: 'inherit', label: 'Inherit' },
             ...fontOptions,
           ])}
           {profileSelect('Content font style', 'contentStyle', fontStyleOptions)}
@@ -586,8 +612,9 @@ export default function AppearanceSettings({
           />
           <div className="appearance-row">
             <span>Source indentation</span>
-            <Select
+            <AppearanceSelect
               label="Source indentation"
+              popupMatchWidth="content"
               disabled={!ready}
               value={appearance.sourceWhitespace}
               onChange={(sourceWhitespace) =>

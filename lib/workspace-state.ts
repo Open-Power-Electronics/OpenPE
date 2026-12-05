@@ -2,6 +2,7 @@ import { importDocument, projectFilename } from './project';
 import { restoreSessions, type ChatSession } from './chat-sessions';
 import type { ReasoningEffort } from './chat-stream';
 import { validExampleKey } from './workspace-example';
+import { assertSourceDraft } from './native-source-draft';
 import {
   agentProviderIds,
   defaultReasoningEffort,
@@ -164,12 +165,7 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     if (typeof doc.dirty !== 'boolean') throw new Error('Invalid project modification state.');
     if (typeof doc.filename !== 'string' || !doc.filename)
       throw new Error('Invalid project filename.');
-    if (
-      doc.sourceDraft !== null &&
-      (typeof doc.sourceDraft !== 'string' ||
-        new TextEncoder().encode(doc.sourceDraft).length > 8_000_000)
-    )
-      throw new Error('Source drafts must be text no larger than 8 MB.');
+    assertSourceDraft(doc.sourceDraft);
     const restored = restoreSessions(doc as Parameters<typeof restoreSessions>[0]);
     for (const session of restored.sessions) {
       if (sessionIds.has(session.id)) throw new Error('Duplicate conversation ID across projects.');
@@ -225,10 +221,7 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
   if (Object.keys(models).length !== agentProviderIds.length)
     throw new Error('Invalid saved Agent model list.');
   for (const id of agentProviderIds)
-    if (
-      typeof models[id] !== 'string' ||
-      (models[id] !== '' && !validAgentModelId(id, models[id]))
-    )
+    if (typeof models[id] !== 'string' || (models[id] !== '' && !validAgentModelId(id, models[id])))
       throw new Error('Invalid saved Agent model.');
   return {
     version: 2,

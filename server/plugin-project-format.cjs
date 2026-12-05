@@ -47,6 +47,11 @@ var manifest_default = {
       "simulation.configure",
       "simulation.probes",
       "simulation.run",
+      "simulation.measure",
+      "simulation.measureBatch",
+      "simulation.settle",
+      "simulation.checkpoint",
+      "simulation.resume",
       "simulation.cancel",
       "simulation.presentation"
     ]

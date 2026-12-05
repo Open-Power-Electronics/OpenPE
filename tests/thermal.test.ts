@@ -353,11 +353,16 @@ test('unsupported or stale thermal scenarios fail before any mutation', () => {
   assert.deepEqual(copperText, before);
   const huge = structuredClone(pcb);
   huge.footprints = Array.from({ length: 257 }, (_, index) => footprint(`fp${index}`));
-  assert.throws(
-    () =>
-      prepareThermalModel(huge, { ...config, heatSources: [{ footprintId: 'fp0', powerW: 1 }] }),
-    /geometry limit/,
-  );
+  const largeConfig = { ...config, heatSources: [{ footprintId: 'fp0', powerW: 1 }] };
+  assert.doesNotThrow(() => prepareThermalModel(huge, largeConfig));
+  huge.graphics = Array.from({ length: 60_001 }, (_, index) => ({
+    id: String(index),
+    layer: 'F.Cu',
+    start: { x: 10, y: 1 },
+    end: { x: 10, y: 2 },
+    width: 0.2,
+  }));
+  assert.throws(() => prepareThermalModel(huge, largeConfig), /geometry limit/);
 });
 
 function result(): ThermalResult {

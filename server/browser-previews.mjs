@@ -10,12 +10,13 @@ import { libraryAssetFailure } from './library-asset-error.mjs';
 import { registerLibraryDatasheetPreview } from './library-datasheets.mjs';
 import { isLibraryPriceRequest } from './library-prices.mjs';
 import { createWorkbenchPlugins, registerWorkbenchPlugins } from './workbench-plugins.mjs';
+import { MAX_PROJECT_REQUEST_BYTES } from './project-format.mjs';
 
 import {
   createPcbDesignGuidance,
   registerPcbDesignGuidance,
 } from '../plugins/pe-layout-skill/host/guidance.mjs';
-import { registerSpice } from '../plugins/spice-simulation/host/spice.mjs';
+import { registerSpice, spiceAnalysisRoutes } from '../plugins/spice-simulation/host/spice.mjs';
 import { registerThermal } from '../plugins/layout-thermal/host/thermal.mjs';
 import { createPluginService, registerPlugins } from './plugins.mjs';
 
@@ -70,6 +71,7 @@ function mountBrowserPlugins(app, providerService) {
     ['guide', ['GET', '/api/pcb-design/guide']],
     ['spice-status', ['GET', '/api/simulation/status']],
     ['spice-run', ['POST', '/api/simulation/transient']],
+    ...spiceAnalysisRoutes.map((route) => [`spice-${route.split('/').at(-1)}`, ['POST', route]]),
     ['thermal-status', ['GET', '/api/thermal/status']],
     ['thermal-run', ['POST', '/api/thermal/run']],
     ['provider-list', ['GET', '/api/plugins']],
@@ -82,8 +84,10 @@ function mountBrowserPlugins(app, providerService) {
     const search = new URL(req.originalUrl, 'http://127.0.0.1').search;
     if (search && req.params.action !== 'guide' && req.params.action !== 'provider-list')
       return res.status(400).json({ error: 'Plugin endpoint does not accept query parameters.' });
-    const running = req.params.action === 'spice-run' || req.params.action === 'thermal-run';
-    express.json({ limit: running ? '24mb' : '1kb' })(req, res, (error) => {
+    const running =
+      ['spice-run', 'thermal-run'].includes(req.params.action) ||
+      spiceAnalysisRoutes.includes(route);
+    express.json({ limit: running ? MAX_PROJECT_REQUEST_BYTES : '1kb' })(req, res, (error) => {
       if (error) return next(error);
       if (
         (method === 'GET' &&

@@ -165,6 +165,11 @@ test('simulation route rejects renderer adapter flags and private netlists befor
           [
             '/api/simulation/transient',
             '/api/simulation/result',
+            '/api/simulation/measure',
+            '/api/simulation/measure-batch',
+            '/api/simulation/settle',
+            '/api/simulation/checkpoint',
+            '/api/simulation/resume',
             '/api/simulation/ti-model',
             '/api/simulation/ti-model-search',
           ].includes(route),

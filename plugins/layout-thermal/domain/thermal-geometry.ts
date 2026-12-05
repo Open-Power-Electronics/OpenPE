@@ -20,13 +20,12 @@ import {
   worldZones,
   type Polygon,
 } from '../../../lib/pcb-polygons';
-import type { ThermalConfig, ThermalModel } from './thermal';
+import { THERMAL_LIMITS, type ThermalConfig, type ThermalModel } from './thermal';
 
 type Geometry = Pick<
   ThermalModel,
   'board' | 'layers' | 'dielectricLayers' | 'barrels' | 'sources' | 'notices'
 >;
-const limit = { footprints: 256, pads: 3000, copperObjects: 12000, vertices: 120000 };
 const point = (p: Point) =>
   Number.isFinite(p.x) &&
   Number.isFinite(p.y) &&
@@ -78,22 +77,14 @@ export function prepareThermalGeometry(board: PCB, config: ThermalConfig): Geome
     throw new Error(
       'Thermal analysis requires a supported two- or four-layer PCB and a finite positive board thickness.',
     );
-  const padCount = board.footprints.reduce((sum, footprint) => sum + footprint.pads.length, 0);
-  if (
-    board.footprints.length > limit.footprints ||
-    padCount > limit.pads ||
-    board.tracks.length + board.vias.length > limit.copperObjects
-  )
-    throw new Error(
-      'The PCB exceeds the thermal geometry limit (256 footprints, 3000 pads and 12000 tracks/vias).',
-    );
-  if (new Set(board.footprints.map((footprint) => footprint.id)).size !== board.footprints.length)
+  const footprints = new Map(board.footprints.map((footprint) => [footprint.id, footprint]));
+  if (footprints.size !== board.footprints.length)
     throw new Error('Thermal analysis requires unique footprint IDs.');
   let vertices = 0;
   const inspect = (points: Point[]) => {
     vertices += points.length;
-    if (vertices > limit.vertices)
-      throw new Error('The PCB exceeds the 120000-vertex thermal geometry limit.');
+    if (vertices > THERMAL_LIMITS.vertices)
+      throw new Error('The PCB exceeds the 120,000-vertex thermal geometry limit.');
     if (!points.every(point)) throw new Error('Thermal geometry contains an invalid coordinate.');
   };
   const inspectGraphics = (graphics: BoardLine[]) => {
@@ -158,6 +149,14 @@ export function prepareThermalGeometry(board: PCB, config: ThermalConfig): Geome
   }
 
   const outline = boardPolygons(board);
+  const append = (destination: Polygon[], polygons: Polygon[]) => {
+    for (const polygon of polygons) {
+      inspect(polygon.outer);
+      for (const hole of polygon.holes) inspect(hole);
+      destination.push(polygon);
+    }
+  };
+  vertices = 0;
   const drills: Polygon[] = [];
   const barrels: ThermalModel['barrels'] = [];
   const barrelKeys = new Set<string>();
@@ -170,7 +169,7 @@ export function prepareThermalGeometry(board: PCB, config: ThermalConfig): Geome
     annulusDiameter?: number,
   ) => {
     const innerRadiusMm = drill / 2;
-    drills.push({ outer: circlePolygon(position, innerRadiusMm), holes: [] });
+    append(drills, [{ outer: circlePolygon(position, innerRadiusMm), holes: [] }]);
     if (!plated) return;
     const outerRadiusMm = innerRadiusMm + config.viaPlatingMm;
     if (annulusDiameter !== undefined && outerRadiusMm > annulusDiameter / 2 + 1e-8)
@@ -214,14 +213,14 @@ export function prepareThermalGeometry(board: PCB, config: ThermalConfig): Geome
   const fills = filledCopperPolygons(board);
   const copper = new Map<CopperLayer, Polygon[]>(board.layers.map((layer) => [layer, []]));
   for (const track of board.tracks)
-    copper.get(track.layer)!.push(...strokePolygon([track.start, track.end], track.width));
+    append(copper.get(track.layer)!, strokePolygon([track.start, track.end], track.width));
   for (const via of board.vias)
     for (const layer of board.layers)
-      copper.get(layer)!.push({ outer: circlePolygon(via, via.diameter / 2), holes: [] });
+      append(copper.get(layer)!, [{ outer: circlePolygon(via, via.diameter / 2), holes: [] }]);
   for (const footprint of board.footprints)
     for (const pad of footprint.pads)
       for (const layer of padCopperLayers(board, footprint, pad))
-        copper.get(layer as CopperLayer)!.push(padPolygon(footprint, pad));
+        append(copper.get(layer as CopperLayer)!, [padPolygon(footprint, pad)]);
   const graphics = [
     ...board.graphics,
     ...board.footprints.flatMap((footprint) =>
@@ -233,13 +232,13 @@ export function prepareThermalGeometry(board: PCB, config: ThermalConfig): Geome
       const group = copper.get(graphic.layer as CopperLayer);
       if (!group)
         throw new Error('Thermal copper artwork refers to an unavailable PCB copper layer.');
-      group.push(...graphicCopper(graphic));
+      append(group, graphicCopper(graphic));
     }
   for (const zone of zones)
     if (zone.layer.endsWith('.Cu') && !zone.keepout && zone.fillEnabled !== false) {
       const group = copper.get(zone.layer as CopperLayer);
       if (!group) throw new Error('Thermal copper fill refers to an unavailable PCB copper layer.');
-      group.push(...(fills.get(zone.id) ?? []));
+      append(group, fills.get(zone.id) ?? []);
     }
   const dielectricThickness =
     (board.thickness - config.copperThicknessMm.reduce((sum, thickness) => sum + thickness, 0)) /
@@ -260,7 +259,7 @@ export function prepareThermalGeometry(board: PCB, config: ThermalConfig): Geome
   const sources: Geometry['sources'] = config.heatSources
     .filter((source) => source.powerW > 0)
     .map((source) => {
-      const footprint = board.footprints.find((candidate) => candidate.id === source.footprintId)!;
+      const footprint = footprints.get(source.footprintId)!;
       const sideLayer = footprint.side === 'front' ? 'F.Cu' : 'B.Cu';
       const pads = footprint.pads.filter((pad) =>
         padCopperLayers(board, footprint, pad).includes(sideLayer),

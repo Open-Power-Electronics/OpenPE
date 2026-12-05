@@ -571,16 +571,29 @@ body[data-workspace-resizing='true'] * {
 }
 
 .chat-header {
+  position: relative;
   min-height: var(--workspace-header-height);
   padding: 6px var(--workbench-gutter);
   border-bottom: 1px solid var(--line-soft);
   gap: var(--space-1);
 }
 
+.chat-conversation-search-trigger {
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
 .chat-conversation-search-trigger:is(:hover, :focus-visible),
 .agent-conversation-results button:is(:hover, :focus-visible) {
   background: var(--surface-hover);
   color: var(--text-strong);
+}
+
+.chat-header:has(> .panel-find[data-panel-find='agent']:not([data-closing]))
+  > .chat-conversation-search-trigger {
+  background: var(--joined-tab-surface);
+  color: var(--interface-green);
 }
 
 .panel-find {
@@ -598,6 +611,27 @@ body[data-workspace-resizing='true'] * {
   background: var(--surface);
   color: var(--text);
   font-size: var(--font-small);
+}
+
+.panel-find[data-panel-find='agent'] {
+  top: calc(100% + var(--space-1));
+  border-radius: var(--joined-tab-radius);
+  box-shadow: var(--shadow-floating);
+  transition:
+    opacity 180ms ease-out,
+    translate 180ms ease-out;
+}
+
+.panel-find[data-panel-find='agent'][data-closing] {
+  opacity: 0;
+  translate: 0 -4px;
+}
+
+@starting-style {
+  .panel-find[data-panel-find='agent'] {
+    opacity: 0;
+    translate: 0 -4px;
+  }
 }
 
 .panel-find input {
@@ -751,19 +785,16 @@ body[data-workspace-resizing='true'] * {
   bottom: 0;
   left: 50%;
   transform: translateX(-50%);
-  max-width: calc(100% - 24px);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  min-height: var(--control-height);
-  padding: 6px 12px;
+  display: grid;
+  place-items: center;
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+  padding: 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: 50%;
   background: var(--surface);
   color: var(--text-strong);
   box-shadow: var(--shadow-floating);
-  font-size: var(--font-small);
 }
 
 .chat-jump-latest:is(:hover, :focus-visible) {
@@ -1097,33 +1128,6 @@ body[data-workspace-resizing='true'] * {
 .agent-queued-text small {
   margin-left: 6px;
   color: var(--muted);
-}
-
-.settings-field {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin: 0 0 24px;
-}
-
-.settings-field > span {
-  flex: 1 1 12rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.settings-field > .select-trigger {
-  width: min(100%, 8rem);
-}
-
-.settings-field > :is(.select-trigger, .appearance-toggle) {
-  margin-left: auto;
-}
-
-.settings-field > .dialog-error {
-  flex-basis: 100%;
-  margin-top: 0;
 }
 
 .composer-settings {
@@ -5397,6 +5401,9 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   scrollbar-gutter: auto;
 }
 .settings-layout {
+  --settings-field-width: 128px;
+  --settings-color-picker-width: 28px;
+  --settings-color-gap: 8px;
   display: flex;
   width: 100%;
   min-height: 0;
@@ -5480,13 +5487,42 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 .settings-section-header .settings-section-heading {
   margin-bottom: 0;
 }
+.workspace-settings {
+  display: grid;
+  gap: var(--space-4);
+}
+.settings-layout .appearance-row {
+  grid-template-columns: minmax(0, 1fr) var(--settings-field-width);
+}
+.settings-layout .appearance-row:where(:has(> .appearance-color)) {
+  grid-template-columns: minmax(0, 1fr) calc(
+    var(--settings-field-width) + var(--settings-color-picker-width) + var(--settings-color-gap)
+  );
+}
+.settings-layout .appearance-row:where(:has(> .appearance-segments)) {
+  grid-template-columns: minmax(0, 1fr) max-content;
+}
+.settings-layout .appearance-row > :is(.select-trigger, .appearance-number) {
+  width: min(100%, var(--settings-field-width));
+}
+.settings-layout
+  :is(.appearance-row > .select-trigger, .appearance-number > input, .appearance-color input[type='text']) {
+  height: max(var(--control-height), calc(1.45em + 10px));
+}
+.settings-group-heading {
+  margin: 0 0 var(--space-2);
+  color: var(--text-strong);
+  font-size: var(--font-control);
+  font-weight: 600;
+}
 @container settings-dialog (width < 680px) {
   .settings-layout .appearance-row {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     overflow-wrap: anywhere;
   }
-  .appearance-row > :is(.appearance-number, .appearance-color, .appearance-range, .appearance-toggle) {
+  .appearance-row
+    > :is(.appearance-number, .appearance-color, .appearance-range, .appearance-segments, .appearance-toggle) {
     justify-self: start;
     max-width: 100%;
   }
@@ -5529,7 +5565,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 }
 
 .appearance-number,
-.appearance-color,
 .appearance-range {
   display: flex;
   align-items: center;
@@ -5539,9 +5574,22 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   flex-wrap: wrap;
 }
 
+.appearance-color {
+  display: grid;
+  grid-template-columns: var(--settings-color-picker-width) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--settings-color-gap);
+  width: min(
+    100%,
+    calc(var(--settings-field-width) + var(--settings-color-picker-width) + var(--settings-color-gap))
+  );
+  min-width: 0;
+  justify-self: end;
+}
+
 .appearance-number input,
 .appearance-color input[type='text'] {
-  width: 90px;
+  width: 100%;
   min-height: var(--control-height);
   min-width: 0;
   border: 1px solid var(--field-border);
@@ -5553,12 +5601,9 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   font-family: var(--code-font);
 }
 
-.appearance-color input[type='text'] {
-  width: 108px;
-}
 .appearance-color input[type='color'] {
-  width: 28px;
-  height: 28px;
+  width: var(--settings-color-picker-width);
+  height: var(--settings-color-picker-width);
   padding: 2px;
   border: 1px solid var(--line);
   border-radius: 50%;
@@ -5578,14 +5623,13 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   color: var(--error-ink);
   font-size: var(--font-caption);
 }
+.appearance-color small {
+  grid-column: 1 / -1;
+}
 .appearance-number input[aria-invalid='true'],
 .appearance-color input[aria-invalid='true'] {
   border-color: var(--error-ink);
 }
-.appearance-number > span {
-  color: var(--muted);
-}
-
 .appearance-toggle {
   justify-self: end;
   width: 38px;
@@ -5848,6 +5892,7 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 
 .appearance-segments {
   display: flex;
+  flex-wrap: wrap;
   justify-self: end;
   gap: 3px;
   padding: 3px;
@@ -6133,6 +6178,16 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 
 .select-popup[data-match-width] {
   max-width: var(--menu-available-width);
+}
+
+.appearance-font-menu {
+  padding-inline: var(--space-1);
+}
+.appearance-font-menu .select-option {
+  padding-inline: var(--space-1);
+}
+.appearance-font-menu .select-option-check {
+  display: none;
 }
 
 .composer-choice-menu {

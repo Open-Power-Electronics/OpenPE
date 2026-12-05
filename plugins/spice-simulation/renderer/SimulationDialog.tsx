@@ -15,8 +15,15 @@ import {
   type SimulationResult,
   type TransientConfig,
 } from '@/plugins/spice-simulation/domain/spice';
+import {
+  spiceCheckpointUnavailable,
+  type SpiceAnalysisInputs,
+  type SpiceAnalysisResults,
+  type SpiceResumeInput,
+} from '../domain/spice-analysis';
 import { createPortal } from 'react-dom';
 import SimulationWaveforms from './SimulationWaveforms';
+import SpiceQuickPanel from './SpiceQuickPanel';
 import AnalysisComponents from '../../../components/AnalysisComponents';
 import SavedResultLoading, {
   type SavedResultLoadingStage,
@@ -58,6 +65,9 @@ const numericFields = [
   ['step', 'Max. time step (µs)', 0.000001],
 ] as const;
 type NumericKey = (typeof numericFields)[number][0];
+type QuickResults = Partial<Omit<SpiceAnalysisResults, 'measure' | 'resume'>> & {
+  resume?: { id: string; result: SpiceAnalysisResults['resume'] };
+};
 const formatted = (v: number) => Number(v.toPrecision(5)).toString();
 
 export default function SimulationDialog({
@@ -157,6 +167,14 @@ export default function SimulationDialog({
   const [error, setError] = useState('');
   const [convergenceFailure, setConvergenceFailure] = useState(false);
   const [running, setRunning] = useState(false);
+  const [measuring, setMeasuring] = useState(false);
+  const solving = running || measuring;
+  const [quickState, setQuickState] = useState<{
+    source: string;
+    configKey: string;
+    fileId: string | undefined;
+    results: QuickResults;
+  } | null>(null);
   const [stopped, setStopped] = useState(false);
   const [storedResult, setResult] = useState<SimulationResult | null>(null);
   const [liveResult, setLiveResult] = useState<SimulationResult | null>(null);
@@ -189,6 +207,11 @@ export default function SimulationDialog({
   pendingSource.current = sourcePending;
   const settingsVisible = useRef(visible);
   settingsVisible.current = visible;
+  const destination = useRef(fileId);
+  useLayoutEffect(() => {
+    if (measuring && destination.current !== fileId) runControl.current?.abort();
+    destination.current = fileId;
+  }, [fileId, measuring]);
   const config = useMemo(
     () =>
       ({
@@ -201,6 +224,16 @@ export default function SimulationDialog({
       }) as TransientConfig,
     [selection, drafts, curatedCircuit, initial],
   );
+  const configKey = JSON.stringify(config);
+  const currentConfigKey = useRef(configKey);
+  currentConfigKey.current = configKey;
+  const quickResults =
+    !sourcePending &&
+    quickState?.source === source &&
+    quickState.configKey === configKey &&
+    quickState.fileId === fileId
+      ? quickState.results
+      : undefined;
   const canRestoreTiming =
     curatedExample &&
     convergenceFailure &&
@@ -220,6 +253,7 @@ export default function SimulationDialog({
   ]
     .filter(Boolean)
     .join('\n');
+  const checkpointBlocked = preview.deck ? spiceCheckpointUnavailable(preview.deck) : preview.error;
   async function detect() {
     detectControl.current?.abort();
     const control = new AbortController();
@@ -275,6 +309,7 @@ export default function SimulationDialog({
     setRequestedProbe(null);
     setRestoredWaveformSource(null);
     setConvergenceFailure(false);
+    setQuickState(null);
     if (runControl.current) {
       runControl.current.abort();
       setError('The project changed. Run the simulation again.');
@@ -287,7 +322,7 @@ export default function SimulationDialog({
       !fileId ||
       (!preview.deck && settingsEdited.current) ||
       result ||
-      running ||
+      solving ||
       restoreSuppressed.current
     )
       return;
@@ -388,7 +423,7 @@ export default function SimulationDialog({
     fileId,
     preview.deck,
     result,
-    running,
+    solving,
     source,
     requestSource,
     config,
@@ -556,6 +591,67 @@ export default function SimulationDialog({
     }
     return afterRender(signal);
   }
+  async function analyze(
+    operation: keyof SpiceAnalysisInputs,
+    input: SpiceAnalysisInputs[keyof SpiceAnalysisInputs],
+    signal: AbortSignal,
+  ) {
+    const gate = canMeasure(operation);
+    if (gate !== true) throw new Error(gate);
+    signal.throwIfAborted();
+    loadControl.current?.abort();
+    const control = new AbortController();
+    runControl.current = control;
+    const requestSignal = AbortSignal.any([signal, control.signal]);
+    setMeasuring(true);
+    try {
+      const response = await api(`simulation/${operation}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          source: requestSource,
+          config,
+          fileId,
+          [operation === 'measure' ? 'measurement' : 'input']: input,
+        }),
+        signal: requestSignal,
+      });
+      const data = await response.json();
+      requestSignal.throwIfAborted();
+      if (
+        currentSource.current !== source ||
+        currentConfigKey.current !== configKey ||
+        pendingSource.current ||
+        !settingsVisible.current ||
+        destination.current !== fileId
+      )
+        throw new Error('The active simulation changed. Start the analysis again.');
+      if (!response.ok) throw new Error(data?.error || 'SPICE analysis failed.');
+      if (operation !== 'measure') {
+        setQuickState((previous) => {
+          const retained =
+            previous?.source === source &&
+            previous.configKey === configKey &&
+            previous.fileId === fileId
+              ? previous.results
+              : {};
+          const results: QuickResults =
+            operation === 'resume'
+              ? { ...retained, resume: { id: (input as SpiceResumeInput).id, result: data } }
+              : { ...retained, [operation]: data };
+          if (operation === 'checkpoint') delete results.resume;
+          return { source, configKey, fileId, results };
+        });
+        await afterRender(requestSignal);
+      }
+      return data;
+    } catch (failure) {
+      if (requestSignal.aborted) throw new Error('Simulation cancelled.');
+      throw failure;
+    } finally {
+      if (runControl.current === control) runControl.current = null;
+      setMeasuring(false);
+    }
+  }
   const parts = simulationParts(project.schematic);
   const options = (libId: string) =>
     parts
@@ -573,7 +669,7 @@ export default function SimulationDialog({
       waveformsVisible: visible && waveformOpen,
       status: sourcePending
         ? 'blocked'
-        : running
+        : solving
           ? 'running'
           : stopped
             ? 'stopped'
@@ -697,29 +793,65 @@ export default function SimulationDialog({
     if (input.selected) setSelected(input.selected);
     return afterRender(signal);
   }
+  function canStartSolver() {
+    if (sourcePending) return 'Apply Source edits before simulating.';
+    if (!visible) return 'Open Simulation before starting a transient run.';
+    if (runControl.current) return 'A simulation is already running.';
+    return (
+      supportError ||
+      preview.error ||
+      (detecting
+        ? 'Solver detection is still running. Retry when detection completes.'
+        : status?.available
+          ? true
+          : status?.error || 'The bundled solver is not ready. Open Simulation and retry.')
+    );
+  }
+  function canMeasure(operation: keyof SpiceAnalysisInputs) {
+    const ready = canStartSolver();
+    if (ready !== true) return ready;
+    if ((operation === 'checkpoint' || operation === 'resume') && checkpointBlocked)
+      return checkpointBlocked;
+    if (operation === 'resume' && !quickResults?.checkpoint)
+      return 'Create a checkpoint for the current simulation settings.';
+    return true;
+  }
   capabilityAdapter.current = {
     available: () => (capabilityHost ? workbenchPluginAvailability(SPICE_PLUGIN_ID) : true),
-    canRun: () =>
-      sourcePending
-        ? 'Apply Source edits before simulating.'
-        : !visible
-          ? 'Open Simulation before starting a transient run.'
-          : runControl.current
-            ? 'A simulation is already running.'
-            : loadingSaved || (loadControl.current && !loadControl.current.signal.aborted)
-              ? 'Wait for the saved simulation lookup to finish before running.'
-              : supportError ||
-                preview.error ||
-                (detecting
-                  ? 'Solver detection is still running. Retry when detection completes.'
-                  : status?.available
-                    ? true
-                    : status?.error ||
-                      'The bundled solver is not ready. Open Simulation and retry.'),
-    read: readSimulationContext,
+    canRun: () => {
+      const ready = canStartSolver();
+      if (
+        ready === true &&
+        (loadingSaved || (loadControl.current && !loadControl.current.signal.aborted))
+      )
+        return 'Wait for the saved simulation lookup to finish before running.';
+      return ready;
+    },
+    canMeasure,
+    read: () => ({
+      ...readSimulationContext(),
+      analysisProbes: sourcePending
+        ? []
+        : (preview.deck?.traces ?? [])
+            .flatMap((trace) =>
+              trace.targets?.length
+                ? [
+                    {
+                      vector: trace.vector,
+                      label: trace.label,
+                      unit: trace.unit,
+                      target: trace.targets[0],
+                    },
+                  ]
+                : [],
+            )
+            .slice(0, 256),
+      quickResults: quickResults ?? null,
+    }),
     configure,
     probes: configureProbes,
     run,
+    analyze,
     cancel: () => {
       const control = runControl.current;
       if (control && !control.signal.aborted) control.abort('stop');
@@ -739,10 +871,13 @@ export default function SimulationDialog({
       registerSimulationCapabilities(host, {
         available: () => capabilityAdapter.current!.available(),
         canRun: () => capabilityAdapter.current!.canRun(),
+        canMeasure: (operation) => capabilityAdapter.current!.canMeasure(operation),
         read: () => capabilityAdapter.current!.read(),
         configure: (input, signal) => capabilityAdapter.current!.configure(input, signal),
         probes: (input, signal) => capabilityAdapter.current!.probes(input, signal),
         run: (signal) => capabilityAdapter.current!.run(signal),
+        analyze: (operation, input, signal) =>
+          capabilityAdapter.current!.analyze(operation, input, signal),
         cancel: () => capabilityAdapter.current!.cancel(),
       }),
     [host],
@@ -752,7 +887,7 @@ export default function SimulationDialog({
       circuitId: project.schematic.id,
       basis,
       visible,
-      running,
+      running: solving,
       detecting,
       sourcePending,
       selected,
@@ -763,7 +898,7 @@ export default function SimulationDialog({
     project.schematic.id,
     basis,
     visible,
-    running,
+    solving,
     detecting,
     loadingSaved,
     sourcePending,
@@ -832,7 +967,7 @@ export default function SimulationDialog({
                           label={label}
                           value={selection[key]}
                           options={options(lib)}
-                          disabled={running}
+                          disabled={solving}
                           onChange={(value) => {
                             executeSimulation('simulation.configure', { config: { [key]: value } });
                           }}
@@ -850,7 +985,7 @@ export default function SimulationDialog({
                           type="text"
                           inputMode="decimal"
                           value={drafts[key]}
-                          disabled={running}
+                          disabled={solving}
                           onValueChange={(inputValue) => {
                             executeSimulation('simulation.configure', {
                               drafts: { [key]: inputValue },
@@ -864,7 +999,7 @@ export default function SimulationDialog({
               {canRestoreTiming && (
                 <button
                   className="dialog-button secondary"
-                  disabled={running || sourcePending}
+                  disabled={solving || sourcePending}
                   onClick={() => {
                     executeSimulation('simulation.configure', {
                       config: { stop: initial.stop, step: initial.step },
@@ -875,6 +1010,17 @@ export default function SimulationDialog({
                   {formatted(initial.step * 1000000)} µs)
                 </button>
               )}
+              <SpiceQuickPanel
+                traces={preview.deck?.traces ?? []}
+                duration={config.stop}
+                disabled={solving || canMeasure('measure-batch') !== true}
+                checkpointBlocked={checkpointBlocked}
+                checkpoint={quickResults?.checkpoint ?? null}
+                batchResult={quickResults?.['measure-batch'] ?? null}
+                settleResult={quickResults?.settle ?? null}
+                resumeResult={quickResults?.resume ?? null}
+                execute={(id, input) => host.execute(id, input, { actor: 'human' })}
+              />
               <AnalysisComponents
                 items={components}
                 visible={visible}
@@ -890,7 +1036,7 @@ export default function SimulationDialog({
                     aria-label={`Include ${part.ref} in SPICE simulation`}
                     aria-checked={participatesInSimulation(part)}
                     disabled={
-                      !visible || collapsed || running || sourcePending || !onParticipationChange
+                      !visible || collapsed || solving || sourcePending || !onParticipationChange
                     }
                     onKeyDown={(event) => {
                       if (
@@ -906,7 +1052,7 @@ export default function SimulationDialog({
                       if (
                         !visible ||
                         collapsed ||
-                        running ||
+                        solving ||
                         sourcePending ||
                         participationComposing.current ||
                         !onParticipationChange
@@ -935,7 +1081,7 @@ export default function SimulationDialog({
               {visible && loadingSaved && (
                 <SavedResultLoading analysis="spice" stage={savedResultStage} />
               )}
-              {running ? (
+              {solving ? (
                 <button
                   className="dialog-button quiet analysis-footer-button"
                   aria-label="Stop"

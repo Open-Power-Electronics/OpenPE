@@ -5427,6 +5427,10 @@ var require_clipper = __commonJS({
   }
 });
 
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+
 // lib/pcb-layer-stack.ts
 var innerLayerIndices = [
   1,
@@ -5749,6 +5753,11 @@ var manifest_default = {
       "simulation.configure",
       "simulation.probes",
       "simulation.run",
+      "simulation.measure",
+      "simulation.measureBatch",
+      "simulation.settle",
+      "simulation.checkpoint",
+      "simulation.resume",
       "simulation.cancel",
       "simulation.presentation"
     ]
@@ -11765,25 +11774,25 @@ function validateSchematicLayers(value) {
 }
 
 // lib/appearance.ts
-var textSizeOptions = [
-  { value: "small", label: "Small \xB7 13 px" },
-  { value: "compact", label: "Compact \xB7 14 px" },
-  { value: "standard", label: "Standard \xB7 15 px" },
-  { value: "large", label: "Large \xB7 17 px" },
-  { value: "extra-large", label: "Extra large \xB7 19 px" }
-];
+var textSizePresets = {
+  small: 13,
+  compact: 14,
+  standard: 15,
+  large: 17,
+  "extra-large": 19
+};
 var sourceWhitespaceOptions = [
   { value: "guides", label: "Colored lines" },
   { value: "rainbow", label: "Colored blocks" }
 ];
 var fontOptions = [
   { value: "system", label: "System" },
-  { value: "technical", label: "Technical \xB7 Bahnschrift" },
-  { value: "sans", label: "Sans \xB7 Arial" },
-  { value: "serif", label: "Serif \xB7 Georgia" }
+  { value: "technical", label: "Bahnschrift" },
+  { value: "sans", label: "Arial" },
+  { value: "serif", label: "Georgia" }
 ];
 var codeFontOptions = [
-  { value: "system", label: "System monospace" },
+  { value: "system", label: "System" },
   { value: "consolas", label: "Consolas" },
   { value: "courier", label: "Courier New" }
 ];
@@ -11851,7 +11860,7 @@ function validateAppearance(value) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid appearance settings");
   const settings = value;
-  if (Object.keys(settings).length !== Object.keys(defaultAppearance).length || Object.keys(settings).some((key) => !Object.hasOwn(defaultAppearance, key)) || Object.hasOwn(settings, "leftButtonDrag") && !leftButtonDragOptions.some((option) => option.value === settings.leftButtonDrag) || Object.hasOwn(settings, "gridSpacing") && !gridSpacingOptions.some((spacing) => spacing === settings.gridSpacing) || Object.hasOwn(settings, "layoutGridSpacing") && !layoutGridSpacingOptions.some((spacing) => spacing === settings.layoutGridSpacing) || Object.hasOwn(settings, "modelGridSpacing") && !gridSpacingOptions.some((spacing) => spacing === settings.modelGridSpacing) || Object.hasOwn(settings, "sourceWhitespace") && !sourceWhitespaceOptions.some((option) => option.value === settings.sourceWhitespace) || typeof settings.theme !== "string" || !["light", "dark", "system"].includes(settings.theme) || typeof settings.textSize !== "string" || !textSizeOptions.some((option) => option.value === settings.textSize) || typeof settings.motion !== "string" || !["system", "reduced", "full"].includes(settings.motion))
+  if (Object.keys(settings).length !== Object.keys(defaultAppearance).length || Object.keys(settings).some((key) => !Object.hasOwn(defaultAppearance, key)) || Object.hasOwn(settings, "leftButtonDrag") && !leftButtonDragOptions.some((option) => option.value === settings.leftButtonDrag) || Object.hasOwn(settings, "gridSpacing") && !gridSpacingOptions.some((spacing) => spacing === settings.gridSpacing) || Object.hasOwn(settings, "layoutGridSpacing") && !layoutGridSpacingOptions.some((spacing) => spacing === settings.layoutGridSpacing) || Object.hasOwn(settings, "modelGridSpacing") && !gridSpacingOptions.some((spacing) => spacing === settings.modelGridSpacing) || Object.hasOwn(settings, "sourceWhitespace") && !sourceWhitespaceOptions.some((option) => option.value === settings.sourceWhitespace) || typeof settings.theme !== "string" || !["light", "dark", "system"].includes(settings.theme) || typeof settings.textSize !== "string" || !Object.hasOwn(textSizePresets, settings.textSize) || typeof settings.motion !== "string" || !["system", "reduced", "full"].includes(settings.motion))
     throw new Error("Invalid appearance settings");
   for (const key of ["uiSize", "contentSize", "codeSize"]) {
     const size = settings[key];
@@ -11919,7 +11928,7 @@ function activeProfile(settings, mode) {
   return settings.profiles[settings.separateModes ? mode : "shared"];
 }
 function appearanceSizes(settings) {
-  const base = { small: 13, compact: 14, standard: 15, large: 17, "extra-large": 19 }[settings.textSize];
+  const base = textSizePresets[settings.textSize];
   return {
     ui: settings.uiSize ?? base,
     content: settings.contentSize ?? base,
@@ -12046,7 +12055,7 @@ export {
   profileColors,
   smartPunctuationEdit,
   sourceWhitespaceOptions,
-  textSizeOptions,
+  textSizePresets,
   validateAppearance,
   validateLayoutPreferences
 };

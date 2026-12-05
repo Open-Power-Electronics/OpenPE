@@ -10,7 +10,7 @@ import { leftButtonDragOptions } from '../lib/selection-drag';
 import {
   defaultAppearance,
   parseAppearance,
-  textSizeOptions,
+  textSizePresets,
   sourceWhitespaceOptions,
   validateAppearance,
   appearanceVariables,
@@ -56,7 +56,7 @@ test('appearance persists across service origins without creating or changing pr
         grid: false,
       },
     };
-    for (const { value: textSize } of textSizeOptions) {
+    for (const textSize of Object.keys(textSizePresets)) {
       const settings = { ...chosen, textSize };
       assert.equal((await request(settings)).status, 200);
       assert.deepEqual(await (await request()).json(), settings);

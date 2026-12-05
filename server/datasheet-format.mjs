@@ -8072,6 +8072,10 @@ function isOwnedProjectNode(value) {
   return ownedNodes.has(value);
 }
 
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+
 // lib/sexpr.ts
 function decodeKiCadString(value) {
   const decoded = JSON.parse(
@@ -8407,6 +8411,11 @@ var manifest_default = {
       "simulation.configure",
       "simulation.probes",
       "simulation.run",
+      "simulation.measure",
+      "simulation.measureBatch",
+      "simulation.settle",
+      "simulation.checkpoint",
+      "simulation.resume",
       "simulation.cancel",
       "simulation.presentation"
     ]

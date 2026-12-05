@@ -339,7 +339,7 @@ test('cached net work retains the complete aggregate limit after a previously co
   );
   const connected = ownProjectData({ ...board, tracks: bridges }, board);
   assert.deepEqual(analyzePCBConnectivity(connected), { edges: [], padCount: 3000, warnings: [] });
-  const tooManyPads = ownProjectData({
+  const extraPad = ownProjectData({
     ...connected,
     footprints: connected.footprints.concat({
       ...connected.footprints[0],
@@ -347,7 +347,7 @@ test('cached net work retains the complete aggregate limit after a previously co
       pads: [{ ...connected.footprints[0].pads[0], id: 'extra-pad' }],
     }),
   });
-  assert.throws(() => analyzePCBConnectivity(tooManyPads), /3000 assigned pads/);
+  assert.deepEqual(analyzePCBConnectivity(extraPad), { edges: [], padCount: 3001, warnings: [] });
 });
 
 test('cached nets retain global body and saved-fill vertex bounds', () => {
@@ -383,14 +383,13 @@ test('cached nets retain global body and saved-fill vertex bounds', () => {
       zones: [
         {
           ...zone('large-fill', data.nets[0].id, 0),
-          filledPolygons: [
-            { points: Array.from({ length: 60001 }, (_, index) => ({ x: index, y: index % 2 })) },
-          ],
+          filledPolygons: [{ points: Array.from({ length: 400_001 }, () => ({ x: 0, y: 0 })) }],
         },
       ],
     },
     fillBoard,
+    3_000_000,
   );
-  assert.throws(() => analyzePCBConnectivity(tooManyVertices), /60000-vertex board limit/);
+  assert.throws(() => analyzePCBConnectivity(tooManyVertices), /400,000-vertex board limit/);
   assert.deepEqual(analyzePCBConnectivity(board), { edges: [], padCount: 0, warnings: [] });
 });

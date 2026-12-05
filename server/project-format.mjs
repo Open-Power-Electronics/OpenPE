@@ -5440,6 +5440,7 @@ function recordOwnedProjectNode(value) {
 var MAX_PROJECT_BYTES = 8e6;
 var MAX_NATIVE_PCB_BYTES = 2e7;
 var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
 var MAX_PROJECT_NODES = 3e5;
 var MAX_NATIVE_PCB_NODES = 3e6;
 var MAX_SAVED_PCB_FILL_VERTICES = 4e5;
@@ -18877,394 +18878,389 @@ function validate35(data, { instancePath = "", parentData, parentDataProperty, r
                       const _errs19 = errors;
                       if (errors === _errs19) {
                         if (Array.isArray(data9)) {
-                          if (data9.length > 1e4) {
-                            validate35.errors = [{ instancePath: instancePath + "/tracks", schemaPath: "#/properties/tracks/maxItems", keyword: "maxItems", params: { limit: 1e4 }, message: "must NOT have more than 10000 items" }];
-                            return false;
-                          } else {
-                            var valid4 = true;
-                            const len2 = data9.length;
-                            for (let i2 = 0; i2 < len2; i2++) {
-                              let data10 = data9[i2];
-                              const _errs21 = errors;
-                              if (errors === _errs21) {
-                                if (data10 && typeof data10 == "object" && !Array.isArray(data10)) {
-                                  let missing2;
-                                  if (data10.id === void 0 && (missing2 = "id") || data10.start === void 0 && (missing2 = "start") || data10.end === void 0 && (missing2 = "end") || data10.width === void 0 && (missing2 = "width") || data10.layer === void 0 && (missing2 = "layer") || data10.netId === void 0 && (missing2 = "netId")) {
-                                    validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2, schemaPath: "#/properties/tracks/items/required", keyword: "required", params: { missingProperty: missing2 }, message: "must have required property '" + missing2 + "'" }];
-                                    return false;
-                                  } else {
-                                    const _errs23 = errors;
-                                    for (const key2 in data10) {
-                                      if (!func2.call(schema10.properties.tracks.items.properties, key2)) {
-                                        validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2, schemaPath: "#/properties/tracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" }];
-                                        return false;
-                                        break;
-                                      }
+                          var valid4 = true;
+                          const len2 = data9.length;
+                          for (let i2 = 0; i2 < len2; i2++) {
+                            let data10 = data9[i2];
+                            const _errs21 = errors;
+                            if (errors === _errs21) {
+                              if (data10 && typeof data10 == "object" && !Array.isArray(data10)) {
+                                let missing2;
+                                if (data10.id === void 0 && (missing2 = "id") || data10.start === void 0 && (missing2 = "start") || data10.end === void 0 && (missing2 = "end") || data10.width === void 0 && (missing2 = "width") || data10.layer === void 0 && (missing2 = "layer") || data10.netId === void 0 && (missing2 = "netId")) {
+                                  validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2, schemaPath: "#/properties/tracks/items/required", keyword: "required", params: { missingProperty: missing2 }, message: "must have required property '" + missing2 + "'" }];
+                                  return false;
+                                } else {
+                                  const _errs23 = errors;
+                                  for (const key2 in data10) {
+                                    if (!func2.call(schema10.properties.tracks.items.properties, key2)) {
+                                      validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2, schemaPath: "#/properties/tracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" }];
+                                      return false;
+                                      break;
                                     }
-                                    if (_errs23 === errors) {
-                                      if (data10.id !== void 0) {
-                                        let data11 = data10.id;
-                                        const _errs24 = errors;
-                                        if (errors === _errs24) {
-                                          if (typeof data11 === "string") {
-                                            if (!pattern0.test(data11)) {
-                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/id", schemaPath: "#/properties/tracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                                  }
+                                  if (_errs23 === errors) {
+                                    if (data10.id !== void 0) {
+                                      let data11 = data10.id;
+                                      const _errs24 = errors;
+                                      if (errors === _errs24) {
+                                        if (typeof data11 === "string") {
+                                          if (!pattern0.test(data11)) {
+                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/id", schemaPath: "#/properties/tracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                                            return false;
+                                          }
+                                        } else {
+                                          validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/id", schemaPath: "#/properties/tracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                          return false;
+                                        }
+                                      }
+                                      var valid5 = _errs24 === errors;
+                                    } else {
+                                      var valid5 = true;
+                                    }
+                                    if (valid5) {
+                                      if (data10.start !== void 0) {
+                                        let data12 = data10.start;
+                                        const _errs26 = errors;
+                                        if (errors === _errs26) {
+                                          if (data12 && typeof data12 == "object" && !Array.isArray(data12)) {
+                                            let missing3;
+                                            if (data12.x === void 0 && (missing3 = "x") || data12.y === void 0 && (missing3 = "y")) {
+                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start", schemaPath: "#/properties/tracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing3 }, message: "must have required property '" + missing3 + "'" }];
                                               return false;
+                                            } else {
+                                              const _errs28 = errors;
+                                              for (const key3 in data12) {
+                                                if (!(key3 === "x" || key3 === "y")) {
+                                                  validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start", schemaPath: "#/properties/tracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" }];
+                                                  return false;
+                                                  break;
+                                                }
+                                              }
+                                              if (_errs28 === errors) {
+                                                if (data12.x !== void 0) {
+                                                  let data13 = data12.x;
+                                                  const _errs29 = errors;
+                                                  if (errors === _errs29) {
+                                                    if (typeof data13 == "number" && isFinite(data13)) {
+                                                      if (data13 > 1e5 || isNaN(data13)) {
+                                                        validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                        return false;
+                                                      } else {
+                                                        if (data13 < -1e5 || isNaN(data13)) {
+                                                          validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                          return false;
+                                                        } else {
+                                                          let res1;
+                                                          if (res1 = data13 / 1e-6, Math.abs(Math.round(res1) - res1) > 1e-4) {
+                                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                            return false;
+                                                          }
+                                                        }
+                                                      }
+                                                    } else {
+                                                      validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                      return false;
+                                                    }
+                                                  }
+                                                  var valid6 = _errs29 === errors;
+                                                } else {
+                                                  var valid6 = true;
+                                                }
+                                                if (valid6) {
+                                                  if (data12.y !== void 0) {
+                                                    let data14 = data12.y;
+                                                    const _errs31 = errors;
+                                                    if (errors === _errs31) {
+                                                      if (typeof data14 == "number" && isFinite(data14)) {
+                                                        if (data14 > 1e5 || isNaN(data14)) {
+                                                          validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                          return false;
+                                                        } else {
+                                                          if (data14 < -1e5 || isNaN(data14)) {
+                                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                            return false;
+                                                          } else {
+                                                            let res2;
+                                                            if (res2 = data14 / 1e-6, Math.abs(Math.round(res2) - res2) > 1e-4) {
+                                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                              return false;
+                                                            }
+                                                          }
+                                                        }
+                                                      } else {
+                                                        validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                        return false;
+                                                      }
+                                                    }
+                                                    var valid6 = _errs31 === errors;
+                                                  } else {
+                                                    var valid6 = true;
+                                                  }
+                                                }
+                                              }
                                             }
                                           } else {
-                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/id", schemaPath: "#/properties/tracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start", schemaPath: "#/properties/tracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                             return false;
                                           }
                                         }
-                                        var valid5 = _errs24 === errors;
+                                        var valid5 = _errs26 === errors;
                                       } else {
                                         var valid5 = true;
                                       }
                                       if (valid5) {
-                                        if (data10.start !== void 0) {
-                                          let data12 = data10.start;
-                                          const _errs26 = errors;
-                                          if (errors === _errs26) {
-                                            if (data12 && typeof data12 == "object" && !Array.isArray(data12)) {
-                                              let missing3;
-                                              if (data12.x === void 0 && (missing3 = "x") || data12.y === void 0 && (missing3 = "y")) {
-                                                validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start", schemaPath: "#/properties/tracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing3 }, message: "must have required property '" + missing3 + "'" }];
+                                        if (data10.end !== void 0) {
+                                          let data15 = data10.end;
+                                          const _errs33 = errors;
+                                          if (errors === _errs33) {
+                                            if (data15 && typeof data15 == "object" && !Array.isArray(data15)) {
+                                              let missing4;
+                                              if (data15.x === void 0 && (missing4 = "x") || data15.y === void 0 && (missing4 = "y")) {
+                                                validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end", schemaPath: "#/properties/tracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing4 }, message: "must have required property '" + missing4 + "'" }];
                                                 return false;
                                               } else {
-                                                const _errs28 = errors;
-                                                for (const key3 in data12) {
-                                                  if (!(key3 === "x" || key3 === "y")) {
-                                                    validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start", schemaPath: "#/properties/tracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" }];
+                                                const _errs35 = errors;
+                                                for (const key4 in data15) {
+                                                  if (!(key4 === "x" || key4 === "y")) {
+                                                    validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end", schemaPath: "#/properties/tracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" }];
                                                     return false;
                                                     break;
                                                   }
                                                 }
-                                                if (_errs28 === errors) {
-                                                  if (data12.x !== void 0) {
-                                                    let data13 = data12.x;
-                                                    const _errs29 = errors;
-                                                    if (errors === _errs29) {
-                                                      if (typeof data13 == "number" && isFinite(data13)) {
-                                                        if (data13 > 1e5 || isNaN(data13)) {
-                                                          validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                if (_errs35 === errors) {
+                                                  if (data15.x !== void 0) {
+                                                    let data16 = data15.x;
+                                                    const _errs36 = errors;
+                                                    if (errors === _errs36) {
+                                                      if (typeof data16 == "number" && isFinite(data16)) {
+                                                        if (data16 > 1e5 || isNaN(data16)) {
+                                                          validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                           return false;
                                                         } else {
-                                                          if (data13 < -1e5 || isNaN(data13)) {
-                                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                          if (data16 < -1e5 || isNaN(data16)) {
+                                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                             return false;
                                                           } else {
-                                                            let res1;
-                                                            if (res1 = data13 / 1e-6, Math.abs(Math.round(res1) - res1) > 1e-4) {
-                                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                            let res3;
+                                                            if (res3 = data16 / 1e-6, Math.abs(Math.round(res3) - res3) > 1e-4) {
+                                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                               return false;
                                                             }
                                                           }
                                                         }
                                                       } else {
-                                                        validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                        validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                         return false;
                                                       }
                                                     }
-                                                    var valid6 = _errs29 === errors;
+                                                    var valid7 = _errs36 === errors;
                                                   } else {
-                                                    var valid6 = true;
+                                                    var valid7 = true;
                                                   }
-                                                  if (valid6) {
-                                                    if (data12.y !== void 0) {
-                                                      let data14 = data12.y;
-                                                      const _errs31 = errors;
-                                                      if (errors === _errs31) {
-                                                        if (typeof data14 == "number" && isFinite(data14)) {
-                                                          if (data14 > 1e5 || isNaN(data14)) {
-                                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                  if (valid7) {
+                                                    if (data15.y !== void 0) {
+                                                      let data17 = data15.y;
+                                                      const _errs38 = errors;
+                                                      if (errors === _errs38) {
+                                                        if (typeof data17 == "number" && isFinite(data17)) {
+                                                          if (data17 > 1e5 || isNaN(data17)) {
+                                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                             return false;
                                                           } else {
-                                                            if (data14 < -1e5 || isNaN(data14)) {
-                                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                            if (data17 < -1e5 || isNaN(data17)) {
+                                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                               return false;
                                                             } else {
-                                                              let res2;
-                                                              if (res2 = data14 / 1e-6, Math.abs(Math.round(res2) - res2) > 1e-4) {
-                                                                validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                              let res4;
+                                                              if (res4 = data17 / 1e-6, Math.abs(Math.round(res4) - res4) > 1e-4) {
+                                                                validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                                 return false;
                                                               }
                                                             }
                                                           }
                                                         } else {
-                                                          validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                          validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                           return false;
                                                         }
                                                       }
-                                                      var valid6 = _errs31 === errors;
+                                                      var valid7 = _errs38 === errors;
                                                     } else {
-                                                      var valid6 = true;
+                                                      var valid7 = true;
                                                     }
                                                   }
                                                 }
                                               }
                                             } else {
-                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/start", schemaPath: "#/properties/tracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end", schemaPath: "#/properties/tracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                               return false;
                                             }
                                           }
-                                          var valid5 = _errs26 === errors;
+                                          var valid5 = _errs33 === errors;
                                         } else {
                                           var valid5 = true;
                                         }
                                         if (valid5) {
-                                          if (data10.end !== void 0) {
-                                            let data15 = data10.end;
-                                            const _errs33 = errors;
-                                            if (errors === _errs33) {
-                                              if (data15 && typeof data15 == "object" && !Array.isArray(data15)) {
-                                                let missing4;
-                                                if (data15.x === void 0 && (missing4 = "x") || data15.y === void 0 && (missing4 = "y")) {
-                                                  validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end", schemaPath: "#/properties/tracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing4 }, message: "must have required property '" + missing4 + "'" }];
+                                          if (data10.width !== void 0) {
+                                            let data18 = data10.width;
+                                            const _errs40 = errors;
+                                            if (errors === _errs40) {
+                                              if (typeof data18 == "number" && isFinite(data18)) {
+                                                if (data18 > 1e3 || isNaN(data18)) {
+                                                  validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/width", schemaPath: "#/properties/tracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
                                                   return false;
                                                 } else {
-                                                  const _errs35 = errors;
-                                                  for (const key4 in data15) {
-                                                    if (!(key4 === "x" || key4 === "y")) {
-                                                      validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end", schemaPath: "#/properties/tracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" }];
+                                                  if (data18 < 1e-6 || isNaN(data18)) {
+                                                    validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/width", schemaPath: "#/properties/tracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
+                                                    return false;
+                                                  } else {
+                                                    let res5;
+                                                    if (res5 = data18 / 1e-6, Math.abs(Math.round(res5) - res5) > 1e-4) {
+                                                      validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/width", schemaPath: "#/properties/tracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                       return false;
-                                                      break;
-                                                    }
-                                                  }
-                                                  if (_errs35 === errors) {
-                                                    if (data15.x !== void 0) {
-                                                      let data16 = data15.x;
-                                                      const _errs36 = errors;
-                                                      if (errors === _errs36) {
-                                                        if (typeof data16 == "number" && isFinite(data16)) {
-                                                          if (data16 > 1e5 || isNaN(data16)) {
-                                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                            return false;
-                                                          } else {
-                                                            if (data16 < -1e5 || isNaN(data16)) {
-                                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                              return false;
-                                                            } else {
-                                                              let res3;
-                                                              if (res3 = data16 / 1e-6, Math.abs(Math.round(res3) - res3) > 1e-4) {
-                                                                validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                return false;
-                                                              }
-                                                            }
-                                                          }
-                                                        } else {
-                                                          validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                          return false;
-                                                        }
-                                                      }
-                                                      var valid7 = _errs36 === errors;
-                                                    } else {
-                                                      var valid7 = true;
-                                                    }
-                                                    if (valid7) {
-                                                      if (data15.y !== void 0) {
-                                                        let data17 = data15.y;
-                                                        const _errs38 = errors;
-                                                        if (errors === _errs38) {
-                                                          if (typeof data17 == "number" && isFinite(data17)) {
-                                                            if (data17 > 1e5 || isNaN(data17)) {
-                                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                              return false;
-                                                            } else {
-                                                              if (data17 < -1e5 || isNaN(data17)) {
-                                                                validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                return false;
-                                                              } else {
-                                                                let res4;
-                                                                if (res4 = data17 / 1e-6, Math.abs(Math.round(res4) - res4) > 1e-4) {
-                                                                  validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                  return false;
-                                                                }
-                                                              }
-                                                            }
-                                                          } else {
-                                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                            return false;
-                                                          }
-                                                        }
-                                                        var valid7 = _errs38 === errors;
-                                                      } else {
-                                                        var valid7 = true;
-                                                      }
                                                     }
                                                   }
                                                 }
                                               } else {
-                                                validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/end", schemaPath: "#/properties/tracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                                validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/width", schemaPath: "#/properties/tracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                 return false;
                                               }
                                             }
-                                            var valid5 = _errs33 === errors;
+                                            var valid5 = _errs40 === errors;
                                           } else {
                                             var valid5 = true;
                                           }
                                           if (valid5) {
-                                            if (data10.width !== void 0) {
-                                              let data18 = data10.width;
-                                              const _errs40 = errors;
-                                              if (errors === _errs40) {
-                                                if (typeof data18 == "number" && isFinite(data18)) {
-                                                  if (data18 > 1e3 || isNaN(data18)) {
-                                                    validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/width", schemaPath: "#/properties/tracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
-                                                    return false;
-                                                  } else {
-                                                    if (data18 < 1e-6 || isNaN(data18)) {
-                                                      validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/width", schemaPath: "#/properties/tracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
-                                                      return false;
-                                                    } else {
-                                                      let res5;
-                                                      if (res5 = data18 / 1e-6, Math.abs(Math.round(res5) - res5) > 1e-4) {
-                                                        validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/width", schemaPath: "#/properties/tracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                        return false;
-                                                      }
-                                                    }
-                                                  }
-                                                } else {
-                                                  validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/width", schemaPath: "#/properties/tracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                  return false;
-                                                }
+                                            if (data10.layer !== void 0) {
+                                              let data19 = data10.layer;
+                                              const _errs42 = errors;
+                                              if (!(data19 === "F.Cu" || data19 === "In1.Cu" || data19 === "In2.Cu" || data19 === "In3.Cu" || data19 === "In4.Cu" || data19 === "In5.Cu" || data19 === "In6.Cu" || data19 === "In7.Cu" || data19 === "In8.Cu" || data19 === "In9.Cu" || data19 === "In10.Cu" || data19 === "In11.Cu" || data19 === "In12.Cu" || data19 === "In13.Cu" || data19 === "In14.Cu" || data19 === "In15.Cu" || data19 === "In16.Cu" || data19 === "In17.Cu" || data19 === "In18.Cu" || data19 === "In19.Cu" || data19 === "In20.Cu" || data19 === "In21.Cu" || data19 === "In22.Cu" || data19 === "In23.Cu" || data19 === "In24.Cu" || data19 === "In25.Cu" || data19 === "In26.Cu" || data19 === "In27.Cu" || data19 === "In28.Cu" || data19 === "In29.Cu" || data19 === "In30.Cu" || data19 === "B.Cu")) {
+                                                validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/layer", schemaPath: "#/properties/tracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema10.properties.tracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
+                                                return false;
                                               }
-                                              var valid5 = _errs40 === errors;
+                                              var valid5 = _errs42 === errors;
                                             } else {
                                               var valid5 = true;
                                             }
                                             if (valid5) {
-                                              if (data10.layer !== void 0) {
-                                                let data19 = data10.layer;
-                                                const _errs42 = errors;
-                                                if (!(data19 === "F.Cu" || data19 === "In1.Cu" || data19 === "In2.Cu" || data19 === "In3.Cu" || data19 === "In4.Cu" || data19 === "In5.Cu" || data19 === "In6.Cu" || data19 === "In7.Cu" || data19 === "In8.Cu" || data19 === "In9.Cu" || data19 === "In10.Cu" || data19 === "In11.Cu" || data19 === "In12.Cu" || data19 === "In13.Cu" || data19 === "In14.Cu" || data19 === "In15.Cu" || data19 === "In16.Cu" || data19 === "In17.Cu" || data19 === "In18.Cu" || data19 === "In19.Cu" || data19 === "In20.Cu" || data19 === "In21.Cu" || data19 === "In22.Cu" || data19 === "In23.Cu" || data19 === "In24.Cu" || data19 === "In25.Cu" || data19 === "In26.Cu" || data19 === "In27.Cu" || data19 === "In28.Cu" || data19 === "In29.Cu" || data19 === "In30.Cu" || data19 === "B.Cu")) {
-                                                  validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/layer", schemaPath: "#/properties/tracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema10.properties.tracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
-                                                  return false;
+                                              if (data10.netId !== void 0) {
+                                                let data20 = data10.netId;
+                                                const _errs43 = errors;
+                                                const _errs44 = errors;
+                                                let valid8 = false;
+                                                const _errs45 = errors;
+                                                if (errors === _errs45) {
+                                                  if (typeof data20 === "string") {
+                                                    if (!pattern0.test(data20)) {
+                                                      const err0 = { instancePath: instancePath + "/tracks/" + i2 + "/netId", schemaPath: "#/properties/tracks/items/properties/netId/anyOf/0/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' };
+                                                      if (vErrors === null) {
+                                                        vErrors = [err0];
+                                                      } else {
+                                                        vErrors.push(err0);
+                                                      }
+                                                      errors++;
+                                                    }
+                                                  } else {
+                                                    const err1 = { instancePath: instancePath + "/tracks/" + i2 + "/netId", schemaPath: "#/properties/tracks/items/properties/netId/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                    if (vErrors === null) {
+                                                      vErrors = [err1];
+                                                    } else {
+                                                      vErrors.push(err1);
+                                                    }
+                                                    errors++;
+                                                  }
                                                 }
-                                                var valid5 = _errs42 === errors;
+                                                var _valid0 = _errs45 === errors;
+                                                valid8 = valid8 || _valid0;
+                                                if (!valid8) {
+                                                  const _errs47 = errors;
+                                                  if ("" !== data20) {
+                                                    const err2 = { instancePath: instancePath + "/tracks/" + i2 + "/netId", schemaPath: "#/properties/tracks/items/properties/netId/anyOf/1/const", keyword: "const", params: { allowedValue: "" }, message: "must be equal to constant" };
+                                                    if (vErrors === null) {
+                                                      vErrors = [err2];
+                                                    } else {
+                                                      vErrors.push(err2);
+                                                    }
+                                                    errors++;
+                                                  }
+                                                  var _valid0 = _errs47 === errors;
+                                                  valid8 = valid8 || _valid0;
+                                                }
+                                                if (!valid8) {
+                                                  const err3 = { instancePath: instancePath + "/tracks/" + i2 + "/netId", schemaPath: "#/properties/tracks/items/properties/netId/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                                                  if (vErrors === null) {
+                                                    vErrors = [err3];
+                                                  } else {
+                                                    vErrors.push(err3);
+                                                  }
+                                                  errors++;
+                                                  validate35.errors = vErrors;
+                                                  return false;
+                                                } else {
+                                                  errors = _errs44;
+                                                  if (vErrors !== null) {
+                                                    if (_errs44) {
+                                                      vErrors.length = _errs44;
+                                                    } else {
+                                                      vErrors = null;
+                                                    }
+                                                  }
+                                                }
+                                                var valid5 = _errs43 === errors;
                                               } else {
                                                 var valid5 = true;
                                               }
                                               if (valid5) {
-                                                if (data10.netId !== void 0) {
-                                                  let data20 = data10.netId;
-                                                  const _errs43 = errors;
-                                                  const _errs44 = errors;
-                                                  let valid8 = false;
-                                                  const _errs45 = errors;
-                                                  if (errors === _errs45) {
-                                                    if (typeof data20 === "string") {
-                                                      if (!pattern0.test(data20)) {
-                                                        const err0 = { instancePath: instancePath + "/tracks/" + i2 + "/netId", schemaPath: "#/properties/tracks/items/properties/netId/anyOf/0/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' };
-                                                        if (vErrors === null) {
-                                                          vErrors = [err0];
-                                                        } else {
-                                                          vErrors.push(err0);
-                                                        }
-                                                        errors++;
-                                                      }
-                                                    } else {
-                                                      const err1 = { instancePath: instancePath + "/tracks/" + i2 + "/netId", schemaPath: "#/properties/tracks/items/properties/netId/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                      if (vErrors === null) {
-                                                        vErrors = [err1];
-                                                      } else {
-                                                        vErrors.push(err1);
-                                                      }
-                                                      errors++;
-                                                    }
-                                                  }
-                                                  var _valid0 = _errs45 === errors;
-                                                  valid8 = valid8 || _valid0;
-                                                  if (!valid8) {
-                                                    const _errs47 = errors;
-                                                    if ("" !== data20) {
-                                                      const err2 = { instancePath: instancePath + "/tracks/" + i2 + "/netId", schemaPath: "#/properties/tracks/items/properties/netId/anyOf/1/const", keyword: "const", params: { allowedValue: "" }, message: "must be equal to constant" };
-                                                      if (vErrors === null) {
-                                                        vErrors = [err2];
-                                                      } else {
-                                                        vErrors.push(err2);
-                                                      }
-                                                      errors++;
-                                                    }
-                                                    var _valid0 = _errs47 === errors;
-                                                    valid8 = valid8 || _valid0;
-                                                  }
-                                                  if (!valid8) {
-                                                    const err3 = { instancePath: instancePath + "/tracks/" + i2 + "/netId", schemaPath: "#/properties/tracks/items/properties/netId/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                                                    if (vErrors === null) {
-                                                      vErrors = [err3];
-                                                    } else {
-                                                      vErrors.push(err3);
-                                                    }
-                                                    errors++;
-                                                    validate35.errors = vErrors;
+                                                if (data10.maskLayer !== void 0) {
+                                                  let data21 = data10.maskLayer;
+                                                  const _errs48 = errors;
+                                                  if (!(data21 === "F.Mask" || data21 === "B.Mask")) {
+                                                    validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/maskLayer", schemaPath: "#/properties/tracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema10.properties.tracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
                                                     return false;
-                                                  } else {
-                                                    errors = _errs44;
-                                                    if (vErrors !== null) {
-                                                      if (_errs44) {
-                                                        vErrors.length = _errs44;
-                                                      } else {
-                                                        vErrors = null;
-                                                      }
-                                                    }
                                                   }
-                                                  var valid5 = _errs43 === errors;
+                                                  var valid5 = _errs48 === errors;
                                                 } else {
                                                   var valid5 = true;
                                                 }
                                                 if (valid5) {
-                                                  if (data10.maskLayer !== void 0) {
-                                                    let data21 = data10.maskLayer;
-                                                    const _errs48 = errors;
-                                                    if (!(data21 === "F.Mask" || data21 === "B.Mask")) {
-                                                      validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/maskLayer", schemaPath: "#/properties/tracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema10.properties.tracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
-                                                      return false;
+                                                  if (data10.solderMaskMargin !== void 0) {
+                                                    let data22 = data10.solderMaskMargin;
+                                                    const _errs49 = errors;
+                                                    if (errors === _errs49) {
+                                                      if (typeof data22 == "number" && isFinite(data22)) {
+                                                        if (data22 > 1e5 || isNaN(data22)) {
+                                                          validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                          return false;
+                                                        } else {
+                                                          if (data22 < -1e5 || isNaN(data22)) {
+                                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                            return false;
+                                                          } else {
+                                                            let res6;
+                                                            if (res6 = data22 / 1e-6, Math.abs(Math.round(res6) - res6) > 1e-4) {
+                                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                              return false;
+                                                            }
+                                                          }
+                                                        }
+                                                      } else {
+                                                        validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                        return false;
+                                                      }
                                                     }
-                                                    var valid5 = _errs48 === errors;
+                                                    var valid5 = _errs49 === errors;
                                                   } else {
                                                     var valid5 = true;
                                                   }
                                                   if (valid5) {
-                                                    if (data10.solderMaskMargin !== void 0) {
-                                                      let data22 = data10.solderMaskMargin;
-                                                      const _errs49 = errors;
-                                                      if (errors === _errs49) {
-                                                        if (typeof data22 == "number" && isFinite(data22)) {
-                                                          if (data22 > 1e5 || isNaN(data22)) {
-                                                            validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                            return false;
-                                                          } else {
-                                                            if (data22 < -1e5 || isNaN(data22)) {
-                                                              validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                              return false;
-                                                            } else {
-                                                              let res6;
-                                                              if (res6 = data22 / 1e-6, Math.abs(Math.round(res6) - res6) > 1e-4) {
-                                                                validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                return false;
-                                                              }
-                                                            }
-                                                          }
-                                                        } else {
-                                                          validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                          return false;
-                                                        }
+                                                    if (data10.locked !== void 0) {
+                                                      const _errs51 = errors;
+                                                      if (true !== data10.locked) {
+                                                        validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/locked", schemaPath: "#/properties/tracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
+                                                        return false;
                                                       }
-                                                      var valid5 = _errs49 === errors;
+                                                      var valid5 = _errs51 === errors;
                                                     } else {
                                                       var valid5 = true;
-                                                    }
-                                                    if (valid5) {
-                                                      if (data10.locked !== void 0) {
-                                                        const _errs51 = errors;
-                                                        if (true !== data10.locked) {
-                                                          validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2 + "/locked", schemaPath: "#/properties/tracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
-                                                          return false;
-                                                        }
-                                                        var valid5 = _errs51 === errors;
-                                                      } else {
-                                                        var valid5 = true;
-                                                      }
                                                     }
                                                   }
                                                 }
@@ -19275,15 +19271,15 @@ function validate35(data, { instancePath = "", parentData, parentDataProperty, r
                                       }
                                     }
                                   }
-                                } else {
-                                  validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2, schemaPath: "#/properties/tracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
-                                  return false;
                                 }
+                              } else {
+                                validate35.errors = [{ instancePath: instancePath + "/tracks/" + i2, schemaPath: "#/properties/tracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                return false;
                               }
-                              var valid4 = _errs21 === errors;
-                              if (!valid4) {
-                                break;
-                              }
+                            }
+                            var valid4 = _errs21 === errors;
+                            if (!valid4) {
+                              break;
                             }
                           }
                         } else {
@@ -19301,485 +19297,480 @@ function validate35(data, { instancePath = "", parentData, parentDataProperty, r
                         const _errs52 = errors;
                         if (errors === _errs52) {
                           if (Array.isArray(data24)) {
-                            if (data24.length > 1e4) {
-                              validate35.errors = [{ instancePath: instancePath + "/arcTracks", schemaPath: "#/properties/arcTracks/maxItems", keyword: "maxItems", params: { limit: 1e4 }, message: "must NOT have more than 10000 items" }];
-                              return false;
-                            } else {
-                              var valid9 = true;
-                              const len3 = data24.length;
-                              for (let i3 = 0; i3 < len3; i3++) {
-                                let data25 = data24[i3];
-                                const _errs54 = errors;
-                                if (errors === _errs54) {
-                                  if (data25 && typeof data25 == "object" && !Array.isArray(data25)) {
-                                    let missing5;
-                                    if (data25.id === void 0 && (missing5 = "id") || data25.start === void 0 && (missing5 = "start") || data25.end === void 0 && (missing5 = "end") || data25.width === void 0 && (missing5 = "width") || data25.layer === void 0 && (missing5 = "layer") || data25.netId === void 0 && (missing5 = "netId") || data25.mid === void 0 && (missing5 = "mid")) {
-                                      validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3, schemaPath: "#/properties/arcTracks/items/required", keyword: "required", params: { missingProperty: missing5 }, message: "must have required property '" + missing5 + "'" }];
-                                      return false;
-                                    } else {
-                                      const _errs56 = errors;
-                                      for (const key5 in data25) {
-                                        if (!func2.call(schema10.properties.arcTracks.items.properties, key5)) {
-                                          validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3, schemaPath: "#/properties/arcTracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" }];
-                                          return false;
-                                          break;
-                                        }
+                            var valid9 = true;
+                            const len3 = data24.length;
+                            for (let i3 = 0; i3 < len3; i3++) {
+                              let data25 = data24[i3];
+                              const _errs54 = errors;
+                              if (errors === _errs54) {
+                                if (data25 && typeof data25 == "object" && !Array.isArray(data25)) {
+                                  let missing5;
+                                  if (data25.id === void 0 && (missing5 = "id") || data25.start === void 0 && (missing5 = "start") || data25.end === void 0 && (missing5 = "end") || data25.width === void 0 && (missing5 = "width") || data25.layer === void 0 && (missing5 = "layer") || data25.netId === void 0 && (missing5 = "netId") || data25.mid === void 0 && (missing5 = "mid")) {
+                                    validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3, schemaPath: "#/properties/arcTracks/items/required", keyword: "required", params: { missingProperty: missing5 }, message: "must have required property '" + missing5 + "'" }];
+                                    return false;
+                                  } else {
+                                    const _errs56 = errors;
+                                    for (const key5 in data25) {
+                                      if (!func2.call(schema10.properties.arcTracks.items.properties, key5)) {
+                                        validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3, schemaPath: "#/properties/arcTracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" }];
+                                        return false;
+                                        break;
                                       }
-                                      if (_errs56 === errors) {
-                                        if (data25.id !== void 0) {
-                                          let data26 = data25.id;
-                                          const _errs57 = errors;
-                                          if (errors === _errs57) {
-                                            if (typeof data26 === "string") {
-                                              if (!pattern0.test(data26)) {
-                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                                    }
+                                    if (_errs56 === errors) {
+                                      if (data25.id !== void 0) {
+                                        let data26 = data25.id;
+                                        const _errs57 = errors;
+                                        if (errors === _errs57) {
+                                          if (typeof data26 === "string") {
+                                            if (!pattern0.test(data26)) {
+                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                                              return false;
+                                            }
+                                          } else {
+                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                            return false;
+                                          }
+                                        }
+                                        var valid10 = _errs57 === errors;
+                                      } else {
+                                        var valid10 = true;
+                                      }
+                                      if (valid10) {
+                                        if (data25.start !== void 0) {
+                                          let data27 = data25.start;
+                                          const _errs59 = errors;
+                                          if (errors === _errs59) {
+                                            if (data27 && typeof data27 == "object" && !Array.isArray(data27)) {
+                                              let missing6;
+                                              if (data27.x === void 0 && (missing6 = "x") || data27.y === void 0 && (missing6 = "y")) {
+                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing6 }, message: "must have required property '" + missing6 + "'" }];
                                                 return false;
+                                              } else {
+                                                const _errs61 = errors;
+                                                for (const key6 in data27) {
+                                                  if (!(key6 === "x" || key6 === "y")) {
+                                                    validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" }];
+                                                    return false;
+                                                    break;
+                                                  }
+                                                }
+                                                if (_errs61 === errors) {
+                                                  if (data27.x !== void 0) {
+                                                    let data28 = data27.x;
+                                                    const _errs62 = errors;
+                                                    if (errors === _errs62) {
+                                                      if (typeof data28 == "number" && isFinite(data28)) {
+                                                        if (data28 > 1e5 || isNaN(data28)) {
+                                                          validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                          return false;
+                                                        } else {
+                                                          if (data28 < -1e5 || isNaN(data28)) {
+                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                            return false;
+                                                          } else {
+                                                            let res7;
+                                                            if (res7 = data28 / 1e-6, Math.abs(Math.round(res7) - res7) > 1e-4) {
+                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                              return false;
+                                                            }
+                                                          }
+                                                        }
+                                                      } else {
+                                                        validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                        return false;
+                                                      }
+                                                    }
+                                                    var valid11 = _errs62 === errors;
+                                                  } else {
+                                                    var valid11 = true;
+                                                  }
+                                                  if (valid11) {
+                                                    if (data27.y !== void 0) {
+                                                      let data29 = data27.y;
+                                                      const _errs64 = errors;
+                                                      if (errors === _errs64) {
+                                                        if (typeof data29 == "number" && isFinite(data29)) {
+                                                          if (data29 > 1e5 || isNaN(data29)) {
+                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                            return false;
+                                                          } else {
+                                                            if (data29 < -1e5 || isNaN(data29)) {
+                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                              return false;
+                                                            } else {
+                                                              let res8;
+                                                              if (res8 = data29 / 1e-6, Math.abs(Math.round(res8) - res8) > 1e-4) {
+                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                return false;
+                                                              }
+                                                            }
+                                                          }
+                                                        } else {
+                                                          validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                          return false;
+                                                        }
+                                                      }
+                                                      var valid11 = _errs64 === errors;
+                                                    } else {
+                                                      var valid11 = true;
+                                                    }
+                                                  }
+                                                }
                                               }
                                             } else {
-                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                               return false;
                                             }
                                           }
-                                          var valid10 = _errs57 === errors;
+                                          var valid10 = _errs59 === errors;
                                         } else {
                                           var valid10 = true;
                                         }
                                         if (valid10) {
-                                          if (data25.start !== void 0) {
-                                            let data27 = data25.start;
-                                            const _errs59 = errors;
-                                            if (errors === _errs59) {
-                                              if (data27 && typeof data27 == "object" && !Array.isArray(data27)) {
-                                                let missing6;
-                                                if (data27.x === void 0 && (missing6 = "x") || data27.y === void 0 && (missing6 = "y")) {
-                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing6 }, message: "must have required property '" + missing6 + "'" }];
+                                          if (data25.end !== void 0) {
+                                            let data30 = data25.end;
+                                            const _errs66 = errors;
+                                            if (errors === _errs66) {
+                                              if (data30 && typeof data30 == "object" && !Array.isArray(data30)) {
+                                                let missing7;
+                                                if (data30.x === void 0 && (missing7 = "x") || data30.y === void 0 && (missing7 = "y")) {
+                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing7 }, message: "must have required property '" + missing7 + "'" }];
                                                   return false;
                                                 } else {
-                                                  const _errs61 = errors;
-                                                  for (const key6 in data27) {
-                                                    if (!(key6 === "x" || key6 === "y")) {
-                                                      validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" }];
+                                                  const _errs68 = errors;
+                                                  for (const key7 in data30) {
+                                                    if (!(key7 === "x" || key7 === "y")) {
+                                                      validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" }];
                                                       return false;
                                                       break;
                                                     }
                                                   }
-                                                  if (_errs61 === errors) {
-                                                    if (data27.x !== void 0) {
-                                                      let data28 = data27.x;
-                                                      const _errs62 = errors;
-                                                      if (errors === _errs62) {
-                                                        if (typeof data28 == "number" && isFinite(data28)) {
-                                                          if (data28 > 1e5 || isNaN(data28)) {
-                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                  if (_errs68 === errors) {
+                                                    if (data30.x !== void 0) {
+                                                      let data31 = data30.x;
+                                                      const _errs69 = errors;
+                                                      if (errors === _errs69) {
+                                                        if (typeof data31 == "number" && isFinite(data31)) {
+                                                          if (data31 > 1e5 || isNaN(data31)) {
+                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                             return false;
                                                           } else {
-                                                            if (data28 < -1e5 || isNaN(data28)) {
-                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                            if (data31 < -1e5 || isNaN(data31)) {
+                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                               return false;
                                                             } else {
-                                                              let res7;
-                                                              if (res7 = data28 / 1e-6, Math.abs(Math.round(res7) - res7) > 1e-4) {
-                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                              let res9;
+                                                              if (res9 = data31 / 1e-6, Math.abs(Math.round(res9) - res9) > 1e-4) {
+                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                                 return false;
                                                               }
                                                             }
                                                           }
                                                         } else {
-                                                          validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                          validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                           return false;
                                                         }
                                                       }
-                                                      var valid11 = _errs62 === errors;
+                                                      var valid12 = _errs69 === errors;
                                                     } else {
-                                                      var valid11 = true;
+                                                      var valid12 = true;
                                                     }
-                                                    if (valid11) {
-                                                      if (data27.y !== void 0) {
-                                                        let data29 = data27.y;
-                                                        const _errs64 = errors;
-                                                        if (errors === _errs64) {
-                                                          if (typeof data29 == "number" && isFinite(data29)) {
-                                                            if (data29 > 1e5 || isNaN(data29)) {
-                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                    if (valid12) {
+                                                      if (data30.y !== void 0) {
+                                                        let data32 = data30.y;
+                                                        const _errs71 = errors;
+                                                        if (errors === _errs71) {
+                                                          if (typeof data32 == "number" && isFinite(data32)) {
+                                                            if (data32 > 1e5 || isNaN(data32)) {
+                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                               return false;
                                                             } else {
-                                                              if (data29 < -1e5 || isNaN(data29)) {
-                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                              if (data32 < -1e5 || isNaN(data32)) {
+                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                                 return false;
                                                               } else {
-                                                                let res8;
-                                                                if (res8 = data29 / 1e-6, Math.abs(Math.round(res8) - res8) > 1e-4) {
-                                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                let res10;
+                                                                if (res10 = data32 / 1e-6, Math.abs(Math.round(res10) - res10) > 1e-4) {
+                                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                                   return false;
                                                                 }
                                                               }
                                                             }
                                                           } else {
-                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                             return false;
                                                           }
                                                         }
-                                                        var valid11 = _errs64 === errors;
+                                                        var valid12 = _errs71 === errors;
                                                       } else {
-                                                        var valid11 = true;
+                                                        var valid12 = true;
                                                       }
                                                     }
                                                   }
                                                 }
                                               } else {
-                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                                 return false;
                                               }
                                             }
-                                            var valid10 = _errs59 === errors;
+                                            var valid10 = _errs66 === errors;
                                           } else {
                                             var valid10 = true;
                                           }
                                           if (valid10) {
-                                            if (data25.end !== void 0) {
-                                              let data30 = data25.end;
-                                              const _errs66 = errors;
-                                              if (errors === _errs66) {
-                                                if (data30 && typeof data30 == "object" && !Array.isArray(data30)) {
-                                                  let missing7;
-                                                  if (data30.x === void 0 && (missing7 = "x") || data30.y === void 0 && (missing7 = "y")) {
-                                                    validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing7 }, message: "must have required property '" + missing7 + "'" }];
+                                            if (data25.width !== void 0) {
+                                              let data33 = data25.width;
+                                              const _errs73 = errors;
+                                              if (errors === _errs73) {
+                                                if (typeof data33 == "number" && isFinite(data33)) {
+                                                  if (data33 > 1e3 || isNaN(data33)) {
+                                                    validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
                                                     return false;
                                                   } else {
-                                                    const _errs68 = errors;
-                                                    for (const key7 in data30) {
-                                                      if (!(key7 === "x" || key7 === "y")) {
-                                                        validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" }];
+                                                    if (data33 < 1e-6 || isNaN(data33)) {
+                                                      validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
+                                                      return false;
+                                                    } else {
+                                                      let res11;
+                                                      if (res11 = data33 / 1e-6, Math.abs(Math.round(res11) - res11) > 1e-4) {
+                                                        validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                         return false;
-                                                        break;
-                                                      }
-                                                    }
-                                                    if (_errs68 === errors) {
-                                                      if (data30.x !== void 0) {
-                                                        let data31 = data30.x;
-                                                        const _errs69 = errors;
-                                                        if (errors === _errs69) {
-                                                          if (typeof data31 == "number" && isFinite(data31)) {
-                                                            if (data31 > 1e5 || isNaN(data31)) {
-                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                              return false;
-                                                            } else {
-                                                              if (data31 < -1e5 || isNaN(data31)) {
-                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                return false;
-                                                              } else {
-                                                                let res9;
-                                                                if (res9 = data31 / 1e-6, Math.abs(Math.round(res9) - res9) > 1e-4) {
-                                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                  return false;
-                                                                }
-                                                              }
-                                                            }
-                                                          } else {
-                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                            return false;
-                                                          }
-                                                        }
-                                                        var valid12 = _errs69 === errors;
-                                                      } else {
-                                                        var valid12 = true;
-                                                      }
-                                                      if (valid12) {
-                                                        if (data30.y !== void 0) {
-                                                          let data32 = data30.y;
-                                                          const _errs71 = errors;
-                                                          if (errors === _errs71) {
-                                                            if (typeof data32 == "number" && isFinite(data32)) {
-                                                              if (data32 > 1e5 || isNaN(data32)) {
-                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                                return false;
-                                                              } else {
-                                                                if (data32 < -1e5 || isNaN(data32)) {
-                                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                  return false;
-                                                                } else {
-                                                                  let res10;
-                                                                  if (res10 = data32 / 1e-6, Math.abs(Math.round(res10) - res10) > 1e-4) {
-                                                                    validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                    return false;
-                                                                  }
-                                                                }
-                                                              }
-                                                            } else {
-                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                              return false;
-                                                            }
-                                                          }
-                                                          var valid12 = _errs71 === errors;
-                                                        } else {
-                                                          var valid12 = true;
-                                                        }
                                                       }
                                                     }
                                                   }
                                                 } else {
-                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                   return false;
                                                 }
                                               }
-                                              var valid10 = _errs66 === errors;
+                                              var valid10 = _errs73 === errors;
                                             } else {
                                               var valid10 = true;
                                             }
                                             if (valid10) {
-                                              if (data25.width !== void 0) {
-                                                let data33 = data25.width;
-                                                const _errs73 = errors;
-                                                if (errors === _errs73) {
-                                                  if (typeof data33 == "number" && isFinite(data33)) {
-                                                    if (data33 > 1e3 || isNaN(data33)) {
-                                                      validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
-                                                      return false;
-                                                    } else {
-                                                      if (data33 < 1e-6 || isNaN(data33)) {
-                                                        validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
-                                                        return false;
-                                                      } else {
-                                                        let res11;
-                                                        if (res11 = data33 / 1e-6, Math.abs(Math.round(res11) - res11) > 1e-4) {
-                                                          validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                          return false;
-                                                        }
-                                                      }
-                                                    }
-                                                  } else {
-                                                    validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                    return false;
-                                                  }
+                                              if (data25.layer !== void 0) {
+                                                let data34 = data25.layer;
+                                                const _errs75 = errors;
+                                                if (!(data34 === "F.Cu" || data34 === "In1.Cu" || data34 === "In2.Cu" || data34 === "In3.Cu" || data34 === "In4.Cu" || data34 === "In5.Cu" || data34 === "In6.Cu" || data34 === "In7.Cu" || data34 === "In8.Cu" || data34 === "In9.Cu" || data34 === "In10.Cu" || data34 === "In11.Cu" || data34 === "In12.Cu" || data34 === "In13.Cu" || data34 === "In14.Cu" || data34 === "In15.Cu" || data34 === "In16.Cu" || data34 === "In17.Cu" || data34 === "In18.Cu" || data34 === "In19.Cu" || data34 === "In20.Cu" || data34 === "In21.Cu" || data34 === "In22.Cu" || data34 === "In23.Cu" || data34 === "In24.Cu" || data34 === "In25.Cu" || data34 === "In26.Cu" || data34 === "In27.Cu" || data34 === "In28.Cu" || data34 === "In29.Cu" || data34 === "In30.Cu" || data34 === "B.Cu")) {
+                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/layer", schemaPath: "#/properties/arcTracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema10.properties.arcTracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
+                                                  return false;
                                                 }
-                                                var valid10 = _errs73 === errors;
+                                                var valid10 = _errs75 === errors;
                                               } else {
                                                 var valid10 = true;
                                               }
                                               if (valid10) {
-                                                if (data25.layer !== void 0) {
-                                                  let data34 = data25.layer;
-                                                  const _errs75 = errors;
-                                                  if (!(data34 === "F.Cu" || data34 === "In1.Cu" || data34 === "In2.Cu" || data34 === "In3.Cu" || data34 === "In4.Cu" || data34 === "In5.Cu" || data34 === "In6.Cu" || data34 === "In7.Cu" || data34 === "In8.Cu" || data34 === "In9.Cu" || data34 === "In10.Cu" || data34 === "In11.Cu" || data34 === "In12.Cu" || data34 === "In13.Cu" || data34 === "In14.Cu" || data34 === "In15.Cu" || data34 === "In16.Cu" || data34 === "In17.Cu" || data34 === "In18.Cu" || data34 === "In19.Cu" || data34 === "In20.Cu" || data34 === "In21.Cu" || data34 === "In22.Cu" || data34 === "In23.Cu" || data34 === "In24.Cu" || data34 === "In25.Cu" || data34 === "In26.Cu" || data34 === "In27.Cu" || data34 === "In28.Cu" || data34 === "In29.Cu" || data34 === "In30.Cu" || data34 === "B.Cu")) {
-                                                    validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/layer", schemaPath: "#/properties/arcTracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema10.properties.arcTracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
-                                                    return false;
+                                                if (data25.netId !== void 0) {
+                                                  let data35 = data25.netId;
+                                                  const _errs76 = errors;
+                                                  const _errs77 = errors;
+                                                  let valid13 = false;
+                                                  const _errs78 = errors;
+                                                  if (errors === _errs78) {
+                                                    if (typeof data35 === "string") {
+                                                      if (!pattern0.test(data35)) {
+                                                        const err4 = { instancePath: instancePath + "/arcTracks/" + i3 + "/netId", schemaPath: "#/properties/arcTracks/items/properties/netId/anyOf/0/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' };
+                                                        if (vErrors === null) {
+                                                          vErrors = [err4];
+                                                        } else {
+                                                          vErrors.push(err4);
+                                                        }
+                                                        errors++;
+                                                      }
+                                                    } else {
+                                                      const err5 = { instancePath: instancePath + "/arcTracks/" + i3 + "/netId", schemaPath: "#/properties/arcTracks/items/properties/netId/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                      if (vErrors === null) {
+                                                        vErrors = [err5];
+                                                      } else {
+                                                        vErrors.push(err5);
+                                                      }
+                                                      errors++;
+                                                    }
                                                   }
-                                                  var valid10 = _errs75 === errors;
+                                                  var _valid1 = _errs78 === errors;
+                                                  valid13 = valid13 || _valid1;
+                                                  if (!valid13) {
+                                                    const _errs80 = errors;
+                                                    if ("" !== data35) {
+                                                      const err6 = { instancePath: instancePath + "/arcTracks/" + i3 + "/netId", schemaPath: "#/properties/arcTracks/items/properties/netId/anyOf/1/const", keyword: "const", params: { allowedValue: "" }, message: "must be equal to constant" };
+                                                      if (vErrors === null) {
+                                                        vErrors = [err6];
+                                                      } else {
+                                                        vErrors.push(err6);
+                                                      }
+                                                      errors++;
+                                                    }
+                                                    var _valid1 = _errs80 === errors;
+                                                    valid13 = valid13 || _valid1;
+                                                  }
+                                                  if (!valid13) {
+                                                    const err7 = { instancePath: instancePath + "/arcTracks/" + i3 + "/netId", schemaPath: "#/properties/arcTracks/items/properties/netId/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                                                    if (vErrors === null) {
+                                                      vErrors = [err7];
+                                                    } else {
+                                                      vErrors.push(err7);
+                                                    }
+                                                    errors++;
+                                                    validate35.errors = vErrors;
+                                                    return false;
+                                                  } else {
+                                                    errors = _errs77;
+                                                    if (vErrors !== null) {
+                                                      if (_errs77) {
+                                                        vErrors.length = _errs77;
+                                                      } else {
+                                                        vErrors = null;
+                                                      }
+                                                    }
+                                                  }
+                                                  var valid10 = _errs76 === errors;
                                                 } else {
                                                   var valid10 = true;
                                                 }
                                                 if (valid10) {
-                                                  if (data25.netId !== void 0) {
-                                                    let data35 = data25.netId;
-                                                    const _errs76 = errors;
-                                                    const _errs77 = errors;
-                                                    let valid13 = false;
-                                                    const _errs78 = errors;
-                                                    if (errors === _errs78) {
-                                                      if (typeof data35 === "string") {
-                                                        if (!pattern0.test(data35)) {
-                                                          const err4 = { instancePath: instancePath + "/arcTracks/" + i3 + "/netId", schemaPath: "#/properties/arcTracks/items/properties/netId/anyOf/0/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' };
-                                                          if (vErrors === null) {
-                                                            vErrors = [err4];
-                                                          } else {
-                                                            vErrors.push(err4);
-                                                          }
-                                                          errors++;
-                                                        }
-                                                      } else {
-                                                        const err5 = { instancePath: instancePath + "/arcTracks/" + i3 + "/netId", schemaPath: "#/properties/arcTracks/items/properties/netId/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                        if (vErrors === null) {
-                                                          vErrors = [err5];
-                                                        } else {
-                                                          vErrors.push(err5);
-                                                        }
-                                                        errors++;
-                                                      }
-                                                    }
-                                                    var _valid1 = _errs78 === errors;
-                                                    valid13 = valid13 || _valid1;
-                                                    if (!valid13) {
-                                                      const _errs80 = errors;
-                                                      if ("" !== data35) {
-                                                        const err6 = { instancePath: instancePath + "/arcTracks/" + i3 + "/netId", schemaPath: "#/properties/arcTracks/items/properties/netId/anyOf/1/const", keyword: "const", params: { allowedValue: "" }, message: "must be equal to constant" };
-                                                        if (vErrors === null) {
-                                                          vErrors = [err6];
-                                                        } else {
-                                                          vErrors.push(err6);
-                                                        }
-                                                        errors++;
-                                                      }
-                                                      var _valid1 = _errs80 === errors;
-                                                      valid13 = valid13 || _valid1;
-                                                    }
-                                                    if (!valid13) {
-                                                      const err7 = { instancePath: instancePath + "/arcTracks/" + i3 + "/netId", schemaPath: "#/properties/arcTracks/items/properties/netId/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                                                      if (vErrors === null) {
-                                                        vErrors = [err7];
-                                                      } else {
-                                                        vErrors.push(err7);
-                                                      }
-                                                      errors++;
-                                                      validate35.errors = vErrors;
+                                                  if (data25.maskLayer !== void 0) {
+                                                    let data36 = data25.maskLayer;
+                                                    const _errs81 = errors;
+                                                    if (!(data36 === "F.Mask" || data36 === "B.Mask")) {
+                                                      validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/maskLayer", schemaPath: "#/properties/arcTracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema10.properties.arcTracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
                                                       return false;
-                                                    } else {
-                                                      errors = _errs77;
-                                                      if (vErrors !== null) {
-                                                        if (_errs77) {
-                                                          vErrors.length = _errs77;
-                                                        } else {
-                                                          vErrors = null;
-                                                        }
-                                                      }
                                                     }
-                                                    var valid10 = _errs76 === errors;
+                                                    var valid10 = _errs81 === errors;
                                                   } else {
                                                     var valid10 = true;
                                                   }
                                                   if (valid10) {
-                                                    if (data25.maskLayer !== void 0) {
-                                                      let data36 = data25.maskLayer;
-                                                      const _errs81 = errors;
-                                                      if (!(data36 === "F.Mask" || data36 === "B.Mask")) {
-                                                        validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/maskLayer", schemaPath: "#/properties/arcTracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema10.properties.arcTracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
-                                                        return false;
+                                                    if (data25.solderMaskMargin !== void 0) {
+                                                      let data37 = data25.solderMaskMargin;
+                                                      const _errs82 = errors;
+                                                      if (errors === _errs82) {
+                                                        if (typeof data37 == "number" && isFinite(data37)) {
+                                                          if (data37 > 1e5 || isNaN(data37)) {
+                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                            return false;
+                                                          } else {
+                                                            if (data37 < -1e5 || isNaN(data37)) {
+                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                              return false;
+                                                            } else {
+                                                              let res12;
+                                                              if (res12 = data37 / 1e-6, Math.abs(Math.round(res12) - res12) > 1e-4) {
+                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                return false;
+                                                              }
+                                                            }
+                                                          }
+                                                        } else {
+                                                          validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                          return false;
+                                                        }
                                                       }
-                                                      var valid10 = _errs81 === errors;
+                                                      var valid10 = _errs82 === errors;
                                                     } else {
                                                       var valid10 = true;
                                                     }
                                                     if (valid10) {
-                                                      if (data25.solderMaskMargin !== void 0) {
-                                                        let data37 = data25.solderMaskMargin;
-                                                        const _errs82 = errors;
-                                                        if (errors === _errs82) {
-                                                          if (typeof data37 == "number" && isFinite(data37)) {
-                                                            if (data37 > 1e5 || isNaN(data37)) {
-                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                              return false;
-                                                            } else {
-                                                              if (data37 < -1e5 || isNaN(data37)) {
-                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                return false;
-                                                              } else {
-                                                                let res12;
-                                                                if (res12 = data37 / 1e-6, Math.abs(Math.round(res12) - res12) > 1e-4) {
-                                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                  return false;
-                                                                }
-                                                              }
-                                                            }
-                                                          } else {
-                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                            return false;
-                                                          }
+                                                      if (data25.locked !== void 0) {
+                                                        const _errs84 = errors;
+                                                        if (true !== data25.locked) {
+                                                          validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/locked", schemaPath: "#/properties/arcTracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
+                                                          return false;
                                                         }
-                                                        var valid10 = _errs82 === errors;
+                                                        var valid10 = _errs84 === errors;
                                                       } else {
                                                         var valid10 = true;
                                                       }
                                                       if (valid10) {
-                                                        if (data25.locked !== void 0) {
-                                                          const _errs84 = errors;
-                                                          if (true !== data25.locked) {
-                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/locked", schemaPath: "#/properties/arcTracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
-                                                            return false;
-                                                          }
-                                                          var valid10 = _errs84 === errors;
-                                                        } else {
-                                                          var valid10 = true;
-                                                        }
-                                                        if (valid10) {
-                                                          if (data25.mid !== void 0) {
-                                                            let data39 = data25.mid;
-                                                            const _errs85 = errors;
-                                                            if (errors === _errs85) {
-                                                              if (data39 && typeof data39 == "object" && !Array.isArray(data39)) {
-                                                                let missing8;
-                                                                if (data39.x === void 0 && (missing8 = "x") || data39.y === void 0 && (missing8 = "y")) {
-                                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/required", keyword: "required", params: { missingProperty: missing8 }, message: "must have required property '" + missing8 + "'" }];
-                                                                  return false;
-                                                                } else {
-                                                                  const _errs87 = errors;
-                                                                  for (const key8 in data39) {
-                                                                    if (!(key8 === "x" || key8 === "y")) {
-                                                                      validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" }];
-                                                                      return false;
-                                                                      break;
-                                                                    }
+                                                        if (data25.mid !== void 0) {
+                                                          let data39 = data25.mid;
+                                                          const _errs85 = errors;
+                                                          if (errors === _errs85) {
+                                                            if (data39 && typeof data39 == "object" && !Array.isArray(data39)) {
+                                                              let missing8;
+                                                              if (data39.x === void 0 && (missing8 = "x") || data39.y === void 0 && (missing8 = "y")) {
+                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/required", keyword: "required", params: { missingProperty: missing8 }, message: "must have required property '" + missing8 + "'" }];
+                                                                return false;
+                                                              } else {
+                                                                const _errs87 = errors;
+                                                                for (const key8 in data39) {
+                                                                  if (!(key8 === "x" || key8 === "y")) {
+                                                                    validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" }];
+                                                                    return false;
+                                                                    break;
                                                                   }
-                                                                  if (_errs87 === errors) {
-                                                                    if (data39.x !== void 0) {
-                                                                      let data40 = data39.x;
-                                                                      const _errs88 = errors;
-                                                                      if (errors === _errs88) {
-                                                                        if (typeof data40 == "number" && isFinite(data40)) {
-                                                                          if (data40 > 1e5 || isNaN(data40)) {
-                                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                                }
+                                                                if (_errs87 === errors) {
+                                                                  if (data39.x !== void 0) {
+                                                                    let data40 = data39.x;
+                                                                    const _errs88 = errors;
+                                                                    if (errors === _errs88) {
+                                                                      if (typeof data40 == "number" && isFinite(data40)) {
+                                                                        if (data40 > 1e5 || isNaN(data40)) {
+                                                                          validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                                          return false;
+                                                                        } else {
+                                                                          if (data40 < -1e5 || isNaN(data40)) {
+                                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                                             return false;
                                                                           } else {
-                                                                            if (data40 < -1e5 || isNaN(data40)) {
-                                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                                            let res13;
+                                                                            if (res13 = data40 / 1e-6, Math.abs(Math.round(res13) - res13) > 1e-4) {
+                                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                              return false;
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      } else {
+                                                                        validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                                        return false;
+                                                                      }
+                                                                    }
+                                                                    var valid14 = _errs88 === errors;
+                                                                  } else {
+                                                                    var valid14 = true;
+                                                                  }
+                                                                  if (valid14) {
+                                                                    if (data39.y !== void 0) {
+                                                                      let data41 = data39.y;
+                                                                      const _errs90 = errors;
+                                                                      if (errors === _errs90) {
+                                                                        if (typeof data41 == "number" && isFinite(data41)) {
+                                                                          if (data41 > 1e5 || isNaN(data41)) {
+                                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                                            return false;
+                                                                          } else {
+                                                                            if (data41 < -1e5 || isNaN(data41)) {
+                                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                                               return false;
                                                                             } else {
-                                                                              let res13;
-                                                                              if (res13 = data40 / 1e-6, Math.abs(Math.round(res13) - res13) > 1e-4) {
-                                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                              let res14;
+                                                                              if (res14 = data41 / 1e-6, Math.abs(Math.round(res14) - res14) > 1e-4) {
+                                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                                                 return false;
                                                                               }
                                                                             }
                                                                           }
                                                                         } else {
-                                                                          validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                                          validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                                           return false;
                                                                         }
                                                                       }
-                                                                      var valid14 = _errs88 === errors;
+                                                                      var valid14 = _errs90 === errors;
                                                                     } else {
                                                                       var valid14 = true;
                                                                     }
-                                                                    if (valid14) {
-                                                                      if (data39.y !== void 0) {
-                                                                        let data41 = data39.y;
-                                                                        const _errs90 = errors;
-                                                                        if (errors === _errs90) {
-                                                                          if (typeof data41 == "number" && isFinite(data41)) {
-                                                                            if (data41 > 1e5 || isNaN(data41)) {
-                                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                                              return false;
-                                                                            } else {
-                                                                              if (data41 < -1e5 || isNaN(data41)) {
-                                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                                return false;
-                                                                              } else {
-                                                                                let res14;
-                                                                                if (res14 = data41 / 1e-6, Math.abs(Math.round(res14) - res14) > 1e-4) {
-                                                                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                                  return false;
-                                                                                }
-                                                                              }
-                                                                            }
-                                                                          } else {
-                                                                            validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                                            return false;
-                                                                          }
-                                                                        }
-                                                                        var valid14 = _errs90 === errors;
-                                                                      } else {
-                                                                        var valid14 = true;
-                                                                      }
-                                                                    }
                                                                   }
                                                                 }
-                                                              } else {
-                                                                validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
-                                                                return false;
                                                               }
+                                                            } else {
+                                                              validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                                              return false;
                                                             }
-                                                            var valid10 = _errs85 === errors;
-                                                          } else {
-                                                            var valid10 = true;
                                                           }
+                                                          var valid10 = _errs85 === errors;
+                                                        } else {
+                                                          var valid10 = true;
                                                         }
                                                       }
                                                     }
@@ -19791,15 +19782,15 @@ function validate35(data, { instancePath = "", parentData, parentDataProperty, r
                                         }
                                       }
                                     }
-                                  } else {
-                                    validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3, schemaPath: "#/properties/arcTracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
-                                    return false;
                                   }
+                                } else {
+                                  validate35.errors = [{ instancePath: instancePath + "/arcTracks/" + i3, schemaPath: "#/properties/arcTracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                  return false;
                                 }
-                                var valid9 = _errs54 === errors;
-                                if (!valid9) {
-                                  break;
-                                }
+                              }
+                              var valid9 = _errs54 === errors;
+                              if (!valid9) {
+                                break;
                               }
                             }
                           } else {
@@ -37511,351 +37502,341 @@ function validate73(data, { instancePath = "", parentData, parentDataProperty, r
               const _errs4 = errors;
               if (errors === _errs4) {
                 if (Array.isArray(data1)) {
-                  if (data1.length > 1e4) {
-                    validate73.errors = [{ instancePath: instancePath + "/tracks", schemaPath: "#/properties/tracks/maxItems", keyword: "maxItems", params: { limit: 1e4 }, message: "must NOT have more than 10000 items" }];
-                    return false;
-                  } else {
-                    var valid1 = true;
-                    const len0 = data1.length;
-                    for (let i0 = 0; i0 < len0; i0++) {
-                      let data2 = data1[i0];
-                      const _errs6 = errors;
-                      if (errors === _errs6) {
-                        if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
-                          let missing1;
-                          if (data2.id === void 0 && (missing1 = "id") || data2.start === void 0 && (missing1 = "start") || data2.end === void 0 && (missing1 = "end") || data2.width === void 0 && (missing1 = "width") || data2.layer === void 0 && (missing1 = "layer") || data2.order === void 0 && (missing1 = "order")) {
-                            validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0, schemaPath: "#/properties/tracks/items/required", keyword: "required", params: { missingProperty: missing1 }, message: "must have required property '" + missing1 + "'" }];
-                            return false;
-                          } else {
-                            const _errs8 = errors;
-                            for (const key1 in data2) {
-                              if (!func22.call(schema21.properties.tracks.items.properties, key1)) {
-                                validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0, schemaPath: "#/properties/tracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" }];
-                                return false;
-                                break;
-                              }
+                  var valid1 = true;
+                  const len0 = data1.length;
+                  for (let i0 = 0; i0 < len0; i0++) {
+                    let data2 = data1[i0];
+                    const _errs6 = errors;
+                    if (errors === _errs6) {
+                      if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
+                        let missing1;
+                        if (data2.id === void 0 && (missing1 = "id") || data2.start === void 0 && (missing1 = "start") || data2.end === void 0 && (missing1 = "end") || data2.width === void 0 && (missing1 = "width") || data2.layer === void 0 && (missing1 = "layer") || data2.order === void 0 && (missing1 = "order")) {
+                          validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0, schemaPath: "#/properties/tracks/items/required", keyword: "required", params: { missingProperty: missing1 }, message: "must have required property '" + missing1 + "'" }];
+                          return false;
+                        } else {
+                          const _errs8 = errors;
+                          for (const key1 in data2) {
+                            if (!func22.call(schema21.properties.tracks.items.properties, key1)) {
+                              validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0, schemaPath: "#/properties/tracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" }];
+                              return false;
+                              break;
                             }
-                            if (_errs8 === errors) {
-                              if (data2.id !== void 0) {
-                                let data3 = data2.id;
-                                const _errs9 = errors;
-                                if (errors === _errs9) {
-                                  if (typeof data3 === "string") {
-                                    if (!pattern02.test(data3)) {
-                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/id", schemaPath: "#/properties/tracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                          }
+                          if (_errs8 === errors) {
+                            if (data2.id !== void 0) {
+                              let data3 = data2.id;
+                              const _errs9 = errors;
+                              if (errors === _errs9) {
+                                if (typeof data3 === "string") {
+                                  if (!pattern02.test(data3)) {
+                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/id", schemaPath: "#/properties/tracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                                    return false;
+                                  }
+                                } else {
+                                  validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/id", schemaPath: "#/properties/tracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                  return false;
+                                }
+                              }
+                              var valid2 = _errs9 === errors;
+                            } else {
+                              var valid2 = true;
+                            }
+                            if (valid2) {
+                              if (data2.start !== void 0) {
+                                let data4 = data2.start;
+                                const _errs11 = errors;
+                                if (errors === _errs11) {
+                                  if (data4 && typeof data4 == "object" && !Array.isArray(data4)) {
+                                    let missing2;
+                                    if (data4.x === void 0 && (missing2 = "x") || data4.y === void 0 && (missing2 = "y")) {
+                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start", schemaPath: "#/properties/tracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing2 }, message: "must have required property '" + missing2 + "'" }];
                                       return false;
+                                    } else {
+                                      const _errs13 = errors;
+                                      for (const key2 in data4) {
+                                        if (!(key2 === "x" || key2 === "y")) {
+                                          validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start", schemaPath: "#/properties/tracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" }];
+                                          return false;
+                                          break;
+                                        }
+                                      }
+                                      if (_errs13 === errors) {
+                                        if (data4.x !== void 0) {
+                                          let data5 = data4.x;
+                                          const _errs14 = errors;
+                                          if (errors === _errs14) {
+                                            if (typeof data5 == "number" && isFinite(data5)) {
+                                              if (data5 > 1e5 || isNaN(data5)) {
+                                                validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                return false;
+                                              } else {
+                                                if (data5 < -1e5 || isNaN(data5)) {
+                                                  validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                  return false;
+                                                } else {
+                                                  let res0;
+                                                  if (res0 = data5 / 1e-6, Math.abs(Math.round(res0) - res0) > 1e-4) {
+                                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                    return false;
+                                                  }
+                                                }
+                                              }
+                                            } else {
+                                              validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                              return false;
+                                            }
+                                          }
+                                          var valid3 = _errs14 === errors;
+                                        } else {
+                                          var valid3 = true;
+                                        }
+                                        if (valid3) {
+                                          if (data4.y !== void 0) {
+                                            let data6 = data4.y;
+                                            const _errs16 = errors;
+                                            if (errors === _errs16) {
+                                              if (typeof data6 == "number" && isFinite(data6)) {
+                                                if (data6 > 1e5 || isNaN(data6)) {
+                                                  validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                  return false;
+                                                } else {
+                                                  if (data6 < -1e5 || isNaN(data6)) {
+                                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                    return false;
+                                                  } else {
+                                                    let res1;
+                                                    if (res1 = data6 / 1e-6, Math.abs(Math.round(res1) - res1) > 1e-4) {
+                                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                      return false;
+                                                    }
+                                                  }
+                                                }
+                                              } else {
+                                                validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                return false;
+                                              }
+                                            }
+                                            var valid3 = _errs16 === errors;
+                                          } else {
+                                            var valid3 = true;
+                                          }
+                                        }
+                                      }
                                     }
                                   } else {
-                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/id", schemaPath: "#/properties/tracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start", schemaPath: "#/properties/tracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                     return false;
                                   }
                                 }
-                                var valid2 = _errs9 === errors;
+                                var valid2 = _errs11 === errors;
                               } else {
                                 var valid2 = true;
                               }
                               if (valid2) {
-                                if (data2.start !== void 0) {
-                                  let data4 = data2.start;
-                                  const _errs11 = errors;
-                                  if (errors === _errs11) {
-                                    if (data4 && typeof data4 == "object" && !Array.isArray(data4)) {
-                                      let missing2;
-                                      if (data4.x === void 0 && (missing2 = "x") || data4.y === void 0 && (missing2 = "y")) {
-                                        validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start", schemaPath: "#/properties/tracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing2 }, message: "must have required property '" + missing2 + "'" }];
+                                if (data2.end !== void 0) {
+                                  let data7 = data2.end;
+                                  const _errs18 = errors;
+                                  if (errors === _errs18) {
+                                    if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
+                                      let missing3;
+                                      if (data7.x === void 0 && (missing3 = "x") || data7.y === void 0 && (missing3 = "y")) {
+                                        validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end", schemaPath: "#/properties/tracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing3 }, message: "must have required property '" + missing3 + "'" }];
                                         return false;
                                       } else {
-                                        const _errs13 = errors;
-                                        for (const key2 in data4) {
-                                          if (!(key2 === "x" || key2 === "y")) {
-                                            validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start", schemaPath: "#/properties/tracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" }];
+                                        const _errs20 = errors;
+                                        for (const key3 in data7) {
+                                          if (!(key3 === "x" || key3 === "y")) {
+                                            validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end", schemaPath: "#/properties/tracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" }];
                                             return false;
                                             break;
                                           }
                                         }
-                                        if (_errs13 === errors) {
-                                          if (data4.x !== void 0) {
-                                            let data5 = data4.x;
-                                            const _errs14 = errors;
-                                            if (errors === _errs14) {
-                                              if (typeof data5 == "number" && isFinite(data5)) {
-                                                if (data5 > 1e5 || isNaN(data5)) {
-                                                  validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                        if (_errs20 === errors) {
+                                          if (data7.x !== void 0) {
+                                            let data8 = data7.x;
+                                            const _errs21 = errors;
+                                            if (errors === _errs21) {
+                                              if (typeof data8 == "number" && isFinite(data8)) {
+                                                if (data8 > 1e5 || isNaN(data8)) {
+                                                  validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                   return false;
                                                 } else {
-                                                  if (data5 < -1e5 || isNaN(data5)) {
-                                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                  if (data8 < -1e5 || isNaN(data8)) {
+                                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                     return false;
                                                   } else {
-                                                    let res0;
-                                                    if (res0 = data5 / 1e-6, Math.abs(Math.round(res0) - res0) > 1e-4) {
-                                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                    let res2;
+                                                    if (res2 = data8 / 1e-6, Math.abs(Math.round(res2) - res2) > 1e-4) {
+                                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                       return false;
                                                     }
                                                   }
                                                 }
                                               } else {
-                                                validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                 return false;
                                               }
                                             }
-                                            var valid3 = _errs14 === errors;
+                                            var valid4 = _errs21 === errors;
                                           } else {
-                                            var valid3 = true;
+                                            var valid4 = true;
                                           }
-                                          if (valid3) {
-                                            if (data4.y !== void 0) {
-                                              let data6 = data4.y;
-                                              const _errs16 = errors;
-                                              if (errors === _errs16) {
-                                                if (typeof data6 == "number" && isFinite(data6)) {
-                                                  if (data6 > 1e5 || isNaN(data6)) {
-                                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                          if (valid4) {
+                                            if (data7.y !== void 0) {
+                                              let data9 = data7.y;
+                                              const _errs23 = errors;
+                                              if (errors === _errs23) {
+                                                if (typeof data9 == "number" && isFinite(data9)) {
+                                                  if (data9 > 1e5 || isNaN(data9)) {
+                                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                     return false;
                                                   } else {
-                                                    if (data6 < -1e5 || isNaN(data6)) {
-                                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                    if (data9 < -1e5 || isNaN(data9)) {
+                                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                       return false;
                                                     } else {
-                                                      let res1;
-                                                      if (res1 = data6 / 1e-6, Math.abs(Math.round(res1) - res1) > 1e-4) {
-                                                        validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                      let res3;
+                                                      if (res3 = data9 / 1e-6, Math.abs(Math.round(res3) - res3) > 1e-4) {
+                                                        validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                         return false;
                                                       }
                                                     }
                                                   }
                                                 } else {
-                                                  validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                  validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                   return false;
                                                 }
                                               }
-                                              var valid3 = _errs16 === errors;
+                                              var valid4 = _errs23 === errors;
                                             } else {
-                                              var valid3 = true;
+                                              var valid4 = true;
                                             }
                                           }
                                         }
                                       }
                                     } else {
-                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/start", schemaPath: "#/properties/tracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end", schemaPath: "#/properties/tracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                       return false;
                                     }
                                   }
-                                  var valid2 = _errs11 === errors;
+                                  var valid2 = _errs18 === errors;
                                 } else {
                                   var valid2 = true;
                                 }
                                 if (valid2) {
-                                  if (data2.end !== void 0) {
-                                    let data7 = data2.end;
-                                    const _errs18 = errors;
-                                    if (errors === _errs18) {
-                                      if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
-                                        let missing3;
-                                        if (data7.x === void 0 && (missing3 = "x") || data7.y === void 0 && (missing3 = "y")) {
-                                          validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end", schemaPath: "#/properties/tracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing3 }, message: "must have required property '" + missing3 + "'" }];
+                                  if (data2.width !== void 0) {
+                                    let data10 = data2.width;
+                                    const _errs25 = errors;
+                                    if (errors === _errs25) {
+                                      if (typeof data10 == "number" && isFinite(data10)) {
+                                        if (data10 > 1e3 || isNaN(data10)) {
+                                          validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/width", schemaPath: "#/properties/tracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
                                           return false;
                                         } else {
-                                          const _errs20 = errors;
-                                          for (const key3 in data7) {
-                                            if (!(key3 === "x" || key3 === "y")) {
-                                              validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end", schemaPath: "#/properties/tracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" }];
+                                          if (data10 < 1e-6 || isNaN(data10)) {
+                                            validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/width", schemaPath: "#/properties/tracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
+                                            return false;
+                                          } else {
+                                            let res4;
+                                            if (res4 = data10 / 1e-6, Math.abs(Math.round(res4) - res4) > 1e-4) {
+                                              validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/width", schemaPath: "#/properties/tracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                               return false;
-                                              break;
-                                            }
-                                          }
-                                          if (_errs20 === errors) {
-                                            if (data7.x !== void 0) {
-                                              let data8 = data7.x;
-                                              const _errs21 = errors;
-                                              if (errors === _errs21) {
-                                                if (typeof data8 == "number" && isFinite(data8)) {
-                                                  if (data8 > 1e5 || isNaN(data8)) {
-                                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                    return false;
-                                                  } else {
-                                                    if (data8 < -1e5 || isNaN(data8)) {
-                                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                      return false;
-                                                    } else {
-                                                      let res2;
-                                                      if (res2 = data8 / 1e-6, Math.abs(Math.round(res2) - res2) > 1e-4) {
-                                                        validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                        return false;
-                                                      }
-                                                    }
-                                                  }
-                                                } else {
-                                                  validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                  return false;
-                                                }
-                                              }
-                                              var valid4 = _errs21 === errors;
-                                            } else {
-                                              var valid4 = true;
-                                            }
-                                            if (valid4) {
-                                              if (data7.y !== void 0) {
-                                                let data9 = data7.y;
-                                                const _errs23 = errors;
-                                                if (errors === _errs23) {
-                                                  if (typeof data9 == "number" && isFinite(data9)) {
-                                                    if (data9 > 1e5 || isNaN(data9)) {
-                                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                      return false;
-                                                    } else {
-                                                      if (data9 < -1e5 || isNaN(data9)) {
-                                                        validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                        return false;
-                                                      } else {
-                                                        let res3;
-                                                        if (res3 = data9 / 1e-6, Math.abs(Math.round(res3) - res3) > 1e-4) {
-                                                          validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                          return false;
-                                                        }
-                                                      }
-                                                    }
-                                                  } else {
-                                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                    return false;
-                                                  }
-                                                }
-                                                var valid4 = _errs23 === errors;
-                                              } else {
-                                                var valid4 = true;
-                                              }
                                             }
                                           }
                                         }
                                       } else {
-                                        validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/end", schemaPath: "#/properties/tracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                        validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/width", schemaPath: "#/properties/tracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                         return false;
                                       }
                                     }
-                                    var valid2 = _errs18 === errors;
+                                    var valid2 = _errs25 === errors;
                                   } else {
                                     var valid2 = true;
                                   }
                                   if (valid2) {
-                                    if (data2.width !== void 0) {
-                                      let data10 = data2.width;
-                                      const _errs25 = errors;
-                                      if (errors === _errs25) {
-                                        if (typeof data10 == "number" && isFinite(data10)) {
-                                          if (data10 > 1e3 || isNaN(data10)) {
-                                            validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/width", schemaPath: "#/properties/tracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
-                                            return false;
-                                          } else {
-                                            if (data10 < 1e-6 || isNaN(data10)) {
-                                              validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/width", schemaPath: "#/properties/tracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
-                                              return false;
-                                            } else {
-                                              let res4;
-                                              if (res4 = data10 / 1e-6, Math.abs(Math.round(res4) - res4) > 1e-4) {
-                                                validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/width", schemaPath: "#/properties/tracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                return false;
-                                              }
-                                            }
-                                          }
-                                        } else {
-                                          validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/width", schemaPath: "#/properties/tracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                          return false;
-                                        }
+                                    if (data2.layer !== void 0) {
+                                      let data11 = data2.layer;
+                                      const _errs27 = errors;
+                                      if (!(data11 === "F.Cu" || data11 === "In1.Cu" || data11 === "In2.Cu" || data11 === "In3.Cu" || data11 === "In4.Cu" || data11 === "In5.Cu" || data11 === "In6.Cu" || data11 === "In7.Cu" || data11 === "In8.Cu" || data11 === "In9.Cu" || data11 === "In10.Cu" || data11 === "In11.Cu" || data11 === "In12.Cu" || data11 === "In13.Cu" || data11 === "In14.Cu" || data11 === "In15.Cu" || data11 === "In16.Cu" || data11 === "In17.Cu" || data11 === "In18.Cu" || data11 === "In19.Cu" || data11 === "In20.Cu" || data11 === "In21.Cu" || data11 === "In22.Cu" || data11 === "In23.Cu" || data11 === "In24.Cu" || data11 === "In25.Cu" || data11 === "In26.Cu" || data11 === "In27.Cu" || data11 === "In28.Cu" || data11 === "In29.Cu" || data11 === "In30.Cu" || data11 === "B.Cu")) {
+                                        validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/layer", schemaPath: "#/properties/tracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema21.properties.tracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
+                                        return false;
                                       }
-                                      var valid2 = _errs25 === errors;
+                                      var valid2 = _errs27 === errors;
                                     } else {
                                       var valid2 = true;
                                     }
                                     if (valid2) {
-                                      if (data2.layer !== void 0) {
-                                        let data11 = data2.layer;
-                                        const _errs27 = errors;
-                                        if (!(data11 === "F.Cu" || data11 === "In1.Cu" || data11 === "In2.Cu" || data11 === "In3.Cu" || data11 === "In4.Cu" || data11 === "In5.Cu" || data11 === "In6.Cu" || data11 === "In7.Cu" || data11 === "In8.Cu" || data11 === "In9.Cu" || data11 === "In10.Cu" || data11 === "In11.Cu" || data11 === "In12.Cu" || data11 === "In13.Cu" || data11 === "In14.Cu" || data11 === "In15.Cu" || data11 === "In16.Cu" || data11 === "In17.Cu" || data11 === "In18.Cu" || data11 === "In19.Cu" || data11 === "In20.Cu" || data11 === "In21.Cu" || data11 === "In22.Cu" || data11 === "In23.Cu" || data11 === "In24.Cu" || data11 === "In25.Cu" || data11 === "In26.Cu" || data11 === "In27.Cu" || data11 === "In28.Cu" || data11 === "In29.Cu" || data11 === "In30.Cu" || data11 === "B.Cu")) {
-                                          validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/layer", schemaPath: "#/properties/tracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema21.properties.tracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
+                                      if (data2.maskLayer !== void 0) {
+                                        let data12 = data2.maskLayer;
+                                        const _errs28 = errors;
+                                        if (!(data12 === "F.Mask" || data12 === "B.Mask")) {
+                                          validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/maskLayer", schemaPath: "#/properties/tracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema21.properties.tracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
                                           return false;
                                         }
-                                        var valid2 = _errs27 === errors;
+                                        var valid2 = _errs28 === errors;
                                       } else {
                                         var valid2 = true;
                                       }
                                       if (valid2) {
-                                        if (data2.maskLayer !== void 0) {
-                                          let data12 = data2.maskLayer;
-                                          const _errs28 = errors;
-                                          if (!(data12 === "F.Mask" || data12 === "B.Mask")) {
-                                            validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/maskLayer", schemaPath: "#/properties/tracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema21.properties.tracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
-                                            return false;
+                                        if (data2.solderMaskMargin !== void 0) {
+                                          let data13 = data2.solderMaskMargin;
+                                          const _errs29 = errors;
+                                          if (errors === _errs29) {
+                                            if (typeof data13 == "number" && isFinite(data13)) {
+                                              if (data13 > 1e5 || isNaN(data13)) {
+                                                validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                return false;
+                                              } else {
+                                                if (data13 < -1e5 || isNaN(data13)) {
+                                                  validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                  return false;
+                                                } else {
+                                                  let res5;
+                                                  if (res5 = data13 / 1e-6, Math.abs(Math.round(res5) - res5) > 1e-4) {
+                                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                    return false;
+                                                  }
+                                                }
+                                              }
+                                            } else {
+                                              validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                              return false;
+                                            }
                                           }
-                                          var valid2 = _errs28 === errors;
+                                          var valid2 = _errs29 === errors;
                                         } else {
                                           var valid2 = true;
                                         }
                                         if (valid2) {
-                                          if (data2.solderMaskMargin !== void 0) {
-                                            let data13 = data2.solderMaskMargin;
-                                            const _errs29 = errors;
-                                            if (errors === _errs29) {
-                                              if (typeof data13 == "number" && isFinite(data13)) {
-                                                if (data13 > 1e5 || isNaN(data13)) {
-                                                  validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                  return false;
-                                                } else {
-                                                  if (data13 < -1e5 || isNaN(data13)) {
-                                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                    return false;
-                                                  } else {
-                                                    let res5;
-                                                    if (res5 = data13 / 1e-6, Math.abs(Math.round(res5) - res5) > 1e-4) {
-                                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                      return false;
-                                                    }
-                                                  }
-                                                }
-                                              } else {
-                                                validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                return false;
-                                              }
+                                          if (data2.locked !== void 0) {
+                                            const _errs31 = errors;
+                                            if (true !== data2.locked) {
+                                              validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/locked", schemaPath: "#/properties/tracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
+                                              return false;
                                             }
-                                            var valid2 = _errs29 === errors;
+                                            var valid2 = _errs31 === errors;
                                           } else {
                                             var valid2 = true;
                                           }
                                           if (valid2) {
-                                            if (data2.locked !== void 0) {
-                                              const _errs31 = errors;
-                                              if (true !== data2.locked) {
-                                                validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/locked", schemaPath: "#/properties/tracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
+                                            if (data2.order !== void 0) {
+                                              let data15 = data2.order;
+                                              const _errs32 = errors;
+                                              if (!(typeof data15 == "number" && (!(data15 % 1) && !isNaN(data15)) && isFinite(data15))) {
+                                                validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/order", schemaPath: "#/properties/tracks/items/properties/order/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                                                 return false;
                                               }
-                                              var valid2 = _errs31 === errors;
-                                            } else {
-                                              var valid2 = true;
-                                            }
-                                            if (valid2) {
-                                              if (data2.order !== void 0) {
-                                                let data15 = data2.order;
-                                                const _errs32 = errors;
-                                                if (!(typeof data15 == "number" && (!(data15 % 1) && !isNaN(data15)) && isFinite(data15))) {
-                                                  validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/order", schemaPath: "#/properties/tracks/items/properties/order/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
-                                                  return false;
-                                                }
-                                                if (errors === _errs32) {
-                                                  if (typeof data15 == "number" && isFinite(data15)) {
-                                                    if (data15 > 1e4 || isNaN(data15)) {
-                                                      validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/order", schemaPath: "#/properties/tracks/items/properties/order/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e4 }, message: "must be <= 10000" }];
-                                                      return false;
-                                                    } else {
-                                                      if (data15 < 0 || isNaN(data15)) {
-                                                        validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/order", schemaPath: "#/properties/tracks/items/properties/order/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
-                                                        return false;
-                                                      }
-                                                    }
+                                              if (errors === _errs32) {
+                                                if (typeof data15 == "number" && isFinite(data15)) {
+                                                  if (data15 < 0 || isNaN(data15)) {
+                                                    validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0 + "/order", schemaPath: "#/properties/tracks/items/properties/order/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                    return false;
                                                   }
                                                 }
-                                                var valid2 = _errs32 === errors;
-                                              } else {
-                                                var valid2 = true;
                                               }
+                                              var valid2 = _errs32 === errors;
+                                            } else {
+                                              var valid2 = true;
                                             }
                                           }
                                         }
@@ -37866,15 +37847,15 @@ function validate73(data, { instancePath = "", parentData, parentDataProperty, r
                               }
                             }
                           }
-                        } else {
-                          validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0, schemaPath: "#/properties/tracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
-                          return false;
                         }
+                      } else {
+                        validate73.errors = [{ instancePath: instancePath + "/tracks/" + i0, schemaPath: "#/properties/tracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                        return false;
                       }
-                      var valid1 = _errs6 === errors;
-                      if (!valid1) {
-                        break;
-                      }
+                    }
+                    var valid1 = _errs6 === errors;
+                    if (!valid1) {
+                      break;
                     }
                   }
                 } else {
@@ -37892,442 +37873,432 @@ function validate73(data, { instancePath = "", parentData, parentDataProperty, r
                 const _errs34 = errors;
                 if (errors === _errs34) {
                   if (Array.isArray(data16)) {
-                    if (data16.length > 1e4) {
-                      validate73.errors = [{ instancePath: instancePath + "/arcTracks", schemaPath: "#/properties/arcTracks/maxItems", keyword: "maxItems", params: { limit: 1e4 }, message: "must NOT have more than 10000 items" }];
-                      return false;
-                    } else {
-                      var valid5 = true;
-                      const len1 = data16.length;
-                      for (let i1 = 0; i1 < len1; i1++) {
-                        let data17 = data16[i1];
-                        const _errs36 = errors;
-                        if (errors === _errs36) {
-                          if (data17 && typeof data17 == "object" && !Array.isArray(data17)) {
-                            let missing4;
-                            if (data17.id === void 0 && (missing4 = "id") || data17.start === void 0 && (missing4 = "start") || data17.end === void 0 && (missing4 = "end") || data17.width === void 0 && (missing4 = "width") || data17.layer === void 0 && (missing4 = "layer") || data17.mid === void 0 && (missing4 = "mid") || data17.order === void 0 && (missing4 = "order")) {
-                              validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1, schemaPath: "#/properties/arcTracks/items/required", keyword: "required", params: { missingProperty: missing4 }, message: "must have required property '" + missing4 + "'" }];
-                              return false;
-                            } else {
-                              const _errs38 = errors;
-                              for (const key4 in data17) {
-                                if (!func22.call(schema21.properties.arcTracks.items.properties, key4)) {
-                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1, schemaPath: "#/properties/arcTracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" }];
-                                  return false;
-                                  break;
-                                }
+                    var valid5 = true;
+                    const len1 = data16.length;
+                    for (let i1 = 0; i1 < len1; i1++) {
+                      let data17 = data16[i1];
+                      const _errs36 = errors;
+                      if (errors === _errs36) {
+                        if (data17 && typeof data17 == "object" && !Array.isArray(data17)) {
+                          let missing4;
+                          if (data17.id === void 0 && (missing4 = "id") || data17.start === void 0 && (missing4 = "start") || data17.end === void 0 && (missing4 = "end") || data17.width === void 0 && (missing4 = "width") || data17.layer === void 0 && (missing4 = "layer") || data17.mid === void 0 && (missing4 = "mid") || data17.order === void 0 && (missing4 = "order")) {
+                            validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1, schemaPath: "#/properties/arcTracks/items/required", keyword: "required", params: { missingProperty: missing4 }, message: "must have required property '" + missing4 + "'" }];
+                            return false;
+                          } else {
+                            const _errs38 = errors;
+                            for (const key4 in data17) {
+                              if (!func22.call(schema21.properties.arcTracks.items.properties, key4)) {
+                                validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1, schemaPath: "#/properties/arcTracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" }];
+                                return false;
+                                break;
                               }
-                              if (_errs38 === errors) {
-                                if (data17.id !== void 0) {
-                                  let data18 = data17.id;
-                                  const _errs39 = errors;
-                                  if (errors === _errs39) {
-                                    if (typeof data18 === "string") {
-                                      if (!pattern02.test(data18)) {
-                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                            }
+                            if (_errs38 === errors) {
+                              if (data17.id !== void 0) {
+                                let data18 = data17.id;
+                                const _errs39 = errors;
+                                if (errors === _errs39) {
+                                  if (typeof data18 === "string") {
+                                    if (!pattern02.test(data18)) {
+                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                                      return false;
+                                    }
+                                  } else {
+                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                    return false;
+                                  }
+                                }
+                                var valid6 = _errs39 === errors;
+                              } else {
+                                var valid6 = true;
+                              }
+                              if (valid6) {
+                                if (data17.start !== void 0) {
+                                  let data19 = data17.start;
+                                  const _errs41 = errors;
+                                  if (errors === _errs41) {
+                                    if (data19 && typeof data19 == "object" && !Array.isArray(data19)) {
+                                      let missing5;
+                                      if (data19.x === void 0 && (missing5 = "x") || data19.y === void 0 && (missing5 = "y")) {
+                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing5 }, message: "must have required property '" + missing5 + "'" }];
                                         return false;
+                                      } else {
+                                        const _errs43 = errors;
+                                        for (const key5 in data19) {
+                                          if (!(key5 === "x" || key5 === "y")) {
+                                            validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" }];
+                                            return false;
+                                            break;
+                                          }
+                                        }
+                                        if (_errs43 === errors) {
+                                          if (data19.x !== void 0) {
+                                            let data20 = data19.x;
+                                            const _errs44 = errors;
+                                            if (errors === _errs44) {
+                                              if (typeof data20 == "number" && isFinite(data20)) {
+                                                if (data20 > 1e5 || isNaN(data20)) {
+                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                  return false;
+                                                } else {
+                                                  if (data20 < -1e5 || isNaN(data20)) {
+                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                    return false;
+                                                  } else {
+                                                    let res6;
+                                                    if (res6 = data20 / 1e-6, Math.abs(Math.round(res6) - res6) > 1e-4) {
+                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                      return false;
+                                                    }
+                                                  }
+                                                }
+                                              } else {
+                                                validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                return false;
+                                              }
+                                            }
+                                            var valid7 = _errs44 === errors;
+                                          } else {
+                                            var valid7 = true;
+                                          }
+                                          if (valid7) {
+                                            if (data19.y !== void 0) {
+                                              let data21 = data19.y;
+                                              const _errs46 = errors;
+                                              if (errors === _errs46) {
+                                                if (typeof data21 == "number" && isFinite(data21)) {
+                                                  if (data21 > 1e5 || isNaN(data21)) {
+                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                    return false;
+                                                  } else {
+                                                    if (data21 < -1e5 || isNaN(data21)) {
+                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                      return false;
+                                                    } else {
+                                                      let res7;
+                                                      if (res7 = data21 / 1e-6, Math.abs(Math.round(res7) - res7) > 1e-4) {
+                                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                        return false;
+                                                      }
+                                                    }
+                                                  }
+                                                } else {
+                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                  return false;
+                                                }
+                                              }
+                                              var valid7 = _errs46 === errors;
+                                            } else {
+                                              var valid7 = true;
+                                            }
+                                          }
+                                        }
                                       }
                                     } else {
-                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                       return false;
                                     }
                                   }
-                                  var valid6 = _errs39 === errors;
+                                  var valid6 = _errs41 === errors;
                                 } else {
                                   var valid6 = true;
                                 }
                                 if (valid6) {
-                                  if (data17.start !== void 0) {
-                                    let data19 = data17.start;
-                                    const _errs41 = errors;
-                                    if (errors === _errs41) {
-                                      if (data19 && typeof data19 == "object" && !Array.isArray(data19)) {
-                                        let missing5;
-                                        if (data19.x === void 0 && (missing5 = "x") || data19.y === void 0 && (missing5 = "y")) {
-                                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing5 }, message: "must have required property '" + missing5 + "'" }];
+                                  if (data17.end !== void 0) {
+                                    let data22 = data17.end;
+                                    const _errs48 = errors;
+                                    if (errors === _errs48) {
+                                      if (data22 && typeof data22 == "object" && !Array.isArray(data22)) {
+                                        let missing6;
+                                        if (data22.x === void 0 && (missing6 = "x") || data22.y === void 0 && (missing6 = "y")) {
+                                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing6 }, message: "must have required property '" + missing6 + "'" }];
                                           return false;
                                         } else {
-                                          const _errs43 = errors;
-                                          for (const key5 in data19) {
-                                            if (!(key5 === "x" || key5 === "y")) {
-                                              validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" }];
+                                          const _errs50 = errors;
+                                          for (const key6 in data22) {
+                                            if (!(key6 === "x" || key6 === "y")) {
+                                              validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" }];
                                               return false;
                                               break;
                                             }
                                           }
-                                          if (_errs43 === errors) {
-                                            if (data19.x !== void 0) {
-                                              let data20 = data19.x;
-                                              const _errs44 = errors;
-                                              if (errors === _errs44) {
-                                                if (typeof data20 == "number" && isFinite(data20)) {
-                                                  if (data20 > 1e5 || isNaN(data20)) {
-                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                          if (_errs50 === errors) {
+                                            if (data22.x !== void 0) {
+                                              let data23 = data22.x;
+                                              const _errs51 = errors;
+                                              if (errors === _errs51) {
+                                                if (typeof data23 == "number" && isFinite(data23)) {
+                                                  if (data23 > 1e5 || isNaN(data23)) {
+                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                     return false;
                                                   } else {
-                                                    if (data20 < -1e5 || isNaN(data20)) {
-                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                    if (data23 < -1e5 || isNaN(data23)) {
+                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                       return false;
                                                     } else {
-                                                      let res6;
-                                                      if (res6 = data20 / 1e-6, Math.abs(Math.round(res6) - res6) > 1e-4) {
-                                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                      let res8;
+                                                      if (res8 = data23 / 1e-6, Math.abs(Math.round(res8) - res8) > 1e-4) {
+                                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                         return false;
                                                       }
                                                     }
                                                   }
                                                 } else {
-                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                   return false;
                                                 }
                                               }
-                                              var valid7 = _errs44 === errors;
+                                              var valid8 = _errs51 === errors;
                                             } else {
-                                              var valid7 = true;
+                                              var valid8 = true;
                                             }
-                                            if (valid7) {
-                                              if (data19.y !== void 0) {
-                                                let data21 = data19.y;
-                                                const _errs46 = errors;
-                                                if (errors === _errs46) {
-                                                  if (typeof data21 == "number" && isFinite(data21)) {
-                                                    if (data21 > 1e5 || isNaN(data21)) {
-                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                            if (valid8) {
+                                              if (data22.y !== void 0) {
+                                                let data24 = data22.y;
+                                                const _errs53 = errors;
+                                                if (errors === _errs53) {
+                                                  if (typeof data24 == "number" && isFinite(data24)) {
+                                                    if (data24 > 1e5 || isNaN(data24)) {
+                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                       return false;
                                                     } else {
-                                                      if (data21 < -1e5 || isNaN(data21)) {
-                                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                      if (data24 < -1e5 || isNaN(data24)) {
+                                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                         return false;
                                                       } else {
-                                                        let res7;
-                                                        if (res7 = data21 / 1e-6, Math.abs(Math.round(res7) - res7) > 1e-4) {
-                                                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                        let res9;
+                                                        if (res9 = data24 / 1e-6, Math.abs(Math.round(res9) - res9) > 1e-4) {
+                                                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                           return false;
                                                         }
                                                       }
                                                     }
                                                   } else {
-                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                     return false;
                                                   }
                                                 }
-                                                var valid7 = _errs46 === errors;
+                                                var valid8 = _errs53 === errors;
                                               } else {
-                                                var valid7 = true;
+                                                var valid8 = true;
                                               }
                                             }
                                           }
                                         }
                                       } else {
-                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                         return false;
                                       }
                                     }
-                                    var valid6 = _errs41 === errors;
+                                    var valid6 = _errs48 === errors;
                                   } else {
                                     var valid6 = true;
                                   }
                                   if (valid6) {
-                                    if (data17.end !== void 0) {
-                                      let data22 = data17.end;
-                                      const _errs48 = errors;
-                                      if (errors === _errs48) {
-                                        if (data22 && typeof data22 == "object" && !Array.isArray(data22)) {
-                                          let missing6;
-                                          if (data22.x === void 0 && (missing6 = "x") || data22.y === void 0 && (missing6 = "y")) {
-                                            validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing6 }, message: "must have required property '" + missing6 + "'" }];
+                                    if (data17.width !== void 0) {
+                                      let data25 = data17.width;
+                                      const _errs55 = errors;
+                                      if (errors === _errs55) {
+                                        if (typeof data25 == "number" && isFinite(data25)) {
+                                          if (data25 > 1e3 || isNaN(data25)) {
+                                            validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
                                             return false;
                                           } else {
-                                            const _errs50 = errors;
-                                            for (const key6 in data22) {
-                                              if (!(key6 === "x" || key6 === "y")) {
-                                                validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" }];
+                                            if (data25 < 1e-6 || isNaN(data25)) {
+                                              validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
+                                              return false;
+                                            } else {
+                                              let res10;
+                                              if (res10 = data25 / 1e-6, Math.abs(Math.round(res10) - res10) > 1e-4) {
+                                                validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                 return false;
-                                                break;
-                                              }
-                                            }
-                                            if (_errs50 === errors) {
-                                              if (data22.x !== void 0) {
-                                                let data23 = data22.x;
-                                                const _errs51 = errors;
-                                                if (errors === _errs51) {
-                                                  if (typeof data23 == "number" && isFinite(data23)) {
-                                                    if (data23 > 1e5 || isNaN(data23)) {
-                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                      return false;
-                                                    } else {
-                                                      if (data23 < -1e5 || isNaN(data23)) {
-                                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                        return false;
-                                                      } else {
-                                                        let res8;
-                                                        if (res8 = data23 / 1e-6, Math.abs(Math.round(res8) - res8) > 1e-4) {
-                                                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                          return false;
-                                                        }
-                                                      }
-                                                    }
-                                                  } else {
-                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                    return false;
-                                                  }
-                                                }
-                                                var valid8 = _errs51 === errors;
-                                              } else {
-                                                var valid8 = true;
-                                              }
-                                              if (valid8) {
-                                                if (data22.y !== void 0) {
-                                                  let data24 = data22.y;
-                                                  const _errs53 = errors;
-                                                  if (errors === _errs53) {
-                                                    if (typeof data24 == "number" && isFinite(data24)) {
-                                                      if (data24 > 1e5 || isNaN(data24)) {
-                                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                        return false;
-                                                      } else {
-                                                        if (data24 < -1e5 || isNaN(data24)) {
-                                                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                          return false;
-                                                        } else {
-                                                          let res9;
-                                                          if (res9 = data24 / 1e-6, Math.abs(Math.round(res9) - res9) > 1e-4) {
-                                                            validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                            return false;
-                                                          }
-                                                        }
-                                                      }
-                                                    } else {
-                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                      return false;
-                                                    }
-                                                  }
-                                                  var valid8 = _errs53 === errors;
-                                                } else {
-                                                  var valid8 = true;
-                                                }
                                               }
                                             }
                                           }
                                         } else {
-                                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                           return false;
                                         }
                                       }
-                                      var valid6 = _errs48 === errors;
+                                      var valid6 = _errs55 === errors;
                                     } else {
                                       var valid6 = true;
                                     }
                                     if (valid6) {
-                                      if (data17.width !== void 0) {
-                                        let data25 = data17.width;
-                                        const _errs55 = errors;
-                                        if (errors === _errs55) {
-                                          if (typeof data25 == "number" && isFinite(data25)) {
-                                            if (data25 > 1e3 || isNaN(data25)) {
-                                              validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
-                                              return false;
-                                            } else {
-                                              if (data25 < 1e-6 || isNaN(data25)) {
-                                                validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
-                                                return false;
-                                              } else {
-                                                let res10;
-                                                if (res10 = data25 / 1e-6, Math.abs(Math.round(res10) - res10) > 1e-4) {
-                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                  return false;
-                                                }
-                                              }
-                                            }
-                                          } else {
-                                            validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                            return false;
-                                          }
+                                      if (data17.layer !== void 0) {
+                                        let data26 = data17.layer;
+                                        const _errs57 = errors;
+                                        if (!(data26 === "F.Cu" || data26 === "In1.Cu" || data26 === "In2.Cu" || data26 === "In3.Cu" || data26 === "In4.Cu" || data26 === "In5.Cu" || data26 === "In6.Cu" || data26 === "In7.Cu" || data26 === "In8.Cu" || data26 === "In9.Cu" || data26 === "In10.Cu" || data26 === "In11.Cu" || data26 === "In12.Cu" || data26 === "In13.Cu" || data26 === "In14.Cu" || data26 === "In15.Cu" || data26 === "In16.Cu" || data26 === "In17.Cu" || data26 === "In18.Cu" || data26 === "In19.Cu" || data26 === "In20.Cu" || data26 === "In21.Cu" || data26 === "In22.Cu" || data26 === "In23.Cu" || data26 === "In24.Cu" || data26 === "In25.Cu" || data26 === "In26.Cu" || data26 === "In27.Cu" || data26 === "In28.Cu" || data26 === "In29.Cu" || data26 === "In30.Cu" || data26 === "B.Cu")) {
+                                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/layer", schemaPath: "#/properties/arcTracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema21.properties.arcTracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
+                                          return false;
                                         }
-                                        var valid6 = _errs55 === errors;
+                                        var valid6 = _errs57 === errors;
                                       } else {
                                         var valid6 = true;
                                       }
                                       if (valid6) {
-                                        if (data17.layer !== void 0) {
-                                          let data26 = data17.layer;
-                                          const _errs57 = errors;
-                                          if (!(data26 === "F.Cu" || data26 === "In1.Cu" || data26 === "In2.Cu" || data26 === "In3.Cu" || data26 === "In4.Cu" || data26 === "In5.Cu" || data26 === "In6.Cu" || data26 === "In7.Cu" || data26 === "In8.Cu" || data26 === "In9.Cu" || data26 === "In10.Cu" || data26 === "In11.Cu" || data26 === "In12.Cu" || data26 === "In13.Cu" || data26 === "In14.Cu" || data26 === "In15.Cu" || data26 === "In16.Cu" || data26 === "In17.Cu" || data26 === "In18.Cu" || data26 === "In19.Cu" || data26 === "In20.Cu" || data26 === "In21.Cu" || data26 === "In22.Cu" || data26 === "In23.Cu" || data26 === "In24.Cu" || data26 === "In25.Cu" || data26 === "In26.Cu" || data26 === "In27.Cu" || data26 === "In28.Cu" || data26 === "In29.Cu" || data26 === "In30.Cu" || data26 === "B.Cu")) {
-                                            validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/layer", schemaPath: "#/properties/arcTracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema21.properties.arcTracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
+                                        if (data17.maskLayer !== void 0) {
+                                          let data27 = data17.maskLayer;
+                                          const _errs58 = errors;
+                                          if (!(data27 === "F.Mask" || data27 === "B.Mask")) {
+                                            validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/maskLayer", schemaPath: "#/properties/arcTracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema21.properties.arcTracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
                                             return false;
                                           }
-                                          var valid6 = _errs57 === errors;
+                                          var valid6 = _errs58 === errors;
                                         } else {
                                           var valid6 = true;
                                         }
                                         if (valid6) {
-                                          if (data17.maskLayer !== void 0) {
-                                            let data27 = data17.maskLayer;
-                                            const _errs58 = errors;
-                                            if (!(data27 === "F.Mask" || data27 === "B.Mask")) {
-                                              validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/maskLayer", schemaPath: "#/properties/arcTracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema21.properties.arcTracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
-                                              return false;
+                                          if (data17.solderMaskMargin !== void 0) {
+                                            let data28 = data17.solderMaskMargin;
+                                            const _errs59 = errors;
+                                            if (errors === _errs59) {
+                                              if (typeof data28 == "number" && isFinite(data28)) {
+                                                if (data28 > 1e5 || isNaN(data28)) {
+                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                  return false;
+                                                } else {
+                                                  if (data28 < -1e5 || isNaN(data28)) {
+                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                    return false;
+                                                  } else {
+                                                    let res11;
+                                                    if (res11 = data28 / 1e-6, Math.abs(Math.round(res11) - res11) > 1e-4) {
+                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                      return false;
+                                                    }
+                                                  }
+                                                }
+                                              } else {
+                                                validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                return false;
+                                              }
                                             }
-                                            var valid6 = _errs58 === errors;
+                                            var valid6 = _errs59 === errors;
                                           } else {
                                             var valid6 = true;
                                           }
                                           if (valid6) {
-                                            if (data17.solderMaskMargin !== void 0) {
-                                              let data28 = data17.solderMaskMargin;
-                                              const _errs59 = errors;
-                                              if (errors === _errs59) {
-                                                if (typeof data28 == "number" && isFinite(data28)) {
-                                                  if (data28 > 1e5 || isNaN(data28)) {
-                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                    return false;
-                                                  } else {
-                                                    if (data28 < -1e5 || isNaN(data28)) {
-                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                      return false;
-                                                    } else {
-                                                      let res11;
-                                                      if (res11 = data28 / 1e-6, Math.abs(Math.round(res11) - res11) > 1e-4) {
-                                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                        return false;
-                                                      }
-                                                    }
-                                                  }
-                                                } else {
-                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                  return false;
-                                                }
+                                            if (data17.locked !== void 0) {
+                                              const _errs61 = errors;
+                                              if (true !== data17.locked) {
+                                                validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/locked", schemaPath: "#/properties/arcTracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
+                                                return false;
                                               }
-                                              var valid6 = _errs59 === errors;
+                                              var valid6 = _errs61 === errors;
                                             } else {
                                               var valid6 = true;
                                             }
                                             if (valid6) {
-                                              if (data17.locked !== void 0) {
-                                                const _errs61 = errors;
-                                                if (true !== data17.locked) {
-                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/locked", schemaPath: "#/properties/arcTracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
-                                                  return false;
-                                                }
-                                                var valid6 = _errs61 === errors;
-                                              } else {
-                                                var valid6 = true;
-                                              }
-                                              if (valid6) {
-                                                if (data17.mid !== void 0) {
-                                                  let data30 = data17.mid;
-                                                  const _errs62 = errors;
-                                                  if (errors === _errs62) {
-                                                    if (data30 && typeof data30 == "object" && !Array.isArray(data30)) {
-                                                      let missing7;
-                                                      if (data30.x === void 0 && (missing7 = "x") || data30.y === void 0 && (missing7 = "y")) {
-                                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/required", keyword: "required", params: { missingProperty: missing7 }, message: "must have required property '" + missing7 + "'" }];
-                                                        return false;
-                                                      } else {
-                                                        const _errs64 = errors;
-                                                        for (const key7 in data30) {
-                                                          if (!(key7 === "x" || key7 === "y")) {
-                                                            validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" }];
-                                                            return false;
-                                                            break;
-                                                          }
+                                              if (data17.mid !== void 0) {
+                                                let data30 = data17.mid;
+                                                const _errs62 = errors;
+                                                if (errors === _errs62) {
+                                                  if (data30 && typeof data30 == "object" && !Array.isArray(data30)) {
+                                                    let missing7;
+                                                    if (data30.x === void 0 && (missing7 = "x") || data30.y === void 0 && (missing7 = "y")) {
+                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/required", keyword: "required", params: { missingProperty: missing7 }, message: "must have required property '" + missing7 + "'" }];
+                                                      return false;
+                                                    } else {
+                                                      const _errs64 = errors;
+                                                      for (const key7 in data30) {
+                                                        if (!(key7 === "x" || key7 === "y")) {
+                                                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" }];
+                                                          return false;
+                                                          break;
                                                         }
-                                                        if (_errs64 === errors) {
-                                                          if (data30.x !== void 0) {
-                                                            let data31 = data30.x;
-                                                            const _errs65 = errors;
-                                                            if (errors === _errs65) {
-                                                              if (typeof data31 == "number" && isFinite(data31)) {
-                                                                if (data31 > 1e5 || isNaN(data31)) {
-                                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                      }
+                                                      if (_errs64 === errors) {
+                                                        if (data30.x !== void 0) {
+                                                          let data31 = data30.x;
+                                                          const _errs65 = errors;
+                                                          if (errors === _errs65) {
+                                                            if (typeof data31 == "number" && isFinite(data31)) {
+                                                              if (data31 > 1e5 || isNaN(data31)) {
+                                                                validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                                return false;
+                                                              } else {
+                                                                if (data31 < -1e5 || isNaN(data31)) {
+                                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                                   return false;
                                                                 } else {
-                                                                  if (data31 < -1e5 || isNaN(data31)) {
-                                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                                  let res12;
+                                                                  if (res12 = data31 / 1e-6, Math.abs(Math.round(res12) - res12) > 1e-4) {
+                                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                    return false;
+                                                                  }
+                                                                }
+                                                              }
+                                                            } else {
+                                                              validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                              return false;
+                                                            }
+                                                          }
+                                                          var valid9 = _errs65 === errors;
+                                                        } else {
+                                                          var valid9 = true;
+                                                        }
+                                                        if (valid9) {
+                                                          if (data30.y !== void 0) {
+                                                            let data32 = data30.y;
+                                                            const _errs67 = errors;
+                                                            if (errors === _errs67) {
+                                                              if (typeof data32 == "number" && isFinite(data32)) {
+                                                                if (data32 > 1e5 || isNaN(data32)) {
+                                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                                  return false;
+                                                                } else {
+                                                                  if (data32 < -1e5 || isNaN(data32)) {
+                                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                                     return false;
                                                                   } else {
-                                                                    let res12;
-                                                                    if (res12 = data31 / 1e-6, Math.abs(Math.round(res12) - res12) > 1e-4) {
-                                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                    let res13;
+                                                                    if (res13 = data32 / 1e-6, Math.abs(Math.round(res13) - res13) > 1e-4) {
+                                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                                       return false;
                                                                     }
                                                                   }
                                                                 }
                                                               } else {
-                                                                validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                                validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                                 return false;
                                                               }
                                                             }
-                                                            var valid9 = _errs65 === errors;
+                                                            var valid9 = _errs67 === errors;
                                                           } else {
                                                             var valid9 = true;
                                                           }
-                                                          if (valid9) {
-                                                            if (data30.y !== void 0) {
-                                                              let data32 = data30.y;
-                                                              const _errs67 = errors;
-                                                              if (errors === _errs67) {
-                                                                if (typeof data32 == "number" && isFinite(data32)) {
-                                                                  if (data32 > 1e5 || isNaN(data32)) {
-                                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                                    return false;
-                                                                  } else {
-                                                                    if (data32 < -1e5 || isNaN(data32)) {
-                                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                      return false;
-                                                                    } else {
-                                                                      let res13;
-                                                                      if (res13 = data32 / 1e-6, Math.abs(Math.round(res13) - res13) > 1e-4) {
-                                                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                        return false;
-                                                                      }
-                                                                    }
-                                                                  }
-                                                                } else {
-                                                                  validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                                  return false;
-                                                                }
-                                                              }
-                                                              var valid9 = _errs67 === errors;
-                                                            } else {
-                                                              var valid9 = true;
-                                                            }
-                                                          }
                                                         }
                                                       }
-                                                    } else {
-                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
-                                                      return false;
+                                                    }
+                                                  } else {
+                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                                    return false;
+                                                  }
+                                                }
+                                                var valid6 = _errs62 === errors;
+                                              } else {
+                                                var valid6 = true;
+                                              }
+                                              if (valid6) {
+                                                if (data17.order !== void 0) {
+                                                  let data33 = data17.order;
+                                                  const _errs69 = errors;
+                                                  if (!(typeof data33 == "number" && (!(data33 % 1) && !isNaN(data33)) && isFinite(data33))) {
+                                                    validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/order", schemaPath: "#/properties/arcTracks/items/properties/order/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                                    return false;
+                                                  }
+                                                  if (errors === _errs69) {
+                                                    if (typeof data33 == "number" && isFinite(data33)) {
+                                                      if (data33 < 0 || isNaN(data33)) {
+                                                        validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/order", schemaPath: "#/properties/arcTracks/items/properties/order/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                        return false;
+                                                      }
                                                     }
                                                   }
-                                                  var valid6 = _errs62 === errors;
+                                                  var valid6 = _errs69 === errors;
                                                 } else {
                                                   var valid6 = true;
-                                                }
-                                                if (valid6) {
-                                                  if (data17.order !== void 0) {
-                                                    let data33 = data17.order;
-                                                    const _errs69 = errors;
-                                                    if (!(typeof data33 == "number" && (!(data33 % 1) && !isNaN(data33)) && isFinite(data33))) {
-                                                      validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/order", schemaPath: "#/properties/arcTracks/items/properties/order/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
-                                                      return false;
-                                                    }
-                                                    if (errors === _errs69) {
-                                                      if (typeof data33 == "number" && isFinite(data33)) {
-                                                        if (data33 > 1e4 || isNaN(data33)) {
-                                                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/order", schemaPath: "#/properties/arcTracks/items/properties/order/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e4 }, message: "must be <= 10000" }];
-                                                          return false;
-                                                        } else {
-                                                          if (data33 < 0 || isNaN(data33)) {
-                                                            validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1 + "/order", schemaPath: "#/properties/arcTracks/items/properties/order/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
-                                                            return false;
-                                                          }
-                                                        }
-                                                      }
-                                                    }
-                                                    var valid6 = _errs69 === errors;
-                                                  } else {
-                                                    var valid6 = true;
-                                                  }
                                                 }
                                               }
                                             }
@@ -38339,15 +38310,15 @@ function validate73(data, { instancePath = "", parentData, parentDataProperty, r
                                 }
                               }
                             }
-                          } else {
-                            validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1, schemaPath: "#/properties/arcTracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
-                            return false;
                           }
+                        } else {
+                          validate73.errors = [{ instancePath: instancePath + "/arcTracks/" + i1, schemaPath: "#/properties/arcTracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                          return false;
                         }
-                        var valid5 = _errs36 === errors;
-                        if (!valid5) {
-                          break;
-                        }
+                      }
+                      var valid5 = _errs36 === errors;
+                      if (!valid5) {
+                        break;
                       }
                     }
                   } else {
@@ -45660,355 +45631,345 @@ function validate76(data, { instancePath = "", parentData, parentDataProperty, r
                       const _errs244 = errors;
                       if (errors === _errs244) {
                         if (Array.isArray(data119)) {
-                          if (data119.length > 1e4) {
-                            validate76.errors = [{ instancePath: instancePath + "/tracks", schemaPath: "#/properties/tracks/maxItems", keyword: "maxItems", params: { limit: 1e4 }, message: "must NOT have more than 10000 items" }];
+                          if (data119.length < 1) {
+                            validate76.errors = [{ instancePath: instancePath + "/tracks", schemaPath: "#/properties/tracks/minItems", keyword: "minItems", params: { limit: 1 }, message: "must NOT have fewer than 1 items" }];
                             return false;
                           } else {
-                            if (data119.length < 1) {
-                              validate76.errors = [{ instancePath: instancePath + "/tracks", schemaPath: "#/properties/tracks/minItems", keyword: "minItems", params: { limit: 1 }, message: "must NOT have fewer than 1 items" }];
-                              return false;
-                            } else {
-                              var valid33 = true;
-                              const len10 = data119.length;
-                              for (let i12 = 0; i12 < len10; i12++) {
-                                let data120 = data119[i12];
-                                const _errs246 = errors;
-                                if (errors === _errs246) {
-                                  if (data120 && typeof data120 == "object" && !Array.isArray(data120)) {
-                                    let missing21;
-                                    if (data120.id === void 0 && (missing21 = "id") || data120.start === void 0 && (missing21 = "start") || data120.end === void 0 && (missing21 = "end") || data120.width === void 0 && (missing21 = "width") || data120.layer === void 0 && (missing21 = "layer") || data120.order === void 0 && (missing21 = "order")) {
-                                      validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12, schemaPath: "#/properties/tracks/items/required", keyword: "required", params: { missingProperty: missing21 }, message: "must have required property '" + missing21 + "'" }];
-                                      return false;
-                                    } else {
-                                      const _errs248 = errors;
-                                      for (const key21 in data120) {
-                                        if (!func22.call(schema22.properties.tracks.items.properties, key21)) {
-                                          validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12, schemaPath: "#/properties/tracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key21 }, message: "must NOT have additional properties" }];
-                                          return false;
-                                          break;
-                                        }
+                            var valid33 = true;
+                            const len10 = data119.length;
+                            for (let i12 = 0; i12 < len10; i12++) {
+                              let data120 = data119[i12];
+                              const _errs246 = errors;
+                              if (errors === _errs246) {
+                                if (data120 && typeof data120 == "object" && !Array.isArray(data120)) {
+                                  let missing21;
+                                  if (data120.id === void 0 && (missing21 = "id") || data120.start === void 0 && (missing21 = "start") || data120.end === void 0 && (missing21 = "end") || data120.width === void 0 && (missing21 = "width") || data120.layer === void 0 && (missing21 = "layer") || data120.order === void 0 && (missing21 = "order")) {
+                                    validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12, schemaPath: "#/properties/tracks/items/required", keyword: "required", params: { missingProperty: missing21 }, message: "must have required property '" + missing21 + "'" }];
+                                    return false;
+                                  } else {
+                                    const _errs248 = errors;
+                                    for (const key21 in data120) {
+                                      if (!func22.call(schema22.properties.tracks.items.properties, key21)) {
+                                        validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12, schemaPath: "#/properties/tracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key21 }, message: "must NOT have additional properties" }];
+                                        return false;
+                                        break;
                                       }
-                                      if (_errs248 === errors) {
-                                        if (data120.id !== void 0) {
-                                          let data121 = data120.id;
-                                          const _errs249 = errors;
-                                          if (errors === _errs249) {
-                                            if (typeof data121 === "string") {
-                                              if (!pattern02.test(data121)) {
-                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/id", schemaPath: "#/properties/tracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                                    }
+                                    if (_errs248 === errors) {
+                                      if (data120.id !== void 0) {
+                                        let data121 = data120.id;
+                                        const _errs249 = errors;
+                                        if (errors === _errs249) {
+                                          if (typeof data121 === "string") {
+                                            if (!pattern02.test(data121)) {
+                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/id", schemaPath: "#/properties/tracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                                              return false;
+                                            }
+                                          } else {
+                                            validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/id", schemaPath: "#/properties/tracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                            return false;
+                                          }
+                                        }
+                                        var valid34 = _errs249 === errors;
+                                      } else {
+                                        var valid34 = true;
+                                      }
+                                      if (valid34) {
+                                        if (data120.start !== void 0) {
+                                          let data122 = data120.start;
+                                          const _errs251 = errors;
+                                          if (errors === _errs251) {
+                                            if (data122 && typeof data122 == "object" && !Array.isArray(data122)) {
+                                              let missing22;
+                                              if (data122.x === void 0 && (missing22 = "x") || data122.y === void 0 && (missing22 = "y")) {
+                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start", schemaPath: "#/properties/tracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing22 }, message: "must have required property '" + missing22 + "'" }];
                                                 return false;
+                                              } else {
+                                                const _errs253 = errors;
+                                                for (const key22 in data122) {
+                                                  if (!(key22 === "x" || key22 === "y")) {
+                                                    validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start", schemaPath: "#/properties/tracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key22 }, message: "must NOT have additional properties" }];
+                                                    return false;
+                                                    break;
+                                                  }
+                                                }
+                                                if (_errs253 === errors) {
+                                                  if (data122.x !== void 0) {
+                                                    let data123 = data122.x;
+                                                    const _errs254 = errors;
+                                                    if (errors === _errs254) {
+                                                      if (typeof data123 == "number" && isFinite(data123)) {
+                                                        if (data123 > 1e5 || isNaN(data123)) {
+                                                          validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                          return false;
+                                                        } else {
+                                                          if (data123 < -1e5 || isNaN(data123)) {
+                                                            validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                            return false;
+                                                          } else {
+                                                            let res34;
+                                                            if (res34 = data123 / 1e-6, Math.abs(Math.round(res34) - res34) > 1e-4) {
+                                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                              return false;
+                                                            }
+                                                          }
+                                                        }
+                                                      } else {
+                                                        validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                        return false;
+                                                      }
+                                                    }
+                                                    var valid35 = _errs254 === errors;
+                                                  } else {
+                                                    var valid35 = true;
+                                                  }
+                                                  if (valid35) {
+                                                    if (data122.y !== void 0) {
+                                                      let data124 = data122.y;
+                                                      const _errs256 = errors;
+                                                      if (errors === _errs256) {
+                                                        if (typeof data124 == "number" && isFinite(data124)) {
+                                                          if (data124 > 1e5 || isNaN(data124)) {
+                                                            validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                            return false;
+                                                          } else {
+                                                            if (data124 < -1e5 || isNaN(data124)) {
+                                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                              return false;
+                                                            } else {
+                                                              let res35;
+                                                              if (res35 = data124 / 1e-6, Math.abs(Math.round(res35) - res35) > 1e-4) {
+                                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                return false;
+                                                              }
+                                                            }
+                                                          }
+                                                        } else {
+                                                          validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                          return false;
+                                                        }
+                                                      }
+                                                      var valid35 = _errs256 === errors;
+                                                    } else {
+                                                      var valid35 = true;
+                                                    }
+                                                  }
+                                                }
                                               }
                                             } else {
-                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/id", schemaPath: "#/properties/tracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start", schemaPath: "#/properties/tracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                               return false;
                                             }
                                           }
-                                          var valid34 = _errs249 === errors;
+                                          var valid34 = _errs251 === errors;
                                         } else {
                                           var valid34 = true;
                                         }
                                         if (valid34) {
-                                          if (data120.start !== void 0) {
-                                            let data122 = data120.start;
-                                            const _errs251 = errors;
-                                            if (errors === _errs251) {
-                                              if (data122 && typeof data122 == "object" && !Array.isArray(data122)) {
-                                                let missing22;
-                                                if (data122.x === void 0 && (missing22 = "x") || data122.y === void 0 && (missing22 = "y")) {
-                                                  validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start", schemaPath: "#/properties/tracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing22 }, message: "must have required property '" + missing22 + "'" }];
+                                          if (data120.end !== void 0) {
+                                            let data125 = data120.end;
+                                            const _errs258 = errors;
+                                            if (errors === _errs258) {
+                                              if (data125 && typeof data125 == "object" && !Array.isArray(data125)) {
+                                                let missing23;
+                                                if (data125.x === void 0 && (missing23 = "x") || data125.y === void 0 && (missing23 = "y")) {
+                                                  validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end", schemaPath: "#/properties/tracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing23 }, message: "must have required property '" + missing23 + "'" }];
                                                   return false;
                                                 } else {
-                                                  const _errs253 = errors;
-                                                  for (const key22 in data122) {
-                                                    if (!(key22 === "x" || key22 === "y")) {
-                                                      validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start", schemaPath: "#/properties/tracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key22 }, message: "must NOT have additional properties" }];
+                                                  const _errs260 = errors;
+                                                  for (const key23 in data125) {
+                                                    if (!(key23 === "x" || key23 === "y")) {
+                                                      validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end", schemaPath: "#/properties/tracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key23 }, message: "must NOT have additional properties" }];
                                                       return false;
                                                       break;
                                                     }
                                                   }
-                                                  if (_errs253 === errors) {
-                                                    if (data122.x !== void 0) {
-                                                      let data123 = data122.x;
-                                                      const _errs254 = errors;
-                                                      if (errors === _errs254) {
-                                                        if (typeof data123 == "number" && isFinite(data123)) {
-                                                          if (data123 > 1e5 || isNaN(data123)) {
-                                                            validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                  if (_errs260 === errors) {
+                                                    if (data125.x !== void 0) {
+                                                      let data126 = data125.x;
+                                                      const _errs261 = errors;
+                                                      if (errors === _errs261) {
+                                                        if (typeof data126 == "number" && isFinite(data126)) {
+                                                          if (data126 > 1e5 || isNaN(data126)) {
+                                                            validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                             return false;
                                                           } else {
-                                                            if (data123 < -1e5 || isNaN(data123)) {
-                                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                            if (data126 < -1e5 || isNaN(data126)) {
+                                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                               return false;
                                                             } else {
-                                                              let res34;
-                                                              if (res34 = data123 / 1e-6, Math.abs(Math.round(res34) - res34) > 1e-4) {
-                                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                              let res36;
+                                                              if (res36 = data126 / 1e-6, Math.abs(Math.round(res36) - res36) > 1e-4) {
+                                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                                 return false;
                                                               }
                                                             }
                                                           }
                                                         } else {
-                                                          validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/x", schemaPath: "#/properties/tracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                          validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                           return false;
                                                         }
                                                       }
-                                                      var valid35 = _errs254 === errors;
+                                                      var valid36 = _errs261 === errors;
                                                     } else {
-                                                      var valid35 = true;
+                                                      var valid36 = true;
                                                     }
-                                                    if (valid35) {
-                                                      if (data122.y !== void 0) {
-                                                        let data124 = data122.y;
-                                                        const _errs256 = errors;
-                                                        if (errors === _errs256) {
-                                                          if (typeof data124 == "number" && isFinite(data124)) {
-                                                            if (data124 > 1e5 || isNaN(data124)) {
-                                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                    if (valid36) {
+                                                      if (data125.y !== void 0) {
+                                                        let data127 = data125.y;
+                                                        const _errs263 = errors;
+                                                        if (errors === _errs263) {
+                                                          if (typeof data127 == "number" && isFinite(data127)) {
+                                                            if (data127 > 1e5 || isNaN(data127)) {
+                                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                               return false;
                                                             } else {
-                                                              if (data124 < -1e5 || isNaN(data124)) {
-                                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                              if (data127 < -1e5 || isNaN(data127)) {
+                                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                                 return false;
                                                               } else {
-                                                                let res35;
-                                                                if (res35 = data124 / 1e-6, Math.abs(Math.round(res35) - res35) > 1e-4) {
-                                                                  validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                let res37;
+                                                                if (res37 = data127 / 1e-6, Math.abs(Math.round(res37) - res37) > 1e-4) {
+                                                                  validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                                   return false;
                                                                 }
                                                               }
                                                             }
                                                           } else {
-                                                            validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start/y", schemaPath: "#/properties/tracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                            validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                             return false;
                                                           }
                                                         }
-                                                        var valid35 = _errs256 === errors;
+                                                        var valid36 = _errs263 === errors;
                                                       } else {
-                                                        var valid35 = true;
+                                                        var valid36 = true;
                                                       }
                                                     }
                                                   }
                                                 }
                                               } else {
-                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/start", schemaPath: "#/properties/tracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end", schemaPath: "#/properties/tracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                                 return false;
                                               }
                                             }
-                                            var valid34 = _errs251 === errors;
+                                            var valid34 = _errs258 === errors;
                                           } else {
                                             var valid34 = true;
                                           }
                                           if (valid34) {
-                                            if (data120.end !== void 0) {
-                                              let data125 = data120.end;
-                                              const _errs258 = errors;
-                                              if (errors === _errs258) {
-                                                if (data125 && typeof data125 == "object" && !Array.isArray(data125)) {
-                                                  let missing23;
-                                                  if (data125.x === void 0 && (missing23 = "x") || data125.y === void 0 && (missing23 = "y")) {
-                                                    validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end", schemaPath: "#/properties/tracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing23 }, message: "must have required property '" + missing23 + "'" }];
+                                            if (data120.width !== void 0) {
+                                              let data128 = data120.width;
+                                              const _errs265 = errors;
+                                              if (errors === _errs265) {
+                                                if (typeof data128 == "number" && isFinite(data128)) {
+                                                  if (data128 > 1e3 || isNaN(data128)) {
+                                                    validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/width", schemaPath: "#/properties/tracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
                                                     return false;
                                                   } else {
-                                                    const _errs260 = errors;
-                                                    for (const key23 in data125) {
-                                                      if (!(key23 === "x" || key23 === "y")) {
-                                                        validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end", schemaPath: "#/properties/tracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key23 }, message: "must NOT have additional properties" }];
+                                                    if (data128 < 1e-6 || isNaN(data128)) {
+                                                      validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/width", schemaPath: "#/properties/tracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
+                                                      return false;
+                                                    } else {
+                                                      let res38;
+                                                      if (res38 = data128 / 1e-6, Math.abs(Math.round(res38) - res38) > 1e-4) {
+                                                        validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/width", schemaPath: "#/properties/tracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                         return false;
-                                                        break;
-                                                      }
-                                                    }
-                                                    if (_errs260 === errors) {
-                                                      if (data125.x !== void 0) {
-                                                        let data126 = data125.x;
-                                                        const _errs261 = errors;
-                                                        if (errors === _errs261) {
-                                                          if (typeof data126 == "number" && isFinite(data126)) {
-                                                            if (data126 > 1e5 || isNaN(data126)) {
-                                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                              return false;
-                                                            } else {
-                                                              if (data126 < -1e5 || isNaN(data126)) {
-                                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                return false;
-                                                              } else {
-                                                                let res36;
-                                                                if (res36 = data126 / 1e-6, Math.abs(Math.round(res36) - res36) > 1e-4) {
-                                                                  validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                  return false;
-                                                                }
-                                                              }
-                                                            }
-                                                          } else {
-                                                            validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/x", schemaPath: "#/properties/tracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                            return false;
-                                                          }
-                                                        }
-                                                        var valid36 = _errs261 === errors;
-                                                      } else {
-                                                        var valid36 = true;
-                                                      }
-                                                      if (valid36) {
-                                                        if (data125.y !== void 0) {
-                                                          let data127 = data125.y;
-                                                          const _errs263 = errors;
-                                                          if (errors === _errs263) {
-                                                            if (typeof data127 == "number" && isFinite(data127)) {
-                                                              if (data127 > 1e5 || isNaN(data127)) {
-                                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                                return false;
-                                                              } else {
-                                                                if (data127 < -1e5 || isNaN(data127)) {
-                                                                  validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                  return false;
-                                                                } else {
-                                                                  let res37;
-                                                                  if (res37 = data127 / 1e-6, Math.abs(Math.round(res37) - res37) > 1e-4) {
-                                                                    validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                    return false;
-                                                                  }
-                                                                }
-                                                              }
-                                                            } else {
-                                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end/y", schemaPath: "#/properties/tracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                              return false;
-                                                            }
-                                                          }
-                                                          var valid36 = _errs263 === errors;
-                                                        } else {
-                                                          var valid36 = true;
-                                                        }
                                                       }
                                                     }
                                                   }
                                                 } else {
-                                                  validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/end", schemaPath: "#/properties/tracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                                  validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/width", schemaPath: "#/properties/tracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                   return false;
                                                 }
                                               }
-                                              var valid34 = _errs258 === errors;
+                                              var valid34 = _errs265 === errors;
                                             } else {
                                               var valid34 = true;
                                             }
                                             if (valid34) {
-                                              if (data120.width !== void 0) {
-                                                let data128 = data120.width;
-                                                const _errs265 = errors;
-                                                if (errors === _errs265) {
-                                                  if (typeof data128 == "number" && isFinite(data128)) {
-                                                    if (data128 > 1e3 || isNaN(data128)) {
-                                                      validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/width", schemaPath: "#/properties/tracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
-                                                      return false;
-                                                    } else {
-                                                      if (data128 < 1e-6 || isNaN(data128)) {
-                                                        validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/width", schemaPath: "#/properties/tracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
-                                                        return false;
-                                                      } else {
-                                                        let res38;
-                                                        if (res38 = data128 / 1e-6, Math.abs(Math.round(res38) - res38) > 1e-4) {
-                                                          validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/width", schemaPath: "#/properties/tracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                          return false;
-                                                        }
-                                                      }
-                                                    }
-                                                  } else {
-                                                    validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/width", schemaPath: "#/properties/tracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                    return false;
-                                                  }
+                                              if (data120.layer !== void 0) {
+                                                let data129 = data120.layer;
+                                                const _errs267 = errors;
+                                                if (!(data129 === "F.Cu" || data129 === "In1.Cu" || data129 === "In2.Cu" || data129 === "In3.Cu" || data129 === "In4.Cu" || data129 === "In5.Cu" || data129 === "In6.Cu" || data129 === "In7.Cu" || data129 === "In8.Cu" || data129 === "In9.Cu" || data129 === "In10.Cu" || data129 === "In11.Cu" || data129 === "In12.Cu" || data129 === "In13.Cu" || data129 === "In14.Cu" || data129 === "In15.Cu" || data129 === "In16.Cu" || data129 === "In17.Cu" || data129 === "In18.Cu" || data129 === "In19.Cu" || data129 === "In20.Cu" || data129 === "In21.Cu" || data129 === "In22.Cu" || data129 === "In23.Cu" || data129 === "In24.Cu" || data129 === "In25.Cu" || data129 === "In26.Cu" || data129 === "In27.Cu" || data129 === "In28.Cu" || data129 === "In29.Cu" || data129 === "In30.Cu" || data129 === "B.Cu")) {
+                                                  validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/layer", schemaPath: "#/properties/tracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema22.properties.tracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
+                                                  return false;
                                                 }
-                                                var valid34 = _errs265 === errors;
+                                                var valid34 = _errs267 === errors;
                                               } else {
                                                 var valid34 = true;
                                               }
                                               if (valid34) {
-                                                if (data120.layer !== void 0) {
-                                                  let data129 = data120.layer;
-                                                  const _errs267 = errors;
-                                                  if (!(data129 === "F.Cu" || data129 === "In1.Cu" || data129 === "In2.Cu" || data129 === "In3.Cu" || data129 === "In4.Cu" || data129 === "In5.Cu" || data129 === "In6.Cu" || data129 === "In7.Cu" || data129 === "In8.Cu" || data129 === "In9.Cu" || data129 === "In10.Cu" || data129 === "In11.Cu" || data129 === "In12.Cu" || data129 === "In13.Cu" || data129 === "In14.Cu" || data129 === "In15.Cu" || data129 === "In16.Cu" || data129 === "In17.Cu" || data129 === "In18.Cu" || data129 === "In19.Cu" || data129 === "In20.Cu" || data129 === "In21.Cu" || data129 === "In22.Cu" || data129 === "In23.Cu" || data129 === "In24.Cu" || data129 === "In25.Cu" || data129 === "In26.Cu" || data129 === "In27.Cu" || data129 === "In28.Cu" || data129 === "In29.Cu" || data129 === "In30.Cu" || data129 === "B.Cu")) {
-                                                    validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/layer", schemaPath: "#/properties/tracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema22.properties.tracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
+                                                if (data120.maskLayer !== void 0) {
+                                                  let data130 = data120.maskLayer;
+                                                  const _errs268 = errors;
+                                                  if (!(data130 === "F.Mask" || data130 === "B.Mask")) {
+                                                    validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/maskLayer", schemaPath: "#/properties/tracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema22.properties.tracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
                                                     return false;
                                                   }
-                                                  var valid34 = _errs267 === errors;
+                                                  var valid34 = _errs268 === errors;
                                                 } else {
                                                   var valid34 = true;
                                                 }
                                                 if (valid34) {
-                                                  if (data120.maskLayer !== void 0) {
-                                                    let data130 = data120.maskLayer;
-                                                    const _errs268 = errors;
-                                                    if (!(data130 === "F.Mask" || data130 === "B.Mask")) {
-                                                      validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/maskLayer", schemaPath: "#/properties/tracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema22.properties.tracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
-                                                      return false;
+                                                  if (data120.solderMaskMargin !== void 0) {
+                                                    let data131 = data120.solderMaskMargin;
+                                                    const _errs269 = errors;
+                                                    if (errors === _errs269) {
+                                                      if (typeof data131 == "number" && isFinite(data131)) {
+                                                        if (data131 > 1e5 || isNaN(data131)) {
+                                                          validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                          return false;
+                                                        } else {
+                                                          if (data131 < -1e5 || isNaN(data131)) {
+                                                            validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                            return false;
+                                                          } else {
+                                                            let res39;
+                                                            if (res39 = data131 / 1e-6, Math.abs(Math.round(res39) - res39) > 1e-4) {
+                                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                              return false;
+                                                            }
+                                                          }
+                                                        }
+                                                      } else {
+                                                        validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                        return false;
+                                                      }
                                                     }
-                                                    var valid34 = _errs268 === errors;
+                                                    var valid34 = _errs269 === errors;
                                                   } else {
                                                     var valid34 = true;
                                                   }
                                                   if (valid34) {
-                                                    if (data120.solderMaskMargin !== void 0) {
-                                                      let data131 = data120.solderMaskMargin;
-                                                      const _errs269 = errors;
-                                                      if (errors === _errs269) {
-                                                        if (typeof data131 == "number" && isFinite(data131)) {
-                                                          if (data131 > 1e5 || isNaN(data131)) {
-                                                            validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                            return false;
-                                                          } else {
-                                                            if (data131 < -1e5 || isNaN(data131)) {
-                                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                              return false;
-                                                            } else {
-                                                              let res39;
-                                                              if (res39 = data131 / 1e-6, Math.abs(Math.round(res39) - res39) > 1e-4) {
-                                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                return false;
-                                                              }
-                                                            }
-                                                          }
-                                                        } else {
-                                                          validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/solderMaskMargin", schemaPath: "#/properties/tracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                          return false;
-                                                        }
+                                                    if (data120.locked !== void 0) {
+                                                      const _errs271 = errors;
+                                                      if (true !== data120.locked) {
+                                                        validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/locked", schemaPath: "#/properties/tracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
+                                                        return false;
                                                       }
-                                                      var valid34 = _errs269 === errors;
+                                                      var valid34 = _errs271 === errors;
                                                     } else {
                                                       var valid34 = true;
                                                     }
                                                     if (valid34) {
-                                                      if (data120.locked !== void 0) {
-                                                        const _errs271 = errors;
-                                                        if (true !== data120.locked) {
-                                                          validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/locked", schemaPath: "#/properties/tracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
+                                                      if (data120.order !== void 0) {
+                                                        let data133 = data120.order;
+                                                        const _errs272 = errors;
+                                                        if (!(typeof data133 == "number" && (!(data133 % 1) && !isNaN(data133)) && isFinite(data133))) {
+                                                          validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/order", schemaPath: "#/properties/tracks/items/properties/order/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                                                           return false;
                                                         }
-                                                        var valid34 = _errs271 === errors;
-                                                      } else {
-                                                        var valid34 = true;
-                                                      }
-                                                      if (valid34) {
-                                                        if (data120.order !== void 0) {
-                                                          let data133 = data120.order;
-                                                          const _errs272 = errors;
-                                                          if (!(typeof data133 == "number" && (!(data133 % 1) && !isNaN(data133)) && isFinite(data133))) {
-                                                            validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/order", schemaPath: "#/properties/tracks/items/properties/order/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
-                                                            return false;
-                                                          }
-                                                          if (errors === _errs272) {
-                                                            if (typeof data133 == "number" && isFinite(data133)) {
-                                                              if (data133 > 1e4 || isNaN(data133)) {
-                                                                validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/order", schemaPath: "#/properties/tracks/items/properties/order/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e4 }, message: "must be <= 10000" }];
-                                                                return false;
-                                                              } else {
-                                                                if (data133 < 0 || isNaN(data133)) {
-                                                                  validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/order", schemaPath: "#/properties/tracks/items/properties/order/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
-                                                                  return false;
-                                                                }
-                                                              }
+                                                        if (errors === _errs272) {
+                                                          if (typeof data133 == "number" && isFinite(data133)) {
+                                                            if (data133 < 0 || isNaN(data133)) {
+                                                              validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12 + "/order", schemaPath: "#/properties/tracks/items/properties/order/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                              return false;
                                                             }
                                                           }
-                                                          var valid34 = _errs272 === errors;
-                                                        } else {
-                                                          var valid34 = true;
                                                         }
+                                                        var valid34 = _errs272 === errors;
+                                                      } else {
+                                                        var valid34 = true;
                                                       }
                                                     }
                                                   }
@@ -46019,15 +45980,15 @@ function validate76(data, { instancePath = "", parentData, parentDataProperty, r
                                         }
                                       }
                                     }
-                                  } else {
-                                    validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12, schemaPath: "#/properties/tracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
-                                    return false;
                                   }
+                                } else {
+                                  validate76.errors = [{ instancePath: instancePath + "/tracks/" + i12, schemaPath: "#/properties/tracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                  return false;
                                 }
-                                var valid33 = _errs246 === errors;
-                                if (!valid33) {
-                                  break;
-                                }
+                              }
+                              var valid33 = _errs246 === errors;
+                              if (!valid33) {
+                                break;
                               }
                             }
                           }
@@ -46046,446 +46007,436 @@ function validate76(data, { instancePath = "", parentData, parentDataProperty, r
                         const _errs274 = errors;
                         if (errors === _errs274) {
                           if (Array.isArray(data134)) {
-                            if (data134.length > 1e4) {
-                              validate76.errors = [{ instancePath: instancePath + "/arcTracks", schemaPath: "#/properties/arcTracks/maxItems", keyword: "maxItems", params: { limit: 1e4 }, message: "must NOT have more than 10000 items" }];
+                            if (data134.length < 1) {
+                              validate76.errors = [{ instancePath: instancePath + "/arcTracks", schemaPath: "#/properties/arcTracks/minItems", keyword: "minItems", params: { limit: 1 }, message: "must NOT have fewer than 1 items" }];
                               return false;
                             } else {
-                              if (data134.length < 1) {
-                                validate76.errors = [{ instancePath: instancePath + "/arcTracks", schemaPath: "#/properties/arcTracks/minItems", keyword: "minItems", params: { limit: 1 }, message: "must NOT have fewer than 1 items" }];
-                                return false;
-                              } else {
-                                var valid37 = true;
-                                const len11 = data134.length;
-                                for (let i13 = 0; i13 < len11; i13++) {
-                                  let data135 = data134[i13];
-                                  const _errs276 = errors;
-                                  if (errors === _errs276) {
-                                    if (data135 && typeof data135 == "object" && !Array.isArray(data135)) {
-                                      let missing24;
-                                      if (data135.id === void 0 && (missing24 = "id") || data135.start === void 0 && (missing24 = "start") || data135.end === void 0 && (missing24 = "end") || data135.width === void 0 && (missing24 = "width") || data135.layer === void 0 && (missing24 = "layer") || data135.mid === void 0 && (missing24 = "mid") || data135.order === void 0 && (missing24 = "order")) {
-                                        validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13, schemaPath: "#/properties/arcTracks/items/required", keyword: "required", params: { missingProperty: missing24 }, message: "must have required property '" + missing24 + "'" }];
-                                        return false;
-                                      } else {
-                                        const _errs278 = errors;
-                                        for (const key24 in data135) {
-                                          if (!func22.call(schema22.properties.arcTracks.items.properties, key24)) {
-                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13, schemaPath: "#/properties/arcTracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key24 }, message: "must NOT have additional properties" }];
-                                            return false;
-                                            break;
-                                          }
+                              var valid37 = true;
+                              const len11 = data134.length;
+                              for (let i13 = 0; i13 < len11; i13++) {
+                                let data135 = data134[i13];
+                                const _errs276 = errors;
+                                if (errors === _errs276) {
+                                  if (data135 && typeof data135 == "object" && !Array.isArray(data135)) {
+                                    let missing24;
+                                    if (data135.id === void 0 && (missing24 = "id") || data135.start === void 0 && (missing24 = "start") || data135.end === void 0 && (missing24 = "end") || data135.width === void 0 && (missing24 = "width") || data135.layer === void 0 && (missing24 = "layer") || data135.mid === void 0 && (missing24 = "mid") || data135.order === void 0 && (missing24 = "order")) {
+                                      validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13, schemaPath: "#/properties/arcTracks/items/required", keyword: "required", params: { missingProperty: missing24 }, message: "must have required property '" + missing24 + "'" }];
+                                      return false;
+                                    } else {
+                                      const _errs278 = errors;
+                                      for (const key24 in data135) {
+                                        if (!func22.call(schema22.properties.arcTracks.items.properties, key24)) {
+                                          validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13, schemaPath: "#/properties/arcTracks/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key24 }, message: "must NOT have additional properties" }];
+                                          return false;
+                                          break;
                                         }
-                                        if (_errs278 === errors) {
-                                          if (data135.id !== void 0) {
-                                            let data136 = data135.id;
-                                            const _errs279 = errors;
-                                            if (errors === _errs279) {
-                                              if (typeof data136 === "string") {
-                                                if (!pattern02.test(data136)) {
-                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                                      }
+                                      if (_errs278 === errors) {
+                                        if (data135.id !== void 0) {
+                                          let data136 = data135.id;
+                                          const _errs279 = errors;
+                                          if (errors === _errs279) {
+                                            if (typeof data136 === "string") {
+                                              if (!pattern02.test(data136)) {
+                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, message: 'must match pattern "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"' }];
+                                                return false;
+                                              }
+                                            } else {
+                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                              return false;
+                                            }
+                                          }
+                                          var valid38 = _errs279 === errors;
+                                        } else {
+                                          var valid38 = true;
+                                        }
+                                        if (valid38) {
+                                          if (data135.start !== void 0) {
+                                            let data137 = data135.start;
+                                            const _errs281 = errors;
+                                            if (errors === _errs281) {
+                                              if (data137 && typeof data137 == "object" && !Array.isArray(data137)) {
+                                                let missing25;
+                                                if (data137.x === void 0 && (missing25 = "x") || data137.y === void 0 && (missing25 = "y")) {
+                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing25 }, message: "must have required property '" + missing25 + "'" }];
                                                   return false;
+                                                } else {
+                                                  const _errs283 = errors;
+                                                  for (const key25 in data137) {
+                                                    if (!(key25 === "x" || key25 === "y")) {
+                                                      validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key25 }, message: "must NOT have additional properties" }];
+                                                      return false;
+                                                      break;
+                                                    }
+                                                  }
+                                                  if (_errs283 === errors) {
+                                                    if (data137.x !== void 0) {
+                                                      let data138 = data137.x;
+                                                      const _errs284 = errors;
+                                                      if (errors === _errs284) {
+                                                        if (typeof data138 == "number" && isFinite(data138)) {
+                                                          if (data138 > 1e5 || isNaN(data138)) {
+                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                            return false;
+                                                          } else {
+                                                            if (data138 < -1e5 || isNaN(data138)) {
+                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                              return false;
+                                                            } else {
+                                                              let res40;
+                                                              if (res40 = data138 / 1e-6, Math.abs(Math.round(res40) - res40) > 1e-4) {
+                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                return false;
+                                                              }
+                                                            }
+                                                          }
+                                                        } else {
+                                                          validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                          return false;
+                                                        }
+                                                      }
+                                                      var valid39 = _errs284 === errors;
+                                                    } else {
+                                                      var valid39 = true;
+                                                    }
+                                                    if (valid39) {
+                                                      if (data137.y !== void 0) {
+                                                        let data139 = data137.y;
+                                                        const _errs286 = errors;
+                                                        if (errors === _errs286) {
+                                                          if (typeof data139 == "number" && isFinite(data139)) {
+                                                            if (data139 > 1e5 || isNaN(data139)) {
+                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                              return false;
+                                                            } else {
+                                                              if (data139 < -1e5 || isNaN(data139)) {
+                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                                return false;
+                                                              } else {
+                                                                let res41;
+                                                                if (res41 = data139 / 1e-6, Math.abs(Math.round(res41) - res41) > 1e-4) {
+                                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                  return false;
+                                                                }
+                                                              }
+                                                            }
+                                                          } else {
+                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                            return false;
+                                                          }
+                                                        }
+                                                        var valid39 = _errs286 === errors;
+                                                      } else {
+                                                        var valid39 = true;
+                                                      }
+                                                    }
+                                                  }
                                                 }
                                               } else {
-                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/id", schemaPath: "#/properties/arcTracks/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                                 return false;
                                               }
                                             }
-                                            var valid38 = _errs279 === errors;
+                                            var valid38 = _errs281 === errors;
                                           } else {
                                             var valid38 = true;
                                           }
                                           if (valid38) {
-                                            if (data135.start !== void 0) {
-                                              let data137 = data135.start;
-                                              const _errs281 = errors;
-                                              if (errors === _errs281) {
-                                                if (data137 && typeof data137 == "object" && !Array.isArray(data137)) {
-                                                  let missing25;
-                                                  if (data137.x === void 0 && (missing25 = "x") || data137.y === void 0 && (missing25 = "y")) {
-                                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/required", keyword: "required", params: { missingProperty: missing25 }, message: "must have required property '" + missing25 + "'" }];
+                                            if (data135.end !== void 0) {
+                                              let data140 = data135.end;
+                                              const _errs288 = errors;
+                                              if (errors === _errs288) {
+                                                if (data140 && typeof data140 == "object" && !Array.isArray(data140)) {
+                                                  let missing26;
+                                                  if (data140.x === void 0 && (missing26 = "x") || data140.y === void 0 && (missing26 = "y")) {
+                                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing26 }, message: "must have required property '" + missing26 + "'" }];
                                                     return false;
                                                   } else {
-                                                    const _errs283 = errors;
-                                                    for (const key25 in data137) {
-                                                      if (!(key25 === "x" || key25 === "y")) {
-                                                        validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key25 }, message: "must NOT have additional properties" }];
+                                                    const _errs290 = errors;
+                                                    for (const key26 in data140) {
+                                                      if (!(key26 === "x" || key26 === "y")) {
+                                                        validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key26 }, message: "must NOT have additional properties" }];
                                                         return false;
                                                         break;
                                                       }
                                                     }
-                                                    if (_errs283 === errors) {
-                                                      if (data137.x !== void 0) {
-                                                        let data138 = data137.x;
-                                                        const _errs284 = errors;
-                                                        if (errors === _errs284) {
-                                                          if (typeof data138 == "number" && isFinite(data138)) {
-                                                            if (data138 > 1e5 || isNaN(data138)) {
-                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                    if (_errs290 === errors) {
+                                                      if (data140.x !== void 0) {
+                                                        let data141 = data140.x;
+                                                        const _errs291 = errors;
+                                                        if (errors === _errs291) {
+                                                          if (typeof data141 == "number" && isFinite(data141)) {
+                                                            if (data141 > 1e5 || isNaN(data141)) {
+                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                               return false;
                                                             } else {
-                                                              if (data138 < -1e5 || isNaN(data138)) {
-                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                              if (data141 < -1e5 || isNaN(data141)) {
+                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                                 return false;
                                                               } else {
-                                                                let res40;
-                                                                if (res40 = data138 / 1e-6, Math.abs(Math.round(res40) - res40) > 1e-4) {
-                                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                let res42;
+                                                                if (res42 = data141 / 1e-6, Math.abs(Math.round(res42) - res42) > 1e-4) {
+                                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                                   return false;
                                                                 }
                                                               }
                                                             }
                                                           } else {
-                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/x", schemaPath: "#/properties/arcTracks/items/properties/start/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                             return false;
                                                           }
                                                         }
-                                                        var valid39 = _errs284 === errors;
+                                                        var valid40 = _errs291 === errors;
                                                       } else {
-                                                        var valid39 = true;
+                                                        var valid40 = true;
                                                       }
-                                                      if (valid39) {
-                                                        if (data137.y !== void 0) {
-                                                          let data139 = data137.y;
-                                                          const _errs286 = errors;
-                                                          if (errors === _errs286) {
-                                                            if (typeof data139 == "number" && isFinite(data139)) {
-                                                              if (data139 > 1e5 || isNaN(data139)) {
-                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                      if (valid40) {
+                                                        if (data140.y !== void 0) {
+                                                          let data142 = data140.y;
+                                                          const _errs293 = errors;
+                                                          if (errors === _errs293) {
+                                                            if (typeof data142 == "number" && isFinite(data142)) {
+                                                              if (data142 > 1e5 || isNaN(data142)) {
+                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
                                                                 return false;
                                                               } else {
-                                                                if (data139 < -1e5 || isNaN(data139)) {
-                                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                                if (data142 < -1e5 || isNaN(data142)) {
+                                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                                   return false;
                                                                 } else {
-                                                                  let res41;
-                                                                  if (res41 = data139 / 1e-6, Math.abs(Math.round(res41) - res41) > 1e-4) {
-                                                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                  let res43;
+                                                                  if (res43 = data142 / 1e-6, Math.abs(Math.round(res43) - res43) > 1e-4) {
+                                                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                                     return false;
                                                                   }
                                                                 }
                                                               }
                                                             } else {
-                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start/y", schemaPath: "#/properties/arcTracks/items/properties/start/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                               return false;
                                                             }
                                                           }
-                                                          var valid39 = _errs286 === errors;
+                                                          var valid40 = _errs293 === errors;
                                                         } else {
-                                                          var valid39 = true;
+                                                          var valid40 = true;
                                                         }
                                                       }
                                                     }
                                                   }
                                                 } else {
-                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/start", schemaPath: "#/properties/arcTracks/items/properties/start/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                                                   return false;
                                                 }
                                               }
-                                              var valid38 = _errs281 === errors;
+                                              var valid38 = _errs288 === errors;
                                             } else {
                                               var valid38 = true;
                                             }
                                             if (valid38) {
-                                              if (data135.end !== void 0) {
-                                                let data140 = data135.end;
-                                                const _errs288 = errors;
-                                                if (errors === _errs288) {
-                                                  if (data140 && typeof data140 == "object" && !Array.isArray(data140)) {
-                                                    let missing26;
-                                                    if (data140.x === void 0 && (missing26 = "x") || data140.y === void 0 && (missing26 = "y")) {
-                                                      validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/required", keyword: "required", params: { missingProperty: missing26 }, message: "must have required property '" + missing26 + "'" }];
+                                              if (data135.width !== void 0) {
+                                                let data143 = data135.width;
+                                                const _errs295 = errors;
+                                                if (errors === _errs295) {
+                                                  if (typeof data143 == "number" && isFinite(data143)) {
+                                                    if (data143 > 1e3 || isNaN(data143)) {
+                                                      validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
                                                       return false;
                                                     } else {
-                                                      const _errs290 = errors;
-                                                      for (const key26 in data140) {
-                                                        if (!(key26 === "x" || key26 === "y")) {
-                                                          validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key26 }, message: "must NOT have additional properties" }];
+                                                      if (data143 < 1e-6 || isNaN(data143)) {
+                                                        validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
+                                                        return false;
+                                                      } else {
+                                                        let res44;
+                                                        if (res44 = data143 / 1e-6, Math.abs(Math.round(res44) - res44) > 1e-4) {
+                                                          validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                           return false;
-                                                          break;
-                                                        }
-                                                      }
-                                                      if (_errs290 === errors) {
-                                                        if (data140.x !== void 0) {
-                                                          let data141 = data140.x;
-                                                          const _errs291 = errors;
-                                                          if (errors === _errs291) {
-                                                            if (typeof data141 == "number" && isFinite(data141)) {
-                                                              if (data141 > 1e5 || isNaN(data141)) {
-                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                                return false;
-                                                              } else {
-                                                                if (data141 < -1e5 || isNaN(data141)) {
-                                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                  return false;
-                                                                } else {
-                                                                  let res42;
-                                                                  if (res42 = data141 / 1e-6, Math.abs(Math.round(res42) - res42) > 1e-4) {
-                                                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                    return false;
-                                                                  }
-                                                                }
-                                                              }
-                                                            } else {
-                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/x", schemaPath: "#/properties/arcTracks/items/properties/end/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                              return false;
-                                                            }
-                                                          }
-                                                          var valid40 = _errs291 === errors;
-                                                        } else {
-                                                          var valid40 = true;
-                                                        }
-                                                        if (valid40) {
-                                                          if (data140.y !== void 0) {
-                                                            let data142 = data140.y;
-                                                            const _errs293 = errors;
-                                                            if (errors === _errs293) {
-                                                              if (typeof data142 == "number" && isFinite(data142)) {
-                                                                if (data142 > 1e5 || isNaN(data142)) {
-                                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                                  return false;
-                                                                } else {
-                                                                  if (data142 < -1e5 || isNaN(data142)) {
-                                                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                    return false;
-                                                                  } else {
-                                                                    let res43;
-                                                                    if (res43 = data142 / 1e-6, Math.abs(Math.round(res43) - res43) > 1e-4) {
-                                                                      validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                      return false;
-                                                                    }
-                                                                  }
-                                                                }
-                                                              } else {
-                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end/y", schemaPath: "#/properties/arcTracks/items/properties/end/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                                return false;
-                                                              }
-                                                            }
-                                                            var valid40 = _errs293 === errors;
-                                                          } else {
-                                                            var valid40 = true;
-                                                          }
                                                         }
                                                       }
                                                     }
                                                   } else {
-                                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/end", schemaPath: "#/properties/arcTracks/items/properties/end/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                     return false;
                                                   }
                                                 }
-                                                var valid38 = _errs288 === errors;
+                                                var valid38 = _errs295 === errors;
                                               } else {
                                                 var valid38 = true;
                                               }
                                               if (valid38) {
-                                                if (data135.width !== void 0) {
-                                                  let data143 = data135.width;
-                                                  const _errs295 = errors;
-                                                  if (errors === _errs295) {
-                                                    if (typeof data143 == "number" && isFinite(data143)) {
-                                                      if (data143 > 1e3 || isNaN(data143)) {
-                                                        validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e3 }, message: "must be <= 1000" }];
-                                                        return false;
-                                                      } else {
-                                                        if (data143 < 1e-6 || isNaN(data143)) {
-                                                          validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1e-6 }, message: "must be >= 0.000001" }];
-                                                          return false;
-                                                        } else {
-                                                          let res44;
-                                                          if (res44 = data143 / 1e-6, Math.abs(Math.round(res44) - res44) > 1e-4) {
-                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                            return false;
-                                                          }
-                                                        }
-                                                      }
-                                                    } else {
-                                                      validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/width", schemaPath: "#/properties/arcTracks/items/properties/width/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                      return false;
-                                                    }
+                                                if (data135.layer !== void 0) {
+                                                  let data144 = data135.layer;
+                                                  const _errs297 = errors;
+                                                  if (!(data144 === "F.Cu" || data144 === "In1.Cu" || data144 === "In2.Cu" || data144 === "In3.Cu" || data144 === "In4.Cu" || data144 === "In5.Cu" || data144 === "In6.Cu" || data144 === "In7.Cu" || data144 === "In8.Cu" || data144 === "In9.Cu" || data144 === "In10.Cu" || data144 === "In11.Cu" || data144 === "In12.Cu" || data144 === "In13.Cu" || data144 === "In14.Cu" || data144 === "In15.Cu" || data144 === "In16.Cu" || data144 === "In17.Cu" || data144 === "In18.Cu" || data144 === "In19.Cu" || data144 === "In20.Cu" || data144 === "In21.Cu" || data144 === "In22.Cu" || data144 === "In23.Cu" || data144 === "In24.Cu" || data144 === "In25.Cu" || data144 === "In26.Cu" || data144 === "In27.Cu" || data144 === "In28.Cu" || data144 === "In29.Cu" || data144 === "In30.Cu" || data144 === "B.Cu")) {
+                                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/layer", schemaPath: "#/properties/arcTracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema22.properties.arcTracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
+                                                    return false;
                                                   }
-                                                  var valid38 = _errs295 === errors;
+                                                  var valid38 = _errs297 === errors;
                                                 } else {
                                                   var valid38 = true;
                                                 }
                                                 if (valid38) {
-                                                  if (data135.layer !== void 0) {
-                                                    let data144 = data135.layer;
-                                                    const _errs297 = errors;
-                                                    if (!(data144 === "F.Cu" || data144 === "In1.Cu" || data144 === "In2.Cu" || data144 === "In3.Cu" || data144 === "In4.Cu" || data144 === "In5.Cu" || data144 === "In6.Cu" || data144 === "In7.Cu" || data144 === "In8.Cu" || data144 === "In9.Cu" || data144 === "In10.Cu" || data144 === "In11.Cu" || data144 === "In12.Cu" || data144 === "In13.Cu" || data144 === "In14.Cu" || data144 === "In15.Cu" || data144 === "In16.Cu" || data144 === "In17.Cu" || data144 === "In18.Cu" || data144 === "In19.Cu" || data144 === "In20.Cu" || data144 === "In21.Cu" || data144 === "In22.Cu" || data144 === "In23.Cu" || data144 === "In24.Cu" || data144 === "In25.Cu" || data144 === "In26.Cu" || data144 === "In27.Cu" || data144 === "In28.Cu" || data144 === "In29.Cu" || data144 === "In30.Cu" || data144 === "B.Cu")) {
-                                                      validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/layer", schemaPath: "#/properties/arcTracks/items/properties/layer/enum", keyword: "enum", params: { allowedValues: schema22.properties.arcTracks.items.properties.layer.enum }, message: "must be equal to one of the allowed values" }];
+                                                  if (data135.maskLayer !== void 0) {
+                                                    let data145 = data135.maskLayer;
+                                                    const _errs298 = errors;
+                                                    if (!(data145 === "F.Mask" || data145 === "B.Mask")) {
+                                                      validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/maskLayer", schemaPath: "#/properties/arcTracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema22.properties.arcTracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
                                                       return false;
                                                     }
-                                                    var valid38 = _errs297 === errors;
+                                                    var valid38 = _errs298 === errors;
                                                   } else {
                                                     var valid38 = true;
                                                   }
                                                   if (valid38) {
-                                                    if (data135.maskLayer !== void 0) {
-                                                      let data145 = data135.maskLayer;
-                                                      const _errs298 = errors;
-                                                      if (!(data145 === "F.Mask" || data145 === "B.Mask")) {
-                                                        validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/maskLayer", schemaPath: "#/properties/arcTracks/items/properties/maskLayer/enum", keyword: "enum", params: { allowedValues: schema22.properties.arcTracks.items.properties.maskLayer.enum }, message: "must be equal to one of the allowed values" }];
-                                                        return false;
+                                                    if (data135.solderMaskMargin !== void 0) {
+                                                      let data146 = data135.solderMaskMargin;
+                                                      const _errs299 = errors;
+                                                      if (errors === _errs299) {
+                                                        if (typeof data146 == "number" && isFinite(data146)) {
+                                                          if (data146 > 1e5 || isNaN(data146)) {
+                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                            return false;
+                                                          } else {
+                                                            if (data146 < -1e5 || isNaN(data146)) {
+                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                              return false;
+                                                            } else {
+                                                              let res45;
+                                                              if (res45 = data146 / 1e-6, Math.abs(Math.round(res45) - res45) > 1e-4) {
+                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                return false;
+                                                              }
+                                                            }
+                                                          }
+                                                        } else {
+                                                          validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                          return false;
+                                                        }
                                                       }
-                                                      var valid38 = _errs298 === errors;
+                                                      var valid38 = _errs299 === errors;
                                                     } else {
                                                       var valid38 = true;
                                                     }
                                                     if (valid38) {
-                                                      if (data135.solderMaskMargin !== void 0) {
-                                                        let data146 = data135.solderMaskMargin;
-                                                        const _errs299 = errors;
-                                                        if (errors === _errs299) {
-                                                          if (typeof data146 == "number" && isFinite(data146)) {
-                                                            if (data146 > 1e5 || isNaN(data146)) {
-                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                              return false;
-                                                            } else {
-                                                              if (data146 < -1e5 || isNaN(data146)) {
-                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                return false;
-                                                              } else {
-                                                                let res45;
-                                                                if (res45 = data146 / 1e-6, Math.abs(Math.round(res45) - res45) > 1e-4) {
-                                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                  return false;
-                                                                }
-                                                              }
-                                                            }
-                                                          } else {
-                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/solderMaskMargin", schemaPath: "#/properties/arcTracks/items/properties/solderMaskMargin/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                            return false;
-                                                          }
+                                                      if (data135.locked !== void 0) {
+                                                        const _errs301 = errors;
+                                                        if (true !== data135.locked) {
+                                                          validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/locked", schemaPath: "#/properties/arcTracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
+                                                          return false;
                                                         }
-                                                        var valid38 = _errs299 === errors;
+                                                        var valid38 = _errs301 === errors;
                                                       } else {
                                                         var valid38 = true;
                                                       }
                                                       if (valid38) {
-                                                        if (data135.locked !== void 0) {
-                                                          const _errs301 = errors;
-                                                          if (true !== data135.locked) {
-                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/locked", schemaPath: "#/properties/arcTracks/items/properties/locked/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
-                                                            return false;
-                                                          }
-                                                          var valid38 = _errs301 === errors;
-                                                        } else {
-                                                          var valid38 = true;
-                                                        }
-                                                        if (valid38) {
-                                                          if (data135.mid !== void 0) {
-                                                            let data148 = data135.mid;
-                                                            const _errs302 = errors;
-                                                            if (errors === _errs302) {
-                                                              if (data148 && typeof data148 == "object" && !Array.isArray(data148)) {
-                                                                let missing27;
-                                                                if (data148.x === void 0 && (missing27 = "x") || data148.y === void 0 && (missing27 = "y")) {
-                                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/required", keyword: "required", params: { missingProperty: missing27 }, message: "must have required property '" + missing27 + "'" }];
-                                                                  return false;
-                                                                } else {
-                                                                  const _errs304 = errors;
-                                                                  for (const key27 in data148) {
-                                                                    if (!(key27 === "x" || key27 === "y")) {
-                                                                      validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key27 }, message: "must NOT have additional properties" }];
-                                                                      return false;
-                                                                      break;
-                                                                    }
+                                                        if (data135.mid !== void 0) {
+                                                          let data148 = data135.mid;
+                                                          const _errs302 = errors;
+                                                          if (errors === _errs302) {
+                                                            if (data148 && typeof data148 == "object" && !Array.isArray(data148)) {
+                                                              let missing27;
+                                                              if (data148.x === void 0 && (missing27 = "x") || data148.y === void 0 && (missing27 = "y")) {
+                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/required", keyword: "required", params: { missingProperty: missing27 }, message: "must have required property '" + missing27 + "'" }];
+                                                                return false;
+                                                              } else {
+                                                                const _errs304 = errors;
+                                                                for (const key27 in data148) {
+                                                                  if (!(key27 === "x" || key27 === "y")) {
+                                                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key27 }, message: "must NOT have additional properties" }];
+                                                                    return false;
+                                                                    break;
                                                                   }
-                                                                  if (_errs304 === errors) {
-                                                                    if (data148.x !== void 0) {
-                                                                      let data149 = data148.x;
-                                                                      const _errs305 = errors;
-                                                                      if (errors === _errs305) {
-                                                                        if (typeof data149 == "number" && isFinite(data149)) {
-                                                                          if (data149 > 1e5 || isNaN(data149)) {
-                                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                                }
+                                                                if (_errs304 === errors) {
+                                                                  if (data148.x !== void 0) {
+                                                                    let data149 = data148.x;
+                                                                    const _errs305 = errors;
+                                                                    if (errors === _errs305) {
+                                                                      if (typeof data149 == "number" && isFinite(data149)) {
+                                                                        if (data149 > 1e5 || isNaN(data149)) {
+                                                                          validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                                          return false;
+                                                                        } else {
+                                                                          if (data149 < -1e5 || isNaN(data149)) {
+                                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                                             return false;
                                                                           } else {
-                                                                            if (data149 < -1e5 || isNaN(data149)) {
-                                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
+                                                                            let res46;
+                                                                            if (res46 = data149 / 1e-6, Math.abs(Math.round(res46) - res46) > 1e-4) {
+                                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                              return false;
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      } else {
+                                                                        validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                                        return false;
+                                                                      }
+                                                                    }
+                                                                    var valid41 = _errs305 === errors;
+                                                                  } else {
+                                                                    var valid41 = true;
+                                                                  }
+                                                                  if (valid41) {
+                                                                    if (data148.y !== void 0) {
+                                                                      let data150 = data148.y;
+                                                                      const _errs307 = errors;
+                                                                      if (errors === _errs307) {
+                                                                        if (typeof data150 == "number" && isFinite(data150)) {
+                                                                          if (data150 > 1e5 || isNaN(data150)) {
+                                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
+                                                                            return false;
+                                                                          } else {
+                                                                            if (data150 < -1e5 || isNaN(data150)) {
+                                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
                                                                               return false;
                                                                             } else {
-                                                                              let res46;
-                                                                              if (res46 = data149 / 1e-6, Math.abs(Math.round(res46) - res46) > 1e-4) {
-                                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
+                                                                              let res47;
+                                                                              if (res47 = data150 / 1e-6, Math.abs(Math.round(res47) - res47) > 1e-4) {
+                                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
                                                                                 return false;
                                                                               }
                                                                             }
                                                                           }
                                                                         } else {
-                                                                          validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/x", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/x/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
+                                                                          validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
                                                                           return false;
                                                                         }
                                                                       }
-                                                                      var valid41 = _errs305 === errors;
+                                                                      var valid41 = _errs307 === errors;
                                                                     } else {
                                                                       var valid41 = true;
                                                                     }
-                                                                    if (valid41) {
-                                                                      if (data148.y !== void 0) {
-                                                                        let data150 = data148.y;
-                                                                        const _errs307 = errors;
-                                                                        if (errors === _errs307) {
-                                                                          if (typeof data150 == "number" && isFinite(data150)) {
-                                                                            if (data150 > 1e5 || isNaN(data150)) {
-                                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e5 }, message: "must be <= 100000" }];
-                                                                              return false;
-                                                                            } else {
-                                                                              if (data150 < -1e5 || isNaN(data150)) {
-                                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/minimum", keyword: "minimum", params: { comparison: ">=", limit: -1e5 }, message: "must be >= -100000" }];
-                                                                                return false;
-                                                                              } else {
-                                                                                let res47;
-                                                                                if (res47 = data150 / 1e-6, Math.abs(Math.round(res47) - res47) > 1e-4) {
-                                                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/multipleOf", keyword: "multipleOf", params: { multipleOf: 1e-6 }, message: "must be multiple of 0.000001" }];
-                                                                                  return false;
-                                                                                }
-                                                                              }
-                                                                            }
-                                                                          } else {
-                                                                            validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid/y", schemaPath: "#/properties/arcTracks/items/properties/mid/properties/y/type", keyword: "type", params: { type: "number" }, message: "must be number" }];
-                                                                            return false;
-                                                                          }
-                                                                        }
-                                                                        var valid41 = _errs307 === errors;
-                                                                      } else {
-                                                                        var valid41 = true;
-                                                                      }
-                                                                    }
                                                                   }
                                                                 }
-                                                              } else {
-                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
-                                                                return false;
+                                                              }
+                                                            } else {
+                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/mid", schemaPath: "#/properties/arcTracks/items/properties/mid/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                                              return false;
+                                                            }
+                                                          }
+                                                          var valid38 = _errs302 === errors;
+                                                        } else {
+                                                          var valid38 = true;
+                                                        }
+                                                        if (valid38) {
+                                                          if (data135.order !== void 0) {
+                                                            let data151 = data135.order;
+                                                            const _errs309 = errors;
+                                                            if (!(typeof data151 == "number" && (!(data151 % 1) && !isNaN(data151)) && isFinite(data151))) {
+                                                              validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/order", schemaPath: "#/properties/arcTracks/items/properties/order/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                                              return false;
+                                                            }
+                                                            if (errors === _errs309) {
+                                                              if (typeof data151 == "number" && isFinite(data151)) {
+                                                                if (data151 < 0 || isNaN(data151)) {
+                                                                  validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/order", schemaPath: "#/properties/arcTracks/items/properties/order/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                                  return false;
+                                                                }
                                                               }
                                                             }
-                                                            var valid38 = _errs302 === errors;
+                                                            var valid38 = _errs309 === errors;
                                                           } else {
                                                             var valid38 = true;
-                                                          }
-                                                          if (valid38) {
-                                                            if (data135.order !== void 0) {
-                                                              let data151 = data135.order;
-                                                              const _errs309 = errors;
-                                                              if (!(typeof data151 == "number" && (!(data151 % 1) && !isNaN(data151)) && isFinite(data151))) {
-                                                                validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/order", schemaPath: "#/properties/arcTracks/items/properties/order/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
-                                                                return false;
-                                                              }
-                                                              if (errors === _errs309) {
-                                                                if (typeof data151 == "number" && isFinite(data151)) {
-                                                                  if (data151 > 1e4 || isNaN(data151)) {
-                                                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/order", schemaPath: "#/properties/arcTracks/items/properties/order/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1e4 }, message: "must be <= 10000" }];
-                                                                    return false;
-                                                                  } else {
-                                                                    if (data151 < 0 || isNaN(data151)) {
-                                                                      validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13 + "/order", schemaPath: "#/properties/arcTracks/items/properties/order/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
-                                                                      return false;
-                                                                    }
-                                                                  }
-                                                                }
-                                                              }
-                                                              var valid38 = _errs309 === errors;
-                                                            } else {
-                                                              var valid38 = true;
-                                                            }
                                                           }
                                                         }
                                                       }
@@ -46497,15 +46448,15 @@ function validate76(data, { instancePath = "", parentData, parentDataProperty, r
                                           }
                                         }
                                       }
-                                    } else {
-                                      validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13, schemaPath: "#/properties/arcTracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
-                                      return false;
                                     }
+                                  } else {
+                                    validate76.errors = [{ instancePath: instancePath + "/arcTracks/" + i13, schemaPath: "#/properties/arcTracks/items/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                    return false;
                                   }
-                                  var valid37 = _errs276 === errors;
-                                  if (!valid37) {
-                                    break;
-                                  }
+                                }
+                                var valid37 = _errs276 === errors;
+                                if (!valid37) {
+                                  break;
                                 }
                               }
                             }
@@ -51176,6 +51127,11 @@ var manifest_default = {
       "simulation.configure",
       "simulation.probes",
       "simulation.run",
+      "simulation.measure",
+      "simulation.measureBatch",
+      "simulation.settle",
+      "simulation.checkpoint",
+      "simulation.resume",
       "simulation.cancel",
       "simulation.presentation"
     ]
@@ -58741,8 +58697,6 @@ function validateProjectContent(input) {
       fail7("Track solder-mask margin requires native paired layers.");
   };
   for (const track of board.tracks) trackRecord(track);
-  if (board.tracks.length + (board.arcTracks?.length ?? 0) > 1e4)
-    fail7("PCB tracks exceed the 10000-object limit.");
   for (const track of board.arcTracks ?? []) {
     trackRecord(track);
     if (!pcbArc(track)) fail7("PCB arc tracks require three distinct non-collinear points.");
@@ -58950,6 +58904,7 @@ function exportKiCadSchematicTree(project, schematicId) {
 export {
   MAX_NATIVE_PCB_SNAPSHOT_BYTES,
   MAX_PROJECT_BYTES,
+  MAX_PROJECT_REQUEST_BYTES,
   createProject,
   exportKiCad,
   exportKiCadSchematicTree,

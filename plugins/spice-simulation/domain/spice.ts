@@ -14,6 +14,7 @@ import {
 } from '../../../lib/simulation-initial-conditions';
 import { child, children, val } from '../../../lib/sexpr';
 import { onWire, samePoint } from '../../../lib/wiring';
+import { edgeBounds, makeBoundsIndex, queryBoundsIndex } from '../../../lib/pcb-collision';
 import { validateTransientTiming } from './spice-timing';
 import {
   participatesInSimulation,
@@ -33,6 +34,7 @@ import {
   buildEmcFlybackSpice,
 } from './spice-emc-flyback';
 export { validatedSimulationResult } from './waveform';
+export { spiceCheckpointUnavailable, validateSpiceAnalysisInput } from './spice-analysis';
 
 export type TransientConfig = {
   inputId: string;
@@ -47,6 +49,16 @@ export type TransientConfig = {
   step: number;
 };
 export type ProbeTarget = { kind: 'voltage' | 'current'; id: string; pin?: number };
+export type SpiceMeasurementInput = { target: ProbeTarget; time: number };
+export type SpiceMeasurement = {
+  time: number;
+  value: number;
+  unit: 'V' | 'A';
+  vector: string;
+  label: string;
+  bracket: [number, number];
+  version: string;
+};
 export type SpiceTrace = {
   label: string;
   unit: 'V' | 'A';
@@ -208,11 +220,31 @@ export function spiceNets(d: Circuit, groundNames: readonly string[] = []) {
   }
   const labels = d.labels.map((l) => add(l));
   d.junctions.forEach(add);
+  const pointIndex = makeBoundsIndex(points.map((point, index) => ({
+    ...edgeBounds([point, point]),
+    index,
+  })));
+  const wireIndex = makeBoundsIndex(d.wires.map((wire, index) => ({
+    ...edgeBounds([wire.a, wire.b]),
+    index,
+  })));
+  let work = 0;
+  const spend = () => {
+    if (++work > 2_000_000)
+      throw new Error('Simulation netlist exceeds its connectivity work limit.');
+  };
   points.forEach((p, i) => {
-    for (let j = 0; j < i; j++) if (samePoint(p, points[j])) join(i, j);
-    d.wires.forEach((w, j) => {
-      if (onWire(p, w)) join(i, wires[j]);
-    });
+    const bounds = edgeBounds([p, p]);
+    const nearbyPoints: number[] = [];
+    queryBoundsIndex(pointIndex, bounds, 0.0001, ({ index }) => {
+      if (index < i && samePoint(p, points[index])) nearbyPoints.push(index);
+    }, spend);
+    for (const index of nearbyPoints.sort((a, b) => a - b)) join(i, index);
+    const nearbyWires: number[] = [];
+    queryBoundsIndex(wireIndex, bounds, 0.0001, ({ index }) => {
+      if (onWire(p, d.wires[index])) nearbyWires.push(index);
+    }, spend);
+    for (const index of nearbyWires.sort((a, b) => a - b)) join(i, wires[index]);
   });
   const names = new Map<string, number>();
   d.labels.forEach((l, i) => {
@@ -303,15 +335,24 @@ export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
   if (exampleSimulationProfile(d)) return buildExampleSpice(d, c);
   for (const [key, lo, hi] of [
     ['voltage', 0.01, 1000],
-    ['frequency', 100, 1e6],
     ['duty', 1, 99],
   ] as const) {
     if (typeof c[key] !== 'number' || !Number.isFinite(c[key]) || c[key] < lo || c[key] > hi)
       throw new Error(`${key} must be between ${lo} and ${hi}.`);
   }
+  if (typeof c.frequency !== 'number' || !Number.isFinite(c.frequency) || c.frequency <= 0)
+    throw new Error('Frequency must be a positive finite number.');
+  const period = 1 / c.frequency;
+  const edge = period / 1000;
+  const pulseWidth = (period * c.duty) / 100 - edge;
+  if (
+    !Number.isFinite(period) ||
+    !Number.isFinite(pulseWidth) ||
+    !(pulseWidth > 0) ||
+    !(edge > 0)
+  )
+    throw new Error('Frequency must produce a positive finite PWM period, pulse and edge.');
   validateTransientTiming(c);
-  if (d.parts.length > 200 || d.wires.length > 1000 || d.labels.length + d.junctions.length > 1000)
-    throw new Error('Simulation supports up to 200 components and 1,000 wires/annotations.');
   if (hasSimulationNoConnects(d))
     throw new Error(
       'Simulation does not support no-connect markers. Remove unused components and their markers from the simulation circuit.',
@@ -472,11 +513,9 @@ export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
           `${p.ref}: disconnected circuit island. Connect it or remove it before simulating.`,
         );
     }
-  const period = 1 / c.frequency,
-    edge = period / 1000;
     lines.push(
       `VINPUT ${vin} 0 DC ${c.voltage}`,
-      `VPWM ${gate} ${switching} PULSE(0 10 ${period / 10} ${edge} ${edge} ${(period * c.duty) / 100 - edge} ${period})`,
+      `VPWM ${gate} ${switching} PULSE(0 10 ${period / 10} ${edge} ${edge} ${pulseWidth} ${period})`,
       `VSENSESW ${drain} sensesw 0`,
       `SMAIN sensesw ${switching} ${gate} ${switching} OPENPE_SWITCH`,
       '.model OPENPE_SWITCH SW(Ron=0.02 Roff=1e9 Vt=5 Vh=0)',

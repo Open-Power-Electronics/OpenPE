@@ -455,13 +455,8 @@ export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
       'Electrical settings are read from the schematic. Only Duration and Max. time step can be changed.',
     );
   validateTransientTiming(c);
-  if (
-    hasSimulationNoConnects(d) ||
-    d.parts.length > 200 ||
-    d.wires.length > 1000 ||
-    d.labels.length + d.junctions.length > 1000
-  )
-    throw new Error('Unsupported simulation circuit size or no-connect markers.');
+  if (hasSimulationNoConnects(d))
+    throw new Error('The simulation circuit contains unsupported no-connect markers.');
   const nets = spiceNets(d);
   const connections = new Map<string, Set<string>>();
   for (const p of simulationParts(d)) {

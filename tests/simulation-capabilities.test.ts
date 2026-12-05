@@ -20,6 +20,7 @@ function fixture(revision?: () => string) {
   const adapter: SimulationCapabilityAdapter = {
     available: () => enabled || 'Enable SPICE Simulation first.',
     canRun: () => visible || 'Open Simulation first.',
+    canMeasure: () => visible || 'Open Simulation first.',
     read: () => ({ enabled, visible, running, configured, probes }),
     configure: async () => {
       configured++;
@@ -38,6 +39,8 @@ function fixture(revision?: () => string) {
         };
         signal.addEventListener('abort', stop, { once: true });
       }),
+    analyze: async (operation, input) =>
+      operation === 'measure' ? { ...input, value: 5, unit: 'V' } : { operation, input },
     cancel: () => {
       stop?.();
       return { cancelled: true };
@@ -68,6 +71,11 @@ test('bundled simulation capabilities publish schemas and use the same commands 
       'simulation.configure',
       'simulation.probes',
       'simulation.run',
+      'simulation.measure',
+      'simulation.measureBatch',
+      'simulation.settle',
+      'simulation.checkpoint',
+      'simulation.resume',
       'simulation.cancel',
     ],
   );
@@ -116,6 +124,11 @@ test('simulation commands recheck live plugin and presentation gates before exec
     'simulation.configure',
     'simulation.probes',
     'simulation.run',
+    'simulation.measure',
+    'simulation.measureBatch',
+    'simulation.settle',
+    'simulation.checkpoint',
+    'simulation.resume',
     'simulation.cancel',
   ])
     assert.equal(host.catalog().find((entry) => entry.id === id)?.available, false);
@@ -123,6 +136,80 @@ test('simulation commands recheck live plugin and presentation gates before exec
     host.execute('simulation.configure', { config: { stop: 0.01 } }),
     /Enable SPICE/,
   );
+});
+
+test('Agent measurement runs directly in Review with a closed schema and visibility gate', async () => {
+  const { host, hide, remove } = fixture();
+  const input = { target: { kind: 'voltage', id: 'output', pin: 1 }, time: 2.001 };
+  const request: AgentCapabilityRequest = {
+    type: 'capability-request',
+    runId: 'run',
+    sessionId: 'session',
+    requestId: 'measure',
+    token: 'token',
+    tool: 'openpe_execute',
+    arguments: { name: 'simulation.measure', input },
+  };
+  try {
+    assert.deepEqual(await resolveAgentCapability(request, host, 'review', () => assert.fail()), {
+      ...input,
+      value: 5,
+      unit: 'V',
+    });
+    for (const invalid of [{ ...input, time: -1 }, { ...input, vector: 'v(out)' }, { time: 1 }])
+      await assert.rejects(host.execute('simulation.measure', invalid), /Invalid input/);
+    hide();
+    await assert.rejects(host.execute('simulation.measure', input), /Open Simulation/);
+  } finally {
+    remove();
+  }
+});
+
+test('quick analysis uses the same schemas and adapter for the GUI and Agent Review', async () => {
+  const { host, remove } = fixture();
+  const target = { kind: 'voltage', id: 'output' };
+  const points = [
+    { target, time: 0.002 },
+    { target, time: 0.003 },
+  ];
+  const id = 'c0c6a9c5-f98c-49cc-9cca-994cf3b3bd67';
+  const requests = [
+    ['simulation.measureBatch', 'measure-batch', { points }],
+    [
+      'simulation.settle',
+      'settle',
+      { target, startTime: 0, period: 0.00001, cycles: 8, meanTolerance: 0.001, rippleLimit: 0.01 },
+    ],
+    ['simulation.checkpoint', 'checkpoint', { time: 0.001, probes: [target] }],
+    ['simulation.resume', 'resume', { id, points }],
+  ] as const;
+  try {
+    for (const [name, operation, input] of requests) {
+      const request: AgentCapabilityRequest = {
+        type: 'capability-request',
+        runId: 'run',
+        sessionId: 'session',
+        requestId: operation,
+        token: 'token',
+        tool: 'openpe_execute',
+        arguments: { name, input },
+      };
+      const expected = { operation, input };
+      assert.deepEqual(await host.execute(name, input, { actor: 'human' }), expected);
+      assert.deepEqual(
+        await resolveAgentCapability(request, host, 'review', () => assert.fail()),
+        expected,
+      );
+      await assert.rejects(host.execute(name, { ...input, path: 'a.cir' }), /Invalid input/);
+    }
+    await assert.rejects(host.execute('simulation.measureBatch', { points: [] }), /Invalid input/);
+    await assert.rejects(
+      host.execute('simulation.resume', { id: 'unknown', points }),
+      /Invalid input/,
+    );
+  } finally {
+    remove();
+  }
 });
 
 test('simulation run remains awaitable while status and cancel share the host, with no solver timeout', async () => {

@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { atomicWrite } from './atomic-write.mjs';
 import { createWorkspaceRecoveryStore } from './workspace-storage.mjs';
+import { MAX_PROJECT_REQUEST_BYTES } from './project-format.mjs';
 import { validateAnnotations, validateLayoutAnnotationContext } from './annotation-format.mjs';
 import { agentPromptContext, validateAgentWorkspaceContext } from './agent-context-format.mjs';
 import { detectAgents, runAgent, runRawAgent } from './agents.mjs';
@@ -41,6 +42,8 @@ import { registerAgentSettings } from './agent-settings.mjs';
 import {
   registerSpice,
   runSimulation,
+  runSpiceMeasurement,
+  spiceAnalysisRoutes,
   detectSpice,
   findSimulationResult,
 } from '../plugins/spice-simulation/host/spice.mjs';
@@ -67,6 +70,7 @@ export async function startServer({
   libraryModelFetcher = fetch,
   priceFetcher = fetch,
   simulationRunner = runSimulation,
+  simulationMeasurementRunner = /** @type {typeof runSpiceMeasurement | undefined} */ (undefined),
   simulationDetector = detectSpice,
   simulationResultLoader = findSimulationResult,
   simulationRoot = undefined,
@@ -219,19 +223,26 @@ export async function startServer({
   registerLibraryDatasheetPreview(app, '/api/library-datasheet', libraries);
   // Recovery envelopes JSON-escape an already bounded project source string.
   app.use('/api/state', express.json({ limit: '96mb' }));
-  // Simulation also wraps a bounded project string in a JSON request envelope.
-  app.use(['/api/simulation/transient', '/api/simulation/result'], express.json({ limit: '24mb' }));
-  app.use(['/api/simulation/ti-model', '/api/simulation/ti-model-search'], express.json({ limit: '2kb' }));
+  app.use('/api/component-model/library', express.json({ limit: '2kb' }));
+  const projectRequest = express.json({ limit: MAX_PROJECT_REQUEST_BYTES });
   app.use(
-    ['/api/thermal/run', '/api/thermal/result', '/api/thermal/spice-sources'],
-    express.json({ limit: '24mb' }),
+    [
+      '/api/simulation/transient',
+      '/api/simulation/result',
+      ...spiceAnalysisRoutes,
+      '/api/thermal/run',
+      '/api/thermal/result',
+      '/api/thermal/spice-sources',
+      '/api/component-model',
+    ],
+    projectRequest,
   );
+  app.use(['/api/simulation/ti-model', '/api/simulation/ti-model-search'], express.json({ limit: '2kb' }));
   app.use('/api/chat/tool-result', express.json({ limit: '40mb' }));
   app.use(['/api/chat/steer', '/api/agent-settings'], express.json({ limit: '128kb' }));
   app.use('/api/raw-kicad/chat', express.json({ limit: '256kb' }));
   app.use('/api/chat', express.json({ limit: '32mb' }));
   app.use('/api/model-cad/preview', express.json({ limit: '512kb' }));
-  app.use('/api/component-model', express.json({ limit: '24mb' }));
   app.use('/api/runtime-plugins/run', express.json({ limit: '12mb' }));
   app.use(express.json({ limit: '8mb' }));
   app.use('/api', (_req, res, next) => {
@@ -276,6 +287,12 @@ export async function startServer({
     (deck, signal, store, resultFiles) =>
       simulationResultLoader(deck, signal, store, simulationRoot, resultFiles),
     simulationProjectRoot,
+    undefined,
+    simulationMeasurementRunner
+      ? (deck, input, signal, store) =>
+          simulationMeasurementRunner(deck, input, signal, store, simulationRoot)
+      : undefined,
+    simulationRoot,
   );
   app.get('/api/libraries/:kind', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

@@ -124,6 +124,11 @@ const browserPluginEndpoints = new Map([
   ['POST plugins', 'provider-change'],
   ['GET simulation/status', 'spice-status'],
   ['POST simulation/transient', 'spice-run'],
+  ['POST simulation/measure', 'spice-measure'],
+  ['POST simulation/measure-batch', 'spice-measure-batch'],
+  ['POST simulation/settle', 'spice-settle'],
+  ['POST simulation/checkpoint', 'spice-checkpoint'],
+  ['POST simulation/resume', 'spice-resume'],
   ['GET thermal/status', 'thermal-status'],
   ['POST thermal/run', 'thermal-run'],
 ]);

@@ -126,8 +126,7 @@ async function readNativeProject(file) {
       'Several PCB layouts have no matching KiCad project name. Open the intended .kicad_pcb file directly.',
     );
   const files = [];
-  let bytes = 0,
-    inspected = 0;
+  let bytes = 0;
   const sources = new Map();
   const readSource = async (name) => {
     if (sources.has(name)) return sources.get(name);
@@ -184,17 +183,14 @@ async function readNativeProject(file) {
     }
   }
   const walk = async (current, relative = '', depth = 0) => {
-    const items = relative ? await fs.readdir(current, { withFileTypes: true }) : listing;
-    for (const item of items) {
-      if (++inspected > 4096)
-        throw new Error('The KiCad project folder contains too many entries (maximum 4096).');
+    const items = relative ? await fs.opendir(current) : listing;
+    for await (const item of items) {
       if (!safeSegment(item.name) || privateDirectory(item.name)) continue;
       const location = path.join(current, item.name);
       const name = relative ? `${relative}/${item.name}` : item.name;
       if (!relative && isPluginProjectData(item.name)) continue;
       if (item.isDirectory()) {
-        if (depth >= maxDepth)
-          throw new Error('KiCad project source folders exceed the maximum depth of 8.');
+        if (depth >= maxDepth) continue;
         await regularDirectory(location);
         await walk(location, name, depth + 1);
         continue;

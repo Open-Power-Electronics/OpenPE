@@ -511,6 +511,11 @@ async function checkAppearance(page) {
   assert.deepEqual(await composerStyle(), unfocusedStyle, 'Focus adds no border or halo.');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const textSizeInput = dialog.getByRole('spinbutton', { name: 'Text size', exact: true });
+  const setTextSize = async (size) => {
+    await textSizeInput.fill(String(size));
+    await textSizeInput.press('Enter');
+  };
   const choose = async (label, value) => {
     if (label === 'Motion' || label === 'Source indentation') {
       if (!(await dialog.locator('.appearance-advanced').evaluate((el) => el.open)))
@@ -549,15 +554,12 @@ async function checkAppearance(page) {
     );
   }
   await page.setViewportSize({ width: 1100, height: 740 });
-  for (const [label, value, pixels] of [
-    ['Small · 13 px', 'small', 13],
-    ['Compact · 14 px', 'compact', 14],
-    ['Standard · 15 px', 'standard', 15],
-    ['Large · 17 px', 'large', 17],
-    ['Extra large · 19 px', 'extra-large', 19],
-  ]) {
-    await choose('Text size', label);
-    await page.waitForFunction((size) => document.documentElement.dataset.textSize === size, value);
+  for (const pixels of [12, 14, 15, 16, 17, 19, 20]) {
+    await setTextSize(pixels);
+    await page.waitForFunction(
+      (size) => getComputedStyle(document.body).fontSize === size,
+      `${pixels}px`,
+    );
     assert.equal(
       await page.locator('body').evaluate((el) => getComputedStyle(el).fontSize),
       `${pixels}px`,
@@ -575,12 +577,12 @@ async function checkAppearance(page) {
       `Settings fits at ${pixels} px in a compact window.`,
     );
   }
-  await choose('Text size', 'Large · 17 px');
+  await setTextSize(17);
   await choose('Motion', 'On');
   await page.waitForFunction(
     () =>
       document.documentElement.dataset.theme === 'dark' &&
-      document.documentElement.dataset.textSize === 'large',
+      getComputedStyle(document.body).fontSize === '17px',
   );
   assert.equal(await page.locator('body').evaluate((el) => getComputedStyle(el).fontSize), '17px');
   await page.setViewportSize({ width: 1100, height: 740 });
@@ -590,12 +592,12 @@ async function checkAppearance(page) {
       return el.scrollWidth <= el.clientWidth && footer.bottom <= innerHeight;
     }),
   );
-  const textSizeMenu = dialog.getByRole('combobox', { name: 'Text size', exact: true });
-  await textSizeMenu.scrollIntoViewIfNeeded();
+  const fontMenu = dialog.getByRole('combobox', { name: 'Interface font', exact: true });
+  await fontMenu.scrollIntoViewIfNeeded();
   // Native Linux resize/scroll events can arrive after viewport emulation
   // resolves. Let layout settle before opening a menu that closes on either.
   await settleNativeLayout(page);
-  await textSizeMenu.press('ArrowDown');
+  await fontMenu.press('ArrowDown');
   await page.getByRole('listbox').waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await dialog.isVisible(), true, 'Menu Escape keeps Settings open.');
@@ -609,7 +611,9 @@ async function checkAppearance(page) {
     ).json();
     return (
       value.theme === 'dark' &&
-      value.textSize === 'large' &&
+      value.uiSize === 17 &&
+      value.contentSize === 17 &&
+      value.codeSize === 16 &&
       value.motion === 'reduced' &&
       value.sourceWhitespace === 'guides'
     );
@@ -627,7 +631,7 @@ async function checkAppearance(page) {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   await choose('Theme', 'Light');
-  await choose('Text size', 'Standard · 15 px');
+  await setTextSize(15);
   await choose('Motion', 'System');
   await choose('Source indentation', 'Colored blocks');
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
@@ -639,7 +643,7 @@ async function checkAppearance(page) {
         cache: 'no-store',
       })
     ).json();
-    return value.theme === 'light' && value.textSize === 'standard' && value.motion === 'system';
+    return value.theme === 'light' && value.uiSize === 15 && value.motion === 'system';
   });
   await page.setViewportSize({ width: 1480, height: 920 });
   console.log(
@@ -687,7 +691,7 @@ async function checkAdvancedAppearance(page) {
   );
   assert.equal(await css('--surface'), '#f2f4f8');
   await dialog.getByRole('textbox', { name: 'Background', exact: true }).press('Escape');
-  await choose('Interface font', 'Technical · Bahnschrift');
+  await choose('Interface font', 'Bahnschrift');
   await dialog.getByText('Advanced', { exact: true }).click();
   for (const [name, value] of [
     ['Interface text size', '18'],
@@ -698,7 +702,7 @@ async function checkAdvancedAppearance(page) {
     await input.fill(value);
     await input.press('Enter');
   }
-  await choose('Content font', 'Serif · Georgia');
+  await choose('Content font', 'Georgia');
   await choose('Code font', 'Consolas');
   await choose('Code font style', 'Italic');
   await page.waitForFunction(
@@ -887,23 +891,21 @@ async function chooseEffort(page, label, trigger = agentSettings(page)) {
 async function checkComposerLayout(page) {
   const picker = agentSettings(page);
   const agent = page.getByRole('combobox', { name: 'Choose agent', exact: true });
-  const textSize = async (label) => {
+  const textSize = async (size) => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-    await chooseSelect(
-      page,
-      settings.getByRole('combobox', { name: 'Text size', exact: true }),
-      label,
-    );
+    const input = settings.getByRole('spinbutton', { name: 'Text size', exact: true });
+    await input.fill(String(size));
+    await input.press('Enter');
     await settings.getByRole('button', { name: 'Done', exact: true }).click();
   };
   await chooseModel(page, 'GPT-6 Astra');
   for (const size of [
-    { width: 1480, height: 920, font: 'Standard · 15 px' },
-    { width: 1120, height: 760, font: 'Standard · 15 px' },
-    { width: 1100, height: 740, font: 'Standard · 15 px' },
-    { width: 1100, height: 740, font: 'Small · 13 px' },
-    { width: 1100, height: 740, font: 'Extra large · 19 px' },
+    { width: 1480, height: 920, font: 15 },
+    { width: 1120, height: 760, font: 15 },
+    { width: 1100, height: 740, font: 15 },
+    { width: 1100, height: 740, font: 13 },
+    { width: 1100, height: 740, font: 19 },
   ]) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await textSize(size.font);
@@ -960,7 +962,7 @@ async function checkComposerLayout(page) {
       `test-results/composer-${size.width}-${size.font.split(' ')[0].toLowerCase()}.png`,
     );
   }
-  await textSize('Standard · 15 px');
+  await textSize(15);
   await page.getByLabel('Message your agent', { exact: true }).fill('');
   await chooseModel(page, 'GPT-6 Astra');
   await chooseEffort(page, 'Low');

@@ -314,6 +314,10 @@ Source lists regular project folders and files, including empty folders,
 `layout-thermal/`. Native files keep validated editing; fully loaded ordinary text files
 are editable through the project file editor, with OpenSCAD highlighting for
 `.scad`. PDFs open in an inline viewer.
+Editing one native file stages only its changed text against the accepted
+file set. Drafts retain invalid text for correction. Apply reassembles and
+validates the complete native file set in one transaction. Each draft file
+uses the native per-file byte allowance.
 Refresh project files, returning to Source and window focus reload the listing.
 Unsaved projects show native files until they have a granted location. Hidden,
 private Git/history/cache entries, credential-key files and links are excluded.
@@ -390,6 +394,9 @@ traversal, links, nonregular/oversized files, case-insensitive duplicate names,
 file/directory overlap and invalid entry membership. The aggregate file-set
 limit is 96 MB. A native PCB file supports up to 20 MB of UTF-8 text and three
 million syntax nodes or atoms. Other native files are limited to 8 MB each.
+The native reader streams nested directory entries within the supported
+native path depth. It applies the file-count and byte budgets to admitted
+source files. Ordinary directory browsing uses its own listing budget.
 Cached local validation applies only to exact internally owned
 immutable records; every file set still receives global checks.
 

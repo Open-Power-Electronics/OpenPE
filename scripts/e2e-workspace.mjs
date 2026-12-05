@@ -353,7 +353,7 @@ try {
         (item) =>
           item.id === state.activeDocumentId &&
           item.sourceDraft &&
-          JSON.parse(item.sourceDraft).files.some((file) => file.source === recoveryDraft),
+          JSON.parse(item.sourceDraft).edits.some((file) => file.source === recoveryDraft),
       ),
     { after: beforeDraftWrite },
   );
@@ -373,7 +373,7 @@ try {
           (item) =>
             item.id === state.activeDocumentId &&
             item.sourceDraft &&
-            JSON.parse(item.sourceDraft).files.some((file) => file.source === recoveryDraft),
+            JSON.parse(item.sourceDraft).edits.some((file) => file.source === recoveryDraft),
         )
       );
     },

@@ -116,12 +116,7 @@ function validate(circuit: Circuit) {
           ),
         }
       : circuit;
-  if (
-    d.parts.length !== profile.parts.length ||
-    circuit.parts.length > 200 ||
-    d.wires.length > 1000 ||
-    d.labels.length + d.junctions.length > 1000
-  )
+  if (d.parts.length !== profile.parts.length)
     throw new Error('EMC Flyback simulation requires the complete bundled single-sheet circuit.');
   const groups = new Map<string, string[]>();
   const nets = spiceNets(d, zeroNames);

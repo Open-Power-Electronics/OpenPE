@@ -112,6 +112,11 @@ const readingScrollAreas = [
 ].join(', ');
 
 const maxDraftLength = 16000;
+const latestRevealDistance = 96;
+
+function distanceFromTranscriptEnd(element: HTMLElement) {
+  return element.scrollHeight - element.scrollTop - element.clientHeight;
+}
 
 type LatestPlacement = number | 'occluded';
 
@@ -223,7 +228,7 @@ export default function Chat({
     bridged: boolean,
   ) => AgentWorkspaceContext | Promise<AgentWorkspaceContext>;
   capabilities?: AgentCapabilities;
-  onFind?: () => void;
+  onFind?: (trigger: HTMLButtonElement) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -329,12 +334,20 @@ export default function Chat({
     [pcb, layoutSchematic, annotations.length],
   );
   const follow = useRef(true);
-  const reading = useRef(false);
+  const reading = useRef<'interaction' | 'scroll' | null>(null);
   const selectingReply = useRef(false);
-  const pauseFollowing = useCallback((manual = false) => {
-    if (manual) reading.current = true;
+  const pauseFollowing = useCallback((reason: 'interaction' | 'scroll' | 'selection') => {
+    if (reason === 'interaction' || (reason === 'scroll' && !reading.current))
+      reading.current = reason;
     follow.current = false;
-    setShowLatest(true);
+    if (reason !== 'scroll') setShowLatest(true);
+  }, []);
+  const updateLatestVisibility = useCallback((distance: number) => {
+    setShowLatest(
+      reading.current === 'interaction' ||
+        selectingReply.current ||
+        distance >= latestRevealDistance,
+    );
   }, []);
   const controller = useRef<AbortController | null>(null);
   const applyLatest = useRef(onApply);
@@ -343,13 +356,9 @@ export default function Chat({
   const attentionClearance = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const allowFollowing = useCallback(() => {
-    reading.current = false;
+    reading.current = null;
     const element = scroll.current;
-    if (
-      element &&
-      !selectingReply.current &&
-      element.scrollHeight - element.scrollTop - element.clientHeight < 2
-    ) {
+    if (element && !selectingReply.current && distanceFromTranscriptEnd(element) < 2) {
       follow.current = true;
       setShowLatest(false);
     }
@@ -386,7 +395,7 @@ export default function Chat({
   useEffect(() => {
     const container = scroll.current;
     if (!presentationActive || !container) return;
-    const pause = () => pauseFollowing(true);
+    const pause = () => pauseFollowing('interaction');
     container.addEventListener(panelFindRevealEvent, pause);
     return () => container.removeEventListener(panelFindRevealEvent, pause);
   }, [presentationActive, pauseFollowing]);
@@ -394,7 +403,7 @@ export default function Chat({
     composerInput.current?.focus({ preventScroll: true });
   });
   function revealAttention(container: HTMLElement, card: HTMLElement, target: HTMLElement) {
-    pauseFollowing(true);
+    pauseFollowing('interaction');
     target.focus({ preventScroll: true });
     const bounds = container.getBoundingClientRect();
     const clearance =
@@ -553,7 +562,7 @@ export default function Chat({
         selection.getRangeAt(0).intersectsNode(element),
       );
       if (selectingReply.current) {
-        pauseFollowing();
+        pauseFollowing('selection');
       }
     };
     document.addEventListener('selectionchange', update);
@@ -562,6 +571,7 @@ export default function Chat({
     window.addEventListener('resize', schedulePlacement);
     const observer = new ResizeObserver(() => {
       if (follow.current) element.scrollTop = element.scrollHeight;
+      else updateLatestVisibility(distanceFromTranscriptEnd(element));
       schedulePlacement();
     });
     observer.observe(element);
@@ -578,7 +588,7 @@ export default function Chat({
       selectingReply.current = false;
       setLatestPlacement(0);
     };
-  }, [presentationActive, pauseFollowing, placeLatestControl]);
+  }, [presentationActive, pauseFollowing, placeLatestControl, updateLatestVisibility]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -821,7 +831,7 @@ export default function Chat({
     questionRequests.current.clear();
     setLiveModel('');
     selectingReply.current = false;
-    reading.current = false;
+    reading.current = null;
     follow.current = true;
     setShowLatest(false);
     let text = '',
@@ -1358,7 +1368,7 @@ export default function Chat({
           if (draftComposing.current || event.nativeEvent.isComposing || event.keyCode === 229) {
             event.preventDefault();
             event.stopPropagation();
-          } else if (!event.repeat) pauseFollowing(true);
+          } else if (!event.repeat) pauseFollowing('interaction');
           return;
         }
         if (
@@ -1384,8 +1394,8 @@ export default function Chat({
             aria-label="Find in conversation"
             aria-keyshortcuts="Control+F Meta+F"
             title="Find in conversation (Ctrl+F / ⌘F)"
-            onClick={() => {
-              if (!draftComposing.current) onFind?.();
+            onClick={(event) => {
+              if (!draftComposing.current) onFind?.(event.currentTarget);
             }}
           >
             <Search size={17} aria-hidden="true" />
@@ -1400,7 +1410,7 @@ export default function Chat({
           ref={scroll}
           className="chat-scroll"
           onFocusCapture={(event) => {
-            if (event.target.matches('.agent-questions textarea')) pauseFollowing(true);
+            if (event.target.matches('.agent-questions textarea')) pauseFollowing('interaction');
           }}
           onClickCapture={(event) => {
             const target = event.target;
@@ -1411,7 +1421,7 @@ export default function Chat({
                 `summary, a[data-openpe-footnote], .agent-user-toggle, .agent-code-actions > button, .agent-code-disclosure, .agent-live-work-toggle, ${readingScrollAreas}`,
               )
             )
-              pauseFollowing(true);
+              pauseFollowing('interaction');
           }}
           onKeyDownCapture={(event) => {
             if (
@@ -1438,13 +1448,13 @@ export default function Chat({
               ].includes(event.key) &&
               event.target instanceof Element
             ) {
-              if (readingScrollArea(event.target)) pauseFollowing(true);
+              if (readingScrollArea(event.target)) pauseFollowing('scroll');
               else if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') allowFollowing();
             }
           }}
           onWheelCapture={(event) => {
             if ((event.deltaX || event.deltaY) && event.target instanceof Element) {
-              if (readingScrollArea(event.target)) pauseFollowing(true);
+              if (readingScrollArea(event.target)) pauseFollowing('scroll');
               else if (event.deltaY) allowFollowing();
             }
           }}
@@ -1456,15 +1466,12 @@ export default function Chat({
                 event.target instanceof Element &&
                 !readingScrollArea(event.target))
             )
-              reading.current = false;
+              reading.current = null;
           }}
           onScroll={(event) => {
-            const el = event.currentTarget;
-            follow.current =
-              !reading.current &&
-              !selectingReply.current &&
-              el.scrollHeight - el.scrollTop - el.clientHeight < 2;
-            setShowLatest(!follow.current);
+            const distance = distanceFromTranscriptEnd(event.currentTarget);
+            follow.current = !reading.current && !selectingReply.current && distance < 2;
+            updateLatestVisibility(distance);
           }}
         >
           <div ref={transcript} className="chat-transcript">
@@ -1669,7 +1676,9 @@ export default function Chat({
           <div className="chat-scroll-controls">
             {showLatest && (
               <button
+                type="button"
                 className="chat-jump-latest"
+                aria-label="Latest messages"
                 data-selection-occluded={latestPlacement === 'occluded' || undefined}
                 style={
                   typeof latestPlacement === 'number' && latestPlacement
@@ -1681,7 +1690,7 @@ export default function Chat({
                   if (!presentationActive || draftComposing.current) return;
                   composerInput.current?.focus({ preventScroll: true });
                   selectingReply.current = false;
-                  reading.current = false;
+                  reading.current = null;
                   follow.current = true;
                   setShowLatest(false);
                   if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -1691,8 +1700,7 @@ export default function Chat({
                     event.preventDefault();
                 }}
               >
-                <ArrowDown size={14} aria-hidden="true" />
-                Latest messages
+                <ArrowDown size={16} aria-hidden="true" />
               </button>
             )}
           </div>

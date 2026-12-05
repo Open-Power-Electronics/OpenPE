@@ -257,7 +257,9 @@ test('priority resolves different-net overlaps, and geometry limits fail without
   assert.ok(!contains(fills.get('pour')!, 10, 5));
   assert.ok(contains(fills.get('power')!, 10, 5));
   pcb.zones = Array.from({ length: 65 }, (_, i) => zone(String(i)));
-  assert.throws(() => copperPolygons(pcb), /geometry limit/);
+  assert.equal(copperPolygons(pcb).size, 65);
+  pcb.zones = Array.from({ length: 1_250 }, (_, i) => zone(String(i)));
+  assert.throws(() => copperPolygons(pcb), /geometry work limit/);
 });
 test('3D model transforms survive canonical/native round trips and use board millimetres on both sides', () => {
   const project = parseProject(

@@ -383,22 +383,15 @@ export function createPCBRouter(
   const preparedStation = reuseStation ? session?.prepared.get(routingKey) : undefined;
   if (reuseStation && !preparedStation)
     throw new Error('Router station is not prepared for this clearance.');
-  const obstacleReserve = preparedStation?.obstacles.length ?? 0;
   const obstacles: Obstacle[] = [];
   const stationary: Obstacle[] = [];
   const dynamic: Obstacle[] = [];
   let vertices = preparedStation?.vertices ?? 0;
   let edgeTolerance = 0;
   let edgeCuts = false;
-  const createObstacle = (
-    points: Point[],
-    radius: number,
-    polygon: Polygon | undefined,
-    pending: number,
-  ) => {
+  const createObstacle = (points: Point[], radius: number, polygon: Polygon | undefined) => {
     vertices += points.length + (polygon?.holes.reduce((n, h) => n + h.length, 0) ?? 0);
-    if (obstacleReserve + obstacles.length + pending >= 15000 || vertices > 120000)
-      throw new Error(limitMessage);
+    if (vertices > 120000) throw new Error(limitMessage);
     if (!points.length) return;
     const r = radius + margin;
     const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
@@ -421,7 +414,7 @@ export function createPCBRouter(
     } satisfies Obstacle;
   };
   const add = (points: Point[], radius: number, polygon?: Polygon) => {
-    const obstacle = createObstacle(points, radius, polygon, 0);
+    const obstacle = createObstacle(points, radius, polygon);
     if (!obstacle) return;
     obstacles.push(obstacle);
     dynamic.push(obstacle);
@@ -440,8 +433,7 @@ export function createPCBRouter(
     const saved = owned ? session!.slices.get(source)?.get(key) : undefined;
     if (saved) {
       vertices += saved.vertices;
-      if (vertices > 120000 || obstacleReserve + obstacles.length + saved.obstacles.length > 15000)
-        throw new Error(limitMessage);
+      if (vertices > 120000) throw new Error(limitMessage);
       edgeTolerance = Math.max(edgeTolerance, saved.edgeTolerance);
       edgeCuts ||= saved.edgeCuts;
       for (const obstacle of saved.obstacles) {
@@ -456,7 +448,7 @@ export function createPCBRouter(
     let localEdges = false;
     build(
       (points, radius, polygon) => {
-        const obstacle = createObstacle(points, radius, polygon, local.length);
+        const obstacle = createObstacle(points, radius, polygon);
         if (obstacle) local.push(obstacle);
       },
       (tolerance) => {

@@ -14,7 +14,10 @@ const { emptyCircuit, createPart, uid } = await tsImport('../lib/circuit.ts', im
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
 const { createProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
-const { defaultAppearance } = await tsImport('../lib/appearance.ts', import.meta.url);
+const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
+  '../lib/appearance.ts',
+  import.meta.url,
+);
 const circuit = emptyCircuit();
 circuit.parts.push(createPart(circuit, 'R', 25.4, 25.4));
 circuit.wires.push({ id: uid(), a: { x: 12.7, y: 40.64 }, b: { x: 63.5, y: 40.64 } });
@@ -146,6 +149,8 @@ try {
     if (url.pathname === '/api/agent-settings')
       return route.fulfill({ json: { followUpMode: 'queue' } });
     if (url.pathname === '/api/appearance') return route.fulfill({ json: defaultAppearance });
+    if (url.pathname === '/api/layout-preferences')
+      return route.fulfill({ json: defaultLayoutPreferences });
     if (url.pathname === '/api/agents')
       return route.fulfill({ json: [{ id: 'codex', available: true, supportsEffort: true }] });
     if (url.pathname === '/api/models')
@@ -251,6 +256,7 @@ try {
   await grid.press('Escape');
   const pad = await at(layout, { x: 10, y: 10 });
   await page.mouse.click(pad.x, pad.y);
+  await page.getByRole('menuitem', { name: 'Pad 1 · TEST1', exact: true }).click();
   await layout.press('e');
   await button('Footprint properties').click();
   await layout.press('ArrowRight');
@@ -321,6 +327,7 @@ try {
 
   // Scrolling back pauses following; resuming at the bottom follows later output.
   const chat = page.locator('.chat-scroll:visible');
+  const latestMessages = button('Latest messages');
   const atBottom = () =>
     waitForAsync(page, () => {
       const element = document.querySelector('.chat-scroll');
@@ -338,16 +345,16 @@ try {
     element.style.paddingBottom = '240px';
   });
   await atBottom();
-  // A small upward wheel gesture must pause even within the former 80 px threshold.
+  // A small wheel gesture pauses the stream before the return arrow is needed.
   const chatBounds = await chat.boundingBox();
   await page.mouse.move(chatBounds.x + chatBounds.width / 2, chatBounds.y + chatBounds.height / 2);
   await page.mouse.wheel(0, -36);
-  await button('Latest messages').waitFor();
-  assert.equal(
-    await chat.evaluate((element) => element.clientHeight),
-    viewportHeight,
-    'The Latest messages control floats without changing the reading viewport.',
-  );
+  await waitForAsync(page, () => {
+    const element = document.querySelector('.chat-scroll');
+    const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
+    return distance >= 2 && distance < 96;
+  });
+  assert.equal(await latestMessages.count(), 0, 'A short scroll keeps the return arrow hidden.');
   const readingTop = await chat.evaluate((element) => element.scrollTop);
   await append();
   assert.equal(await chat.evaluate((element) => element.scrollTop), readingTop);
@@ -358,7 +365,14 @@ try {
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
   assert.equal(await chat.evaluate((element) => element.scrollTop), readingTop);
-  await button('Latest messages').click();
+  await latestMessages.waitFor();
+  assert.equal(await latestMessages.innerText(), '');
+  assert.equal(
+    await chat.evaluate((element) => element.clientHeight),
+    viewportHeight,
+    'The return arrow floats without changing the reading viewport.',
+  );
+  await latestMessages.click();
   await atBottom();
   await chat.locator('.chat-transcript').evaluate((element) => {
     element.style.paddingBottom = '';

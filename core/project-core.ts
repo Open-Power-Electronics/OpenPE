@@ -1,6 +1,13 @@
 import { compileCapabilitySchema, type CapabilityValidation } from '../api/capability-schema';
 import type { CapabilityLevel } from '../api/capabilities';
 import { assertPCBGroupLockEdits, assertPCBLockedEdits } from '../lib/pcb-lock';
+import {
+  applyNativeSourceEdits,
+  assertNativeSourceEdit,
+  assertSourceDraft,
+  nativeSourceEdits,
+} from '../lib/native-source-draft';
+import { MAX_NATIVE_PCB_BYTES } from '../lib/project-size-limits';
 import { type Circuit, type Point, uid } from '../lib/circuit';
 import {
   createProject,
@@ -289,9 +296,10 @@ export const coreQueryDefinitions: CoreDefinition[] = [
   definition(
     'schematic.erc',
     'Check the selected schematic using the current Rule severities unless explicit overrides are provided.',
-    object({ ...sheet, settings: object({ severities: ruleSeveritySchema(schematicRuleIds) }, []) }, [
-      'schematicId',
-    ]),
+    object(
+      { ...sheet, settings: object({ severities: ruleSeveritySchema(schematicRuleIds) }, []) },
+      ['schematicId'],
+    ),
   ),
   definition(
     'schematic.drafting',
@@ -470,7 +478,7 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   definition(
     'source.updateFile',
     'Edit one native project file without applying any pending file edits.',
-    object({ name: identity, source: { type: 'string', maxLength: MAX_PROJECT_BYTES } }, [
+    object({ name: identity, source: { type: 'string', maxLength: MAX_NATIVE_PCB_BYTES } }, [
       'name',
       'source',
     ]),
@@ -781,7 +789,7 @@ export class ProjectCore {
       this.source = serializeProject(this.project);
       if (options.nativeEntryName) this.setNativeEntryName(options.nativeEntryName);
     }
-    this.assertDraft(options.draft ?? null);
+    assertSourceDraft(options.draft ?? null);
     this.sourceDraft = options.draft === this.source ? null : (options.draft ?? null);
     this.refresh();
   }
@@ -896,19 +904,11 @@ export class ProjectCore {
     if (this.editingBlocked !== null) throw new Error(this.editingBlocked);
   }
 
-  private assertDraft(draft: string | null) {
-    if (
-      draft !== null &&
-      (typeof draft !== 'string' || new TextEncoder().encode(draft).length > MAX_PROJECT_BYTES)
-    )
-      throw new Error('Source draft exceeds the supported 8 MB limit.');
-  }
-
   load(project: Project | null, draft: string | null = null): void {
     this.requireEditing();
     const next = project ? ownProject(project, this.project) : null;
     const source = next ? serializeProject(next) : '';
-    this.assertDraft(draft);
+    assertSourceDraft(draft);
     this.project = next;
     this.source = source;
     this.sourceDraft = draft === source ? null : draft;
@@ -1078,7 +1078,7 @@ export class ProjectCore {
 
   updateSource(draft: string | null): void {
     this.requireEditing();
-    this.assertDraft(draft);
+    assertSourceDraft(draft);
     if (draft === this.source) draft = null;
     if (this.sourceDraft === draft && !this.sourceError) return;
     this.sourceDraft = draft;
@@ -1086,11 +1086,17 @@ export class ProjectCore {
     this.publish('source.changed');
   }
 
-  /** Source presents native files; the recovery draft is a private file-set envelope. */
+  /** Source presents the native file set with pending file text overlaid. */
   getNativeFiles(): KiCadProjectFiles {
     if (this.sourceDraft !== null) {
       try {
         const draft = JSON.parse(this.sourceDraft);
+        const edits = nativeSourceEdits(draft);
+        if (edits)
+          return applyNativeSourceEdits(
+            projectNativeFiles(this.requireProject(), this.nativeEntryName),
+            edits,
+          );
         if (draft && typeof draft.entry === 'string' && Array.isArray(draft.files)) {
           // Source text may be invalid (including encoding/NUL errors) until
           // Apply. Check only the envelope here so typing stays visible.
@@ -1130,25 +1136,30 @@ export class ProjectCore {
   updateNativeSource(name: string, source: string): void {
     this.requireEditing();
     const current = this.getNativeFiles();
-    if (!current.files.some((file) => file.name === name))
-      throw new Error('This file is no longer in the project.');
+    const file = current.files.find((record) => record.name === name);
+    if (!file) throw new Error('This file is no longer in the project.');
+    assertNativeSourceEdit(name, source, file.encoding);
     const next = {
       ...current,
       files: current.files.map((file) => (file.name === name ? { ...file, source } : file)),
     };
     const baseline = projectNativeFiles(this.requireProject(), this.nativeEntryName);
-    const unchanged =
+    const baseFiles = new Map(baseline.files.map((file) => [file.name, file]));
+    const sameFiles =
       next.entry === baseline.entry &&
       next.files.length === baseline.files.length &&
-      next.files.every((file) =>
-        baseline.files.some(
-          (base) =>
-            base.name === file.name &&
-            base.source === file.source &&
-            base.encoding === file.encoding,
-        ),
-      );
-    this.updateSource(unchanged ? null : JSON.stringify(next));
+      next.files.every((file) => {
+        const base = baseFiles.get(file.name);
+        return base && base.encoding === file.encoding;
+      });
+    if (!sameFiles) {
+      this.updateSource(JSON.stringify(next));
+      return;
+    }
+    const edits = next.files
+      .filter((file) => file.source !== baseFiles.get(file.name)!.source)
+      .map(({ name, source }) => ({ name, source }));
+    this.updateSource(edits.length ? JSON.stringify({ edits }) : null);
   }
 
   discardSource(): void {
@@ -1160,6 +1171,12 @@ export class ProjectCore {
     if (this.sourceDraft === null) return this.project;
     const draft = JSON.parse(this.sourceDraft);
     const previous = this.requireProject();
+    const edits = nativeSourceEdits(draft);
+    if (edits)
+      return projectWithNativeFiles(
+        previous,
+        applyNativeSourceEdits(projectNativeFiles(previous, this.nativeEntryName), edits),
+      );
     const native = draft && typeof draft.entry === 'string' && Array.isArray(draft.files);
     return native ? projectWithNativeFiles(previous, draft) : parseProject(this.sourceDraft);
   }
@@ -1273,7 +1290,14 @@ export class ProjectCore {
       ? getProjectPadPlacementRules(project)
       : undefined;
     return {
-      ...runPCBDesignRules(project.pcb, settings, project.schematic, sources, componentRules, padRules),
+      ...runPCBDesignRules(
+        project.pcb,
+        settings,
+        project.schematic,
+        sources,
+        componentRules,
+        padRules,
+      ),
       revision: String(revision),
       boardId: project.pcb.id,
       settings,
@@ -1409,7 +1433,11 @@ export class ProjectCore {
       return unavailableReason ? { ...state, editable: false, unavailableReason } : state;
     }
     if (id === 'pad.rules.get') {
-      const state = padPlacementRuleState(project, getProjectPadPlacementRules(project), args.padId);
+      const state = padPlacementRuleState(
+        project,
+        getProjectPadPlacementRules(project),
+        args.padId,
+      );
       const unavailableReason =
         this.editingBlocked ??
         (this.sourceDraft !== null ? 'Apply the Source edits before changing pad rules.' : null);
@@ -1516,7 +1544,9 @@ export class ProjectCore {
         revision: String(this.revision),
         boardId: project.pcb.id,
         settings: projectPCBDesignRules(accepted.nativeFiles),
-        componentRuleBounds: { clearanceMm: componentClearance(getProjectComponentRules(accepted).bounds) },
+        componentRuleBounds: {
+          clearanceMm: componentClearance(getProjectComponentRules(accepted).bounds),
+        },
       };
     }
     if (id === 'part.rules') {

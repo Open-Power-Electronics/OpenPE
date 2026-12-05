@@ -105,8 +105,13 @@ test('live Agent instructions reuse discovery within a turn and inspect simulati
   assert.match(agentDiscoveryGuidance, /Reuse definitions within the turn/);
   assert.match(agentDiscoveryGuidance, /Refresh only for new IDs/);
   assert.match(agentDiscoveryGuidance, /rechecks availability on every call/);
-  assert.match(agentSimulationGuidance, /Await simulation\.run and reuse its result/);
-  assert.match(agentSimulationGuidance, /simulation\.status for needed progress/);
+  assert.match(agentSimulationGuidance, /simulation\.measure for one voltage or current/);
+  assert.match(agentSimulationGuidance, /simulation\.measureBatch for several probe\/time pairs/);
+  assert.match(agentSimulationGuidance, /simulation\.settle/);
+  assert.match(agentSimulationGuidance, /simulation\.checkpoint and simulation\.resume/);
+  assert.match(agentSimulationGuidance, /simulation\.run when full waveforms are needed/);
+  assert.match(agentSimulationGuidance, /Await the command and reuse its result/);
+  assert.match(agentSimulationGuidance, /simulation\.status for available probes/);
   assert.match(agentSimulationGuidance, /Avoid duplicate runs, tight polling and discovery/);
   assert.doesNotMatch(prompt, /Use \w+ for clarification/, 'No question tool without a bridge.');
 });

@@ -9,6 +9,7 @@ import type {
   StartComponentRuleTargetPick,
 } from './component-rule-target';
 import { previewAssignedModel } from '@/lib/pcb-preview-cache';
+import { useModelPreviewBudget } from './useModelPreviewBudget';
 import PropertiesEmptyState from './PropertiesEmptyState';
 import WorkspaceLoading from './WorkspaceLoading';
 import PropertyDeleteButton from './PropertyDeleteButton';
@@ -148,6 +149,27 @@ import type { ModelCheckIssue, ModelCheckReport, ModelCheckFocus } from './model
 import { isCommandModifier } from '@/lib/command-modifier';
 
 const modelSilkscreenGeometryLimit = 8192;
+
+const verticesInPolygon = (polygon: Polygon) =>
+  polygon.outer.length + polygon.holes.reduce((total, hole) => total + hole.length, 0);
+const polygonVertices = (polygons: Polygon[]) =>
+  polygons.reduce((count, polygon) => count + verticesInPolygon(polygon), 0);
+
+function* previewTrackPolygons(board: PCB, layer: PCB['layers'][number]) {
+  for (const track of board.tracks)
+    if (track.layer === layer) yield* strokePolygon([track.start, track.end], track.width);
+  for (const track of board.arcTracks ?? [])
+    if (track.layer === layer) yield* graphicPolygons({ ...track, kind: 'arc' });
+}
+
+function* previewPadPolygons(board: PCB, layer: PCB['layers'][number]) {
+  for (const footprint of board.footprints)
+    for (const pad of footprint.pads)
+      if (pcbPadDisplayLayers(board, footprint, pad).includes(layer))
+        yield* displayPadPolygons(footprint, pcbPadOnLayer(pad, layer));
+}
+
+class ModelPreviewBudgetReached extends Error {}
 
 function shape(p: Polygon) {
   const outline = new THREE.Shape(p.outer.map((v) => new THREE.Vector2(v.x, -v.y)));
@@ -314,6 +336,7 @@ function PCBModelPreview({
   componentFocus?: ModelComponentFocus | null;
 }) {
   const sceneImplementation = modelViewImplementation(viewState);
+  const previewBudget = useModelPreviewBudget();
   const gridOptions = useRef({ visible: grid, spacing: gridSpacing });
   gridOptions.current = { visible: grid, spacing: gridSpacing };
   // Layout may emit many edits while Model is hidden. Build only the latest
@@ -1079,12 +1102,17 @@ function PCBModelPreview({
     };
     void (async () => {
       await yieldBuild();
-      if (
-        board.footprints.length > 256 ||
-        board.footprints.reduce((n, f) => n + f.pads.length, 0) > 3000 ||
-        board.tracks.length + (board.arcTracks?.length ?? 0) + board.vias.length > 12000
-      )
-        throw new Error('The board exceeds the 3D preview geometry limit.');
+      const issues: ModelCheckIssue[] = [];
+      const omittedLayers = new Set<string>();
+      const omitSurface = (layer: string) => {
+        if (omittedLayers.has(layer)) return;
+        omittedLayers.add(layer);
+        issues.push({
+          code: 'surface-preview-budget',
+          message: `${layer}: some surface detail exceeds the Model preview budget.`,
+          severity: 'warning',
+        });
+      };
       const boundary = modelBoardPolygons(board);
       const boardFrame = new THREE.Box2();
       for (const polygon of boundary)
@@ -1099,28 +1127,57 @@ function PCBModelPreview({
             new THREE.Vector3(boardFrame.min.x, -boardFrame.max.y, 0),
             new THREE.Vector3(boardFrame.max.x, -boardFrame.min.y, 0),
           );
-      const padHoles: Polygon[] = board.footprints.flatMap((f) =>
-        f.pads.filter((p) => p.drill).map((p) => ({ outer: padDrillPolygon(f, p), holes: [] })),
-      );
-      const viaGeometry = board.vias.map((via) => ({
-        via,
-        layers: pcbViaCopperLayers(board.layers, via),
-        hole: { outer: circlePolygon(via, via.drill / 2), holes: [] } satisfies Polygon,
-      }));
+      const boardVertices = polygonVertices(boundary);
+      let drillVertices = boardVertices;
+      const padHoles: Polygon[] = [];
+      drillPreparation: for (const footprint of board.footprints) {
+        for (const pad of footprint.pads) {
+          if (!pad.drill) continue;
+          const outer = padDrillPolygon(footprint, pad);
+          drillVertices += outer.length;
+          if (drillVertices > previewBudget.surfaceVertices) break drillPreparation;
+          padHoles.push({ outer, holes: [] });
+        }
+      }
+      const viaGeometry: { via: PCB['vias'][number]; layers: readonly string[]; hole: Polygon }[] =
+        [];
+      for (const via of board.vias) {
+        if (drillVertices > previewBudget.surfaceVertices) break;
+        const outer = circlePolygon(via, via.drill / 2);
+        drillVertices += outer.length;
+        if (drillVertices > previewBudget.surfaceVertices) break;
+        viaGeometry.push({
+          via,
+          layers: pcbViaCopperLayers(board.layers, via),
+          hole: { outer, holes: [] },
+        });
+      }
       const throughHoles = padHoles.concat(
         viaGeometry
           .filter(({ layers }) => layers.length === board.layers.length)
           .map(({ hole }) => hole),
       );
+      const drilled =
+        drillVertices <= previewBudget.surfaceVertices
+          ? subtractPolygons(boundary, throughHoles)
+          : null;
+      const showHoles =
+        drilled !== null && polygonVertices(drilled) <= previewBudget.surfaceVertices;
+      if (!showHoles)
+        issues.push({
+          code: 'drill-preview-budget',
+          message: 'Drill holes and board surface detail exceed the Model preview budget.',
+          severity: 'warning',
+        });
       const layerHoles = new Map<string, Polygon[]>(
-        board.layers.map((layer) => [
+        (showHoles ? board.layers : []).map((layer) => [
           layer,
           padHoles.concat(
             viaGeometry.filter(({ layers }) => layers.includes(layer)).map(({ hole }) => hole),
           ),
         ]),
       );
-      const body = subtractPolygons(boundary, throughHoles);
+      const body = showHoles ? drilled : boundary;
       await yieldBuild();
       if (body.length) {
         const laminate = new THREE.Mesh(
@@ -1140,21 +1197,40 @@ function PCBModelPreview({
       await yieldBuild();
       const surface = async (
         target: THREE.Group,
-        polygons: Polygon[],
+        polygons: Iterable<Polygon>,
         z: number,
         color: number,
         physicalLayer: string,
         pour = false,
       ) => {
-        if (!polygons.length) return;
-        await yieldBuild();
-        const inside = intersectPolygons(polygons, boundary);
-        await yieldBuild();
         const physicalHoles =
           layerHoles.get(physicalLayer) ??
           layerHoles.get(physicalLayer.startsWith('B.') ? 'B.Cu' : 'F.Cu') ??
           throughHoles;
+        const holes = polygonVertices(physicalHoles);
+        const bounded: Polygon[] = [];
+        let vertices = boardVertices + holes;
+        for (const polygon of polygons) {
+          vertices += verticesInPolygon(polygon);
+          if (vertices > previewBudget.surfaceVertices) {
+            omitSurface(physicalLayer);
+            return;
+          }
+          bounded.push(polygon);
+        }
+        if (!bounded.length) return;
+        await yieldBuild();
+        const inside = intersectPolygons(bounded, boundary);
+        if (polygonVertices(inside) + holes > previewBudget.surfaceVertices) {
+          omitSurface(physicalLayer);
+          return;
+        }
+        await yieldBuild();
         const clipped = subtractPolygons(inside, physicalHoles);
+        if (polygonVertices(clipped) > previewBudget.surfaceVertices) {
+          omitSurface(physicalLayer);
+          return;
+        }
         await yieldBuild();
         const mesh = new THREE.Mesh(
           new THREE.ShapeGeometry(clipped.map(shape)),
@@ -1172,7 +1248,6 @@ function PCBModelPreview({
         target.add(mesh);
         await yieldBuild();
       };
-      const issues: ModelCheckIssue[] = [];
       if (hasPCBTrackMask(board))
         issues.push({
           code: 'track-mask',
@@ -1210,28 +1285,21 @@ function PCBModelPreview({
         });
       let fills = new Map<string, Polygon[]>();
       try {
-        fills = filledCopperPolygons(board);
+        if (showHoles) fills = filledCopperPolygons(board);
       } catch (e) {
         issues.push({ code: 'copper-preview', message: (e as Error).message, severity: 'error' });
       }
       await yieldBuild();
       const silkGraphics = pcbSilkscreen(board, schematicRef.current);
       for (const [layerIndex, layer] of board.layers.entries()) {
-        if (!boundary.length) break;
+        if (!boundary.length || !showHoles) break;
         const side = layer === 'F.Cu' ? 'front' : layer === 'B.Cu' ? 'back' : null;
         const z = side
           ? (side === 'front' ? 1 : -1) * (board.thickness / 2 + 0.015)
           : board.thickness / 2 - (board.thickness * layerIndex) / (board.layers.length - 1);
         await surface(
           boardGroups.copper,
-          [
-            ...board.tracks
-              .filter((t) => t.layer === layer)
-              .flatMap((t) => strokePolygon([t.start, t.end], t.width)),
-            ...(board.arcTracks ?? [])
-              .filter((t) => t.layer === layer)
-              .flatMap((t) => graphicPolygons({ ...t, kind: 'arc' })),
-          ],
+          previewTrackPolygons(board, layer),
           z,
           modelBoardDisplayColors.copper,
           layer,
@@ -1250,11 +1318,7 @@ function PCBModelPreview({
         );
         await surface(
           boardGroups.copper,
-          board.footprints.flatMap((f) =>
-            f.pads
-              .filter((p) => pcbPadDisplayLayers(board, f, p).includes(layer))
-              .flatMap((p) => displayPadPolygons(f, pcbPadOnLayer(p, layer))),
-          ),
+          previewPadPolygons(board, layer),
           z,
           modelBoardDisplayColors.copper,
           layer,
@@ -1271,23 +1335,42 @@ function PCBModelPreview({
           true,
         );
         if (!side) continue;
-        const mask = solderMaskOpenings(board, side);
-        if (mask.omittedText)
+        const maskLayer = side === 'front' ? 'F.Mask' : 'B.Mask';
+        let mask: ReturnType<typeof solderMaskOpenings> | undefined;
+        try {
+          mask = solderMaskOpenings(board, side);
+        } catch (error) {
+          issues.push({
+            code: 'mask-preview',
+            message: `${maskLayer}: ${(error as Error).message}`,
+            severity: 'warning',
+          });
+        }
+        if (mask?.omittedText)
           issues.push({
             code: 'solder-mask-artwork',
             message: `${side === 'front' ? 'Front' : 'Back'} solder mask text and dimensions are not shown in 3D. Check the native export in KiCad.`,
             severity: 'warning',
           });
-        const maskShape = subtractPolygons(body, mask.openings);
-        await yieldBuild();
-        const coating = createModelSolderMaskSurface(new THREE.ShapeGeometry(maskShape.map(shape)));
-        // Apply the green lacquer after translucent pours while leaving pad
-        // apertures, drills and higher silkscreen/component surfaces untouched.
-        coating.position.z = (side === 'front' ? 1 : -1) * (board.thickness / 2 + 0.02);
-        coating.renderOrder = 1;
-        coating.userData.modelBoard = true;
-        coating.userData.modelExplosionLayer = side === 'front' ? 'F.Mask' : 'B.Mask';
-        boardGroups.mask.add(coating);
+        if (
+          mask &&
+          polygonVertices(body) + polygonVertices(mask.openings) <= previewBudget.surfaceVertices
+        ) {
+          const maskShape = subtractPolygons(body, mask.openings);
+          await yieldBuild();
+          if (polygonVertices(maskShape) <= previewBudget.surfaceVertices) {
+            const coating = createModelSolderMaskSurface(
+              new THREE.ShapeGeometry(maskShape.map(shape)),
+            );
+            // Apply the green lacquer after translucent pours while leaving pad
+            // apertures, drills and higher silkscreen/component surfaces untouched.
+            coating.position.z = (side === 'front' ? 1 : -1) * (board.thickness / 2 + 0.02);
+            coating.renderOrder = 1;
+            coating.userData.modelBoard = true;
+            coating.userData.modelExplosionLayer = maskLayer;
+            boardGroups.mask.add(coating);
+          } else omitSurface(maskLayer);
+        } else if (mask) omitSurface(maskLayer);
         await yieldBuild();
         const silk = silkGraphics.filter(
           (g) => g.layer === (side === 'front' ? 'F.SilkS' : 'B.SilkS'),
@@ -2488,25 +2571,24 @@ function PCBModelPreview({
       reportProgress(0);
       setStatus(componentLoadingStatus);
       let instanceCount = 0;
+      const buildTemplate = async (data: Awaited<ReturnType<typeof previewModel>>) => {
+        if (control.signal.aborted) throw new Error('Preview cancelled.');
+        const coordinates = data.reduce(
+          (count, mesh) => count + mesh.attributes.position.array.length,
+          0,
+        );
+        if (vertexCount + coordinates > previewBudget.componentCoordinates)
+          throw new ModelPreviewBudgetReached();
+        await yieldBuild();
+        const template = await modelMeshGroupAsync(data, yieldBuild);
+        vertexCount += coordinates;
+        templates.add(template);
+        return template;
+      };
       const loadModel = (id: string, index: number) => {
         const key = `${id}:${index}`;
         if (!cache.has(key))
-          cache.set(
-            key,
-            (async () => {
-              const data = await previewModel(id, index, control.signal);
-              if (control.signal.aborted) throw new Error('Preview cancelled.');
-              vertexCount += data.reduce((n, m) => n + m.attributes.position.array.length, 0);
-              if (vertexCount > 6000000)
-                throw new Error('Component models exceed the board preview complexity limit.');
-              // JSON decoding and mesh/material allocation must not occupy one
-              // uninterrupted task, including when parsed CPU data is cached.
-              await yieldBuild();
-              const template = await modelMeshGroupAsync(data, yieldBuild);
-              templates.add(template);
-              return template;
-            })(),
-          );
+          cache.set(key, previewModel(id, index, control.signal).then(buildTemplate));
         return cache.get(key)!;
       };
       const details = new Map<string, Promise<PreviewFootprint>>();
@@ -2565,12 +2647,12 @@ function PCBModelPreview({
               });
               continue;
             }
-            if (++instanceCount > 512)
-              throw new Error('The board exceeds the 512-model preview limit.');
+            if (instanceCount >= previewBudget.componentInstances)
+              throw new ModelPreviewBudgetReached();
             const template =
               index >= 0
                 ? await loadModel(f.libraryId, index)
-                : await modelMeshGroupAsync(
+                : await buildTemplate(
                     await previewAssignedModel(
                       projectSource!,
                       fileId,
@@ -2578,18 +2660,8 @@ function PCBModelPreview({
                       assigned.indexOf(model),
                       control.signal,
                     ),
-                    yieldBuild,
                   );
-            if (index < 0) {
-              templates.add(template);
-              vertexCount += template.children.reduce(
-                (n, child) =>
-                  n + ((child as THREE.Mesh).geometry?.attributes.position?.count ?? 0) * 3,
-                0,
-              );
-              if (vertexCount > 6000000)
-                throw new Error('Component models exceed the board preview complexity limit.');
-            }
+            instanceCount++;
             if (control.signal.aborted) return;
             const placed = new THREE.Group(),
               transformed = cloneModelInstance(template, model.opacity),
@@ -2618,6 +2690,15 @@ function PCBModelPreview({
             publishModelImport(render);
           }
         } catch (e) {
+          if (e instanceof ModelPreviewBudgetReached) {
+            issues.push({
+              code: 'component-preview-budget',
+              message:
+                'The detailed component budget was reached. Remaining components use estimated bodies.',
+              severity: 'warning',
+            });
+            break;
+          }
           if (!control.signal.aborted) {
             componentImportFailed = true;
             issues.push({
@@ -2715,7 +2796,7 @@ function PCBModelPreview({
         throw new Error('The 3D preview is not ready.');
       };
     };
-  }, [board, linkedCaptionBasis, retry, sceneImplementation]);
+  }, [board, linkedCaptionBasis, previewBudget, retry, sceneImplementation]);
   const selectedFootprint = board.footprints.find((footprint) => selection.includes(footprint.id));
   const componentDeleteBlocked =
     explosionActive ||

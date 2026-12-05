@@ -19,7 +19,7 @@ const bundle = await build({
         return <><div ref={workspace} style={{display:'contents'}}><main hidden={!active}><Chat doc={doc} agents={agents} provider="codex" effort="low" setEffort={noop}
           approvalMode="review" setApprovalMode={noop} model="fixture-model" setModel={noop} messages={messages} setMessages={setMessages}
           input={input} setInput={setInput} annotations={annotations} setAnnotations={setAnnotations} onSettings={noop} onApply={()=>false}
-          onFind={()=>findControl.current?.open('agent')} active={active} sessionId="reading" conversationTitle="Reading" onRunningChange={noop} capabilities={capabilities}/></main>
+          onFind={(trigger)=>findControl.current?.toggleAgent(trigger)} active={active} sessionId="reading" conversationTitle="Reading" onRunningChange={noop} capabilities={capabilities}/></main>
           <aside id="editor" className="editor"><textarea aria-label="Editor draft" defaultValue="Keep editor selection"/><div style={{height:1400}}>Design stays here</div></aside></div><PanelFindController workspace={workspace} control={findControl} active={active} scopeKey={String(active)}/></>}
       createRoot(document.getElementById('root')).render(<React.StrictMode><Fixture/></React.StrictMode>);`,
   },
@@ -209,6 +209,60 @@ try {
     await input.evaluate((field) => [field.value, field.selectionStart, field.selectionEnd]),
     ['Preserve this draft Ω.', 2, 9],
   );
+  await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'full';
+    document.querySelector('main').style.width = '328px';
+    window.conversationFindTransitions = [];
+    document.querySelector('.chat-header').addEventListener('transitionrun', (event) => {
+      if (event.target.matches('[data-panel-find="agent"]') && event.propertyName === 'opacity')
+        window.conversationFindTransitions.push(event.target.hasAttribute('data-closing'));
+    });
+  });
+  await findConversation.click();
+  await search.waitFor();
+  await waitForAsync(page, () => window.conversationFindTransitions.includes(false));
+  await waitForAsync(page, () => {
+    const bar = document.querySelector('[data-panel-find="agent"]');
+    const row = bar.closest('.chat-header').getBoundingClientRect();
+    const bounds = bar.getBoundingClientRect();
+    return (
+      Math.abs(bounds.top - row.bottom - 3) <= 1 &&
+      bounds.left >= row.left + 7 &&
+      Math.abs(row.right - bounds.right - 8) <= 1
+    );
+  });
+  await mkdir('test-results/agent-reading', { recursive: true });
+  await page.locator('main').screenshot({
+    path: 'test-results/agent-reading/conversation-find-328.png',
+    animations: 'disabled',
+  });
+  await search.fill('No such phrase');
+  await search.press('Control+f');
+  assert.deepEqual(await search.evaluate((field) => [field.selectionStart, field.selectionEnd]), [
+    0,
+    'No such phrase'.length,
+  ]);
+  await findConversation.click();
+  await page
+    .locator('[data-panel-find="agent"][data-closing][inert]')
+    .waitFor({ state: 'attached' });
+  assert.equal(
+    await findConversation.evaluate((button) => button === document.activeElement),
+    true,
+  );
+  await waitForAsync(page, () => window.conversationFindTransitions.includes(true));
+  await findConversation.click();
+  await search.waitFor();
+  assert.equal(await search.inputValue(), '');
+  await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'reduced';
+  });
+  await search.press('Escape');
+  await page.locator('[data-panel-find="agent"]').waitFor({ state: 'detached' });
+  await page.evaluate(() => {
+    document.querySelector('main').style.width = '';
+    delete document.documentElement.dataset.motion;
+  });
   if (await button('Latest messages').count()) await button('Latest messages').click();
   await atBottom();
   await send('Inspect this converter.', 1);
@@ -569,8 +623,8 @@ try {
   const codeArea = page.getByLabel('spice code', { exact: true });
   await codeArea.focus();
   await codeArea.press('ArrowRight');
-  await button('Latest messages').waitFor();
   await waitForAsync(page, () => document.querySelector('.agent-code-block pre').scrollLeft > 0);
+  assert.equal(await button('Latest messages').count(), 0);
   const codeTop = await chat.evaluate((element) => element.scrollTop);
   await emit(1, { type: 'text-delta', delta: '\n\nMore analysis.\n\n'.repeat(15) });
   await page
@@ -596,9 +650,10 @@ try {
   const codeBounds = await codeArea.boundingBox();
   await page.mouse.move(codeBounds.x + codeBounds.width / 2, codeBounds.y + codeBounds.height / 2);
   await page.mouse.wheel(80, 0);
-  await button('Latest messages').waitFor();
   await waitForAsync(page, () => document.querySelector('.agent-code-block pre').scrollLeft > 0);
-  await button('Latest messages').click();
+  assert.equal(await button('Latest messages').count(), 0);
+  await page.mouse.move(viewport.x + 2, viewport.y + viewport.height / 2);
+  await settleWheel(180);
   await atBottom();
   assert.equal(await button('Latest messages').count(), 0);
   await emit(1, { type: 'text-delta', delta: '\n\nFollowing continues.\n\n'.repeat(10) });
@@ -898,9 +953,10 @@ try {
   const submittedAnswers = receipt.getByRole('region', { name: 'Submitted answers', exact: true });
   await submittedAnswers.focus();
   await submittedAnswers.press('ArrowDown');
-  await button('Latest messages').waitFor();
   await waitForAsync(page, () => document.querySelector('.agent-question-answers').scrollTop > 0);
-  await button('Latest messages').click();
+  assert.equal(await button('Latest messages').count(), 0);
+  await page.mouse.move(viewport.x + 2, viewport.y + viewport.height / 2);
+  await settleWheel(180);
   await atBottom();
   await page.locator('#editor').evaluate((element) => {
     element.querySelector('textarea').focus({ preventScroll: true });

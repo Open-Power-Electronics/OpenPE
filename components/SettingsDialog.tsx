@@ -17,6 +17,7 @@ import { agentProviders } from '@/lib/agent-providers';
 import { useAgentSettings } from './AgentSettings';
 import Select from './Select';
 import type { FollowUpMode } from '@/lib/agent-settings';
+import ModelPreviewSettings from './ModelPreviewSettings';
 
 export default function SettingsDialog({
   appearance,
@@ -121,64 +122,79 @@ export default function SettingsDialog({
             <div className="settings-section-header">
               <h3 className="settings-section-heading">Workspace</h3>
             </div>
-            <div className="settings-field">
-              <span>Messages sent while the Agent is running</span>
-              <Select
-                label="Messages sent while running"
-                value={agentSettings.settings.followUpMode}
-                disabled={!agentSettings.ready}
-                onChange={(value) => agentSettings.update({ followUpMode: value as FollowUpMode })}
-                options={[
-                  { value: 'queue', label: 'Queue' },
-                  { value: 'steer', label: 'Steer' },
-                ]}
-              />
-              {agentSettings.error && (
-                <p className="dialog-error" role="alert">
-                  {agentSettings.error}
-                </p>
-              )}
+            <div className="workspace-settings">
+              <section aria-labelledby={id + '-workflow-heading'}>
+                <h4 id={id + '-workflow-heading'} className="settings-group-heading">
+                  Agent workflow
+                </h4>
+                <div className="appearance-card appearance-group">
+                  <div className="appearance-row">
+                    <span>Messages sent while the Agent is running</span>
+                    <Select
+                      label="Messages sent while running"
+                      value={agentSettings.settings.followUpMode}
+                      disabled={!agentSettings.ready}
+                      onChange={(value) =>
+                        agentSettings.update({ followUpMode: value as FollowUpMode })
+                      }
+                      options={[
+                        { value: 'queue', label: 'Queue' },
+                        { value: 'steer', label: 'Steer' },
+                      ]}
+                    />
+                  </div>
+                  {onEnterRawMode && (
+                    <ToggleSetting
+                      label="OpenPE harness"
+                      checked
+                      disabled={switchingMode}
+                      onChange={async () => {
+                        if (switchingMode) return;
+                        setSwitchingMode(true);
+                        setModeError('');
+                        try {
+                          await onEnterRawMode();
+                          onClose();
+                        } catch (error) {
+                          setModeError((error as Error).message);
+                        } finally {
+                          setSwitchingMode(false);
+                        }
+                      }}
+                    />
+                  )}
+                  {agentSettings.error && (
+                    <p className="dialog-error" role="alert">
+                      {agentSettings.error}
+                    </p>
+                  )}
+                  {modeError && (
+                    <p className="dialog-error" role="alert">
+                      {modeError}
+                    </p>
+                  )}
+                </div>
+              </section>
+              <section aria-labelledby={id + '-layout-heading'}>
+                <h4 id={id + '-layout-heading'} className="settings-group-heading">
+                  Layout
+                </h4>
+                <div className="appearance-card appearance-group">
+                  <ToggleSetting
+                    label="Layout shadow suggestions"
+                    checked={layoutPreferences.enabled}
+                    disabled={layoutPreferences.busy}
+                    onChange={layoutPreferences.update}
+                  />
+                  {layoutPreferences.error && (
+                    <p className="dialog-error" role="alert">
+                      {layoutPreferences.error}
+                    </p>
+                  )}
+                </div>
+              </section>
+              <ModelPreviewSettings />
             </div>
-            {onEnterRawMode && (
-              <>
-                <ToggleSetting
-                  className="settings-field"
-                  label="OpenPE harness"
-                  checked
-                  disabled={switchingMode}
-                  onChange={async () => {
-                    if (switchingMode) return;
-                    setSwitchingMode(true);
-                    setModeError('');
-                    try {
-                      await onEnterRawMode();
-                      onClose();
-                    } catch (error) {
-                      setModeError((error as Error).message);
-                    } finally {
-                      setSwitchingMode(false);
-                    }
-                  }}
-                />
-                {modeError && (
-                  <p className="dialog-error" role="alert">
-                    {modeError}
-                  </p>
-                )}
-              </>
-            )}
-            <ToggleSetting
-              className="settings-field"
-              label="Layout shadow suggestions"
-              checked={layoutPreferences.enabled}
-              disabled={layoutPreferences.busy}
-              onChange={layoutPreferences.update}
-            />
-            {layoutPreferences.error && (
-              <p className="dialog-error" role="alert">
-                {layoutPreferences.error}
-              </p>
-            )}
           </div>
         </div>
         <div

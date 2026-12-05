@@ -9,6 +9,7 @@ const safeValidationMessages = new Set([
   'Saved thermal results do not match their verified inputs.',
   'The completed thermal run was not saved. Run again.',
   'PCB thermal boundary display exceeds 250,000 triangles. Increase Mesh size.',
+  'The PCB exceeds the 120,000-vertex thermal geometry limit.',
   'The thermal mesh produced a nonphysical temperature below ambient. Reduce Mesh size.',
 ]);
 

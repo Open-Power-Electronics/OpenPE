@@ -90,7 +90,11 @@ export type Project = {
   /** Native source files retained for lossless saving; never renderer paths. */
   nativeFiles?: { entry: string; files: { name: string; source: string; encoding?: 'latin1' }[] };
 };
-export { MAX_NATIVE_PCB_SNAPSHOT_BYTES, MAX_PROJECT_BYTES } from './project-size-limits';
+export {
+  MAX_NATIVE_PCB_SNAPSHOT_BYTES,
+  MAX_PROJECT_BYTES,
+  MAX_PROJECT_REQUEST_BYTES,
+} from './project-size-limits';
 export function projectBoundTiModels(project: Project) {
   const tiModelBindings = new Map(controllerModelSources.map((model) => [`TI:${model.id}`, model]));
   const reviewedIds = new Set<string>();
@@ -793,8 +797,6 @@ function validateProjectContent(input: unknown): void {
       fail('Track solder-mask margin requires native paired layers.');
   };
   for (const track of board.tracks) trackRecord(track);
-  if (board.tracks.length + (board.arcTracks?.length ?? 0) > 10000)
-    fail('PCB tracks exceed the 10000-object limit.');
   for (const track of board.arcTracks ?? []) {
     trackRecord(track);
     if (!pcbArc(track)) fail('PCB arc tracks require three distinct non-collinear points.');

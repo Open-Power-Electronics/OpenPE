@@ -297,7 +297,7 @@ try {
       state?.documents?.some(
         (item) =>
           item.sourceDraft &&
-          JSON.parse(item.sourceDraft).files.some((file) => file.source === unfinished),
+          JSON.parse(item.sourceDraft).edits.some((file) => file.source === unfinished),
       ),
     { after: beforeDraftWrite },
   );
@@ -314,7 +314,7 @@ try {
       return state.documents.some(
         (item) =>
           item.sourceDraft &&
-          JSON.parse(item.sourceDraft).files.some((file) => file.source === draft),
+          JSON.parse(item.sourceDraft).edits.some((file) => file.source === draft),
       );
     },
     unfinished,

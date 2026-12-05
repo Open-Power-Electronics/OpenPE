@@ -26,7 +26,11 @@ import { ownedValidatorSource } from './owned-validator-source.mjs';
 import { optimizeStaticMaxLength } from './ajv-length-guard.mjs';
 import { pruneValidatorSchemaSource } from './prune-validator-schema-source.mjs';
 import { writeGeneratedFile } from './write-generated-file.mjs';
-import { MAX_BOARD_ZONES, MAX_NATIVE_PCB_BYTES } from '../lib/project-size-limits.ts';
+import {
+  MAX_BOARD_FOOTPRINTS,
+  MAX_BOARD_ZONES,
+  MAX_NATIVE_PCB_BYTES,
+} from '../lib/project-size-limits.ts';
 
 // Schema/identity validation only: runtime bundles need no PDFs or network.
 await loadDatasheetCatalog();
@@ -494,9 +498,12 @@ const schema = {
         thickness: pcbPositive,
         layers: { enum: pcbCopperStacks },
         nets: array(object({ id: uuid, name }), 5000),
-        footprints: array(ref('footprint'), 2000),
-        tracks: array(object(trackRecord, trackOptionalFields)),
-        arcTracks: array(object({ ...trackRecord, mid: pcbPoint }, trackOptionalFields)),
+        footprints: array(ref('footprint'), MAX_BOARD_FOOTPRINTS),
+        tracks: { type: 'array', items: object(trackRecord, trackOptionalFields) },
+        arcTracks: {
+          type: 'array',
+          items: object({ ...trackRecord, mid: pcbPoint }, trackOptionalFields),
+        },
         tuningPatterns: array(raw, 256),
         referenceImages: array(raw, 16),
         barcodes: array(raw, 32),
@@ -946,10 +953,10 @@ docDefs.schematic = object(
 // The public file groups instance simulation, attached packages and network geometry.
 // The private editor schema remains independent and retains native arrays.
 const order = { type: 'integer', minimum: 0, maximum: 10000 };
-const ordered = (input, omitted = []) => {
+const ordered = (input, omitted = [], orderSchema = order) => {
   const result = structuredClone(input);
   for (const key of omitted) delete result.properties[key];
-  result.properties.order = order;
+  result.properties.order = orderSchema;
   result.required = [...result.required.filter((key) => !omitted.includes(key)), 'order'];
   return result;
 };
@@ -1041,11 +1048,18 @@ const drawing = object(
   ),
   ['wires', 'junctions', 'labels'],
 );
+const orderedTrack = (key) => ({
+  type: 'array',
+  items: ordered(schema.$defs.pcb.properties[key].items, ['netId'], {
+    type: 'integer',
+    minimum: 0,
+  }),
+});
 const netBoard = object(
   {
     order,
-    tracks: array(ordered(schema.$defs.pcb.properties.tracks.items, ['netId'])),
-    arcTracks: array(ordered(schema.$defs.pcb.properties.arcTracks.items, ['netId'])),
+    tracks: orderedTrack('tracks'),
+    arcTracks: orderedTrack('arcTracks'),
     vias: array(ordered(schema.$defs.pcb.properties.vias.items, ['netId'])),
     zones: array(ordered(zone, ['netId']), MAX_BOARD_ZONES),
   },
@@ -1080,11 +1094,11 @@ docDefs.pcb = object(
     id: uuid,
     thickness: pcbPositive,
     layers: schema.$defs.pcb.properties.layers,
-    footprints: array(ref('footprint'), 2000),
+    footprints: array(ref('footprint'), MAX_BOARD_FOOTPRINTS),
     graphics: array(line),
-    tracks: { ...array(ordered(schema.$defs.pcb.properties.tracks.items, ['netId'])), minItems: 1 },
+    tracks: { ...orderedTrack('tracks'), minItems: 1 },
     arcTracks: {
-      ...array(ordered(schema.$defs.pcb.properties.arcTracks.items, ['netId'])),
+      ...orderedTrack('arcTracks'),
       minItems: 1,
     },
     tuningPatterns: array(raw, 256),

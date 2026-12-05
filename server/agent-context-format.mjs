@@ -8075,6 +8075,11 @@ function isOwnedProjectNode(value) {
   return ownedNodes.has(value);
 }
 
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+var MAX_BOARD_FOOTPRINTS = 2e3;
+
 // lib/sexpr.ts
 function decodeKiCadString(value) {
   const decoded = JSON.parse(
@@ -9031,9 +9036,7 @@ var clearanceArcGuard = 3 * clearanceArcTolerance + 4 * polygonResolution;
 var THERMAL_LIMITS = {
   points: 2e5,
   triangles: 25e4,
-  footprints: 256,
-  pads: 3e3,
-  copperObjects: 12e3,
+  sources: MAX_BOARD_FOOTPRINTS,
   vertices: 12e4
 };
 var thermalNodeIndexSchema = {
@@ -9084,7 +9087,7 @@ var thermalConfigProperties = {
   meshSizeMm: positive(1e3),
   heatSources: {
     type: "array",
-    maxItems: THERMAL_LIMITS.footprints,
+    maxItems: THERMAL_LIMITS.sources,
     items: object({ footprintId: text, powerW: bounded(0, 1e6) })
   },
   spiceSource: spiceSourceSchema
@@ -9099,7 +9102,7 @@ var checkSpiceImport = compileCapabilitySchema(
     spiceSource: spiceSourceSchema,
     losses: {
       type: "array",
-      maxItems: THERMAL_LIMITS.footprints,
+      maxItems: THERMAL_LIMITS.sources,
       items: object({
         footprintId: text,
         reference: text,
@@ -9141,8 +9144,8 @@ var thermalResultSchema = object({
     minC: temperature,
     maxC: temperature,
     meanC: temperature,
-    inputPowerW: positive(256e6),
-    outputPowerW: bounded(0, 512e6),
+    inputPowerW: positive(THERMAL_LIMITS.sources * 1e6),
+    outputPowerW: bounded(0, THERMAL_LIMITS.sources * 2e6),
     energyImbalanceRelative: bounded(0, 1e6),
     nodeCount: { type: "integer", minimum: 3, maximum: THERMAL_LIMITS.points },
     elementCount: { type: "integer", minimum: 1, maximum: 4e6 }

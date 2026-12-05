@@ -230,17 +230,159 @@ try {
 
   await page.evaluate(() => window.openLayoutTestSettings());
   await settingsTab('Workspace').click();
-  const harness = workspace.getByRole('switch', { name: 'OpenPE harness', exact: true });
   assert.deepEqual(
-    await workspace
-      .locator('.settings-field')
-      .evaluateAll((rows) =>
-        rows.map((row) =>
-          row.querySelector('[role="combobox"], [role="switch"]')?.getAttribute('aria-label'),
-        ),
-      ),
-    ['Messages sent while running', 'OpenPE harness', 'Layout shadow suggestions'],
+    await page
+      .getByRole('tab', { name: /^(Appearance|Workspace|Limits|Agents)$/ })
+      .allTextContents(),
+    ['Appearance', 'Workspace', 'Agents'],
   );
+  await settingsTab('Workspace').press('End');
+  assert.equal(await settingsTab('Agents').getAttribute('aria-selected'), 'true');
+  await settingsTab('Agents').press('ArrowUp');
+  assert.equal(await settingsTab('Workspace').getAttribute('aria-selected'), 'true');
+  const harness = workspace.getByRole('switch', { name: 'OpenPE harness', exact: true });
+  assert.deepEqual(await workspace.getByRole('heading', { level: 4 }).allTextContents(), [
+    'Agent workflow',
+    'Layout',
+    'Model preview',
+  ]);
+  const workflow = workspace.getByRole('region', { name: 'Agent workflow' });
+  const followUps = workflow.getByRole('combobox', { name: 'Messages sent while running' });
+  assert.equal(await followUps.count(), 1);
+  assert.equal(await workflow.getByRole('switch', { name: 'OpenPE harness' }).count(), 1);
+  assert.equal(
+    await workspace
+      .getByRole('region', { name: 'Layout' })
+      .getByRole('switch', { name: 'Layout shadow suggestions' })
+      .count(),
+    1,
+  );
+  const modelPreview = workspace.getByRole('region', { name: 'Model preview' });
+  assert.equal(await modelPreview.getByRole('spinbutton').count(), 3);
+  const appearance = settings.getByRole('tabpanel', { name: 'Appearance' });
+  const checkFontMenu = async (label, names) => {
+    const trigger = appearance.getByRole('combobox', { name: label, exact: true });
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.focus();
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    await trigger.press('ArrowDown');
+    const menu = page.getByRole('listbox', { name: label, exact: true });
+    await menu.waitFor();
+    assert.equal((await menu.boundingBox()).width, (await trigger.boundingBox()).width);
+    assert.deepEqual(await menu.getByRole('option').allTextContents(), names);
+    assert.ok(
+      await menu
+        .locator('strong')
+        .evaluateAll((labels) =>
+          labels.every((option) => option.scrollWidth === option.clientWidth),
+        ),
+      `${label} shows complete font names.`,
+    );
+    await trigger.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+  };
+  const interfaceFonts = ['System', 'Bahnschrift', 'Arial', 'Georgia'];
+  for (const width of [1100, 620]) {
+    await page.setViewportSize({ width, height: 760 });
+    const trigger = await followUps.boundingBox();
+    assert.ok(trigger && trigger.width === 128);
+    for (const input of await modelPreview.getByRole('spinbutton').all()) {
+      const bounds = await input.boundingBox();
+      assert.ok(bounds && bounds.width === trigger.width && bounds.height === trigger.height);
+      assert.ok(Math.abs(bounds.x - trigger.x) < 1);
+    }
+    await followUps.press('ArrowDown');
+    const popup = page.getByRole('listbox', { name: 'Messages sent while running' });
+    await popup.waitFor();
+    assert.equal((await popup.boundingBox())?.width, trigger.width);
+    assert.deepEqual(await popup.getByRole('option').allTextContents(), ['Queue', 'Steer']);
+    await followUps.press('Escape');
+    await popup.waitFor({ state: 'hidden' });
+    await settingsTab('Appearance').click();
+    const advanced = appearance.locator('details');
+    if ((await advanced.getAttribute('open')) === null) await advanced.locator('summary').click();
+    const appearanceFields = appearance
+      .getByRole('combobox')
+      .or(appearance.getByRole('spinbutton'))
+      .or(appearance.locator('input[type="text"]'));
+    for (const field of await appearanceFields.all()) {
+      const bounds = await field.boundingBox();
+      assert.deepEqual(
+        bounds && [bounds.width, bounds.height],
+        [trigger.width, trigger.height],
+        `${await field.getAttribute('aria-label')} at ${width}px`,
+      );
+      if (width === 1100) assert.ok(Math.abs(bounds.x - trigger.x) < 1);
+    }
+    await checkFontMenu('Interface font', interfaceFonts);
+    await settingsTab('Workspace').click();
+  }
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await settingsTab('Appearance').click();
+  const textSize = appearance.getByRole('spinbutton', { name: 'Text size', exact: true });
+  const codeSize = appearance.getByRole('spinbutton', { name: 'Code text size', exact: true });
+  const savedTypography = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('openpe.appearance.v1')));
+  const waitForUiSize = (size) =>
+    page.waitForFunction(
+      (expected) => JSON.parse(localStorage.getItem('openpe.appearance.v1'))?.uiSize === expected,
+      size,
+    );
+  await codeSize.fill('24');
+  await codeSize.press('Enter');
+  await textSize.focus();
+  await settingsTab('Appearance').focus();
+  assert.equal(
+    (await savedTypography()).codeSize,
+    24,
+    'Visiting the main field retains advanced sizing.',
+  );
+  await textSize.fill('16');
+  await textSize.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
+  assert.equal((await savedTypography()).uiSize, null);
+  await textSize.press('Enter');
+  await waitForUiSize(16);
+  assert.equal((await savedTypography()).contentSize, 16);
+  assert.equal((await savedTypography()).codeSize, 15);
+  await textSize.fill('21');
+  await textSize.press('Enter');
+  assert.equal(await textSize.getAttribute('aria-invalid'), 'true');
+  assert.equal((await savedTypography()).uiSize, 16);
+  await textSize.press('Escape');
+  assert.equal(await textSize.inputValue(), '16');
+  await textSize.fill('12');
+  await settingsTab('Appearance').focus();
+  await waitForUiSize(12);
+  assert.equal((await savedTypography()).codeSize, 12);
+  await textSize.fill('20');
+  await textSize.press('Enter');
+  await waitForUiSize(20);
+  await checkFontMenu('Interface font', interfaceFonts);
+  await checkFontMenu('Content font', ['Inherit', ...interfaceFonts]);
+  await checkFontMenu('Code font', ['System', 'Consolas', 'Courier New']);
+  await textSize.fill('15');
+  await textSize.press('Enter');
+  await waitForUiSize(15);
+  await settingsTab('Workspace').click();
+  const surfaceVertices = modelPreview.getByRole('spinbutton', {
+    name: 'Surface vertices per operation',
+  });
+  await surfaceVertices.fill('151234');
+  assert.equal(
+    await page.evaluate(
+      () => JSON.parse(localStorage.getItem('openpe.model-preview-budget')).surfaceVertices,
+    ),
+    151234,
+  );
+  await surfaceVertices.fill('200001');
+  assert.match(await modelPreview.getByRole('alert').innerText(), /100,000 to 200,000/);
+  await settingsTab('Agents').click();
+  await settingsTab('Workspace').click();
+  assert.equal(await surfaceVertices.inputValue(), '200001');
+  await surfaceVertices.press('Escape');
+  assert.equal(await surfaceVertices.inputValue(), '151234');
   const assertCompositionGuard = async (toggle) => {
     for (const init of [
       { key: 'Enter', isComposing: true },

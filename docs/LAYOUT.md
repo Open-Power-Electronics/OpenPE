@@ -850,10 +850,12 @@ Right-click blank space in idle Layout to access **Fill all zones** when at leas
 
 Manual fill, automatic Core refresh and renderer Worker previews share native board copper/edge/hole minima and the supported clearance sources in [Design rules](DESIGN-RULES.md#layout-drc). A pad inherits copper clearance and connection mode from its footprint unless it has an explicit override. A positive local clearance takes precedence over the supported conditional and net-class values, with board and requested zone minima as floors. A pad's explicit zero skips the footprint override and falls through to the rules. Pad thermal gap and spoke width can override the zone's values. Rule-text, net-name and relevant courtyard-reference changes invalidate prepared fills. The bounded fill rejects unsupported rule sources and courtyard predicates evaluated on Zone operands before publication. Courtyard predicates on pad, track and via operands use their current geometry. Check-only source overrides and disabled checks leave native fill constraints intact.
 
-`filledPolygons` allows 60,000 saved vertices per board: absent is unfilled;
-empty is a completed empty fill. Native contours retain holes through doubled
-bridges. Viewing/saving/display never recomputes fills. Copper/rule edits replace
-stale contours with refreshed fills in the same transaction.
+`filledPolygons` allows up to 400,000 saved vertices across a native board.
+An absent field means unfilled; an empty list records a completed empty fill.
+Native contours retain holes through doubled bridges. Viewing and saving retain
+the current contours. Refill estimates work across affected layers up to
+1,500,000 units. Copper/rule edits replace stale contours with refreshed fills
+in the same transaction.
 Dense refreshed contours can exceed the separate airwire-analysis operation limit;
 Layout retains their copper and reports unavailable connectivity without clearing fills.
 
@@ -899,6 +901,15 @@ Navigation remains available. Display/document changes and deactivation clear th
 readout; other tools remain exclusive, and unapplied CAD property drafts block entry.
 
 ## Model rendering and lifetime
+
+The Model canvas budgets the vertices of each surface preparation stage and the
+coordinates and instances of detailed component meshes. The board and available
+components remain visible when a surface or detailed model exceeds the preview
+budget. The Model Rule report identifies omitted detail. Settings → Workspace → Model preview
+adjusts surface vertices, detailed model instances and mesh coordinates
+independently. Each field accepts a whole number within its supported range
+and applies and saves valid edits immediately. Invalid drafts show a range
+message beside the field and the preview keeps the last accepted value.
 
 Browser development connects CAD preview through the same-origin authenticated preview transport described in [API](API.md#browser-development-preview-transport). The existing kernel prepares exact Boolean/extrusion geometry for EMC Flyback's base and cover as well as other supported CAD solids. Preview meshes remain presentation data; native project parameters and undo retain their existing ownership. Missing/changed bundled resources produce retryable errors rather than substitute geometry.
 

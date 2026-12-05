@@ -5449,6 +5449,11 @@ var manifest_default = {
       "simulation.configure",
       "simulation.probes",
       "simulation.run",
+      "simulation.measure",
+      "simulation.measureBatch",
+      "simulation.settle",
+      "simulation.checkpoint",
+      "simulation.resume",
       "simulation.cancel",
       "simulation.presentation"
     ]
@@ -5686,6 +5691,8 @@ function recordOwnedProjectNode(value) {
 // lib/project-size-limits.ts
 var MAX_PROJECT_BYTES = 8e6;
 var MAX_NATIVE_PCB_BYTES = 2e7;
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
 var MAX_PROJECT_NODES = 3e5;
 var MAX_NATIVE_PCB_NODES = 3e6;
 

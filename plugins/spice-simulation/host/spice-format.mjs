@@ -2092,10 +2092,10 @@ var require_clipper = __commonJS({
         }
         return true;
       };
-      ClipperLib.ClipperBase.prototype.AddPaths = function(ppg, polyType, closed) {
+      ClipperLib.ClipperBase.prototype.AddPaths = function(ppg, polyType, closed2) {
         var result = false;
         for (var i = 0, ilen = ppg.length; i < ilen; ++i)
-          if (this.AddPath(ppg[i], polyType, closed))
+          if (this.AddPath(ppg[i], polyType, closed2))
             result = true;
         return result;
       };
@@ -5302,14 +5302,14 @@ var require_clipper = __commonJS({
         }
         return results;
       };
-      ClipperLib.JS.PerimeterOfPath = function(path, closed, scale) {
+      ClipperLib.JS.PerimeterOfPath = function(path, closed2, scale) {
         if (typeof path === "undefined") return 0;
         var sqrt = Math.sqrt;
         var perimeter = 0;
         var p1, p2, p1x = 0, p1y = 0, p2x = 0, p2y = 0;
         var j = path.length;
         if (j < 2) return 0;
-        if (closed) {
+        if (closed2) {
           path[j] = path[0];
           j++;
         }
@@ -5322,14 +5322,14 @@ var require_clipper = __commonJS({
           p2y = p2.Y;
           perimeter += sqrt((p1x - p2x) * (p1x - p2x) + (p1y - p2y) * (p1y - p2y));
         }
-        if (closed) path.pop();
+        if (closed2) path.pop();
         return perimeter / scale;
       };
-      ClipperLib.JS.PerimeterOfPaths = function(paths, closed, scale) {
+      ClipperLib.JS.PerimeterOfPaths = function(paths, closed2, scale) {
         if (!scale) scale = 1;
         var perimeter = 0;
         for (var i = 0; i < paths.length; i++) {
-          perimeter += ClipperLib.JS.PerimeterOfPath(paths[i], closed, scale);
+          perimeter += ClipperLib.JS.PerimeterOfPath(paths[i], closed2, scale);
         }
         return perimeter;
       };
@@ -5433,6 +5433,10 @@ function isOwnedProjectNode(value2) {
   return ownedNodes.has(value2);
 }
 
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+
 // lib/sexpr.ts
 function decodeKiCadString(value2) {
   const decoded = JSON.parse(
@@ -5465,8 +5469,8 @@ function hasSimulationNoConnects(circuit) {
   if (!circuit.noConnects?.length) return false;
   const at = (a, b) => Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4;
   const pins = circuit.parts.flatMap(
-    (part) => pinPositions(part, circuit.libraries[part.libId]).map((point) => ({
-      ...point,
+    (part) => pinPositions(part, circuit.libraries[part.libId]).map((point2) => ({
+      ...point2,
       included: participatesInSimulation(part)
     }))
   );
@@ -5563,6 +5567,50 @@ var pcbCopperStacks = Array.from(
     "B.Cu"
   ]
 );
+
+// lib/pcb-collision.ts
+var overlapsBounds = (a, b, margin) => a.minX <= b.maxX + margin && b.minX <= a.maxX + margin && a.minY <= b.maxY + margin && b.minY <= a.maxY + margin;
+var edgeBounds = ([a, b]) => ({
+  minX: Math.min(a.x, b.x),
+  minY: Math.min(a.y, b.y),
+  maxX: Math.max(a.x, b.x),
+  maxY: Math.max(a.y, b.y)
+});
+function makeBoundsIndex(items) {
+  const bounds = items.reduce(
+    (value2, item) => ({
+      minX: Math.min(value2.minX, item.minX),
+      maxX: Math.max(value2.maxX, item.maxX),
+      minY: Math.min(value2.minY, item.minY),
+      maxY: Math.max(value2.maxY, item.maxY)
+    }),
+    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
+  );
+  if (items.length <= 8) return { ...bounds, items };
+  const horizontal = bounds.maxX - bounds.minX >= bounds.maxY - bounds.minY;
+  items.sort(
+    (a, b) => horizontal ? a.minX + a.maxX - b.minX - b.maxX : a.minY + a.maxY - b.minY - b.maxY
+  );
+  const middle = Math.floor(items.length / 2);
+  return {
+    ...bounds,
+    left: makeBoundsIndex(items.slice(0, middle)),
+    right: makeBoundsIndex(items.slice(middle))
+  };
+}
+function queryBoundsIndex(node, bounds, margin, visit, spend) {
+  spend();
+  if (!overlapsBounds(node, bounds, margin)) return;
+  if (node.items) {
+    for (const item of node.items) {
+      spend();
+      if (overlapsBounds(item, bounds, margin)) visit(item);
+    }
+  } else {
+    queryBoundsIndex(node.left, bounds, margin, visit, spend);
+    queryBoundsIndex(node.right, bounds, margin, visit, spend);
+  }
+}
 
 // lib/pcb-text-cache-format.ts
 var maxPCBTextCachePolygonVertices = 4096;
@@ -5833,6 +5881,11 @@ var manifest_default = {
       "simulation.configure",
       "simulation.probes",
       "simulation.run",
+      "simulation.measure",
+      "simulation.measureBatch",
+      "simulation.settle",
+      "simulation.checkpoint",
+      "simulation.resume",
       "simulation.cancel",
       "simulation.presentation"
     ]
@@ -17708,10 +17761,10 @@ var ownedPartPins = /* @__PURE__ */ new WeakMap();
 function pinPositions(part, library) {
   const owned = isOwnedProjectNode(part) && isOwnedProjectNode(library);
   const cached = owned ? ownedPartPins.get(part) : void 0;
-  if (cached && cached.library === library) return cached.points.map((point) => ({ ...point }));
+  if (cached && cached.library === library) return cached.points.map((point2) => ({ ...point2 }));
   const a = -part.rotation * Math.PI / 180;
   const cosine = Math.cos(a), sine = Math.sin(a);
-  const points = unitGraphics(library, part.unit || 1).flatMap((s) => children(s, "pin")).map((p) => {
+  const points2 = unitGraphics(library, part.unit || 1).flatMap((s) => children(s, "pin")).map((p) => {
     const at = child(p, "at");
     const x = num(at), y = -num(at, 2);
     return {
@@ -17719,9 +17772,9 @@ function pinPositions(part, library) {
       y: Number((part.y + (part.mirror === "x" ? -1 : 1) * (x * sine + y * cosine)).toFixed(4))
     };
   });
-  if (owned && points.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y)))
-    ownedPartPins.set(part, { library, points: points.map((point) => ({ ...point })) });
-  return points;
+  if (owned && points2.every((point2) => Number.isFinite(point2.x) && Number.isFinite(point2.y)))
+    ownedPartPins.set(part, { library, points: points2.map((point2) => ({ ...point2 })) });
+  return points2;
 }
 
 // lib/simulation-parameters.ts
@@ -18203,8 +18256,8 @@ function buildExampleSpice(d, c) {
       "Electrical settings are read from the schematic. Only Duration and Max. time step can be changed."
     );
   validateTransientTiming(c);
-  if (hasSimulationNoConnects(d) || d.parts.length > 200 || d.wires.length > 1e3 || d.labels.length + d.junctions.length > 1e3)
-    throw new Error("Unsupported simulation circuit size or no-connect markers.");
+  if (hasSimulationNoConnects(d))
+    throw new Error("The simulation circuit contains unsupported no-connect markers.");
   const nets = spiceNets(d);
   const connections = /* @__PURE__ */ new Map();
   for (const p of simulationParts(d)) {
@@ -19612,7 +19665,7 @@ function validate2(circuit) {
       (part) => !(part.libId === flagId && /^#FLG\d+$/.test(part.ref) && part.value === "PWR_FLAG" && !participatesInSimulation(part) && !partFootprint(part))
     )
   } : circuit;
-  if (d.parts.length !== emc_flyback_simulation_default.parts.length || circuit.parts.length > 200 || d.wires.length > 1e3 || d.labels.length + d.junctions.length > 1e3)
+  if (d.parts.length !== emc_flyback_simulation_default.parts.length)
     throw new Error("EMC Flyback simulation requires the complete bundled single-sheet circuit.");
   const groups = /* @__PURE__ */ new Map();
   const nets = spiceNets(d, zeroNames);
@@ -19913,6 +19966,70 @@ function validatedSimulationResult(value2, deck) {
   };
 }
 
+// plugins/spice-simulation/domain/spice-analysis.ts
+var spiceProbeTargetSchema = {
+  type: "object",
+  required: ["kind", "id"],
+  properties: {
+    kind: { enum: ["voltage", "current"] },
+    id: { type: "string", minLength: 1, maxLength: 128 },
+    pin: { type: "number" }
+  },
+  additionalProperties: false
+};
+var nonnegative = { type: "number", minimum: 0 };
+var point = {
+  type: "object",
+  required: ["target", "time"],
+  properties: { target: spiceProbeTargetSchema, time: nonnegative },
+  additionalProperties: false
+};
+var boundedList = (items) => ({
+  type: "array",
+  minItems: 1,
+  maxItems: 16,
+  uniqueItems: true,
+  items
+});
+var points = boundedList(point);
+var closed = (properties) => ({
+  type: "object",
+  required: Object.keys(properties),
+  properties,
+  additionalProperties: false
+});
+var spiceAnalysisSchemas = {
+  measure: point,
+  "measure-batch": closed({ points }),
+  settle: closed({
+    target: spiceProbeTargetSchema,
+    startTime: nonnegative,
+    period: { type: "number", exclusiveMinimum: 0 },
+    cycles: { type: "integer", minimum: 2, maximum: 64 },
+    meanTolerance: nonnegative,
+    rippleLimit: nonnegative
+  }),
+  checkpoint: closed({
+    time: { type: "number", exclusiveMinimum: 0 },
+    probes: boundedList(spiceProbeTargetSchema)
+  }),
+  resume: closed({ id: { type: "string", pattern: "^[a-f0-9-]{36}$" }, points })
+};
+var validateInputs = Object.fromEntries(
+  Object.entries(spiceAnalysisSchemas).map(([name, schema]) => [
+    name,
+    compileCapabilitySchema(schema)
+  ])
+);
+function validateSpiceAnalysisInput(operation, value2) {
+  const validation = validateInputs[operation](value2);
+  if (!validation.valid) throw new Error(`Invalid SPICE analysis input. ${validation.error}`);
+  return value2;
+}
+function spiceCheckpointUnavailable(deck) {
+  return !deck.netlist.startsWith("OpenPE ideal switching transient\n") || deck.modelId || deck.modelIds?.length || deck.compatibility ? "Checkpoints are available for the ideal switching Buck profile." : "";
+}
+
 // plugins/spice-simulation/domain/spice.ts
 var SPICE_PORT = "Connector_Generic:Conn_01x01";
 var SPICE_SWITCH = "Transistor_FET:Q_NMOS_GDS";
@@ -19997,10 +20114,10 @@ function passiveValue(text2, kind) {
   return value2;
 }
 function spiceNets(d, groundNames = []) {
-  const points = [];
+  const points2 = [];
   const parent = [];
   const add = (p) => {
-    points.push(p);
+    points2.push(p);
     parent.push(parent.length);
     return parent.length - 1;
   };
@@ -20032,11 +20149,31 @@ function spiceNets(d, groundNames = []) {
   }
   const labels = d.labels.map((l) => add(l));
   d.junctions.forEach(add);
-  points.forEach((p, i) => {
-    for (let j = 0; j < i; j++) if (samePoint(p, points[j])) join(i, j);
-    d.wires.forEach((w, j) => {
-      if (onWire(p, w)) join(i, wires[j]);
-    });
+  const pointIndex = makeBoundsIndex(points2.map((point2, index) => ({
+    ...edgeBounds([point2, point2]),
+    index
+  })));
+  const wireIndex = makeBoundsIndex(d.wires.map((wire, index) => ({
+    ...edgeBounds([wire.a, wire.b]),
+    index
+  })));
+  let work = 0;
+  const spend = () => {
+    if (++work > 2e6)
+      throw new Error("Simulation netlist exceeds its connectivity work limit.");
+  };
+  points2.forEach((p, i) => {
+    const bounds = edgeBounds([p, p]);
+    const nearbyPoints = [];
+    queryBoundsIndex(pointIndex, bounds, 1e-4, ({ index }) => {
+      if (index < i && samePoint(p, points2[index])) nearbyPoints.push(index);
+    }, spend);
+    for (const index of nearbyPoints.sort((a, b) => a - b)) join(i, index);
+    const nearbyWires = [];
+    queryBoundsIndex(wireIndex, bounds, 1e-4, ({ index }) => {
+      if (onWire(p, d.wires[index])) nearbyWires.push(index);
+    }, spend);
+    for (const index of nearbyWires.sort((a, b) => a - b)) join(i, wires[index]);
   });
   const names = /* @__PURE__ */ new Map();
   d.labels.forEach((l, i) => {
@@ -20087,7 +20224,7 @@ function spiceNets(d, groundNames = []) {
         ([number2, index], i) => addTarget(index, p.id, i, `${p.ref}:${number2}`)
       )
     );
-    const junctionStart = points.length - d.junctions.length;
+    const junctionStart = points2.length - d.junctions.length;
     d.junctions.forEach((j, i) => addTarget(junctionStart + i, j.id));
     return entries;
   };
@@ -20117,15 +20254,19 @@ function buildSpiceDeck(d, input) {
   if (exampleSimulationProfile(d)) return buildExampleSpice(d, c);
   for (const [key, lo, hi] of [
     ["voltage", 0.01, 1e3],
-    ["frequency", 100, 1e6],
     ["duty", 1, 99]
   ]) {
     if (typeof c[key] !== "number" || !Number.isFinite(c[key]) || c[key] < lo || c[key] > hi)
       throw new Error(`${key} must be between ${lo} and ${hi}.`);
   }
+  if (typeof c.frequency !== "number" || !Number.isFinite(c.frequency) || c.frequency <= 0)
+    throw new Error("Frequency must be a positive finite number.");
+  const period = 1 / c.frequency;
+  const edge = period / 1e3;
+  const pulseWidth = period * c.duty / 100 - edge;
+  if (!Number.isFinite(period) || !Number.isFinite(pulseWidth) || !(pulseWidth > 0) || !(edge > 0))
+    throw new Error("Frequency must produce a positive finite PWM period, pulse and edge.");
   validateTransientTiming(c);
-  if (d.parts.length > 200 || d.wires.length > 1e3 || d.labels.length + d.junctions.length > 1e3)
-    throw new Error("Simulation supports up to 200 components and 1,000 wires/annotations.");
   if (hasSimulationNoConnects(d))
     throw new Error(
       "Simulation does not support no-connect markers. Remove unused components and their markers from the simulation circuit."
@@ -20249,10 +20390,9 @@ function buildSpiceDeck(d, input) {
           `${p.ref}: disconnected circuit island. Connect it or remove it before simulating.`
         );
     }
-  const period = 1 / c.frequency, edge = period / 1e3;
   lines.push(
     `VINPUT ${vin} 0 DC ${c.voltage}`,
-    `VPWM ${gate} ${switching} PULSE(0 10 ${period / 10} ${edge} ${edge} ${period * c.duty / 100 - edge} ${period})`,
+    `VPWM ${gate} ${switching} PULSE(0 10 ${period / 10} ${edge} ${edge} ${pulseWidth} ${period})`,
     `VSENSESW ${drain} sensesw 0`,
     `SMAIN sensesw ${switching} ${gate} ${switching} OPENPE_SWITCH`,
     ".model OPENPE_SWITCH SW(Ron=0.02 Roff=1e9 Vt=5 Vh=0)",
@@ -20345,6 +20485,8 @@ export {
   passiveValue,
   simulationSpiceNets,
   simulationSupportError,
+  spiceCheckpointUnavailable,
   spiceNets,
+  validateSpiceAnalysisInput,
   validatedSimulationResult
 };

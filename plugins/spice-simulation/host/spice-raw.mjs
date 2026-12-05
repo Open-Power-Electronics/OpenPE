@@ -72,14 +72,21 @@ async function readExactly(handle, bytes, position, signal) {
   }
 }
 
-/** Read every completed native row covering the final power window before display transforms.
+/** Read every completed native row before display transforms.
  * UIC may start after zero; no initial sample is fabricated. Memory is bounded by one chunk.
  * @param {string} file
  * @param {import('../domain/spice').SpiceDeck} deck
  * @param {(values: number[]) => void} receive
  * @param {AbortSignal} [signal]
+ * @param {number|null} [requiredStart] First required time. Null delegates coverage to the caller.
  */
-export async function readNativeSpiceRows(file, deck, receive, signal = undefined) {
+export async function readNativeSpiceRows(
+  file,
+  deck,
+  receive,
+  signal,
+  requiredStart = deck.stop * 0.8,
+) {
   signal?.throwIfAborted();
   const initial = await lstat(file);
   if (!initial.isFile() || initial.isSymbolicLink())
@@ -124,7 +131,7 @@ export async function readNativeSpiceRows(file, deck, receive, signal = undefine
           time > deck.stop + Math.max(1e-12, deck.stop * 1e-6)
         )
           throw new Error('Invalid or non-monotonic native waveform samples.');
-        if (count === 0 && row === 0 && time > deck.stop * 0.8)
+        if (count === 0 && row === 0 && requiredStart !== null && time > requiredStart)
           throw new Error('Incomplete native waveform averaging coverage.');
         previousTime = time;
         receive(values);
@@ -243,8 +250,8 @@ export function createSpiceRawReader(file, deck, receive, inspect) {
         )
           throw new Error('Invalid or non-monotonic native waveform samples.');
         previousTime = time;
-        inspect?.(time);
-        accept(values);
+        inspect?.(time, values);
+        if (receive) accept(values);
       }
       offset += complete * rowBytes;
       remaining -= complete;

@@ -59,6 +59,7 @@ import {
 } from './pcb-collision';
 import { padReach } from './pcb-custom-pad';
 import { nativeCustomPadAnchor, nativeCustomPadGraphics } from './pcb-native-custom-pad';
+import { MAX_SAVED_PCB_FILL_VERTICES } from './project-size-limits';
 
 export type Polygon = { outer: Point[]; holes: Point[][] };
 type CopperFillPolygon = Polygon & { island?: true };
@@ -1123,26 +1124,15 @@ function calculateCopperPolygons(
   const reusedContours = new Map<string, NonNullable<BoardZone['filledPolygons']>>();
   const known = new Map<string, CopperFillPolygon[]>();
   const fresh = new Set<string>();
-  if (!fills.length) return empty;
-  const complexity =
-    zones.reduce((n, z) => n + z.outline.length + (z.holes ?? []).flat().length, 0) +
-    board.tracks.length * 8 +
-    board.vias.length * 24 +
-    board.footprints.reduce((n, f) => n + f.pads.length * 36, 0);
-  if (fills.length > 64 || complexity * fills.length > 1500000)
-    throw new Error(
-      'Copper fill exceeds the geometry limit. Reduce zone complexity or refill the exported board in KiCad.',
-    );
-  if (affectedLayers && !affectedLayers.size) return empty;
-  const ordered = [...fills].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
   const active = (zone: BoardZone) =>
     !affectedLayers || affectedLayers.has(zone.layer as CopperLayer);
+  const ordered = fills.filter(active).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+  if (!ordered.length) return empty;
   const fingerprint = reuse ? copperFillFingerprint(board, minimumClearance, rules) : undefined;
   const remembered = fingerprint ? recallFill(board, fingerprint) : undefined;
   const reusable =
     remembered &&
     ordered.every((zone) => {
-      if (!active(zone)) return true;
       const record = remembered.zones.get(zone.id);
       const restores = !targets || targets.has(zone.id);
       return !!record && (!restores || !!record.contours);
@@ -1151,13 +1141,39 @@ function calculateCopperPolygons(
       : undefined;
   if (reusable) {
     for (const zone of ordered) {
-      if (!active(zone) || (targets && !targets.has(zone.id))) continue;
+      if (targets && !targets.has(zone.id)) continue;
       const record = reusable.zones.get(zone.id);
       if (!record?.contours) throw new Error('Copper fill reuse is missing its saved contours.');
       reusedContours.set(zone.id, record.contours);
     }
     return { polygons: result, reusedContours };
   }
+  const layers = new Map<CopperLayer, BoardZone[]>();
+  const zoneWork = new Map<CopperLayer, number>();
+  for (const zone of zones) {
+    if (!active(zone)) continue;
+    const layer = zone.layer as CopperLayer;
+    const layerZones = layers.get(layer) ?? [];
+    layerZones.push(zone);
+    layers.set(layer, layerZones);
+    zoneWork.set(
+      layer,
+      (zoneWork.get(layer) ?? 0) +
+        zone.outline.length +
+        (zone.holes ?? []).reduce((count, hole) => count + hole.length, 0),
+    );
+  }
+  const preparation =
+    board.tracks.length * 8 +
+    board.vias.length * 24 +
+    board.footprints.reduce((n, f) => n + f.pads.length * 36, 0);
+  const work = ordered.reduce(
+    (total, zone) => total + preparation + (zoneWork.get(zone.layer as CopperLayer) ?? 0),
+    0,
+  );
+  if (work > 1_500_000)
+    throw new Error('Copper fill exceeds its geometry work limit. Refill the board in KiCad.');
+  const priorityOrder = new Map(ordered.map((zone, index) => [zone, index]));
   const boundary = boardPolygons(board);
   const ruleLimits = preparePCBFillRules(board, rules);
   const tracks = board.tracks.map((track) => ({ track, operand: ruleLimits.track(track) }));
@@ -1181,7 +1197,6 @@ function calculateCopperPolygons(
     ? { fingerprint, zones: new Map<string, ZoneFillRecord>() }
     : undefined;
   for (const z of ordered) {
-    if (!active(z)) continue;
     if (fingerprint && (!targets || targets.has(z.id))) fresh.add(z.id);
     // Explicit zone minima remain floors; native rules apply to each foreign pair.
     const clearance = Math.max(z.clearance, minimumClearance);
@@ -1191,14 +1206,14 @@ function calculateCopperPolygons(
       offset(boundary, -Math.max(clearance, ruleLimits.edge)),
     );
     const blocked: Polygon[] = [];
-    for (const other of zones) {
-      if (other.id === z.id || other.layer !== z.layer) continue;
+    for (const other of layers.get(z.layer as CopperLayer) ?? []) {
+      if (other.id === z.id) continue;
       if (other.keepout?.copperpour) blocked.push(...pourKeepoutPolygons(other));
       else if (
         !other.keepout &&
         other.fillEnabled !== false &&
         other.netId !== z.netId &&
-        ordered.indexOf(other) < ordered.indexOf(z)
+        priorityOrder.get(other)! < priorityOrder.get(z)!
       )
         blocked.push(
           ...clearanceOffset(
@@ -1327,8 +1342,8 @@ function readSavedCopper(
     )
       continue;
     vertices += contours.reduce((n, p) => n + p.points.length, 0);
-    if (vertices > 60000)
-      throw new Error('Saved copper fills exceed the 60000-vertex board limit.');
+    if (vertices > MAX_SAVED_PCB_FILL_VERTICES)
+      throw new Error('Saved copper fills exceed the 400,000-vertex board limit.');
     result.set(z.id, decode(contours));
   }
   return result;
@@ -1464,7 +1479,8 @@ function withCopperFills(
         }
       : z;
     vertices += (result.filledPolygons ?? []).reduce((n, p) => n + p.points.length, 0);
-    if (vertices > 60000) throw new Error('Copper fill exceeds the 60000-vertex board limit.');
+    if (vertices > MAX_SAVED_PCB_FILL_VERTICES)
+      throw new Error('Copper fill exceeds the 400,000-vertex board limit.');
     return result;
   };
   return {

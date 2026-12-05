@@ -5650,6 +5650,12 @@ function isOwnedProjectNode(value) {
   return ownedNodes.has(value);
 }
 
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+var MAX_SAVED_PCB_FILL_VERTICES = 4e5;
+var MAX_BOARD_FOOTPRINTS = 2e3;
+
 // lib/sexpr.ts
 function decodeKiCadString(value) {
   const decoded = JSON.parse(
@@ -6951,8 +6957,8 @@ function readSavedCopper(board, decode, netId) {
     if (netId !== void 0 && z.netId !== netId || !z.layer.endsWith(".Cu") || z.keepout || z.fillEnabled === false || contours === void 0)
       continue;
     vertices += contours.reduce((n, p) => n + p.points.length, 0);
-    if (vertices > 6e4)
-      throw new Error("Saved copper fills exceed the 60000-vertex board limit.");
+    if (vertices > MAX_SAVED_PCB_FILL_VERTICES)
+      throw new Error("Saved copper fills exceed the 400,000-vertex board limit.");
     result.set(z.id, decode(contours));
   }
   return result;
@@ -6968,7 +6974,6 @@ function padCopperLayers(board, footprint, pad) {
 }
 
 // plugins/layout-thermal/domain/thermal-geometry.ts
-var limit = { footprints: 256, pads: 3e3, copperObjects: 12e3, vertices: 12e4 };
 var point = (p) => Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) <= 1e5 && Math.abs(p.y) <= 1e5;
 var positive = (value) => Number.isFinite(value) && value > 0;
 function ringArea(points) {
@@ -7003,18 +7008,14 @@ function prepareThermalGeometry(board, config) {
     throw new Error(
       "Thermal analysis requires a supported two- or four-layer PCB and a finite positive board thickness."
     );
-  const padCount = board.footprints.reduce((sum, footprint) => sum + footprint.pads.length, 0);
-  if (board.footprints.length > limit.footprints || padCount > limit.pads || board.tracks.length + board.vias.length > limit.copperObjects)
-    throw new Error(
-      "The PCB exceeds the thermal geometry limit (256 footprints, 3000 pads and 12000 tracks/vias)."
-    );
-  if (new Set(board.footprints.map((footprint) => footprint.id)).size !== board.footprints.length)
+  const footprints = new Map(board.footprints.map((footprint) => [footprint.id, footprint]));
+  if (footprints.size !== board.footprints.length)
     throw new Error("Thermal analysis requires unique footprint IDs.");
   let vertices = 0;
   const inspect = (points) => {
     vertices += points.length;
-    if (vertices > limit.vertices)
-      throw new Error("The PCB exceeds the 120000-vertex thermal geometry limit.");
+    if (vertices > THERMAL_LIMITS.vertices)
+      throw new Error("The PCB exceeds the 120,000-vertex thermal geometry limit.");
     if (!points.every(point)) throw new Error("Thermal geometry contains an invalid coordinate.");
   };
   const inspectGraphics = (graphics2) => {
@@ -7072,13 +7073,21 @@ function prepareThermalGeometry(board, config) {
       throw new Error("Thermal geometry contains invalid through-via dimensions.");
   }
   const outline = boardPolygons(board);
+  const append = (destination, polygons) => {
+    for (const polygon of polygons) {
+      inspect(polygon.outer);
+      for (const hole of polygon.holes) inspect(hole);
+      destination.push(polygon);
+    }
+  };
+  vertices = 0;
   const drills = [];
   const barrels = [];
   const barrelKeys = /* @__PURE__ */ new Set();
   const half = board.thickness / 2;
   const addDrill = (id, position, drill, plated, annulusDiameter) => {
     const innerRadiusMm = drill / 2;
-    drills.push({ outer: circlePolygon(position, innerRadiusMm), holes: [] });
+    append(drills, [{ outer: circlePolygon(position, innerRadiusMm), holes: [] }]);
     if (!plated) return;
     const outerRadiusMm = innerRadiusMm + config.viaPlatingMm;
     if (annulusDiameter !== void 0 && outerRadiusMm > annulusDiameter / 2 + 1e-8)
@@ -7119,14 +7128,14 @@ function prepareThermalGeometry(board, config) {
   const fills = filledCopperPolygons(board);
   const copper = new Map(board.layers.map((layer) => [layer, []]));
   for (const track of board.tracks)
-    copper.get(track.layer).push(...strokePolygon([track.start, track.end], track.width));
+    append(copper.get(track.layer), strokePolygon([track.start, track.end], track.width));
   for (const via of board.vias)
     for (const layer of board.layers)
-      copper.get(layer).push({ outer: circlePolygon(via, via.diameter / 2), holes: [] });
+      append(copper.get(layer), [{ outer: circlePolygon(via, via.diameter / 2), holes: [] }]);
   for (const footprint of board.footprints)
     for (const pad of footprint.pads)
       for (const layer of padCopperLayers(board, footprint, pad))
-        copper.get(layer).push(padPolygon(footprint, pad));
+        append(copper.get(layer), [padPolygon(footprint, pad)]);
   const graphics = [
     ...board.graphics,
     ...board.footprints.flatMap(
@@ -7138,13 +7147,13 @@ function prepareThermalGeometry(board, config) {
       const group = copper.get(graphic.layer);
       if (!group)
         throw new Error("Thermal copper artwork refers to an unavailable PCB copper layer.");
-      group.push(...graphicCopper(graphic));
+      append(group, graphicCopper(graphic));
     }
   for (const zone of zones)
     if (zone.layer.endsWith(".Cu") && !zone.keepout && zone.fillEnabled !== false) {
       const group = copper.get(zone.layer);
       if (!group) throw new Error("Thermal copper fill refers to an unavailable PCB copper layer.");
-      group.push(...fills.get(zone.id) ?? []);
+      append(group, fills.get(zone.id) ?? []);
     }
   const dielectricThickness = (board.thickness - config.copperThicknessMm.reduce((sum, thickness) => sum + thickness, 0)) / (board.layers.length - 1);
   const dielectricLayers = [];
@@ -7160,7 +7169,7 @@ function prepareThermalGeometry(board, config) {
     return { layer, zMin, zMax, polygons };
   });
   const sources = config.heatSources.filter((source) => source.powerW > 0).map((source) => {
-    const footprint = board.footprints.find((candidate) => candidate.id === source.footprintId);
+    const footprint = footprints.get(source.footprintId);
     const sideLayer = footprint.side === "front" ? "F.Cu" : "B.Cu";
     const pads = footprint.pads.filter(
       (pad) => padCopperLayers(board, footprint, pad).includes(sideLayer)
@@ -7206,9 +7215,7 @@ function prepareThermalGeometry(board, config) {
 var THERMAL_LIMITS = {
   points: 2e5,
   triangles: 25e4,
-  footprints: 256,
-  pads: 3e3,
-  copperObjects: 12e3,
+  sources: MAX_BOARD_FOOTPRINTS,
   vertices: 12e4
 };
 var thermalNodeIndexSchema = {
@@ -7259,7 +7266,7 @@ var thermalConfigProperties = {
   meshSizeMm: positive2(1e3),
   heatSources: {
     type: "array",
-    maxItems: THERMAL_LIMITS.footprints,
+    maxItems: THERMAL_LIMITS.sources,
     items: object({ footprintId: text, powerW: bounded(0, 1e6) })
   },
   spiceSource: spiceSourceSchema
@@ -7274,7 +7281,7 @@ var checkSpiceImport = compileCapabilitySchema(
     spiceSource: spiceSourceSchema,
     losses: {
       type: "array",
-      maxItems: THERMAL_LIMITS.footprints,
+      maxItems: THERMAL_LIMITS.sources,
       items: object({
         footprintId: text,
         reference: text,
@@ -7316,8 +7323,8 @@ var thermalResultSchema = object({
     minC: temperature,
     maxC: temperature,
     meanC: temperature,
-    inputPowerW: positive2(256e6),
-    outputPowerW: bounded(0, 512e6),
+    inputPowerW: positive2(THERMAL_LIMITS.sources * 1e6),
+    outputPowerW: bounded(0, THERMAL_LIMITS.sources * 2e6),
     energyImbalanceRelative: bounded(0, 1e6),
     nodeCount: { type: "integer", minimum: 3, maximum: THERMAL_LIMITS.points },
     elementCount: { type: "integer", minimum: 1, maximum: 4e6 }
@@ -7497,6 +7504,7 @@ function validateThermalResult(input) {
   return structuredClone(result);
 }
 export {
+  THERMAL_LIMITS,
   defaultThermalConfig,
   deriveThermalSpiceSources,
   prepareThermalModel,

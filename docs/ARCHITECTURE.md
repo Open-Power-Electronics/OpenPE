@@ -401,6 +401,8 @@ The SPICE handler validates source/settings, builds its supported execution mode
 
 Desktop runs require a saved destination. Load-only restoration recompiles current source and matches solver/model/execution identities before exposing saved settings/results; misses never solve/download. Run may reuse a matching completed SPICE record. Layout Thermal performs a new solve on explicit Run; its restoration verifies the recompiled PCB model, archived artifacts and runtime. [Simulation](SIMULATION.md) and [Layout Thermal](THERMAL.md) own those identities/limits.
 
+GUI Quick measurements and Agent commands use the same project capability host, compiler, solver process lifecycle and service-wide SPICE lock. Point and batch operations select compiler-provided vectors and reduce native samples to requested values. Periodic settling consumes accepted native samples to stop at a qualifying window. Checkpoint and resume use opaque project-scoped IDs and native solver state. The service owns the bounded in-memory sample cache and checkpoints along with private temporary files and verified offline model reads. The renderer holds matching result metadata for inspection. [Simulation](SIMULATION.md#quick-measurements) owns measurement, cache and checkpoint semantics.
+
 The optional heat-input path reads matching completed primary-sheet SPICE samples through a read-only host port and integrates compiler-declared dissipative terminal power over the final 20%. Layout Thermal records verified electrical configuration/interval/sample identity; it does not derive heat from reduced curves. Both plugin gates apply to coupling; Manual remains independent.
 
 ### Native saving and example preparation

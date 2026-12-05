@@ -973,7 +973,7 @@ test('owned track-only updates retain opposite-layer native pours after candidat
   );
 });
 
-test('owned layer transfers refresh both layers and retain complete-board fill bounds', () => {
+test('owned layer transfers refresh both layers and charge only affected fill work', () => {
   const board = fixture();
   board.zones.push({ ...board.zones[0], id: uid(), layer: 'B.Cu' });
   const basis = ownProjectData(fillCopperZones(board));
@@ -992,7 +992,7 @@ test('owned layer transfers refresh both layers and retain complete-board fill b
   }
   const excessive = ownProjectData({
     ...basis,
-    zones: Array.from({ length: 65 }, (_, index) => ({
+    zones: Array.from({ length: 1_250 }, (_, index) => ({
       ...basis.zones[0],
       id: uid(),
       layer: (index ? 'B.Cu' : 'F.Cu') as 'F.Cu' | 'B.Cu',
@@ -1005,7 +1005,16 @@ test('owned layer transfers refresh both layers and retain complete-board fill b
     },
     excessive,
   );
-  assert.throws(() => refreshPCBFill(excessive, moved), /geometry limit/);
+  const updated = refreshPCBFill(excessive, moved);
+  assert.equal(updated.zones[1], excessive.zones[1]);
+  const transfer = ownProjectData(
+    {
+      ...excessive,
+      tracks: excessive.tracks.map((track) => ({ ...track, layer: 'B.Cu' as const })),
+    },
+    excessive,
+  );
+  assert.throws(() => refreshPCBFill(excessive, transfer), /geometry work limit/);
 });
 
 test('adding or editing disabled zone outlines retains existing copper on either layer, including overlapping regions', () => {

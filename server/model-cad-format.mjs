@@ -185,6 +185,10 @@ function compileCapabilitySchema(schema) {
   };
 }
 
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+
 // lib/library.ts
 import { createProject, validateProject } from "./project-format.mjs";
 

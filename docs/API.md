@@ -1189,18 +1189,25 @@ The result is `{document,source,revision,license,attribution,documents:string[],
 
 ## SPICE capabilities
 
-`simulation.show`/`simulation.hide` belong to the host. The following six resident capabilities belong to `plugin`, carry `plugin: 'spice-simulation@openpe'` and no abstraction level. They register as settings/waveform views mount; enabled lifecycle and current resident state gate use. Query the catalog again after `simulation.show`.
+`simulation.show`/`simulation.hide` belong to the host. The following eleven resident capabilities belong to `plugin`, carry `plugin: 'spice-simulation@openpe'` and no abstraction level. They register as settings/waveform views mount. Enabled lifecycle and current resident state gate use. Query the catalog again after `simulation.show`.
 
 | ID                        | Kind / mutation    | Input                                                         | Result and behaviour                                                                                                        |
 | ------------------------- | ------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `simulation.status`       | query / false      | `{}`                                                          | `SimulationContext`.                                                                                                        |
-| `simulation.configure`    | command / session  | `{config?:SimulationConfigChanges, drafts?:SimulationDrafts}` | Updated `SimulationContext`; configuration keys depend on the supported circuit.                                            |
-| `simulation.probes`       | command / session  | `{target?:ProbeTarget/null, selected?:string[]}`              | Updated `SimulationContext`; `null` clears the probe. Selected vectors are unique, up to 256.                               |
-| `simulation.run`          | command / document | `{}`                                                          | `SimulationContext` after completion/explicit Stop; newly verified model references can enter the project in one undo edit. |
-| `simulation.cancel`       | command / session  | `{}`                                                          | `{cancelled:boolean}`; requests Stop and retains validated received samples as stopped partial results.                     |
+| `simulation.status`       | query / false      | `{}`                                                          | `SimulationContext` with `analysisProbes` and `quickResults`.                                                               |
+| `simulation.configure`    | command / session  | `{config?:SimulationConfigChanges, drafts?:SimulationDrafts}` | Updated `SimulationContext`. Configuration keys depend on the supported circuit.                                            |
+| `simulation.probes`       | command / session  | `{target?:ProbeTarget/null, selected?:string[]}`              | Updated `SimulationContext`. `null` clears the probe. Selected vectors are unique, up to 256.                               |
+| `simulation.run`          | command / document | `{}`                                                          | `SimulationContext` after completion or explicit Stop. Newly verified model references can enter the project in one undo edit. |
+| `simulation.measure`      | command / session  | `{target:ProbeTarget,time:number}`                             | `SpiceMeasurement`.                                                                                                        |
+| `simulation.measureBatch` | command / session  | `{points:{target:ProbeTarget,time:number}[]}`                 | `{measurements:SpiceMeasurement[],cached:boolean}`.                                                                        |
+| `simulation.settle`       | command / session  | `SpiceSettleInput`                                           | `SpiceSettlingResult`.                                                                                                     |
+| `simulation.checkpoint`   | command / session  | `{time:number,probes:ProbeTarget[]}`                          | `SpiceCheckpoint` for the ideal high-side Buck.                                                                              |
+| `simulation.resume`       | command / session  | `{id:string,points:{target:ProbeTarget,time:number}[]}`        | `SpiceResumeResult` for a matching checkpoint.                                                                               |
+| `simulation.cancel`       | command / session  | `{}`                                                          | `{cancelled:boolean}`. Requests Stop. A waveform Run retains validated received samples as a stopped partial result.         |
 | `simulation.presentation` | command / session  | `SimulationPresentationChanges`                               | Current `WaveformPresentation`. Requires resident waveform controls and applicable traces/results.                          |
 
-Live Agents await `simulation.run` and reuse its returned state. They query the
+Live Agents use `simulation.measure` for one value, `simulation.measureBatch`
+for several points on the same transient, and `simulation.run` for waveforms.
+They await the command and reuse its result. They query the
 already-discovered `simulation.status` only when current progress, errors,
 probes or measurements are needed, including a human-started run. Instructions
 discourage tight polling, duplicate pending runs and using `capabilities.list`
@@ -1259,9 +1266,50 @@ type WaveformPresentation = {
 
 Numeric config uses V, Hz, percent and seconds; `stop` and `step` accept any finite positive value. Text drafts use the UI card's displayed units and may be incomplete. Configure requires at least one nonempty config/drafts object, disallows the same numeric key in both, and is blocked while running. It preserves existing completed/stopped waveforms and their `resultConfig` until Run. Schema acceptance does not make an unsupported circuit parameter editable.
 
+`simulation.measure` and `simulation.measureBatch` use the current accepted settings with
+`0 <= time <= config.stop`. Each target must resolve to a compiler-supported
+voltage or current trace. Each measurement is
+`{time,value,unit:'V'|'A',vector,label,bracket:[number,number],version}`.
+`time` and both bracket entries use seconds. The bracket contains the native
+samples used for the returned value. Both entries coincide for a single native
+sample. A batch contains 1–16 distinct probe/time pairs and returns the
+measurements in request order. Its `cached` flag reports reuse of one matching
+completed sample set.
+
+`SpiceSettleInput` is `{target,startTime,period,cycles,meanTolerance,rippleLimit}`.
+`startTime` is the nonnegative time after the last relevant input change, `period`
+is positive and both use seconds. `cycles` is an integer from 2 through 64. The
+limits are finite nonnegative numbers in the probe unit. The requested window
+must fit in Duration. `SpiceSettlingResult` contains
+`{settled,stoppedEarly,cycles,label,unit,version}` and may include
+`{start,end,mean,min,max,ripple,meanDrift}` for a complete window.
+`stoppedEarly:boolean` reports whether a qualifying window terminated the active
+solver process. A naturally completed solve can report `settled:true`.
+
+`SpiceCheckpoint` contains `{id,time,stop,probes,version,traces}`, with traces
+given as `{vector,label,unit}`. Capture takes 1–16 probes and a requested time
+strictly between zero and Duration. The returned `time` is the actual pause.
+Resume takes the opaque `id` and 1–16 distinct probe/time pairs on its saved
+probes after the actual pause. `SpiceResumeResult` adds
+`{resumedFrom,simulatedThrough}` in seconds to the batch result. The exact
+types and closed schemas are defined in
+[`spice-analysis.ts`](../plugins/spice-simulation/domain/spice-analysis.ts).
+
+Quick operations execute directly in Review, share the Run and Stop lifecycle
+gates and return results only after completion. See
+[Quick measurements](SIMULATION.md#quick-measurements) for sampling, cache
+identity, checkpoint support and session limits.
+
 Presentation requires at least one property. `view` must include `vector` and at least one setting. Axis bounds must be finite/increasing and meaningful for actual samples; optional axis step is positive. Cursor time uses seconds and must be valid for the current result. `view` and `navigate` cannot be combined in one command. Vector/target identities are validated against the active sheet and current result.
 
-`SimulationContext` contains `circuitId`, `basis`, settings/waveform visibility, status, displayed settings, `config`, optional `resultConfig`, errors, probe/selected vectors, presentation and optional result. Status is `idle`, `detecting`, `unavailable`, `blocked`, `running`, `completed`, `stopped` or `failed`. A result has status `live`, `completed` or `partial`, sample count, seconds-based time range and traces with units, native extrema/endpoints, reduced curves and optional visible-window/cursor/delta observations. These curves are not the full native waveform. Exact types and reduction are in [`context/agent-simulation-context.ts`](../context/agent-simulation-context.ts).
+`SimulationContext` contains `circuitId`, `basis`, settings/waveform visibility, status, displayed settings, `config`, optional `resultConfig`, errors, probe/selected vectors, presentation and optional result. Status is `idle`, `detecting`, `unavailable`, `blocked`, `running`, `completed`, `stopped` or `failed`. A result has status `live`, `completed` or `partial`, sample count, seconds-based time range and traces with units, native extrema/endpoints, reduced curves and optional visible-window/cursor/delta observations. Exact types and reduction are in [`context/agent-simulation-context.ts`](../context/agent-simulation-context.ts).
+
+`simulation.status` adds `analysisProbes`, up to 256
+`{target,vector,label,unit}` entries from the current compiled circuit, and
+`quickResults` for matching resident results. `quickResults` is `null` or an
+object with optional `measure-batch`, `settle`, `checkpoint` and `resume`
+entries. The `resume` entry contains `{id,result:SpiceResumeResult}` for the
+originating checkpoint.
 
 Run requires active visible Schematic settings, applied Source, supported inputs,
 enabled SPICE, verified models/solver and a saved desktop destination. Stop
@@ -1416,14 +1464,15 @@ Authenticated `POST /api/browser-preview/price` uses the [shared price request a
 Authenticated `POST /api/browser-preview/datasheet` uses the
 [shared datasheet request and result](#http-routes).
 
-Authenticated `POST /api/browser-preview/plugin/<action>` exposes nine fixed
+Authenticated `POST /api/browser-preview/plugin/<action>` exposes fourteen fixed
 actions. `catalog`, `guide`, `spice-status`, `thermal-status` and
 `provider-list` require an empty JSON object. `guide` accepts the optional
 `document` query. `provider-list` accepts the existing provider and refresh
 query. `change` and `provider-change` use the existing bundled and provider
-lifecycle schemas. These bodies are capped at 1 KiB. `spice-run` and
-`thermal-run` accept the corresponding
-desktop run schemas with `fileId` excluded and a 24 MiB body limit. They share
+lifecycle schemas. These bodies are capped at 1 KiB. `spice-run`, `spice-measure`,
+`spice-measure-batch`, `spice-settle`, `spice-checkpoint`, `spice-resume` and
+`thermal-run` accept the corresponding desktop schemas with `fileId` excluded
+and the project request body limit. They share
 existing validation, cancellation, lifecycle gates and output formats. Solver
 result publication, restoration, SPICE heat import, Agent chat and native file
 grants are unavailable through this proxy.
@@ -1475,7 +1524,12 @@ The registered method/path pairs are listed below. Inputs listed in braces are J
 | `POST /api/simulation/ti-model-search`                 | `{fileId:string,partNumber:string}`                                                                                                                                          | `{partNumber,models}` from a live TI product lookup. Requires a live desktop grant and enabled SPICE.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `POST /api/simulation/ti-model`                        | `{fileId:string,archive:string}`                                                                                                                                             | `{libraries:SpiceModelCatalog[]}` from the selected current TI search result. Requires a live desktop grant and enabled SPICE.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `POST /api/simulation/result`                          | `{source,config?:TransientConfig,fileId?:string}`                                                                                                                            | `{result:SimulationResult,config:TransientConfig}` or `{result:null}`; omitted config discovers the latest saved configuration; explicit config requires an exact match. Load-only.                                                                                                                                                                                                                                                                                                                                                                                         |
-| `POST /api/simulation/transient`                       | `{source,config:TransientConfig,fileId?:string}`; optional `Accept: text/event-stream`                                                                                       | JSON `SimulationResult` or simulation SSE; successful response can include `simulationModels` references. One active transient across the service.                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `POST /api/simulation/transient`                       | `{source,config:TransientConfig,fileId?:string}`; optional `Accept: text/event-stream`                                                                                       | JSON `SimulationResult` or simulation SSE; successful response can include `simulationModels` references. Shares the active solver lock with measurement.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `POST /api/simulation/measure`                         | `{source,config:TransientConfig,fileId?:string,measurement:{target:ProbeTarget,time:number}}` | JSON `SpiceMeasurement`. |
+| `POST /api/simulation/measure-batch`                   | `{source,config:TransientConfig,fileId?:string,input:{points:{target:ProbeTarget,time:number}[]}}` | JSON `{measurements:SpiceMeasurement[],cached:boolean}`. |
+| `POST /api/simulation/settle`                          | `{source,config:TransientConfig,fileId?:string,input:SpiceSettleInput}` | JSON `SpiceSettlingResult`. |
+| `POST /api/simulation/checkpoint`                      | `{source,config:TransientConfig,fileId?:string,input:{time:number,probes:ProbeTarget[]}}` | JSON `SpiceCheckpoint`. |
+| `POST /api/simulation/resume`                          | `{source,config:TransientConfig,fileId?:string,input:{id:string,points:{target:ProbeTarget,time:number}[]}}` | JSON `SpiceResumeResult`. |
 
 Library query lengths are `q/library ≤ 200`, `id ≤ 500`; offset is 1–6 decimal digits, default 0. Model index is 1–2 decimal digits. Model resolution accepts a catalog ID/index, never a URL; fixed official package/model resources can be downloaded according to [Libraries](LIBRARIES.md). Workspace and appearance structures are defined by [`lib/workspace-state.ts`](../lib/workspace-state.ts) and [`lib/appearance.ts`](../lib/appearance.ts).
 
@@ -1512,8 +1566,9 @@ of the four supported Agents. The required `effort` value stores the active Agen
 generic preference. Optional `agentEfforts` stores supported effort values for
 inactive Codex, Claude Code and Pi entries. Optional `deepseekReasoning:{model,value}`
 retains one explicit native choice for that exact model. Each non-null Source
-draft is limited to 8,000,000 UTF-8 bytes, separately from the 96 MiB workspace
-envelope.
+draft is limited to 48,000,000 UTF-8 bytes, separately from the 96 MiB workspace
+envelope. A draft made with the native file editor stores
+`{edits:[{name,source}]}` against the accepted native file set.
 
 Validation requires every mandatory field and rejects unknown workspace or
 per-project fields before writes. Grants, destinations, ordinary-file drafts,
@@ -1521,7 +1576,15 @@ appearance and simulation results stay outside recovery. Example identities
 must be explicit and supported. Conversations must use the current record
 format. Existing malformed recovery remains on disk and fails validation.
 
-JSON request limits are 8 MiB by default, with route-specific limits: state 96 MiB, TI model search and selection 2 KiB each, simulation result/transient and thermal run/result/spice-sources 24 MiB, chat 32 MiB, chat/tool-result 40 MiB, chat/steer and agent-settings 128 KiB, agent-tools 32 MiB, agent-questions 256 KiB and model-cad/preview 512 KiB. These parser limits do not replace the narrower domain/tool bounds.
+JSON requests default to 8 MiB. Simulation and quick analysis, thermal run,
+result and SPICE heat import, and the assigned component model endpoint allow
+twice the 48,000,000-byte native snapshot ceiling plus 2 MiB for settings and
+identity. The factor of two covers escaping an already serialized JSON source
+string. The state route allows 96 MiB. TI model search and selection and
+component-model library attachment allow 2 KiB. Chat allows 32 MiB,
+chat/tool-result 40 MiB, chat/steer and agent-settings 128 KiB, agent-tools
+32 MiB, agent-questions 256 KiB and model-cad/preview 512 KiB. Domain and tool
+validation apply after JSON parsing.
 
 CAD preview accepts only the `object` field, never script, path or executable
 input. It returns a canonical ordered geometry JSON key excluding top-level
@@ -1678,6 +1741,12 @@ Steering is text-only, nonblank and bounded to 16,000 characters, with at most 3
 ### Simulation requests and SSE
 
 HTTP simulation `source` is a validated private project snapshot string. It is not a renderer-supplied SPICE deck, executable, filename or filesystem path. `fileId` is an opaque desktop grant; desktop runs require a saved native destination.
+
+Point, batch, settling, checkpoint and resume requests share the transient
+route's active solver lock and require a live saved-project grant in desktop.
+They use verified offline models and private temporary files. Disconnect
+cancels the operation. [SPICE capabilities](#spice-capabilities) defines their
+input and output shapes.
 
 ```ts
 type TransientConfig = {
@@ -1902,7 +1971,7 @@ Project export uses `openpe:export` with `{source:string,name:string,format:Proj
 
 Image export accepts a verified PNG data URL, at most 48,000,000 characters, with integer dimensions from 1 to 4,096 pixels. It opens a native picker and does not change project dirty state or destination grants.
 
-Model STEP export retains the `exportEnclosure` bridge method and `enclosure.exportStep` capability as current protocol identifiers. It accepts at most 8,000,000 bytes of validated source containing CAD bodies. The host reuses the preview kernel's fixed OpenCASCADE construction with verified packaged Gmsh, a 60-second geometry bound and completed-artifact validation, then opens the native STEP/STP picker and writes atomically to that selection. Renderer input supplies no path, executable or script. Overlapping independent bodies remain separate unless explicitly combined. STEP contains analytical profiles, selected-edge treatments and Boolean cutouts with their XYZ poses, excluding PCB/package shapes and material/color/opacity properties. Export is independent of Layout Thermal plugin state and does not run a solve, edit the project or grant a native project destination.
+Model STEP export retains the `exportEnclosure` bridge method and `enclosure.exportStep` capability as current protocol identifiers. It accepts validated source containing CAD bodies within the Core snapshot limits. The host reuses the preview kernel's fixed OpenCASCADE construction with verified packaged Gmsh, a 60-second geometry bound and completed-artifact validation, then opens the native STEP/STP picker and writes atomically to that selection. Renderer input supplies no path, executable or script. Overlapping independent bodies remain separate unless explicitly combined. STEP contains analytical profiles, selected-edge treatments and Boolean cutouts with their XYZ poses, excluding PCB/package shapes and material/color/opacity properties. Export is independent of Layout Thermal plugin state and does not run a solve, edit the project or grant a native project destination.
 
 ## Examples
 

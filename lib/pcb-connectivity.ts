@@ -548,10 +548,7 @@ export function analyzePCBConnectivity(
       const pruned = pruning?.pads.get(pad);
       const layers = pruned ?? padCopperLayers(board, footprint, pad);
       if (!pad.netId || (!layers.length && !pruned)) continue;
-      if (++padCount > 3000)
-        throw new Error(
-          'Airwire preview supports at most 3000 assigned pads. Check this board in KiCad.',
-        );
+      padCount++;
       if (!layers.length) {
         const anchor = { ...padPosition(footprint, pad), id: pad.id };
         add(pad.netId, [anchor], 0, [], anchor);

@@ -9,6 +9,7 @@ import { validatedSimulationResult } from '../../spice-simulation/domain/wavefor
 import type { CopperLayer, PCB } from '../../../lib/pcb';
 import type { Polygon } from '../../../lib/pcb-polygons';
 import { prepareThermalGeometry } from './thermal-geometry';
+import { MAX_BOARD_FOOTPRINTS } from '../../../lib/project-size-limits';
 
 export type ThermalSpiceWindow = { startS: number; endS: number };
 export type ThermalSpiceSource = ThermalSpiceWindow & {
@@ -97,12 +98,10 @@ export type ThermalResult = {
   diagnostics: string[];
 };
 
-const THERMAL_LIMITS = {
+export const THERMAL_LIMITS = {
   points: 200000,
   triangles: 250000,
-  footprints: 256,
-  pads: 3000,
-  copperObjects: 12000,
+  sources: MAX_BOARD_FOOTPRINTS,
   vertices: 120000,
 } as const;
 export const thermalNodeIndexSchema = {
@@ -156,7 +155,7 @@ const thermalConfigProperties = {
   meshSizeMm: positive(1000),
   heatSources: {
     type: 'array',
-    maxItems: THERMAL_LIMITS.footprints,
+    maxItems: THERMAL_LIMITS.sources,
     items: object({ footprintId: text, powerW: bounded(0, 1000000) }),
   },
   spiceSource: spiceSourceSchema,
@@ -171,7 +170,7 @@ const checkSpiceImport = compileCapabilitySchema(
     spiceSource: spiceSourceSchema,
     losses: {
       type: 'array',
-      maxItems: THERMAL_LIMITS.footprints,
+      maxItems: THERMAL_LIMITS.sources,
       items: object({
         footprintId: text,
         reference: text,
@@ -214,8 +213,8 @@ export const thermalResultSchema = object({
     minC: temperature,
     maxC: temperature,
     meanC: temperature,
-    inputPowerW: positive(256000000),
-    outputPowerW: bounded(0, 512000000),
+    inputPowerW: positive(THERMAL_LIMITS.sources * 1_000_000),
+    outputPowerW: bounded(0, THERMAL_LIMITS.sources * 2_000_000),
     energyImbalanceRelative: bounded(0, 1000000),
     nodeCount: { type: 'integer', minimum: 3, maximum: THERMAL_LIMITS.points },
     elementCount: { type: 'integer', minimum: 1, maximum: 4000000 },

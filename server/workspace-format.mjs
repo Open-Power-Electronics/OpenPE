@@ -376,6 +376,38 @@ function validExampleKey(value) {
   return typeof value === "string" && (exampleKeys.has(value) || /^example:local-[a-f0-9]{64}$/.test(value));
 }
 
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+
+// lib/utf8-byte-limit.ts
+var encoding;
+function exceedsUtf8ByteLimit(source, limit) {
+  if (!Number.isSafeInteger(limit) || limit < 0)
+    throw new RangeError("UTF-8 byte limit must be a nonnegative safe integer.");
+  if (source.length > limit) return true;
+  if (source.length * 3 <= limit || !/[^\x00-\x7f]/.test(source)) return false;
+  const { encoder, scratch } = encoding ??= {
+    encoder: new TextEncoder(),
+    scratch: new Uint8Array(65536)
+  };
+  let read = 0;
+  let bytes = 0;
+  while (read < source.length) {
+    const next = encoder.encodeInto(source.slice(read), scratch);
+    read += next.read;
+    bytes += next.written;
+    if (bytes > limit) return true;
+  }
+  return false;
+}
+
+// lib/native-source-draft.ts
+function assertSourceDraft(draft) {
+  if (draft !== null && (typeof draft !== "string" || exceedsUtf8ByteLimit(draft, MAX_NATIVE_PCB_SNAPSHOT_BYTES)))
+    throw new Error("Source drafts must be text no larger than 48 MB.");
+}
+
 // lib/agent-providers.ts
 var agentProviders = [
   {
@@ -539,8 +571,7 @@ function restoreWorkspace(value) {
     if (typeof doc.dirty !== "boolean") throw new Error("Invalid project modification state.");
     if (typeof doc.filename !== "string" || !doc.filename)
       throw new Error("Invalid project filename.");
-    if (doc.sourceDraft !== null && (typeof doc.sourceDraft !== "string" || new TextEncoder().encode(doc.sourceDraft).length > 8e6))
-      throw new Error("Source drafts must be text no larger than 8 MB.");
+    assertSourceDraft(doc.sourceDraft);
     const restored = restoreSessions(doc);
     for (const session of restored.sessions) {
       if (sessionIds.has(session.id)) throw new Error("Duplicate conversation ID across projects.");

@@ -691,7 +691,10 @@ export default function Workbench({
   const workspaceElement = useRef<HTMLDivElement>(null);
   const panelFindControl = useRef<PanelFindHandle | null>(null);
   const openPanelFind = useCallback(() => panelFindControl.current?.open(), []);
-  const findAgent = useCallback(() => panelFindControl.current?.open('agent'), []);
+  const toggleAgentFind = useCallback(
+    (trigger: HTMLButtonElement) => panelFindControl.current?.toggleAgent(trigger),
+    [],
+  );
   const [canvasFocus, setCanvasFocus] = useState<
     (RuleCheckFocus & { kind: 'erc' | 'drc'; revision: number; sheetId?: string }) | null
   >(null);
@@ -5371,7 +5374,7 @@ export default function Workbench({
                 workbenchSuspended={rawMode}
                 onRunningChange={onRunningChange}
                 session={session}
-                onFind={findAgent}
+                onFind={toggleAgentFind}
                 setSessions={setSessions}
                 getDesign={getChatDesign}
                 annotationDesign={session.annotations?.length ? chatAnnotationDesign : undefined}
