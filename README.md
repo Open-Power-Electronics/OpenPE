@@ -87,9 +87,9 @@ You can also install a local JavaScript plugin with declared inputs and optional
 
 | Platform | Installer | Status |
 | --- | --- | --- |
-| Windows x64 | `OpenPE-0.1.1-x64.exe` | v0.1.1 Beta, unsigned |
-| macOS arm64 | `OpenPE-0.1.1-arm64.dmg` | v0.1.1 Beta, ad hoc signed, not notarized |
-| Linux x64 | `OpenPE-0.1.1.AppImage` or `openpe_0.1.1_amd64.deb` | v0.1.1 Beta, Debian 13 or equivalent with glibc 2.41+ |
+| Windows x64 | `OpenPE-0.2.1-x64.exe` | v0.2.1 Beta, unsigned |
+| macOS arm64 | `OpenPE-0.2.1-arm64.dmg` | v0.2.1 Beta, ad hoc signed, not notarized |
+| Linux x64 | `OpenPE-0.2.1.AppImage` or `openpe_0.2.1_amd64.deb` | v0.2.1 Beta, Debian 13 or equivalent with glibc 2.41+ |
 
 Download the installer for your platform from [Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). All installers include ngspice, Gmsh and Elmer. See the [installation guide](docs/DEVELOPMENT.md#install-the-app) for first launch and host requirements, and [Desktop updates](docs/DEVELOPMENT.md#desktop-updates) for eligible installations.
 

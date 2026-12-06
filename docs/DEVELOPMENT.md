@@ -4,7 +4,7 @@ OpenPE targets Windows x64, macOS arm64 and Linux x64 (glibc 2.41+, Debian 13 or
 
 ## Install the app
 
-Download the Windows x64, macOS arm64 or Linux x64 installer from [OpenPE v0.1.1 Beta](https://github.com/Open-Power-Electronics/OpenPE/releases/tag/v0.1.1). Each includes ngspice, Gmsh, Elmer, libraries and examples.
+Download the Windows x64, macOS arm64 or Linux x64 installer from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). Each includes ngspice, Gmsh, Elmer, libraries and examples. Replace `<version>` in the Linux commands with the installer version.
 
 For complete offline component previews, [add the official KiCad STEP library](LIBRARIES.md#add-the-official-step-library).
 
@@ -23,17 +23,17 @@ On Debian 13 amd64, run the following command from the download directory.
 Then launch **OpenPE** from the desktop menu or run `openpe` as your usual user.
 
 ```sh
-sudo apt install ./openpe_0.1.1_amd64.deb
+sudo apt install ./openpe_<version>_amd64.deb
 ```
 
 To use the AppImage on a compatible Linux x64 desktop, run:
 
 ```sh
-chmod +x OpenPE-0.1.1.AppImage
-./OpenPE-0.1.1.AppImage
+chmod +x OpenPE-<version>.AppImage
+./OpenPE-<version>.AppImage
 ```
 
-If FUSE is unavailable, launch with `./OpenPE-0.1.1.AppImage --appimage-extract-and-run`. Both Linux packages require glibc 2.41 or newer. See [Linux prerequisites](#linux-prerequisites) for desktop libraries and virtual-machine graphics.
+If FUSE is unavailable, launch with `./OpenPE-<version>.AppImage --appimage-extract-and-run`. Both Linux packages require glibc 2.41 or newer. See [Linux prerequisites](#linux-prerequisites) for desktop libraries and virtual-machine graphics.
 
 ### Desktop updates
 
