@@ -14,7 +14,7 @@ import { moveSelection } from '../lib/schematic-edit';
 import { previewSchematicMove } from '../lib/schematic-move';
 import { createProject, exportKiCad, parseProject, serializeProject } from '../lib/project';
 import { projectFromNativeFiles } from '../lib/kicad-project';
-import { projectNetGroups } from '../lib/project-net-groups';
+import { documentPinKey, projectNetGroups } from '../lib/project-net-groups';
 import { ProjectCore } from '../core/project-core';
 import { child, val } from '../lib/sexpr';
 import { onWire, samePoint } from '../lib/wiring';
@@ -38,6 +38,101 @@ const wire = (d: Circuit, a: Point, b: Point) => {
   d.wires.push(w);
   return w;
 };
+
+test('coincident native pin tips pull into a wire through both canvas and Agent drag', async () => {
+  const d = emptyCircuit();
+  const fixed = createPart(d, 'Port', 25.4, 25.4);
+  d.parts.push(fixed);
+  const moving = createPart(d, 'Port', 15.24, 25.4);
+  moving.rotation = 180;
+  d.parts.push(moving);
+  const pin = (part: typeof moving) => pinPositions(part, d.libraries[part.libId])[0];
+  assert.deepEqual(pin(fixed), pin(moving));
+  const project = createProject(d);
+  const gui = new ProjectCore(project);
+  const agent = new ProjectCore(project);
+  const nativeContact = gui.getNativeFiles();
+  const source = projectFromNativeFiles(nativeContact).schematic;
+  const expectedTopology = topology(source);
+  assert.ok(
+    projectNetGroups(source).some((group) =>
+      [fixed, moving].every((part) => group.pins.includes(documentPinKey(part.id, '1'))),
+    ),
+  );
+  assert.deepEqual(source.wires, []);
+  const delta = { x: -5.08, y: 0 };
+  const target = { x: moving.x + delta.x, y: moving.y };
+  const preview = previewSchematicMove(source, [moving.id], moving, target, [], true);
+  assert.deepEqual(topology(preview), expectedTopology);
+  assert.equal(preview.wires.length, 1);
+  assert.ok(
+    preview.wires.some(
+      ({ a, b }) =>
+        samePoint(a, pin(fixed)) && samePoint(b, { x: pin(moving).x + delta.x, y: pin(moving).y }),
+    ),
+  );
+  assert.deepEqual(gui.getNativeFiles(), nativeContact);
+  assert.equal(gui.replaceSchematic(preview), true);
+  assert.deepEqual(
+    topology(projectFromNativeFiles(gui.getNativeFiles()).schematic),
+    expectedTopology,
+  );
+  const host = createCapabilityHost();
+  const dispose = registerProjectCapabilities(host, agent);
+  try {
+    await host.execute(
+      'schematic.drag',
+      { schematicId: d.id, ids: [moving.id], delta },
+      { actor: 'agent' },
+    );
+    const result = projectFromNativeFiles(agent.getNativeFiles()).schematic;
+    assert.deepEqual(topology(result), expectedTopology);
+    assert.deepEqual(
+      result.wires.map(({ a, b }) => ({ a, b })),
+      preview.wires.map(({ a, b }) => ({ a, b })),
+    );
+    for (const core of [gui, agent]) {
+      assert.equal(core.getSnapshot().undoDepth, 1);
+      assert.equal(core.undo(), true);
+      assert.deepEqual(core.getNativeFiles(), nativeContact);
+    }
+  } finally {
+    dispose();
+    host.dispose();
+  }
+});
+
+test('drag can land two wired pins together while keeping an unrelated wire crossing separate', () => {
+  const d = emptyCircuit();
+  const fixed = createPart(d, 'Port', 25.4, 25.4);
+  d.parts.push(fixed);
+  const moving = createPart(d, 'Port', 50.8, 25.4);
+  moving.rotation = 180;
+  d.parts.push(moving);
+  const pin = (part: typeof moving) => pinPositions(part, d.libraries[part.libId])[0];
+  const contact = pin(fixed);
+  const initialPin = pin(moving);
+  const fixedLead = wire(d, { x: 0, y: contact.y }, contact);
+  const movingLead = wire(d, initialPin, { x: 76.2, y: initialPin.y });
+  const crossing = wire(d, { x: 38.1, y: 12.7 }, { x: 38.1, y: 38.1 });
+  const names = [fixed, moving].map((part) => documentPinKey(part.id, '1'));
+  assert.ok(!projectNetGroups(d).some((group) => names.every((name) => group.pins.includes(name))));
+  const preview = previewSchematicMove(d, [moving.id], initialPin, contact, [], true);
+  assert.ok(samePoint(pin(preview.parts[1]), contact));
+  assert.deepEqual(
+    preview.wires.find(({ id }) => id === fixedLead.id),
+    fixedLead,
+  );
+  assert.ok(preview.wires.some(({ id, a }) => id === movingLead.id && samePoint(a, contact)));
+  const joined = projectNetGroups(preview).find((group) =>
+    names.every((name) => group.pins.includes(name)),
+  );
+  assert.ok(joined);
+  assert.ok(!joined.wires.some((index) => preview.wires[index].id === crossing.id));
+  const pulledApart = moveSelection(preview, [moving.id], { x: 5.08, y: 5.08 }, true);
+  assert.deepEqual(topology(pulledApart), topology(preview));
+  assert.ok(pulledApart.wires.every(({ a, b }) => !samePoint(a, b)));
+});
 function fixture() {
   const d = emptyCircuit();
   d.parts.push(createPart(d, 'R', 25.4, 25.4), createPart(d, 'C', 76.2, 25.4));

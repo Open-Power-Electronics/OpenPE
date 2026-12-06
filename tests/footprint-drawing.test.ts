@@ -99,6 +99,77 @@ test('custom footprint drawing creates native packages with fresh identities and
   assert.notEqual(another.footprintId, footprint.id);
 });
 
+test('footprint arcs and offset drills survive native reopening and reject invalid geometry', () => {
+  const input = drawing();
+  const pad = input.pads[0];
+  pad.rotation = 90;
+  pad.drillOffset = { x: 0.123456, y: -0.25 };
+  const arc = {
+    kind: 'arc',
+    start: { x: -1, y: 0 },
+    mid: { x: 0, y: -1 },
+    end: { x: 1, y: 0 },
+    width: 0.125,
+    layer: 'F.SilkS',
+  } as const;
+  input.graphics.push(arc);
+  const make = () => prepareFootprintDrawing(createEmptyPCB(), { name: 'Arc', drawing: input });
+  const { board, footprintId } = make();
+  const project = createProject();
+  const file = serializePCB(board, project.schematic);
+  const reopened = parseKiCadPCB(file, project.schematic, project.id).board.footprints[0];
+  assert.deepEqual(reopened.pads[0].drillOffset, pad.drillOffset);
+  assert.equal(reopened.pads[0].x, pad.x);
+  assert.equal(reopened.pads[0].y, pad.y);
+  assert.deepEqual(reopened.graphics.find((g) => g.kind === 'arc')?.mid, arc.mid);
+  const centered = readFootprintDrawing(board.footprints[0]);
+  delete centered.pads[0].drillOffset;
+  assert.equal(
+    prepareFootprintDrawing(board, {
+      footprintId,
+      name: 'Arc',
+      drawing: centered,
+    }).board.footprints[0].pads[0].drillOffset,
+    undefined,
+  );
+  pad.drillOffset = { x: 0.5, y: 0.5 };
+  assert.throws(make, /inside its copper/);
+  delete pad.drillOffset;
+  input.graphics[1] = { ...arc, mid: { x: 0, y: 0 } };
+  assert.throws(make, /non-collinear/);
+  input.graphics[1] = { ...arc, start: { x: 0, y: 0 }, mid: { x: 2, y: 0.000001 } };
+  assert.throws(make, /bounded sweep/);
+  // Existing imported geometry is retained by unrelated artwork edits.
+  board.footprints[0].graphics[1].mid = { x: 0, y: 0 };
+  board.footprints[0].pads[0].drillOffset = { x: 0.5, y: 0.5 };
+  const unchanged = readFootprintDrawing(board.footprints[0]);
+  unchanged.graphics[0].width = 0.2;
+  const retained = prepareFootprintDrawing(board, { footprintId, name: 'Arc', drawing: unchanged });
+  assert.equal(retained.board.footprints[0].graphics[1], board.footprints[0].graphics[1]);
+  assert.equal(retained.board.footprints[0].pads[0], board.footprints[0].pads[0]);
+});
+
+test('drawing preserves native-only hole metadata and supports changing slots back to round', () => {
+  const made = prepareFootprintDrawing(createEmptyPCB(), { name: 'Connector', drawing: drawing() });
+  const footprint = made.board.footprints[0];
+  footprint.pads[0].nativeRoundDrillY = 1.8;
+  footprint.pads[1].drillOffset = { x: 0.25, y: 0 };
+  const local = readFootprintDrawing(footprint);
+  assert.ok(!('nativeRoundDrillY' in local.pads[0]));
+  assert.ok(!('drillOffset' in local.pads[1]));
+  const input = { footprintId: footprint.id, name: 'Connector', drawing: local };
+  assert.equal(prepareFootprintDrawing(made.board, input).board, made.board);
+  local.pads[0].drillSlot = { length: 1.2, axis: 'y' };
+  const slot = prepareFootprintDrawing(made.board, input).board;
+  assert.deepEqual(slot.footprints[0].pads[0].drillSlot, local.pads[0].drillSlot);
+  assert.equal(slot.footprints[0].pads[0].nativeRoundDrillY, undefined);
+  delete local.pads[0].drillSlot;
+  const round = prepareFootprintDrawing(slot, input).board;
+  assert.equal(round.footprints[0].pads[0].drillSlot, undefined);
+  assert.equal(round.footprints[0].pads[0].drill, 0.8);
+  assert.deepEqual(round.footprints[0].pads[1], footprint.pads[1]);
+});
+
 test('editing footprint artwork preserves pose, models, nets, fabrication metadata and copper', () => {
   const made = prepareFootprintDrawing(createEmptyPCB(), { name: 'Connector', drawing: drawing() });
   const footprint = made.board.footprints[0];

@@ -13,7 +13,6 @@ import {
 import {
   AlertCircle,
   AlertTriangle,
-  Box,
   Circle,
   CircleCheck,
   Plus,
@@ -21,6 +20,7 @@ import {
   Settings,
   X,
 } from 'lucide-react';
+import { AssemblyIcon } from './EditorIcons';
 import type { ModelCheckIssue, ModelCheckReport } from './model-checks';
 import {
   pcbDesignRuleLimitKeys,
@@ -388,8 +388,8 @@ export default function RuleCheckPanel({
         />
         <div className={styles.header}>
           <h2 className={styles.title}>
-            {kind === 'model' && <Box size={16} aria-hidden="true" />}
-            {kind === 'model' ? 'Model checks' : code}
+            {kind === 'model' && <AssemblyIcon size={16} aria-hidden="true" />}
+            {kind === 'model' ? 'Assembly checks' : code}
           </h2>
           <div className={styles.actions}>
             {kind !== 'model' && onOpenSettings && (
@@ -453,7 +453,7 @@ export default function RuleCheckPanel({
           className={styles.body}
           data-rule-body
           role="region"
-          aria-label={kind === 'model' ? 'Model report' : `${code} report`}
+          aria-label={kind === 'model' ? 'Assembly report' : `${code} report`}
           tabIndex={hasIssues ? 0 : undefined}
         >
           {kind !== 'model' && (
@@ -541,13 +541,13 @@ export default function RuleCheckPanel({
               ) : (
                 <>
                   <RuleSummary
-                    label="Model summary"
+                    label="Assembly summary"
                     issues={countsCurrent ? modelReport.issues : undefined}
                     complete={modelReport.state === 'ready'}
-                    cleanMessage="No model issues."
+                    cleanMessage="No assembly issues."
                   />
                   {modelReport.issues.length > 0 && (
-                    <ul className={styles.issues} aria-label="Model issues">
+                    <ul className={styles.issues} aria-label="Assembly issues">
                       {modelReport.issues.map((issue, index) => (
                         <li key={index}>
                           {issue.footprintId ? (

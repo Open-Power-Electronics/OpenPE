@@ -6951,6 +6951,7 @@ function readLibraryFootprint(detail) {
   if (val(child(root, "layer")) !== "F.Cu")
     fail("Only front-side library footprints can be placed.");
   const pads = [], graphics = [];
+  const referencePoints = [];
   const margins = {};
   const graphicLayers = [
     "F.SilkS",
@@ -7010,6 +7011,30 @@ function readLibraryFootprint(detail) {
       if (val(node) !== "user") fail("This footprint uses an unsupported text type.");
       graphics.push(sourceFootprintText(node, graphicLayers));
       if (graphics.length > 2e3) fail("This footprint exceeds the supported geometry limit.");
+      continue;
+    }
+    if (kind === "point") {
+      const context = "The footprint reference point";
+      allowedChildren(node, ["at", "size", "layer", "uuid"], context);
+      if (node.slice(1).some((item) => !Array.isArray(item)))
+        fail("Invalid footprint reference point.");
+      const at = child(node, "at");
+      const size = child(node, "size");
+      const layer = child(node, "layer");
+      const uuid = child(node, "uuid");
+      tuple(at, 2, 2, context);
+      tuple(size, 1, 1, context);
+      tuple(layer, 1, 1, context);
+      if (uuid) tuple(uuid, 1, 1, context);
+      const layerName = pcbBoardLayers.find((name) => name === val(layer));
+      if (!layerName) fail("Unsupported footprint reference point layer.");
+      referencePoints.push({
+        ...sourcePoint(at, context),
+        id: uid(),
+        size: sourcePositive(size, 1, context, 1e-6),
+        layer: layerName
+      });
+      if (referencePoints.length > 256) fail("This footprint has too many reference points.");
       continue;
     }
     if (kind === "pad") {
@@ -7323,6 +7348,7 @@ function readLibraryFootprint(detail) {
     pads,
     graphics,
     ...margins,
+    ...referencePoints.length ? { referencePoints } : {},
     ...children(root, "model").length ? { models: footprintModels(root) } : {}
   };
 }

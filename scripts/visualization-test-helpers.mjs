@@ -1,18 +1,47 @@
 import assert from 'node:assert/strict';
+import sharp from 'sharp';
 
-export async function assertEditorViewControls(page, selectedView) {
-  const views = page.getByRole('group', { name: 'Editor view', exact: true });
-  assert.deepEqual(
-    await views
-      .getByRole('button')
-      .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
-    ['Schematic', 'Layout', 'Model', 'Source'],
-  );
-  assert.equal(await page.locator('.project-file-tabs').count(), 0);
-  assert.equal(await views.locator('[aria-pressed="true"]').count(), 1);
-  const close = page
-    .locator('.app-header:visible')
-    .getByRole('button', { name: 'Close project', exact: true });
+const projectActionSize = 30;
+
+export async function assertTabStripDivider(header) {
+  const { data, info } = await sharp(await header.screenshot())
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const row = (info.height - 1) * info.width * info.channels;
+  const divider = data.subarray(row + info.channels, row + 2 * info.channels);
+  const above = row - (info.width - 1) * info.channels;
+  assert.ok(!divider.equals(data.subarray(above, above + info.channels)), 'The divider is visible.');
+  for (let x = 2; x < info.width - 1; x++) {
+    const start = row + x * info.channels;
+    assert.ok(
+      divider.every((value, channel) => Math.abs(data[start + channel] - value) <= 8),
+      `The bottom divider is continuous at x=${x}.`,
+    );
+  }
+}
+
+async function assertHeaderProjectActions(page) {
+  const actions = page.locator('.app-header-actions:visible');
+  const draw = actions.locator('.header-project-draw');
+  const close = actions.getByRole('button', { name: 'Close project', exact: true });
+  assert.equal(await draw.getAttribute('aria-label'), 'Draw component');
+  assert.equal(await draw.getAttribute('aria-expanded'), 'false');
+  const icon = draw.locator('svg.lucide-pencil-ruler');
+  const drawingIcon = await icon.evaluate(async (svg) => {
+    await Promise.allSettled(
+      svg.parentElement.getAnimations().map((animation) => animation.finished),
+    );
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--interface-green)';
+    svg.parentElement.append(probe);
+    const interfaceGreen = getComputedStyle(probe).color;
+    probe.remove();
+    const { width, height } = svg.getBoundingClientRect();
+    return { width, height, green: getComputedStyle(svg).color === interfaceGreen };
+  });
+  assert.deepEqual(drawingIcon, { width: 16, height: 16, green: true });
+  assert.equal(await actions.locator('.header-project-draw + .header-project-close').count(), 1);
+  assert.equal(await page.locator('.editor-mode-bar .header-project-draw').count(), 0);
   assert.equal(await close.count(), 1);
   const closeGeometry = await close.evaluate((button) => {
     const bounds = button.getBoundingClientRect(),
@@ -24,17 +53,53 @@ export async function assertEditorViewControls(page, selectedView) {
       inset: row.right - bounds.right,
       offset: bounds.y + bounds.height / 2 - row.y - row.height / 2,
       color: style.color,
-      icon: button.querySelector('svg')?.classList.contains('lucide-x'),
     };
   });
-  assert.deepEqual([closeGeometry.width, closeGeometry.height], [32, 32]);
+  assert.deepEqual(
+    [closeGeometry.width, closeGeometry.height],
+    [projectActionSize, projectActionSize],
+  );
+  const drawBox = await draw.boundingBox();
+  const closeBox = await close.boundingBox();
+  assert.ok(
+    drawBox &&
+      drawBox.width === projectActionSize &&
+      drawBox.height === closeBox.height &&
+      Math.abs(drawBox.y - closeBox.y) < 1 &&
+      Math.abs(closeBox.x - drawBox.x - drawBox.width - 6) < 1,
+    'Draw component is on the same row immediately left of Close project.',
+  );
   const [red, green, blue] = closeGeometry.color.match(/[\d.]+/g).map(Number);
   assert.ok(red > green && red > blue, 'Header project close uses red ink.');
-  assert.equal(closeGeometry.icon, true);
+  const closeIcon = await close.locator('svg.lucide-folder-x').boundingBox();
+  assert.deepEqual([closeIcon.width, closeIcon.height], [drawingIcon.width, drawingIcon.height]);
+  const inkSize = (button) =>
+    button.locator('svg').evaluate((svg) => {
+      const { width } = svg.getBBox();
+      const stroke = parseFloat(getComputedStyle(svg).strokeWidth);
+      return ((width + stroke) / svg.viewBox.baseVal.width) * svg.getBoundingClientRect().width;
+    });
+  const [drawInk, closeInk] = await Promise.all([inkSize(draw), inkSize(close)]);
+  assert.ok(
+    Math.abs(closeInk - drawInk) < 1,
+    'The project action glyphs have the same perceived width.',
+  );
   assert.equal(await page.locator('.editor-mode-bar .header-project-close').count(), 0);
   assert.ok(Math.abs(closeGeometry.inset - 12) <= 1 && Math.abs(closeGeometry.offset) <= 1);
+}
+
+export async function assertEditorViewControls(page, selectedView) {
+  const views = page.getByRole('group', { name: 'Editor view', exact: true });
+  assert.deepEqual(
+    await views
+      .getByRole('button')
+      .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+    ['Schematic', 'Layout', 'Assembly', 'Source'],
+  );
+  assert.equal(await page.locator('.project-file-tabs').count(), 0);
+  assert.equal(await views.locator('[aria-pressed="true"]').count(), 1);
+  await assertHeaderProjectActions(page);
   const selected = views.getByRole('button', { name: selectedView, exact: true });
-  assert.equal(await selected.getAttribute('aria-pressed'), 'true');
   await page.waitForFunction((name) => {
     const button = document.querySelector('.editor-mode-bar button[aria-pressed="true"]');
     const label = button?.querySelector('.reveal-button-label');
@@ -45,6 +110,7 @@ export async function assertEditorViewControls(page, selectedView) {
       label.getBoundingClientRect().width >= label.querySelector('span').scrollWidth - 1
     );
   }, selectedView);
+  assert.equal(await selected.getAttribute('aria-pressed'), 'true');
   const geometry = await selected.evaluate((button) => {
     const header = button.closest('.editor-mode-bar'),
       editor = button.closest('.editor');
@@ -59,13 +125,13 @@ export async function assertEditorViewControls(page, selectedView) {
       return { offset: y + height / 2 - bar.y - bar.height / 2, width, height };
     });
     const style = getComputedStyle(button);
-    // Sample below the mode row itself, whether the next surface is the
-    // schematic-file row or editor content. A child view's stacking context
-    // must not paint over the active tab's bottom mask.
-    const seamCovered = [0.25, 0.5].every((offset) => {
-      const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bar.bottom + offset);
-      return hit === button || button.contains(hit);
-    });
+    const colorProbe = document.createElement('canvas').getContext('2d');
+    const background = (element) => {
+      colorProbe.fillStyle = getComputedStyle(element).backgroundColor;
+      colorProbe.fillRect(0, 0, 1, 1);
+      return [...colorProbe.getImageData(0, 0, 1, 1).data];
+    };
+    const tabAt = (y) => button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, y));
     return {
       left: bar.x - root.x,
       top: bar.y - root.y,
@@ -75,13 +141,24 @@ export async function assertEditorViewControls(page, selectedView) {
       weight: style.fontWeight,
       targets,
       icons,
-      seamCovered,
+      tabColor: background(button),
+      stripColor: background(header),
+      bottomOffset: bounds.bottom - bar.bottom,
+      hitsTabInside: tabAt(bounds.bottom - 1),
+      hitsTabBelow: tabAt(bar.bottom + 1),
     };
   });
   assert.ok(geometry.left >= 0 && geometry.left <= 1);
   assert.ok(geometry.top >= 0 && geometry.top <= 1);
-  assert.ok(geometry.inset >= 8 && geometry.height >= 36 && geometry.headerHeight >= 44);
+  assert.ok(
+    geometry.inset >= 8 && geometry.height >= 36 && geometry.headerHeight + geometry.top >= 44,
+    `${selectedView}: the tab and its header meet their minimum sizes (${geometry.height}px, ${geometry.headerHeight + geometry.top}px).`,
+  );
   assert.ok(Number(geometry.weight) >= 600);
+  assert.ok(
+    geometry.tabColor.some((channel, index) => Math.abs(channel - geometry.stripColor[index]) >= 8),
+    `${selectedView}: the selected tab background is distinct from the strip.`,
+  );
   assert.ok(geometry.targets.every((width) => width >= 44));
   assert.ok(
     geometry.icons.every(
@@ -90,14 +167,14 @@ export async function assertEditorViewControls(page, selectedView) {
     `${selectedView}: view and project-action icons are the same size and centered in the mode row.`,
   );
   assert.ok(
-    geometry.seamCovered,
-    `${selectedView}: the active tab covers the mode-row/content seam.`,
+    Math.abs(geometry.bottomOffset + 1) < 0.5 && geometry.hitsTabInside && !geometry.hitsTabBelow,
+    `${selectedView}: the active tab reaches the bottom divider and stays inside the mode row.`,
   );
 }
 
 export async function assertToolbarSidebarPlacement(
   toolbar,
-  expectedActions = ['Draw component', 'List', 'Git', 'Rules', 'Toggle right sidebar'],
+  expectedActions = ['List', 'Git', 'Rules', 'Toggle right sidebar'],
 ) {
   const editor = toolbar.locator(
     'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " editor ")][1]',
@@ -131,54 +208,103 @@ export async function assertToolbarSidebarPlacement(
   assert.ok(geometry.slice(1).every((button) => Math.abs(button.gap - 4) <= 0.1));
 }
 
-export async function assertProjectCloseReveal(page, theme) {
-  const close = page.locator('.app-header .header-project-close');
-  const selectedView = page.locator('.editor-view-switch [aria-pressed="true"]');
-  const waitForLabel = (expanded) =>
-    page.waitForFunction((expanded) => {
-      const label = document.querySelector('.header-project-close .reveal-button-label');
-      if (!label) return false;
-      const width = label.getBoundingClientRect().width;
-      const opacity = Number(getComputedStyle(label).opacity);
-      return expanded
-        ? opacity >= 0.99 && width >= label.firstElementChild.scrollWidth - 1
-        : opacity <= 0.01 && width < 1;
-    }, expanded);
+export async function assertProjectActionReveal(page, theme) {
+  const actions = page.locator('.app-header-actions:visible');
+  const draw = actions.locator('.header-project-draw');
+  const close = actions.locator('.header-project-close');
+  const selectedView = page.locator('.editor-mode-bar .editor-view-switch [aria-pressed="true"]');
+  const waitForLabel = (kind, expanded) =>
+    page.waitForFunction(
+      ({ kind, expanded }) => {
+        const label = document.querySelector(
+          `.app-header-actions .header-project-${kind} .reveal-button-label`,
+        );
+        if (!label) return false;
+        const width = label.getBoundingClientRect().width;
+        const opacity = Number(getComputedStyle(label).opacity);
+        return expanded
+          ? opacity >= 0.99 && width >= label.firstElementChild.scrollWidth - 1
+          : opacity <= 0.01 && width < 1;
+      },
+      { kind, expanded },
+    );
   await page.mouse.move(0, 0);
   await selectedView.focus();
-  await waitForLabel(false);
-  const collapsed = await close.boundingBox();
-  assert.equal(collapsed.width, 32);
-  assert.equal(await close.getAttribute('title'), null, 'The revealed label replaces the tooltip.');
-  await close.hover();
-  await waitForLabel(true);
-  const expanded = await close.boundingBox();
-  assert.ok(expanded.width > collapsed.width + 50);
-  assert.ok(Math.abs(expanded.x + expanded.width - collapsed.x - collapsed.width) < 1);
-  assert.equal(expanded.height, collapsed.height);
-  await page.screenshot({ path: `test-results/project-close-reveal-${theme}.png` });
-  await page.mouse.move(0, 0);
-  await waitForLabel(false);
+  await waitForLabel('draw', false);
+  await waitForLabel('close', false);
+  const closeBox = await close.boundingBox();
+  const bar = await page.locator('.editor-mode-bar:visible').boundingBox();
+  await page.screenshot({
+    path: `test-results/project-actions-${theme}.png`,
+    clip: { x: bar.x, y: 0, width: page.viewportSize().width - bar.x, height: bar.y + bar.height },
+  });
+  const buttons = [
+    ['draw', draw, 'Draw component'],
+    ['close', close, 'Close project'],
+  ];
+  const assertExpanded = async (kind, button) => {
+    await waitForLabel(kind, true);
+    const box = await button.boundingBox();
+    assert.ok(box.width > 82 && box.height === projectActionSize);
+    const current = await close.boundingBox();
+    assert.ok(Math.abs(current.x + current.width - closeBox.x - closeBox.width) < 1);
+    if (kind === 'draw') {
+      assert.deepEqual(current, closeBox, 'Revealing Draw component keeps Close project fixed.');
+      assert.ok(box.x + box.width <= current.x && Math.abs(box.y - current.y) < 1);
+    }
+  };
+  for (const [kind, button, label] of buttons) {
+    assert.equal((await button.boundingBox()).width, projectActionSize);
+    const caption = button.locator('.reveal-button-label');
+    assert.equal(await caption.textContent(), label);
+    assert.equal(
+      await button.getAttribute('title'),
+      null,
+      'The revealed label replaces the tooltip.',
+    );
+    if ((await page.locator('html').getAttribute('data-motion')) === 'full') {
+      const animated = await caption.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const properties = style.transitionProperty.split(', ');
+        const durations = style.transitionDuration.split(', ').map(parseFloat);
+        return ['grid-template-columns', 'opacity'].every(
+          (property) => durations[properties.indexOf(property) % durations.length] > 0,
+        );
+      });
+      assert.ok(animated, `${label} animates both width and opacity.`);
+    }
+    await button.hover();
+    await assertExpanded(kind, button);
+    await page.screenshot({ path: `test-results/project-${kind}-reveal-${theme}.png` });
+    await page.mouse.move(0, 0);
+    await waitForLabel(kind, false);
+  }
   await page.getByRole('combobox', { name: 'File', exact: true }).focus();
-  await page.keyboard.press('Tab');
-  assert.equal(await close.evaluate((button) => button === document.activeElement), true);
-  await waitForLabel(true);
+  for (const [kind, button] of buttons) {
+    await page.keyboard.press('Tab');
+    assert.equal(await button.evaluate((element) => element === document.activeElement), true);
+    await assertExpanded(kind, button);
+  }
   await selectedView.focus();
-  await waitForLabel(false);
+  await waitForLabel('close', false);
   const motion = await page.evaluate(() => {
     const previous = document.documentElement.getAttribute('data-motion');
     document.documentElement.setAttribute('data-motion', 'reduced');
     return previous;
   });
   try {
-    await close.hover();
-    await waitForLabel(true);
-    assert.equal(
-      await close
-        .locator('.reveal-button-label')
-        .evaluate((label) => getComputedStyle(label).transitionDuration),
-      '0s',
-    );
+    for (const [kind, button] of buttons) {
+      await button.hover();
+      await waitForLabel(kind, true);
+      assert.equal(
+        await button
+          .locator('.reveal-button-label')
+          .evaluate((label) => getComputedStyle(label).transitionDuration),
+        '0s',
+      );
+      await page.mouse.move(0, 0);
+      await waitForLabel(kind, false);
+    }
   } finally {
     await page.mouse.move(0, 0);
     await page.evaluate((previous) => {
@@ -186,7 +312,6 @@ export async function assertProjectCloseReveal(page, theme) {
       else document.documentElement.setAttribute('data-motion', previous);
     }, motion);
   }
-  await waitForLabel(false);
 }
 
 export async function openDisplayDrawer(page, name) {

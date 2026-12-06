@@ -244,7 +244,7 @@ try {
   assert.deepEqual(await workspace.getByRole('heading', { level: 4 }).allTextContents(), [
     'Agent workflow',
     'Layout',
-    'Model preview',
+    'Assembly preview',
   ]);
   const workflow = workspace.getByRole('region', { name: 'Agent workflow' });
   const followUps = workflow.getByRole('combobox', { name: 'Messages sent while running' });
@@ -257,7 +257,7 @@ try {
       .count(),
     1,
   );
-  const modelPreview = workspace.getByRole('region', { name: 'Model preview' });
+  const modelPreview = workspace.getByRole('region', { name: 'Assembly preview' });
   assert.equal(await modelPreview.getByRole('spinbutton').count(), 3);
   const appearance = settings.getByRole('tabpanel', { name: 'Appearance' });
   const checkFontMenu = async (label, names) => {

@@ -143,7 +143,11 @@ try {
     const url = new URL(route.request().url());
     if (url.pathname === '/')
       return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
-    if (['/brand/openpe-mark.svg', '/brand/openpe-signal.svg'].includes(url.pathname))
+    if (
+      ['/brand/openpe-mark.svg', '/brand/openpe-signal.svg', '/brand/site-circuit.svg'].includes(
+        url.pathname,
+      )
+    )
       return route.fulfill({
         contentType: 'image/svg+xml',
         body: await readFile(`public${url.pathname}`),
@@ -227,7 +231,7 @@ try {
     await comparison.getByRole('button', { name: 'Fit comparison', exact: true }).click();
     assert.equal(await synchronized(), fitted, `${name}: Fit restores the measured bounds.`);
   }
-  for (const name of ['Schematic', 'Layout', 'Model', 'Source'])
+  for (const name of ['Schematic', 'Layout', 'Assembly', 'Source'])
     assert.equal(await button(`${name} comparison`).count(), 1);
   await assertLabels('Schematic comparison');
   await checkNavigation('Schematic comparison');
@@ -254,12 +258,17 @@ try {
   await checkNavigation('Layout comparison');
   assert.equal(await drawings.nth(0).getAttribute('viewBox'), fitted);
   await page.screenshot({ path: 'test-results/history-layout-comparison.png' });
-  await button('Model comparison').click();
-  const model = region('Model comparison');
+  await button('Assembly comparison').click();
+  const model = region('Assembly comparison');
   await model.waitFor();
-  await assertLabels('Model comparison');
+  await assertLabels('Assembly comparison');
+  for (const side of ['Before', 'After'])
+    assert.equal(
+      await model.getByRole('region', { name: `${side} assembly`, exact: true }).count(),
+      1,
+    );
   await waitForAsync(page, () => {
-    const canvases = [...document.querySelectorAll('[aria-label="Model comparison"] canvas')];
+    const canvases = [...document.querySelectorAll('[aria-label="Assembly comparison"] canvas')];
     return (
       canvases.length === 2 &&
       canvases.every((canvas) => {
@@ -284,7 +293,7 @@ try {
   for (const name of ['Place box', 'Place cylinder', 'Delete selection', 'Export image'])
     assert.equal(await model.getByRole('button', { name, exact: true }).count(), 0);
   const dimensions = await page.evaluate(() =>
-    [...document.querySelectorAll('[aria-label="Model comparison"] canvas')].map((canvas) => {
+    [...document.querySelectorAll('[aria-label="Assembly comparison"] canvas')].map((canvas) => {
       const { scene } = window.historyPreview.scenes.get(canvas);
       let size;
       scene.traverseVisible((object) => {
@@ -318,7 +327,7 @@ try {
   for (const key of ['Delete', 'Backspace', 'm', 'b', 'c']) await page.keyboard.press(key);
   const cameras = () =>
     page.evaluate(() =>
-      [...document.querySelectorAll('[aria-label="Model comparison"] canvas')].map((canvas) => {
+      [...document.querySelectorAll('[aria-label="Assembly comparison"] canvas')].map((canvas) => {
         const { camera } = window.historyPreview.scenes.get(canvas);
         return { zoom: camera.zoom, position: camera.position.toArray() };
       }),
@@ -330,7 +339,7 @@ try {
   await waitForAsync(
     page,
     (before) => {
-      const canvas = document.querySelector('[aria-label="Model comparison"] canvas');
+      const canvas = document.querySelector('[aria-label="Assembly comparison"] canvas');
       const { camera } = window.historyPreview.scenes.get(canvas);
       return (
         JSON.stringify({ zoom: camera.zoom, position: camera.position.toArray() }) !==
@@ -340,11 +349,11 @@ try {
     cameraBeforeZoom[0],
   );
   const cameraAfterZoom = await cameras();
-  assert.notDeepEqual(cameraAfterZoom[0], cameraBeforeZoom[0], 'Model zoom changes its camera.');
+  assert.notDeepEqual(cameraAfterZoom[0], cameraBeforeZoom[0], 'Assembly zoom changes its camera.');
   assert.deepEqual(
     cameraAfterZoom[1],
     cameraBeforeZoom[1],
-    'Model panes retain independent cameras.',
+    'Assembly panes retain independent cameras.',
   );
   await page.screenshot({ path: 'test-results/history-model-comparison.png' });
   await button('Source comparison').click();
@@ -382,7 +391,7 @@ try {
   await page.evaluate((source) => window.historyPreview.render({ source }), missing);
   await layout.getByText('PCB layout not present in this version.', { exact: true }).waitFor();
   assert.equal(await drawings.count(), 1);
-  await button('Model comparison').click();
+  await button('Assembly comparison').click();
   await model.waitFor();
   await waitForAsync(page, () => {
     const region = document.querySelector('section.model-comparison');
@@ -402,7 +411,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpectedRequests, []);
   console.log(
-    'PASS: Git Schematic/Layout/Model/Source previews share version selection, render native geometry and CAD, retain views, handle missing boards and remain read-only.',
+    'PASS: Git Schematic/Layout/Assembly/Source previews share version selection, render native geometry and CAD, retain views, handle missing boards and remain read-only.',
   );
 } catch (error) {
   if (page) {
@@ -415,7 +424,7 @@ try {
     console.error(
       await page.evaluate(() => ({
         scenes: window.historyPreview?.scenes.size,
-        canvases: [...document.querySelectorAll('[aria-label="Model comparison"] canvas')].map(
+        canvases: [...document.querySelectorAll('[aria-label="Assembly comparison"] canvas')].map(
           (canvas) => {
             const captured = window.historyPreview.scenes.get(canvas);
             const tags = [];

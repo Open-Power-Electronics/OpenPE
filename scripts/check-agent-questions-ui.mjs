@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
+import { assertIconAction, assertTextAction } from './footer-test-helpers.mjs';
 
 const bundle = await build({
   stdin: {
@@ -245,6 +246,7 @@ try {
     'A late IME Space confirmation cannot activate Continue after compositionend.',
   );
   assert.equal(await continueAnswer.getAttribute('aria-keyshortcuts'), 'Control+Enter Meta+Enter');
+  await assertTextAction(continueAnswer, 'Continue', { title: 'Continue (Ctrl+Enter / ⌘Enter)' });
   await custom.press('Control+Enter');
   await page.getByRole('alert').waitFor();
   assert.equal(await custom.inputValue(), '15 V');
@@ -272,7 +274,7 @@ try {
     );
     element.requestSubmit();
   });
-  await form.getByRole('button', { name: 'Sending…', exact: true }).waitFor();
+  await assertTextAction(form.getByRole('button', { name: 'Sending…', exact: true }), 'Sending…');
   assert.equal(
     await page.evaluate(() => window.attempts),
     2,
@@ -407,10 +409,17 @@ try {
   );
   await page.screenshot({ path: 'test-results/agent-interaction/review.png', fullPage: true });
   const applyReview = page.getByRole('button', { name: 'Apply part.properties', exact: true });
+  await assertIconAction(
+    page.getByRole('button', { name: 'Reject part.properties', exact: true }),
+    'Reject part.properties',
+  );
+  await assertTextAction(applyReview, 'Apply part.properties', { text: 'Apply' });
   await applyReview.click();
   await page.locator('[data-tool-status="applying"]').waitFor();
   assert.equal(await applyReview.getAttribute('aria-disabled'), 'true');
-  assert.equal(await applyReview.innerText(), 'Applying…');
+  assert.equal(await applyReview.getAttribute('aria-busy'), 'true');
+  await assertTextAction(applyReview, 'Apply part.properties', { text: 'Applying…', title: 'Applying…' });
+  await page.getByRole('status', { name: 'Applying…', exact: true }).waitFor();
   assert.equal(
     await applyReview.evaluate((element) => document.activeElement === element),
     true,
@@ -438,8 +447,13 @@ try {
   await page.locator('.agent-process > summary').focus();
   await page.keyboard.press('Enter');
   await page.getByText('Checking output', { exact: true }).waitFor();
-  await page.locator('.agent-tool-history > summary').click();
-  await page.getByText('Query the current project and try again.', { exact: true }).waitFor();
+  await historySummary.click();
+  const failedTool = tools.locator('.agent-tool-call[data-tool-status="failed"]');
+  await failedTool.locator(':scope > details > summary').press('Enter');
+  await failedTool
+    .getByRole('region', { name: 'Tool error', exact: true })
+    .getByText('Query the current project and try again.', { exact: true })
+    .waitFor();
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
@@ -473,7 +487,7 @@ try {
   assert.equal(await liveTool.evaluate((element) => element.open), true);
   await page.getByRole('button', { name: 'Finish run', exact: true }).click();
   assert.equal(await page.locator('.agent-process').evaluate((element) => element.open), false);
-  assert.equal(await page.locator('.agent-process-body').count(), 0);
+  await page.locator('.agent-process-body').waitFor({ state: 'detached' });
   assert.equal(await page.getByText('Needs attention', { exact: true }).count(), 0);
   assert.equal(
     await page.getByRole('status', { name: 'Running tool calls', exact: true }).count(),

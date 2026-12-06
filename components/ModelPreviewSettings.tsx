@@ -105,7 +105,7 @@ export default function ModelPreviewSettings() {
   return (
     <section aria-labelledby={heading}>
       <h4 id={heading} className="settings-group-heading">
-        Model preview
+        Assembly preview
       </h4>
       <div className="appearance-card appearance-group">
         {fields.map(([field, label]) => (

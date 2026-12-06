@@ -51,7 +51,7 @@ export type DocumentController = {
   sessionAction: (id: string, action: SessionAction) => void;
   snapshot: () => CloseSnapshot;
   fileAction: (action: Exclude<ProjectFileAction, 'reveal'>) => Promise<boolean>;
-  notify: (message: string) => void;
+  reportError: (message: string) => void;
   suspendForWorkspace: (reason: string) => () => void;
   requestClose: (
     done: (choice: CloseChoice, snapshot: CloseSnapshot) => Promise<void>,
@@ -623,11 +623,11 @@ export default function DesktopWorkspace() {
       }
       if (action === 'reveal') {
         if (revealing.current.has(id)) return;
-        const notify = (message: string) =>
-          controllers.current.get(activeRef.current ?? 'home')?.notify(message);
+        const reportError = (message: string) =>
+          controllers.current.get(activeRef.current ?? 'home')?.reportError(message);
         const fileId = documentsRef.current.find((item) => item.state.id === id)?.fileId;
         if (!fileId || !window.openpe) {
-          notify('Save this project in the desktop app before showing it in File Explorer.');
+          reportError('Save this project in the desktop app before showing it in File Explorer.');
           return;
         }
         const reveal = window.openpe.revealFile;
@@ -646,14 +646,14 @@ export default function DesktopWorkspace() {
           )
             return;
           if ((await reveal(fileId))?.status === 'needs-save')
-            notify('The project has no saved location. Save it and try again.');
+            reportError('The project has no saved location. Save it and try again.');
         })()
           .catch((error: unknown) => {
             const message =
               error instanceof Error
                 ? error.message
                 : 'Could not show the project in File Explorer.';
-            notify(message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
+            reportError(message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
           })
           .finally(() => revealing.current.delete(id));
         return;
@@ -726,6 +726,7 @@ export default function DesktopWorkspace() {
             ...(controllers.current.get(state.id)?.snapshot() ?? {
               native: state,
               ordinaryDraftRevision: null,
+              drawingDraftRevision: null,
             }),
           }));
         const cancel = () => {
@@ -769,7 +770,7 @@ export default function DesktopWorkspace() {
                       '',
                     );
                     const controller = controllers.current.get(activeRef.current ?? 'home');
-                    if (controller) controller.notify(message);
+                    if (controller) controller.reportError(message);
                     else setError(message);
                     cancel();
                   }
@@ -840,7 +841,6 @@ export default function DesktopWorkspace() {
               getInitialProject={getInitialProject}
               fileId={item?.fileId}
               initiallyDirty={item?.initiallyDirty ?? false}
-              recovered={item?.recovered ?? false}
               initialNotice={item?.notice}
               getProjects={getProjects}
               onSelectProject={selectDocument}

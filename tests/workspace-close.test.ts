@@ -10,6 +10,7 @@ const document = (id: string): CloseDocument => ({
   id,
   native: { source: `project ${id}`, sourceDraft: null, dirty: true },
   ordinaryDraftRevision: null,
+  drawingDraftRevision: null,
 });
 
 test('Discard removes unsaved projects from recovery before approving native quit', async () => {

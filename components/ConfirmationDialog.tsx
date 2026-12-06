@@ -1,5 +1,7 @@
-import { FileText, LoaderCircle, RotateCcw, Save } from 'lucide-react';
+import { FileText, RotateCcw, Save } from 'lucide-react';
+import type { CloseChoice } from '@/lib/workspace-close';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 
 export type ConfirmationKind = 'close' | 'close-project' | 'discard-source' | 'discard-file';
 
@@ -11,20 +13,41 @@ const draftActions = {
 export default function ConfirmationDialog({
   kind,
   documentTitle,
-  busy,
+  pendingAction,
   error,
   onCancel,
   onConfirm,
 }: {
   kind: ConfirmationKind;
   documentTitle?: string;
-  busy: boolean;
+  pendingAction: CloseChoice | null;
   error: string;
   onCancel: () => void;
   onConfirm: (saveFirst?: boolean) => Promise<void>;
 }) {
   const action = kind === 'close' || kind === 'close-project' ? null : draftActions[kind];
   const Icon = action?.Icon ?? Save;
+  const busy = pendingAction !== null;
+  const footerActions = (
+    <>
+      <FooterAction
+        label={action ? 'Cancel' : 'Discard'}
+        variant="secondary"
+        data-autofocus={action ? true : undefined}
+        busy={!action && pendingAction === 'discard'}
+        busyLabel="Closing…"
+        disabled={busy}
+        onClick={action ? onCancel : () => void onConfirm(false)}
+      />
+      <FooterAction
+        label={action?.label ?? 'Save'}
+        busy={pendingAction === (action ? 'discard' : 'save')}
+        busyLabel={action ? 'Discarding…' : 'Saving…'}
+        disabled={busy}
+        onClick={() => void onConfirm(action ? undefined : true)}
+      />
+    </>
+  );
   return (
     <Dialog
       compact
@@ -33,44 +56,7 @@ export default function ConfirmationDialog({
       busy={busy}
       onClose={onCancel}
       footer={
-        <>
-          <button
-            className="dialog-button secondary"
-            data-autofocus
-            disabled={busy}
-            onClick={onCancel}
-          >
-            Cancel
-          </button>
-          {action ? (
-            <button
-              className="dialog-button primary"
-              disabled={busy}
-              onClick={() => void onConfirm()}
-            >
-              {busy ? <LoaderCircle className="spin" size={15} /> : <Icon size={15} />}
-              {action.label}
-            </button>
-          ) : (
-            <div className="dialog-footer-actions">
-              <button
-                className="dialog-button quiet"
-                disabled={busy}
-                onClick={() => void onConfirm()}
-              >
-                Discard
-              </button>
-              <button
-                className="dialog-button primary"
-                disabled={busy}
-                onClick={() => void onConfirm(true)}
-              >
-                {busy ? <LoaderCircle className="spin" size={15} /> : <Save size={15} />}
-                Save
-              </button>
-            </div>
-          )}
-        </>
+        action ? footerActions : <div className="save-confirmation-actions">{footerActions}</div>
       }
     >
       <div className="dialog-document">
@@ -80,6 +66,8 @@ export default function ConfirmationDialog({
         </span>
       </div>
       {kind === 'discard-source' && <p>This discards pending edits in all native Source files.</p>}
+      {kind === 'discard-file' && <p>Discard removes unsaved edits to this file.</p>}
+      {!action && <p>Save or discard your unsaved changes before closing.</p>}
       {error && (
         <p className="dialog-error" role="alert">
           {error}

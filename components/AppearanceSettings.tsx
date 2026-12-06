@@ -272,6 +272,7 @@ function ColorSetting({
       <span>{label}</span>
       <div className="appearance-color">
         <input
+          className="color-field-swatch"
           type="color"
           aria-label={`${label} picker`}
           value={value}
@@ -279,6 +280,7 @@ function ColorSetting({
           onChange={(e) => onChange(e.target.value)}
         />
         <input
+          className="color-field-value"
           type="text"
           aria-label={label}
           spellCheck={false}
@@ -366,8 +368,7 @@ export default function AppearanceSettings({
   settings: ReturnType<typeof useAppearance>;
 }) {
   const { appearance, update, error, ready, resolvedTheme } = settings;
-  const [editingMode, setEditingMode] = useState<'light' | 'dark' | null>(null);
-  const target = appearance.separateModes ? (editingMode ?? resolvedTheme) : 'shared';
+  const target = appearance.separateModes ? resolvedTheme : 'shared';
   const profile = appearance.profiles[target];
   const colors = profileColors(profile, target === 'shared' ? resolvedTheme : target);
   const sizes = appearanceSizes(appearance);
@@ -437,21 +438,6 @@ export default function AppearanceSettings({
         </div>
       </div>
       <div className="appearance-card appearance-group">
-        {appearance.separateModes && (
-          <div className="appearance-row">
-            <span>Editing mode</span>
-            <AppearanceSelect
-              label="Editing mode"
-              value={target}
-              disabled={!ready}
-              options={[
-                { value: 'light', label: 'Light' },
-                { value: 'dark', label: 'Dark' },
-              ]}
-              onChange={(value) => setEditingMode(value as 'light' | 'dark')}
-            />
-          </div>
-        )}
         {profileSelect('Theme preset', 'preset', presetOptions)}
         <ColorSetting
           label="Accent color"
@@ -514,37 +500,6 @@ export default function AppearanceSettings({
             max={28}
             disabled={!ready}
             onChange={(codeSize) => update({ ...appearance, codeSize })}
-          />
-        </div>
-        <div className="appearance-card appearance-group">
-          <div className="appearance-row">
-            <span>Reduce motion</span>
-            <div className="appearance-segments" role="radiogroup" aria-label="Motion">
-              {(['system', 'reduced', 'full'] as const).map((motion) => (
-                <label key={motion}>
-                  <input
-                    type="radio"
-                    name="appearance-motion"
-                    value={motion}
-                    checked={appearance.motion === motion}
-                    disabled={!ready}
-                    onChange={() => update({ ...appearance, motion })}
-                  />
-                  <span>
-                    {motion === 'system' ? 'System' : motion === 'reduced' ? 'On' : 'Off'}
-                  </span>
-                </label>
-              ))}
-            </div>
-          </div>
-          <ToggleSetting
-            label="Separate light and dark settings"
-            checked={appearance.separateModes}
-            disabled={!ready}
-            onChange={(separateModes) => {
-              setEditingMode(null);
-              update({ ...appearance, separateModes });
-            }}
           />
         </div>
         <div className="appearance-card appearance-group">

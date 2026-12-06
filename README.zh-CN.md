@@ -25,7 +25,7 @@
 
 > 本文是 [README.md](README.md) 的简体中文翻译，两者内容保持一致。链接指向的项目文档为英文。
 
-OpenPE · Electrical Engineering Studio 是一款基于 [KiCad 10 原生工程文件](docs/FORMAT.md)的开源电力电子设计桌面软件。左侧是 Agent 对话，右侧是原理图、PCB 布局、Model 和原生 Source，全部在同一个本地工程中。
+OpenPE · Electrical Engineering Studio 是一款基于 [KiCad 10 原生工程文件](docs/FORMAT.md)的开源电力电子设计桌面软件。左侧是 Agent 对话，右侧可切换同一本地工程的 Schematic（原理图）、Layout（PCB 布局）、Assembly（整板装配）和 Source（原生文件）。
 
 ![OpenPE 打开 EMC Flyback 布局并选中变压器 T1](assets/readme/workspace.webp)
 
@@ -41,11 +41,11 @@ OpenPE 内置 OpenCASCADE、ngspice、Gmsh 和 Elmer。不连接 Agent 也可以
     </td>
     <td width="33%" valign="top">
       <img src="assets/readme/pcb-layout.jpg" alt="OpenPE 中 D3、D7、C18 和 C19 周围铺铜的 PCB 布局对比">
-      <p><b>PCB 布局。</b>手动布局布线、绘制自定义封装，并在 3D 中查看电路板。</p>
+      <p><b>PCB 布局。</b>手动布局布线。在编辑器中绘制自定义封装及其三维 STEP 模型，也可以交给 Agent 绘制。</p>
     </td>
     <td width="33%" valign="top">
-      <img src="assets/readme/model-cad.jpg" alt="OpenPE 的 Model 视图中，外壳盖板抬起，下方是装配好的电路板">
-      <p><b>Model CAD。</b>围绕电路板创建有界的 CAD 实体，并导出外壳 STEP。</p>
+      <img src="assets/readme/model-cad.jpg" alt="OpenPE 的 Assembly 视图中，外壳盖板抬起，下方是装配好的电路板">
+      <p><b>Assembly（整板装配）。</b>查看装好元器件的三维电路板，在周围绘制 CAD 实体，并将外壳导出为 STEP 文件。</p>
     </td>
   </tr>
 </table>
@@ -54,7 +54,8 @@ OpenPE 内置 OpenCASCADE、ngspice、Gmsh 和 Elmer。不连接 Agent 也可以
 
 - **KiCad 10 原生文件。**在 Source 中编辑 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb`，保存包含配套资源的可移植工程。保存会逐字节保留未修改的原生文件。
 - **本地检查和制造文件。**无需安装 KiCad，即可运行只读 ERC 和 DRC，或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
-- **一个工程，三个视图。**原理图、Layout 和 Model 共用同一个原生工程和同一条撤销历史。
+- **一个工程，四个视图。**Schematic、Layout、Assembly 和 Source 共用同一个原生工程。已应用的设计修改共用同一条撤销历史。
+- **绘制元器件。**在 Draw component 中，用 Symbol 绘制原理图符号，用 Footprint 绘制焊盘和封装图形，用 Model 绘制元器件的 STEP 模型。在 Assembly 中查看整板装配。
 - **本地 Agent。**与你已在使用的 Agent 讨论当前工程，并请求它修改设计。
 - **内置分析。**仿真、板温、寄生参数和 EMC 评审以插件形式运行在同一个工程上。
 - **默认本地。**管理相互独立的工程与对话，恢复设计草稿，比较本地 Git 历史。
@@ -65,10 +66,10 @@ OpenPE 连接你单独安装的 Agent 运行时。受支持的运行时使用相
 
 | Agent | 权限 |
 | --- | --- |
-| Codex | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
-| Claude Code | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
-| DeepSeek Harness | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
-| Pi | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
+| Codex | 对当前原理图、PCB 布局、Assembly 中的 CAD 设计和受支持的仿真使用限定范围的工具 |
+| Claude Code | 对当前原理图、PCB 布局、Assembly 中的 CAD 设计和受支持的仿真使用限定范围的工具 |
+| DeepSeek Harness | 对当前原理图、PCB 布局、Assembly 中的 CAD 设计和受支持的仿真使用限定范围的工具 |
+| Pi | 对当前原理图、PCB 布局、Assembly 中的 CAD 设计和受支持的仿真使用限定范围的工具 |
 
 [Raw KiCad 模式](DESIGN.md#settings-and-appearance)会暂停工作台，在纯对话视图中直接发送所选的原生文件。工程以原生 KiCad 文件保存在本地磁盘上。你选择的服务商会收到你发送的提示词和上下文。详见 [Agent tools](docs/API.md#agent-tools)。
 
@@ -115,7 +116,7 @@ npm run dev
 | 安装或运行 OpenPE | [Setup and development](docs/DEVELOPMENT.md) |
 | 了解支持范围 | [Coverage and limits](docs/README.md#coverage-and-limits) |
 | 从示例开始 | [Examples](docs/EXAMPLES.md) |
-| 编辑 PCB 和 Model 几何 | [Layout and Model](docs/LAYOUT.md) |
+| 编辑 PCB 及其三维装配 | [Layout and Assembly](docs/LAYOUT.md) |
 | 运行仿真或热分析 | [SPICE Simulation](docs/SIMULATION.md)、[Layout Thermal](docs/THERMAL.md) |
 | 做 EMC 评审 | [EMC Analysis](docs/EMC.md) |
 | 编写插件 | [Plugins](docs/PLUGINS.md) |

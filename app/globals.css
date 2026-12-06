@@ -54,6 +54,10 @@
   --brand-surface: #f2fff2;
   --interface-green: color-mix(in srgb, var(--brand-ink) 35%, var(--muted));
   --interface-green-fill: color-mix(in srgb, var(--brand-ink) 45%, var(--soft));
+  --status-green: light-dark(
+    color-mix(in srgb, var(--brand-ink) 55%, var(--text)),
+    color-mix(in srgb, var(--brand-ink) 70%, var(--surface))
+  );
   --send-ground: #00ff08;
   --send-ink: #202020;
   --selection-shadow: rgb(102 179 255 / 80%);
@@ -544,23 +548,6 @@ p {
   padding: 0;
   font-size: var(--font-control);
 }
-.toast {
-  position: fixed;
-  bottom: 54px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 700px;
-  z-index: 100;
-  padding: 12px 14px 12px 19px;
-  display: flex;
-  align-items: center;
-  gap: 20px;
-}
-.toast button {
-  border-radius: var(--radius);
-  display: flex;
-  padding: 3px;
-}
 .library-search {
   display: flex;
   align-items: center;
@@ -893,7 +880,6 @@ button:where(:hover:not(:disabled)) {
 
 /* Neutral actions and sparse green feedback match the Open Design palette. */
 .app-header,
-.editor-mode-bar,
 .editor-toolbar {
   background: var(--surface);
 }

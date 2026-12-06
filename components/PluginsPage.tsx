@@ -12,7 +12,6 @@ import {
   Search,
   Store,
   Trash2,
-  X,
 } from 'lucide-react';
 import { api } from '@/lib/bridge';
 import WorkspaceLoading from './WorkspaceLoading';
@@ -27,6 +26,7 @@ import {
   type WorkbenchPluginCatalog as Catalog,
 } from '@/lib/workbench-plugins';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 import PluginCommandDialog from '../plugins/runtime/PluginCommandDialog';
 import type { PluginCommand } from '../api/plugins';
 import AgentMarkdown from './AgentMarkdown';
@@ -753,22 +753,16 @@ export default function PluginsPage({
           onClose={() => setConfirmation(null)}
           footer={
             <>
-              <button
-                className="dialog-button quiet"
-                aria-label="Cancel"
-                title="Cancel"
+              <FooterAction
+                label="Cancel"
+                variant="quiet"
                 onClick={() => setConfirmation(null)}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-              <button
-                className="dialog-button quiet"
-                aria-label={labels[confirmation.action]}
-                title={labels[confirmation.action]}
+              />
+              <FooterAction
+                label={labels[confirmation.action]}
+                variant="quiet"
                 onClick={() => void change()}
-              >
-                <Trash2 size={16} aria-hidden="true" />
-              </button>
+              />
             </>
           }
         >

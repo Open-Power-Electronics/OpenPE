@@ -149,7 +149,7 @@ short description. Installed rows expose a detail action and a separate
 enabled switch where the provider confirms the state. Details show
 publisher, version, source, origin, scope and available actions. Marketplace
 actions use transparent resting surfaces. Detail and uninstall confirmation
-footers use icon-only actions with accessible names and hover titles.
+footers follow the [shared footer treatment](../DESIGN.md#dialogs-and-native-actions).
 Successful changes update silently. Use the relevant category or action for
 loading, warnings and recoverable errors.
 
@@ -172,10 +172,9 @@ SPICE and Thermal. Settings rows have 4 px gaps and 64% value columns with a
 text. Each footer sits directly above the editor disclosures. Wrapping feedback
 can expand the footer.
 
-Footer actions use 14 px icons in square targets matching the adjacent Grid
-button's height at each text size. Keep resting backgrounds transparent and
-retain hover and keyboard-focus feedback, accessible action names and hover
-titles. Use Play for Run, Square for Stop and a circular arrow for Reset.
+Footer actions use the [shared dialog footer treatment](../DESIGN.md#dialogs-and-native-actions).
+Keep resting backgrounds transparent and retain hover and keyboard-focus
+feedback. Use Play for Run, Square for Stop and a circular arrow for Reset.
 Parasitics automatically extracts the selected net or measures a selected
 terminal pair in the shared results presentation. Both tabs offer Clear
 selection, Copy SPICE subcircuits and Import into Schematic, with Retry analysis
@@ -248,7 +247,7 @@ records, verified caches and bundled runtimes. Component simulation attributes
 remain native design data editable through Source; the Schematic SPICE Simulation
 action, Properties parameter section and settings-dock participation switches require the plugin to be installed
 and enabled. Shared component Properties exposes parameters in Schematic, Layout
-and Model; the action and participation switches remain Schematic-only. All solver/detection/model/result routes independently check
+and Assembly; the action and participation switches remain Schematic-only. All solver/detection/model/result routes independently check
 service-owned lifecycle state; stale responses cannot restore disabled UI.
 SPICE and Layout Thermal cancellation remain independent. Their run/restore and panel
 retention rules belong in [Simulation](SIMULATION.md) and [Layout Thermal](THERMAL.md).

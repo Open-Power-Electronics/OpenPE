@@ -22,8 +22,7 @@ const bundle = await build({
       return <SourceEditor value={current.source} files={files} directories={disk.directories} activeFile={current.name}
         onSelectFile={setSelected} pending={native!=='{"design":true}'} error="" fileError={disk.error}
         onChange={value=>{window.nativeChanges=(window.nativeChanges||0)+1;setNative(value)}}
-        onApply={()=>{window.applies=(window.applies||0)+1}} onCopy={()=>{window.copied=current.source;void navigator.clipboard.writeText(current.source)}}
-        onRefreshFiles={disk.refresh}/>}
+        onApply={()=>{window.applies=(window.applies||0)+1}} onCopy={()=>{window.copied=current.source;void navigator.clipboard.writeText(current.source)}}/>}
     createRoot(document.getElementById('root')).render(<Fixture/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -79,7 +78,13 @@ try {
             : id === 'models/part.step'
               ? 'ISO-10303-21;'
               : 'Binary file\nSize: 3 bytes\n';
-        return { source, bytes: source.length, binary: id.endsWith('.bin'), truncated: false };
+        return {
+          source,
+          bytes: source.length,
+          binary: id.endsWith('.bin'),
+          truncated: false,
+          readOnly: id === 'spice/deck.cir',
+        };
       },
     };
   });
@@ -124,7 +129,11 @@ try {
   await selectSourceFile(page, 'project.kicad_pro');
   assert.equal(await readSource(page), '{invalid native draft');
   assert.ok(!(await page.getByRole('button', { name: 'Apply', exact: true }).isDisabled()));
-  await page.getByRole('button', { name: 'Refresh project files', exact: true }).click();
+  assert.equal(
+    await page.getByRole('button', { name: 'Refresh project files', exact: true }).count(),
+    0,
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.locator('button[data-source-file="notes/new.txt"]').waitFor({ state: 'attached' });
   assert.equal(
     await page.getByRole('button', { name: 'notes', exact: true }).getAttribute('aria-expanded'),

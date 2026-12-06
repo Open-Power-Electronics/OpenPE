@@ -251,7 +251,7 @@ export function registerWorkbenchCapabilities(
   if (ports().enclosureExport)
     command(
       'enclosure.exportStep',
-      'Export the current validated Model CAD assembly as STEP through the native destination picker.',
+      'Export the validated CAD solids in Assembly as STEP through the native destination picker.',
       emptyCapabilityInput,
       async (_, signal) => {
         signal.throwIfAborted();

@@ -2940,7 +2940,7 @@ try {
         if (modelEnabled) {
           const model = page.locator('.pcb-model-canvas canvas');
           await measure('model-open', async () => {
-            await button('Model').click();
+            await button('Assembly').click();
             await model.waitFor();
             await page.locator('.pcb-model-status').waitFor({ state: 'hidden', timeout: 120_000 });
           });
@@ -2998,7 +2998,7 @@ try {
             }
           });
           await measure('model-return', async () => {
-            await button('Model').click();
+            await button('Assembly').click();
             await model.waitFor();
             await page.locator('.pcb-model-status').waitFor({ state: 'hidden' });
           });
@@ -3074,7 +3074,7 @@ try {
           assert.equal(await field.inputValue(), String(value));
         };
         await measure('model-cad-edit-open', async () => {
-          await button('Model').click();
+          await button('Assembly').click();
           await modelCanvas.waitFor();
           await page.locator('.pcb-model-status').waitFor({ state: 'hidden', timeout: 120_000 });
         });
@@ -3348,7 +3348,7 @@ try {
               'The full native project accepts the exact committed CAD settings.',
             );
             await paced(`Model CAD Source round ${round}: return to Model`, () =>
-              button('Model').click(),
+              button('Assembly').click(),
             );
             await modelCanvas.waitFor();
             await page.locator('.pcb-model-status').waitFor({ state: 'hidden' });

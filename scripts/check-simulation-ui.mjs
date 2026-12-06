@@ -1,4 +1,5 @@
 import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
+import { assertFooterActions } from './footer-test-helpers.mjs';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -263,12 +264,12 @@ async function checkSimulationUi() {
         json: {
           version: 'fixture ngspice',
           log: 'Controlled fixture, not solver output.',
-          time: Array.from({ length: 801 }, (_, i) => (i * 0.002) / 800),
+          time: Array.from({ length: 801 }, (_, i) => (i * deck.stop) / 800),
           traces: deck.traces.map((t) => ({
             ...t,
             values: Array.from({ length: 801 }, (_, i) => {
               if (constantValue !== null) return constantValue;
-              const time = (i * 0.002) / 800;
+              const time = (i * deck.stop) / 800;
               const rise = 1 - Math.exp(-time / 0.00022);
               return (
                 rise *
@@ -570,6 +571,7 @@ async function checkSimulationUi() {
   assert.equal(await settings.getByText('Ideal switching · Buck', { exact: true }).count(), 0);
   assert.equal(await button('Check bundled ngspice').count(), 0);
   await settings.waitFor();
+  await assertFooterActions(settings.locator('.simulation-settings-footer'), ['Run']);
   assert.equal(
     await button('Simulate').count(),
     0,
@@ -1017,6 +1019,11 @@ async function checkSimulationUi() {
   );
   await settings.getByLabel('Input voltage (V)', { exact: true }).fill('24');
   const inputSelection = settings.getByRole('combobox', { name: 'DC input', exact: true });
+  // Finish scrolling the settings pane before opening its scroll-dismissed menu.
+  await inputSelection.scrollIntoViewIfNeeded();
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
   await inputSelection.click();
   await page.getByRole('option', { name: /^J2 ·/ }).click();
   assert.deepEqual(
@@ -1075,6 +1082,8 @@ async function checkSimulationUi() {
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   await fillSource(page, '{invalid');
   await button('Schematic').click();
+  await page.locator('.source-editor-error[role="alert"]').waitFor();
+  assert.equal(await readSource(page), '{invalid');
   assert.equal(await canvas.isVisible(), false, 'Invalid Source blocks canvas entry.');
   const pendingDraft = await sourceSnapshot();
   assert.equal(
@@ -1106,6 +1115,7 @@ async function checkSimulationUi() {
   await button('Run').click();
   await button('Stop').waitFor();
   await requested;
+  await assertFooterActions(settings.locator('.simulation-settings-footer'), ['Stop']);
   await button('Stop').click();
   await button('Run').waitFor();
   await button('Interaction mode').click();
@@ -1168,7 +1178,7 @@ async function checkSimulationUi() {
   await settings.getByLabel('Duration (ms)', { exact: true }).waitFor();
   async function probeBuckOutput() {
     const capacitor = parseProject(expectedSource).schematic.parts.find(
-      (part) => part.ref === 'C101',
+      (part) => part.ref === 'C6',
     );
     await clickCanvasTarget(
       page.locator('[data-probe-part="' + capacitor.id + '"][data-probe-pin="0"]'),
@@ -1181,8 +1191,8 @@ async function checkSimulationUi() {
     'PWM frequency (kHz)',
     'Duty cycle (%)',
     'DC input',
-    'Pulse source',
-    'Output capacitor',
+    'PWM terminal',
+    'Output terminal',
     'Switch',
     'Output inductor',
   ])
@@ -1191,7 +1201,12 @@ async function checkSimulationUi() {
       0,
       name + ' is derived from the schematic.',
     );
-  assert.equal(await settings.locator('input').count(), 2);
+  assert.deepEqual(
+    await settings
+      .locator('.simulation-settings-body > .simulation-fields input')
+      .evaluateAll((fields) => fields.map((field) => field.getAttribute('aria-label'))),
+    ['Duration (ms)', 'Max. time step (µs)'],
+  );
   await button('Run').click();
   await page.locator('.simulation-result-controls').waitFor({ state: 'attached' });
   assert.equal(await dock.count(), 0, 'New circuits require a fresh probe even after running.');
@@ -1210,9 +1225,9 @@ async function checkSimulationUi() {
   await button('Source').click();
   await selectSchematicSource();
   const edited = editNativePart(
-    editNativePart(await readSource(page), 'V102', { Value: '18' }),
-    'V101',
-    { 'Sim.Params': 'y1=0 y2=15 td=20n tr=20n tf=20n tw=20u per=100u' },
+    editNativePart(await readSource(page), 'V1', { 'Sim.Params': 'dc=18' }),
+    'C3',
+    { 'OpenPE.InitialVoltage': '0' },
   );
   await fillSource(page, edited);
   await button('Apply').click();
@@ -1225,9 +1240,10 @@ async function checkSimulationUi() {
   await openSimulation();
   await button('Run').click();
   const payload = (await rerun).postDataJSON();
-  assert.equal(payload.config.voltage, 18);
-  assert.equal(payload.config.frequency, 10000);
-  assert.equal(payload.config.duty, 20);
+  // The LM2598 fixture takes its voltage and soft-start condition from native fields.
+  const editedDeck = buildSpiceDeck(parseProject(payload.source).schematic, payload.config);
+  assert.match(editedDeck.netlist, /^V\d+ \S+ 0 DC 18$/m);
+  assert.match(editedDeck.netlist, /^C\d+ \S+ \S+ \S+ IC=0$/m);
   assert.equal(await dock.count(), 0);
   await probeBuckOutput();
   await dock.getByRole('group', { name: 'Waveform controls' }).waitFor();
@@ -1263,7 +1279,7 @@ async function checkSimulationUi() {
   );
   await button('Source').click();
   await selectSchematicSource();
-  const unsupported = editNativePart(await readSource(page), 'Q1', {
+  const unsupported = editNativePart(await readSource(page), 'U1', {
     'Sim.Library': 'unavailable.mod',
   });
   await fillSource(page, unsupported);
@@ -1280,7 +1296,7 @@ async function checkSimulationUi() {
   await button('Schematic').click();
   await openSimulation();
   await settings.getByRole('alert').waitFor();
-  assert.match(await settings.getByRole('alert').innerText(), /unavailable.mod/);
+  assert.match(await settings.getByRole('alert').innerText(), /U1: unsupported model identity/);
   assert.equal(await button('Run').isDisabled(), true);
   await unsupportedRecovered;
   const beforePluginEdit = state.documents.map(({ source, sourceDraft, dirty }) => ({

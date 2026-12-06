@@ -1308,7 +1308,7 @@ try {
       },
     );
 
-  for (const view of ['Layout', 'Model'])
+  for (const view of ['Layout', 'Assembly'])
     await run(
       `inspection continuity List Locate from ${view} returns to the visible schematic target`,
       async (t) => {
@@ -1608,7 +1608,7 @@ try {
         },
       );
 
-  for (const view of ['Layout', 'Model'])
+  for (const view of ['Layout', 'Assembly'])
     for (const surface of [
       { name: 'component Value', target: 'component', input: 'Component value' },
       { name: 'text X', target: 'field', input: 'Text X position' },
@@ -1892,7 +1892,8 @@ try {
             const before = await t.page.evaluate(
               () => window.schematicHotkeysCore.getSnapshot().source,
             );
-            const previousToast = (await t.page.locator('.toast').allTextContents())[0] ?? null;
+            const headerAlert = t.page.locator('.app-header').getByRole('alert');
+            const previousMessage = (await headerAlert.allTextContents())[0] ?? '';
             await input.fill(valid ? surface.valid : surface.invalid);
             assert.equal(await input.evaluate((node) => document.activeElement === node), true);
             await input.press(shortcut.key);
@@ -1930,12 +1931,15 @@ try {
               );
             } else {
               await t.page.waitForFunction(
-                (previousToast) =>
-                  window.hotkeySaveRequests.length > 0 ||
-                  document.querySelector('[aria-label="Object properties"] [role="alert"]') ||
-                  (!!document.querySelector('.toast') &&
-                    document.querySelector('.toast').textContent !== previousToast),
-                previousToast,
+                (previousMessage) => {
+                  const message = document.querySelector('.app-header [role="alert"]');
+                  return (
+                    window.hotkeySaveRequests.length > 0 ||
+                    document.querySelector('[aria-label="Object properties"] [role="alert"]') ||
+                    (message && message.textContent !== previousMessage)
+                  );
+                },
+                previousMessage,
               );
               assert.equal(
                 await t.page.evaluate(() => window.hotkeySaveRequests.length),
@@ -1949,9 +1953,9 @@ try {
               );
               assert.equal(await input.evaluate((node) => document.activeElement === node), true);
               const errors = await t.inspector().getByRole('alert').allTextContents();
-              const toast = (await t.page.locator('.toast').allTextContents())[0] ?? null;
+              const message = (await headerAlert.allTextContents())[0] ?? '';
               assert.match(
-                [...errors, toast === previousToast ? '' : (toast ?? '')].join('\n'),
+                [...errors, message === previousMessage ? '' : message].join('\n'),
                 surface.error,
               );
               const unchanged = await t.page.evaluate(() => {

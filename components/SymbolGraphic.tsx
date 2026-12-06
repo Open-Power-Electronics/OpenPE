@@ -40,6 +40,24 @@ type Props = {
   orientation?: { rotation: number; mirror?: 'x' | 'y' };
 };
 
+export function PinStroke({ shape, length }: { shape: string; length: number }) {
+  const inverted = ['inverted', 'inverted_clock'].includes(shape);
+  return (
+    <>
+      <line x2={Math.max(0, length - (inverted ? 1.2 : 0))} />
+      {inverted && <circle cx={length - 0.6} r={0.6} />}
+      {['clock', 'inverted_clock', 'clock_low', 'edge_clock_high'].includes(shape) && (
+        <path d={`M ${length} -0.7 l 0.9 0.7 l -0.9 0.7`} />
+      )}
+      {['input_low', 'clock_low'].includes(shape) && (
+        <path d={`M ${length - 1.2} 0 v -0.8 l 1.2 0.8`} />
+      )}
+      {shape === 'output_low' && <path d={`M ${length - 1.2} 0 l 1.2 -0.8 v 0.8`} />}
+      {shape === 'non_logic' && <path d={`M ${length - 0.6} -0.6 l 1.2 1.2 m 0 -1.2 l -1.2 1.2`} />}
+    </>
+  );
+}
+
 export default function SymbolGraphic({ selected, ...props }: Props & { selected?: boolean }) {
   const { library, part, unit, orientation, showPinNames, showPinNumbers } = props;
   const role = symbolRole(library, part);
@@ -170,7 +188,6 @@ function symbolGraphic({
           const x = num(at),
             y = -num(at, 2),
             shape = String(n[2]);
-          const inverted = ['inverted', 'inverted_clock'].includes(shape);
           const labelAngle = num(at, 3);
           const name = val(child(n, 'name')),
             number = val(child(n, 'number'));
@@ -184,18 +201,7 @@ function symbolGraphic({
           return (
             <g key={i}>
               <g transform={`translate(${x} ${y}) rotate(${-labelAngle})`}>
-                <line x2={Math.max(0, length - (inverted ? 1.2 : 0))} />
-                {inverted && <circle cx={length - 0.6} r={0.6} />}
-                {['clock', 'inverted_clock', 'clock_low', 'edge_clock_high'].includes(shape) && (
-                  <path d={`M ${length} -0.7 l 0.9 0.7 l -0.9 0.7`} />
-                )}
-                {['input_low', 'clock_low'].includes(shape) && (
-                  <path d={`M ${length - 1.2} 0 v -0.8 l 1.2 0.8`} />
-                )}
-                {shape === 'output_low' && <path d={`M ${length - 1.2} 0 l 1.2 -0.8 v 0.8`} />}
-                {shape === 'non_logic' && (
-                  <path d={`M ${length - 0.6} -0.6 l 1.2 1.2 m 0 -1.2 l -1.2 1.2`} />
-                )}
+                <PinStroke length={length} shape={shape} />
               </g>
               {showPinNumbers &&
                 !hidden(child(library, 'pin_numbers')) &&

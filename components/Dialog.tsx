@@ -1,7 +1,7 @@
 'use client';
 import { useLayoutEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Maximize2, Minimize2, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { InspectorSize } from './InspectorResize';
 import DialogResize, { type DialogWindowFrame } from './DialogResize';
 
@@ -23,7 +23,6 @@ export default function Dialog({
   busy = false,
   compact = false,
   wide = false,
-  maximizable = true,
   className = '',
   anchorRef,
   modal = true,
@@ -44,7 +43,6 @@ export default function Dialog({
   busy?: boolean;
   compact?: boolean;
   wide?: boolean;
-  maximizable?: boolean;
   className?: string;
   anchorRef?: RefObject<HTMLElement | null>;
   modal?: boolean;
@@ -57,8 +55,6 @@ export default function Dialog({
   const id = useId();
   const backdropDown = useRef(false);
   const composing = useRef(false);
-  const [isMaximized, setMaximized] = useState(false);
-  const maximized = maximizable && isMaximized;
   const centered = !anchorRef && !anchorPoint;
   const settingsWindow = centered && !compact;
   const defaultWidth = compact
@@ -99,7 +95,7 @@ export default function Dialog({
   function placeWindowOrigin(clamp = false) {
     const dialog = ref.current;
     const origin = windowOrigin.current;
-    if (!dialog || !origin || !dialog.open || maximized) return;
+    if (!dialog || !origin || !dialog.open) return;
     if (clamp) {
       const rect = dialog.getBoundingClientRect();
       origin.left = Math.max(
@@ -122,7 +118,6 @@ export default function Dialog({
     });
   }
   function resetSize() {
-    if (maximized) return;
     const dialog = ref.current;
     if (dialog && windowOrigin.current) {
       windowOrigin.current = null;
@@ -141,7 +136,7 @@ export default function Dialog({
     (onResize ?? setLocalSize)({});
   }
   function startResize() {
-    if (!ref.current || move.current || maximized) return;
+    if (!ref.current || move.current) return;
     resizeSession.current = {
       size: { ...size },
       origin: windowOrigin.current && { ...windowOrigin.current },
@@ -149,7 +144,7 @@ export default function Dialog({
     };
   }
   function changeResize(frame: DialogWindowFrame) {
-    if (!resizeSession.current || maximized) return;
+    if (!resizeSession.current) return;
     windowOrigin.current = { left: frame.left, top: frame.top };
     placeWindowOrigin();
     (onResize ?? setLocalSize)({ width: frame.width, height: frame.height });
@@ -198,10 +193,7 @@ export default function Dialog({
     const place = () => placeWindowOrigin(true);
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [margin, maximized]);
-  useLayoutEffect(() => {
-    if (open && !maximized) placeWindowOrigin(true);
-  }, [open, maximized]);
+  }, [margin]);
   useLayoutEffect(() => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => {
@@ -233,7 +225,7 @@ export default function Dialog({
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [modal, open, busy, onClose]);
   useLayoutEffect(() => {
-    if (!anchorRef || !open || maximized) return;
+    if (!anchorRef || !open) return;
     const dialog = ref.current!;
     const place = () => {
       if (windowOrigin.current) {
@@ -288,7 +280,6 @@ export default function Dialog({
     size.width,
     size.height,
     open,
-    maximized,
     placementRevision,
   ]);
   return createPortal(
@@ -296,29 +287,16 @@ export default function Dialog({
       ref={ref}
       className={`surface-dialog surface-dialog-resizable ${compact ? 'surface-dialog-compact' : ''} ${wide ? 'surface-dialog-wide' : ''} ${anchorRef ? 'surface-dialog-anchored' : ''} ${!modal ? 'surface-dialog-nonmodal' : ''} ${className}`}
       style={
-        maximized
+        centered
           ? {
-              position: 'fixed',
-              inset: 'var(--desktop-titlebar-height, 0px) 0 0',
-              margin: 0,
-              width: '100vw',
-              height: 'calc(100dvh - var(--desktop-titlebar-height, 0px))',
-              maxWidth: 'none',
-              maxHeight: 'none',
+              width: size.width ?? defaultWidth,
+              height: size.height ?? (settingsWindow ? 'var(--dialog-height)' : undefined),
+              maxWidth: 'calc(100vw - 48px)',
+              maxHeight: 'calc(100dvh - var(--desktop-titlebar-height, 0px) - 48px)',
             }
-          : centered
-            ? {
-                width: size.width ?? defaultWidth,
-                height: size.height ?? (settingsWindow ? 'var(--dialog-height)' : undefined),
-                maxWidth: 'calc(100vw - 48px)',
-                maxHeight: 'calc(100dvh - var(--desktop-titlebar-height, 0px) - 48px)',
-              }
-            : { width: size.width, height: size.height }
+          : { width: size.width, height: size.height }
       }
-      data-maximized={maximized || undefined}
-      data-resized-height={
-        settingsWindow || maximized || size.height !== undefined ? true : undefined
-      }
+      data-resized-height={settingsWindow || size.height !== undefined ? true : undefined}
       aria-label={label}
       aria-describedby={hasContent ? id : undefined}
       aria-modal={modal}
@@ -370,7 +348,6 @@ export default function Dialog({
         onPointerDown={(event) => {
           if (
             event.button !== 0 ||
-            maximized ||
             move.current ||
             resizeSession.current ||
             (event.target instanceof Element &&
@@ -442,21 +419,6 @@ export default function Dialog({
           {eyebrow && <p className="dialog-eyebrow">{eyebrow}</p>}
           <h2>{title}</h2>
         </div>
-        {maximizable && (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={maximized ? 'Restore dialog' : 'Maximize dialog'}
-            title={maximized ? 'Restore' : 'Maximize'}
-            onClick={() => {
-              finishMove(false);
-              finishResize(false);
-              setMaximized((value) => !value);
-            }}
-          >
-            {maximized ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-          </button>
-        )}
         <button
           type="button"
           className="icon-button"
@@ -474,7 +436,7 @@ export default function Dialog({
         </div>
       )}
       {footer && <footer className="dialog-footer">{footer}</footer>}
-      {open && !maximized && (
+      {open && (
         <DialogResize
           target={ref}
           label={title.toLowerCase()}

@@ -327,6 +327,7 @@
 }
 .emc-actions {
   display: flex;
+  flex-wrap: wrap;
   flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
@@ -335,6 +336,9 @@
   padding: 2px 8px;
   border-top: 1px solid var(--line-soft);
   background: var(--surface);
+}
+.emc-check-button {
+  margin-left: auto;
 }
 .emc-report-actions {
   display: flex;
@@ -345,11 +349,4 @@
   color: var(--muted);
   font-size: var(--font-small);
   overflow-wrap: anywhere;
-}
-.emc-check-button {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
 }

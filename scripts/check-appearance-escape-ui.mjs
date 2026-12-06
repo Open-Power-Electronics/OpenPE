@@ -3,18 +3,27 @@ import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
-// Real Settings controls and modal HTML dialog; state stays in this renderer.
+// Real Settings and Solder mask controls with renderer-only state.
 // No Electron, native files, service, provider or solver is started.
 const bundle = await build({
   stdin: {
     contents: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
       import SettingsDialog from './components/SettingsDialog';
-      import {defaultAppearance} from './lib/appearance';
+      import {useAppearance} from './components/AppearanceSettings';
+      import SolderMaskColorField from './components/SolderMaskColorField';
+      import {appearanceKey,defaultAppearance,layoutPreferencesKey} from './lib/appearance';
+      const savedCanvasPreferences={gridSpacing:2,layoutGridSpacing:1,modelGridSpacing:5,
+        leftButtonDrag:'select',schematicLayers:{...defaultAppearance.schematicLayers,pinNames:false}};
+      window.resetDefaults={...defaultAppearance,...savedCanvasPreferences};
+      localStorage.setItem(appearanceKey,JSON.stringify({...window.resetDefaults,
+        motion:'full',separateModes:true}));
+      localStorage.setItem(layoutPreferencesKey,JSON.stringify({placementSuggestions:true}));
       function Fixture(){
-        const [open,setOpen]=useState(false),[appearance,setAppearance]=useState(defaultAppearance);
+        const [open,setOpen]=useState(false);
+        const appearance=useAppearance();
         return <><button onClick={()=>setOpen(true)}>Open settings</button>
-          {open&&<SettingsDialog appearance={{appearance,update:setAppearance,error:'',ready:true,resolvedTheme:'light',
-            layoutPreferences:{enabled:false,busy:false,error:'',update:()=>{}}}}
+          <SolderMaskColorField value='#202020' defaultValue='#202020' disabled={false} onChange={()=>{}}/>
+          {open&&<SettingsDialog appearance={appearance}
             agents={[]} detecting={false} error='' onDetect={async()=>{}}
             onClose={()=>{window.settingsClosed++;setOpen(false)}}/>}</>;
       }
@@ -38,11 +47,15 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.setContent('<div id="root"></div>');
+  const fixture = 'http://openpe.test/';
+  await page.route(fixture, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }),
+  );
+  await page.goto(fixture);
   await page.evaluate(() => {
     window.settingsClosed = 0;
   });
-  for (const file of ['app/globals.css', 'app/workspace.css'])
+  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   await page.addScriptTag({
     content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
@@ -50,6 +63,35 @@ try {
   await page.getByRole('button', { name: 'Open settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   const color = dialog.getByRole('textbox', { name: 'Background', exact: true });
+  await page.waitForFunction(() => document.documentElement.dataset.motion === 'full');
+  await color.waitFor();
+  for (const theme of ['dark', 'light']) {
+    const styles = await page.evaluate((theme) => {
+      document.documentElement.dataset.theme = theme;
+      function read(selector, properties) {
+        const style = getComputedStyle(document.querySelector(selector));
+        return properties.map((property) => style[property]);
+      }
+      const swatchProperties = ['border', 'borderRadius', 'backgroundColor'];
+      const fieldProperties = [
+        'height',
+        'border',
+        'borderRadius',
+        'backgroundColor',
+        'color',
+        'fontFamily',
+        'fontSize',
+      ];
+      return {
+        appearanceSwatch: read('[aria-label="Background picker"]', swatchProperties),
+        solderMaskSwatch: read('[aria-label="Solder mask color"]', swatchProperties),
+        appearanceField: read('[aria-label="Background"]', fieldProperties),
+        solderMaskField: read('.model-board-mask-field', fieldProperties),
+      };
+    }, theme);
+    assert.deepEqual(styles.solderMaskSwatch, styles.appearanceSwatch, `${theme} swatch`);
+    assert.deepEqual(styles.solderMaskField, styles.appearanceField, `${theme} color field`);
+  }
   const original = await color.inputValue();
   await color.fill('#nope');
   await color.press('Enter');
@@ -71,6 +113,8 @@ try {
   await color.press('Escape');
   assert.equal(await color.inputValue(), '#123456', 'Escape restores the latest committed color.');
   await dialog.getByText('Advanced', { exact: true }).click();
+  for (const label of ['Reduce motion', 'Separate light and dark settings', 'Editing mode'])
+    assert.equal(await dialog.getByText(label, { exact: true }).count(), 0);
   const size = dialog.getByRole('spinbutton', { name: 'Interface text size', exact: true });
   const originalSize = await size.inputValue();
   await size.fill('999');
@@ -85,6 +129,54 @@ try {
   await size.fill('17');
   await size.press('Escape');
   assert.equal(await size.inputValue(), '18', 'Escape restores the latest committed numeric size.');
+  const reset = dialog.locator('footer').getByRole('button', { name: 'Reset', exact: true });
+  const done = dialog.locator('footer').getByRole('button', { name: 'Done', exact: true });
+  assert.ok((await reset.boundingBox()).x < (await done.boundingBox()).x);
+  for (const section of ['Workspace', 'Agents']) {
+    await dialog.getByRole('tab', { name: section, exact: true }).click();
+    assert.equal(await reset.count(), 0);
+  }
+  await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
+  await reset.focus();
+  for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+    assert.equal(
+      await reset.evaluate(
+        (button, options) =>
+          button.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              bubbles: true,
+              cancelable: true,
+              key: 'Enter',
+              ...options,
+            }),
+          ),
+        composition,
+      ),
+      false,
+      'Reset suppresses activation keys during IME composition.',
+    );
+    assert.equal(await size.inputValue(), '18');
+  }
+  await reset.press('Enter');
+  await page.waitForFunction(() => document.documentElement.dataset.motion === 'system');
+  assert.equal(await dialog.isVisible(), true);
+  assert.equal(await color.inputValue(), original);
+  await dialog.getByText('Advanced', { exact: true }).click();
+  assert.equal(await size.inputValue(), originalSize);
+  assert.deepEqual(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('openpe.appearance.v1'))),
+    await page.evaluate(() => window.resetDefaults),
+  );
+  assert.deepEqual(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('openpe.layout-preferences.v1'))),
+    { placementSuggestions: true },
+  );
+  await color.fill('#nope');
+  await color.press('Enter');
+  assert.equal(await color.getAttribute('aria-invalid'), 'true');
+  await reset.click();
+  assert.equal(await color.inputValue(), original, 'Reset clears a draft over a default value.');
+  assert.equal(await color.getAttribute('aria-invalid'), 'false');
   assert.equal(await page.evaluate(() => window.settingsClosed), 0);
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).focus();
   await page.keyboard.press('Escape');
@@ -96,7 +188,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: color/number Escape discards drafts and errors, retains committed settings and keeps the native modal open; ordinary Escape closes it.',
+    'PASS: Settings color styles, Escape, removed settings, Reset scope, persistence, drafts and IME.',
   );
 } finally {
   await browser.close();

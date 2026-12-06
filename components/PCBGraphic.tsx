@@ -16,7 +16,7 @@ export default function PCBGraphic({
   footprintRotation,
   nativeRenderCache = false,
 }: {
-  graphic: BoardLine;
+  graphic: Omit<BoardLine, 'id'> & { id?: BoardLine['id'] };
   color: string;
   width?: number;
   footprintRotation?: number;

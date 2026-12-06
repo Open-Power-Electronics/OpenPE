@@ -54,9 +54,11 @@ import { footprintModels } from '@/lib/pcb-models';
 import { previewProjectComponentModel } from '@/lib/pcb-preview-cache';
 import { modelReferenceKey } from '@/lib/example-model-paths';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 import LibraryDatasheet from './LibraryDatasheet';
 import Select from './Select';
 import LibrarySourceSelect, {
+  projectDrawingSource,
   type LibraryCategoryReload,
   type LibraryCategoryStatus,
 } from './LibrarySourceSelect';
@@ -71,6 +73,11 @@ export type FootprintDetail = Omit<LibraryEntry, 'footprint'> & {
   projectAssets?: true;
 };
 type Detail = SymbolDetail | FootprintDetail;
+type ProjectDrawings = {
+  entries: LibraryEntry[];
+  preview: (id: string) => ReactNode;
+  open: (id: string) => Promise<void>;
+};
 
 function readProjectFootprint(source: string, id: string): FootprintDetail | undefined {
   const library = onlineFootprintLibrary(id);
@@ -733,6 +740,7 @@ export default function LibraryChooser({
   initialFootprintId,
   projectSource,
   fileId,
+  projectDrawings,
 }: {
   kind: 'symbols' | 'footprints';
   onClose: () => void;
@@ -742,7 +750,7 @@ export default function LibraryChooser({
   capabilityHost?: CapabilityHost;
   title?: string;
   label?: string;
-  actionLabel?: string;
+  actionLabel?: 'Place' | 'Assign' | 'Update' | 'Load drawing' | 'Replace draft';
   header?: ReactNode;
   canChoose?: boolean;
   requireModel?: boolean;
@@ -750,6 +758,7 @@ export default function LibraryChooser({
   initialFootprintId?: string;
   projectSource?: string;
   fileId?: string;
+  projectDrawings?: ProjectDrawings;
 }) {
   const [query, setQuery] = useState(initialSearch),
     [library, setLibrary] = useState(initialLibrary);
@@ -796,32 +805,43 @@ export default function LibraryChooser({
   const sourceSnapshots = useRef(new Map<string, BrowseSnapshot>());
   const restoredSearch = useRef(false);
   const restoredDetail = useRef<BrowseSnapshot | null>(null);
-  const librarySource = catalogSource(library);
+  const project = !!projectDrawings && library === projectDrawingSource;
+  const provider = catalogSource(library);
+  const librarySource = project ? projectDrawingSource : provider;
   const online = isOnlineLibrary(library);
   const displayedEntries = useMemo<LibraryEntry[]>(() => {
     if (exactFootprint && detail) {
       const { footprint: _footprint, ...entry } = detail;
       return [entry];
     }
-    if (kind !== 'symbols') return entries;
+    if (kind !== 'symbols' || project) return entries;
     const visible = entries.slice(0, symbolResultLimit);
     return symbolSort
       ? visible.toSorted((first, second) => compareSymbolRows(first, second, symbolSort))
       : visible;
-  }, [detail, entries, exactFootprint, kind, symbolResultLimit, symbolSort]);
+  }, [detail, entries, exactFootprint, kind, project, symbolResultLimit, symbolSort]);
   const selectedEntry =
     detail?.id === selected ? detail : entries.find((entry) => entry.id === selected);
+  const projectEntry = project ? selectedEntry : undefined;
+  const projectPreview = useMemo(() => {
+    if (!projectEntry || !projectDrawings) return undefined;
+    try {
+      return { element: projectDrawings.preview(projectEntry.id) };
+    } catch (cause) {
+      return { error: (cause as Error).message };
+    }
+  }, [projectDrawings, projectEntry]);
   const pdfEntry =
-    selectedEntry && (kind === 'symbols' || isOnlineLibrary(selectedEntry.library))
+    !project && selectedEntry && (kind === 'symbols' || isOnlineLibrary(selectedEntry.library))
       ? selectedEntry
       : undefined;
   const pdfActive = pdfSelected && !!pdfEntry;
   const failedPreviewEntry = error ? selectedEntry : undefined;
   const detailHeading =
-    detail?.id === selected || selectedEntry?.library === 'NextPCB'
+    projectEntry || (detail?.id === selected || selectedEntry?.library === 'NextPCB'
       ? selectedEntry
-      : failedPreviewEntry;
-  const failedCategories = categoryStatus.source === librarySource && Boolean(categoryStatus.error);
+      : failedPreviewEntry);
+  const failedCategories = !project && categoryStatus.source === provider && Boolean(categoryStatus.error);
   const retryingCategories = categoryReload?.source === librarySource;
   const packageSearch = online && libraryPackageQuery(submittedQuery) !== undefined;
   const needsSymbolPage =
@@ -843,7 +863,7 @@ export default function LibraryChooser({
     !resultsError;
   const chooseLabel =
     actionLabel ?? (requireModel ? 'Update' : kind === 'symbols' ? 'Place' : 'Assign');
-  const loadingPreview = !!selected && !detail && !error;
+  const loadingPreview = !project && !!selected && !detail && !error;
   const retryDisabled = confirming || resultsLoading || retryingCategories || loadingPreview;
   function blockComposingActivation(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) {
@@ -942,14 +962,14 @@ export default function LibraryChooser({
       return;
     }
     if (failedCategories) {
-      setCategoryReload({ source: librarySource, serial: ++categoryReloadSerial.current });
+      setCategoryReload({ source: provider, serial: ++categoryReloadSerial.current });
     }
   }
   function changeLibrary(nextLibrary: string, nextCategory: string) {
     if (nextLibrary === library && nextCategory === category) return;
     setCategoryReload(null);
     const source = librarySource;
-    const nextSource = catalogSource(nextLibrary);
+    const nextSource = nextLibrary === projectDrawingSource ? projectDrawingSource : catalogSource(nextLibrary);
     if (source !== nextSource)
       sourceSnapshots.current.set(source, {
         ready: !resultsLoading && !resultsError,
@@ -1019,6 +1039,18 @@ export default function LibraryChooser({
       return;
     }
     if (exactFootprint) return;
+    if (project && projectDrawings) {
+      const terms = submittedQuery.toLowerCase().trim().split(/\s+/);
+      const matches = projectDrawings.entries.filter(({ name, description, library, keywords }) => {
+        const text = `${name} ${description} ${library} ${keywords}`.toLowerCase();
+        return terms.every((term) => text.includes(term));
+      });
+      setEntries(matches);
+      setTotal(matches.length);
+      setSelected(matches[0]?.id ?? '');
+      setBusy(false);
+      return;
+    }
     const control = new AbortController();
     setBusy(true);
     setBatchProgress(null);
@@ -1086,7 +1118,7 @@ export default function LibraryChooser({
         }
       });
     return () => control.abort();
-  }, [kind, submittedQuery, library, category, offset, retry, capabilityHost, exactFootprint]);
+  }, [kind, submittedQuery, library, category, offset, retry, capabilityHost, exactFootprint, project, projectDrawings?.entries]);
   useEffect(() => {
     if (busy || !needsSymbolPage || nextOffset === null) return;
     setBusy(true);
@@ -1106,7 +1138,7 @@ export default function LibraryChooser({
     setUnit(1);
     setTab(requireModel ? '3d' : '2d');
     setModel(0);
-    if (!selected) return;
+    if (project || !selected) return;
     const control = new AbortController();
     void Promise.resolve()
       .then(() => {
@@ -1155,6 +1187,7 @@ export default function LibraryChooser({
     projectSource,
     requireModel,
     submittedQuery,
+    project,
   ]);
   const footprintDetail = detail && 'models' in detail ? detail : null;
   const projectLibraryId = footprintDetail?.projectAssets ? footprintDetail.id : undefined;
@@ -1186,12 +1219,15 @@ export default function LibraryChooser({
     !confirming &&
     (!resultsLoading || loadingDefaultPages) &&
     !error &&
-    detail?.id === selected &&
-    !!detail &&
-    !invalid &&
-    (!requireModel || (verifiedModel?.detail === footprintDetail && verifiedModel.index === model));
+    (project
+      ? !!projectEntry && !!projectPreview?.element
+      : detail?.id === selected &&
+        !!detail &&
+        !invalid &&
+        (!requireModel || (verifiedModel?.detail === footprintDetail && verifiedModel.index === model)));
   const footerError =
     confirmationError ||
+    projectPreview?.error ||
     resultsError ||
     (!footprintUnavailable && error) ||
     packagePreviewError ||
@@ -1205,9 +1241,11 @@ export default function LibraryChooser({
         ? 'Retry categories'
         : '';
   const choose = () => {
-    if (ready && detail && !chosen.current && !composing.current) {
+    if (ready && !chosen.current && !composing.current) {
       chosen.current = true;
-      const confirmation = onChoose(detail, unit, model);
+      const confirmation = projectEntry
+        ? projectDrawings?.open(projectEntry.id)
+        : detail && onChoose(detail, unit, model);
       if (!confirmation) return;
       setConfirming(true);
       setConfirmationError('');
@@ -1263,29 +1301,26 @@ export default function LibraryChooser({
               <div className="library-footer-feedback">
                 <p role="alert">{footerError}</p>
                 {retryLabel && !confirmationError && (
-                  <button
-                    type="button"
-                    className="dialog-button secondary"
-                    aria-label={retryLabel}
+                  <FooterAction
+                    label={retryLabel}
+                    icon={RotateCw}
+                    variant="secondary"
                     disabled={retryDisabled}
                     onClick={retryLibraryRequest}
                     onKeyDown={blockComposingActivation}
-                  >
-                    Retry
-                  </button>
+                  />
                 )}
               </div>
             )}
-            <button
-              className="dialog-button primary"
-              aria-label={chooseLabel}
-              title={chooseLabel}
+            {projectDrawings && (
+              <FooterAction label="Cancel" variant="secondary" onClick={onClose} onKeyDown={blockComposingActivation} />
+            )}
+            <FooterAction
+              label={chooseLabel}
               disabled={!ready}
               onClick={choose}
               onKeyDown={blockComposingActivation}
-            >
-              {chooseLabel}
-            </button>
+            />
           </>
         }
       >
@@ -1300,6 +1335,7 @@ export default function LibraryChooser({
             reload={categoryReload}
             onStatus={setCategoryStatus}
             onChange={changeLibrary}
+            includeProjectDrawings={!!projectDrawings}
           />
           <span className="library-result-status" role="status">
             {exactFootprint
@@ -1321,9 +1357,9 @@ export default function LibraryChooser({
             <input
               autoFocus
               aria-label={
-                requireModel ? 'Search models' : kind === 'symbols' ? 'Search components' : 'Search footprints'
+                project ? 'Search project drawings' : requireModel ? 'Search models' : kind === 'symbols' ? 'Search components' : 'Search footprints'
               }
-              placeholder="Search model, keyword, part number or package…"
+              placeholder={project ? 'Search reference, value or library…' : 'Search model, keyword, part number or package…'}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onCompositionStart={() => {
@@ -1361,7 +1397,7 @@ export default function LibraryChooser({
         >
           <div
             ref={results}
-            className={`library-results${kind === 'symbols' ? ' library-component-results' : ''}`}
+            className={`library-results${kind === 'symbols' && !project ? ' library-component-results' : ''}`}
             aria-label="Library results"
             aria-busy={resultsLoading}
             onScroll={(event) => {
@@ -1373,7 +1409,7 @@ export default function LibraryChooser({
                 loadMore();
             }}
           >
-            {hasEntries && kind === 'symbols' && (
+            {hasEntries && kind === 'symbols' && !project && (
               <div
                 className="library-result-columns"
                 role="group"
@@ -1409,7 +1445,7 @@ export default function LibraryChooser({
               </div>
             )}
             {displayedEntries.map((entry, i) => {
-              const assets = kind === 'symbols' ? listedSymbolAssets(entry) : null;
+              const assets = kind === 'symbols' && !project ? listedSymbolAssets(entry) : null;
               const packageLabel = assets ? symbolPackage(entry) : '';
               return (
                 <button
@@ -1421,14 +1457,14 @@ export default function LibraryChooser({
                       ? `${entry.name}${packageLabel ? `, ${packageLabel}` : ''}, Footprint: ${assetLabels[assets.footprint]}, Model: ${assetLabels[assets.model]}`
                       : undefined
                   }
-                  aria-description={entry.id}
+                  aria-description={project ? entry.library : entry.id}
                   tabIndex={selected === entry.id ? 0 : -1}
                   aria-pressed={selected === entry.id}
                   onKeyDown={(event) => navigate(event, true)}
                   onFocus={() => selectEntry(entry.id)}
                   onClick={() => selectEntry(entry.id)}
                   onDoubleClick={() => {
-                    if (detail?.id === entry.id) choose();
+                    if (selected === entry.id) choose();
                   }}
                 >
                   {assets ? (
@@ -1458,7 +1494,9 @@ export default function LibraryChooser({
                   ) : (
                     <>
                       <strong title={entry.name}>{entry.name}</strong>
-                      <small title={entry.library}>{entry.library}</small>
+                      <small title={project ? entry.description : entry.library}>
+                        {project ? entry.description : entry.library}
+                      </small>
                     </>
                   )}
                 </button>
@@ -1500,13 +1538,19 @@ export default function LibraryChooser({
           <div className={`library-detail${kind === 'footprints' ? ' assignment-detail' : ''}`}>
             {detailHeading && (
               <div className="library-detail-heading">
-                <strong className="library-detail-title">{detailHeading.name}</strong>
-                <small className="library-detail-id" title={detailHeading.id}>
-                  {detailHeading.id}
+                <strong className="library-detail-title">
+                  {project ? `${detailHeading.name} · ${detailHeading.description}` : detailHeading.name}
+                </strong>
+                <small className="library-detail-id" title={project ? detailHeading.library : detailHeading.id}>
+                  {project ? detailHeading.library : detailHeading.id}
                 </small>
               </div>
             )}
-            {detail ? (
+            {project ? (
+              projectPreview?.element && (
+                <section className="assignment-preview-stage" aria-label="Drawing preview">{projectPreview.element}</section>
+              )
+            ) : detail ? (
               <>
                 {'symbol' in detail ? (
                   <>
@@ -1671,10 +1715,10 @@ export default function LibraryChooser({
                   )}
                 </div>
               </>
-            ) : !pdfActive && !error && selected ? (
+            ) : !project && !pdfActive && !error && selected ? (
               <WorkspaceLoading panel label="Loading preview" />
             ) : null}
-            {selectedEntry && (
+            {!project && selectedEntry && (
               <LibraryPricing
                 key={`${kind}:${selectedEntry.id}`}
                 id={selectedEntry.id}

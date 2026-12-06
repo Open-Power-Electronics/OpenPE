@@ -138,6 +138,15 @@ embedded `.kicad_pcb` pads/artwork. These drawing tools do not synthesize reusab
 `.kicad_sym`/`.pretty` libraries or modify bundled resources. Existing supporting
 library files retain their ordinary native preservation contract.
 
+Drawn component models use standard STEP sidecars. The PCB stores a native
+model link to `${KIPRJMOD}/models/<name>-<SHA-256>.step` when a drawing name
+is supplied. The hash identifies the verified bytes. Save and Save as publish
+the verified bytes through the existing component model store. The solid list
+is an editor draft only. Replacing a model draws a new file and retains the
+slot’s transform and display settings. Imported package models retain their
+native transforms and display flags through the same Save writer. Existing STEP
+files supply their exact reference geometry in Model.
+
 `ProjectCore` owns validated models, Source drafts, revisions and whole-project
 undo. `lib/kicad-project.ts` maps bounded native file sets to those models and
 back. Save, recovery and history consume the current validated native texts,
@@ -296,7 +305,7 @@ the project. Native admission validates current geometry and rejects retired enc
 Source validates the CAD variable against the complete project; new advanced
 geometry requires host preflight before one Core commit. CAD-only edits retain
 schematic/PCB bytes and unrelated settings. Meshes, STEP exports, solver data and
-local paths never enter these variables. [Layout and Model](LAYOUT.md) defines
+local paths never enter these variables. [Layout and Assembly](LAYOUT.md) defines
 editing and geometry limits.
 
 ## Source transactions
@@ -318,7 +327,8 @@ Editing one native file stages only its changed text against the accepted
 file set. Drafts retain invalid text for correction. Apply reassembles and
 validates the complete native file set in one transaction. Each draft file
 uses the native per-file byte allowance.
-Refresh project files, returning to Source and window focus reload the listing.
+File's Refresh project files action, returning to Source and window focus
+reload the listing.
 Unsaved projects show native files until they have a granted location. Hidden,
 private Git/history/cache entries, credential-key files and links are excluded.
 Listings stop at 4,096 inspected entries and twelve nested levels, with a visible
@@ -327,7 +337,8 @@ read-only prefix and other binary files show size metadata. PDFs up to 32 MiB
 are read through the same grant and displayed locally. Eight preview buffers/editor
 states are retained per Workbench. Ordinary text drafts retain their original text and
 encoding across file selection, views and refresh. Save file writes the selected
-draft. Discard changes asks before clearing the selected ordinary-file draft.
+draft. File's Discard changes action asks before clearing the selected
+ordinary-file draft.
 Project Save validates and applies pending native Source first. It then
 writes pending ordinary-file drafts before saving native content.
 Changed disk bytes reject the write and retain the draft. Pending text participates
@@ -355,9 +366,10 @@ reveal and explicit observations read the current Core baseline.
 Apply, Save and leaving Source validate all pending files, prepare changed advanced
 CAD through the fixed host kernel and commit one whole-project undo edit.
 Invalid, failed or stale preparation retains drafts and blocks writes. With a
-native file selected, Discard changes asks before clearing all native drafts.
+native file selected, File's Discard changes action asks before clearing all
+native drafts.
 Pending Source blocks conflicting canvas/Agent commands, document undo/redo,
-sheet creation/switching, history creation/restoration and Model entry. File
+sheet creation/switching, history creation/restoration and Assembly entry. File
 selection does not apply drafts. Recovery stores drafts separately from
 validated content. Display decorations never change copied/stored text or dirty
 state; preserve Save forwarding, IME and Escape then Tab navigation.

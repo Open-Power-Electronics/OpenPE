@@ -19,6 +19,7 @@ import {
   serializeProject,
 } from '../lib/project';
 import { assertImportedPCBCopperUnchanged, type PCB, invalidatePCBFill } from '../lib/pcb';
+import { createEmptyPCB } from '../lib/pcb-layout';
 import { assertNativePCBArtworkUnchanged } from '../lib/pcb-text';
 import { refreshPCBFill } from '../lib/pcb-polygons';
 import { pcbFillRuleContext } from '../lib/pcb-clearance-sources';
@@ -358,6 +359,25 @@ export const coreQueryDefinitions: CoreDefinition[] = [
   ),
   definition('core.state', 'Read revision and document/Source/undo availability.'),
 ];
+const referencePointArray = layoutPropertySchemas.footprint.properties.referencePoints;
+const { id: _referencePointId, ...referencePointProperties } = referencePointArray.items.properties;
+const newFootprintDrawingProperties = {
+  boardId: identity,
+  name: { type: 'string', minLength: 1, maxLength: 80 },
+  position: point,
+  reference: text,
+  value: { type: 'string', maxLength: 4096 },
+  models: layoutPropertySchemas.footprint.properties.models,
+  referencePoints: {
+    ...referencePointArray,
+    items: object(
+      referencePointProperties,
+      referencePointArray.items.required.filter((key) => key !== 'id'),
+    ),
+  },
+  drawing: footprintDrawingSchema(layoutPropertySchemas),
+};
+
 export const coreCommandDefinitions: CoreDefinition[] = [
   ...layoutCommandDefinitions,
   objectCommand(
@@ -370,7 +390,7 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   ),
   objectCommand(
     'schematic.symbol.draw',
-    'Create or edit one embedded single-unit symbol with rectangles, circles, polylines and electrical pins. Uses local millimetres, preserves other instances and rejects disconnected wired pins. One project undo edit.',
+    'Create or edit one embedded single-unit symbol with rectangles, circles, polylines and electrical pins. A new primary-sheet symbol can include a linked footprint drawing with native reference points and prepared model references. Uses local millimetres and commits one project undo edit.',
     object(
       {
         ...sheet,
@@ -380,23 +400,19 @@ export const coreCommandDefinitions: CoreDefinition[] = [
         value: { type: 'string', maxLength: 4096 },
         position: point,
         drawing: symbolDrawingSchema,
+        footprint: object(newFootprintDrawingProperties, ['name', 'drawing']),
       },
       ['schematicId', 'name', 'drawing'],
     ),
   ),
   objectCommand(
     'layout.footprint.draw',
-    'Create or edit an embedded footprint with local pads and graphics. Optionally link a new package to a schematic part. Retains IDs, net assignments, models and route geometry; rejects locked or colliding copper. One project undo edit.',
+    'Create or edit an embedded footprint with local pads and graphics. A new package can include native reference points, prepared model references and a schematic link. Existing IDs, net assignments, reference points, models and route geometry are retained. One project undo edit.',
     object(
       {
-        boardId: identity,
+        ...newFootprintDrawingProperties,
         footprintId: identity,
         partId: identity,
-        name: { type: 'string', minLength: 1, maxLength: 80 },
-        position: point,
-        reference: text,
-        value: { type: 'string', maxLength: 4096 },
-        drawing: footprintDrawingSchema(layoutPropertySchemas),
       },
       ['boardId', 'name', 'drawing'],
     ),
@@ -1036,16 +1052,16 @@ export class ProjectCore {
   ): boolean {
     this.requireAppliedSource();
     const latest = this.requireProject();
+    const project = nativeFiles ? { ...latest, nativeFiles } : latest;
+    return this.commit(this.projectWithBoard(project, board), 'project.changed', origin);
+  }
+
+  private projectWithBoard(latest: Project, board: PCB): Project {
     if (latest.pcb) assertPCBLockedEdits(latest.pcb, board);
     // The current document recursively owns this immutable footprint array.
     // Copper-only previews cannot change assignments through the same array;
     // the complete candidate still passes the normal commit validation.
-    if (latest.pcb && board.footprints === latest.pcb.footprints)
-      return this.commit(
-        { ...latest, ...(nativeFiles ? { nativeFiles } : {}), pcb: board },
-        'project.changed',
-        origin,
-      );
+    if (latest.pcb && board.footprints === latest.pcb.footprints) return { ...latest, pcb: board };
     const assignments = new Map<string, string>();
     for (const footprint of board.footprints) {
       const old = latest.pcb?.footprints.find((item) => item.id === footprint.id);
@@ -1069,11 +1085,7 @@ export class ProjectCore {
           ),
         }
       : latest.schematic;
-    return this.commit(
-      { ...latest, ...(nativeFiles ? { nativeFiles } : {}), schematic, pcb: board },
-      'project.changed',
-      origin,
-    );
+    return { ...latest, schematic, pcb: board };
   }
 
   updateSource(draft: string | null): void {
@@ -1609,6 +1621,24 @@ export class ProjectCore {
     switch (id) {
       case 'schematic.symbol.draw': {
         const result = prepareSymbolDrawing(schematic, args as SymbolDrawingInput);
+        if (args.footprint) {
+          if (schematic.id !== project.schematic.id)
+            throw new Error('A companion footprint requires a symbol on the primary sheet.');
+          if (args.footprint.boardId !== project.pcb?.id)
+            throw new Error('This PCB layout is no longer in the project.');
+          const packageResult = prepareFootprintDrawing(project.pcb ?? createEmptyPCB(), {
+            ...args.footprint,
+            partId: result.partId,
+          });
+          this.commitProject(
+            this.projectWithBoard(replaceSchematic(project, result.circuit), packageResult.board),
+          );
+          return {
+            revision: String(this.revision),
+            selection: [result.partId],
+            footprintId: packageResult.footprintId,
+          };
+        }
         next = result.circuit;
         selection = [result.partId];
         break;

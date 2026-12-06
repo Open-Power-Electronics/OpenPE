@@ -23,7 +23,7 @@
   <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-OpenPE · Electrical Engineering Studio is an open-source desktop app for power-electronics design built on [native KiCad 10 project files](docs/FORMAT.md). The Agent conversation sits on the left. Schematic, PCB layout, Model and native Source sit on the right, in one local project.
+OpenPE · Electrical Engineering Studio is an open-source desktop app for power-electronics design built on [native KiCad 10 project files](docs/FORMAT.md). The Agent conversation sits on the left. The right side shows Schematic, Layout, Assembly and Source for the same local project.
 
 ![OpenPE with the EMC Flyback layout open and transformer T1 selected](assets/readme/workspace.webp)
 
@@ -39,11 +39,11 @@ OpenPE bundles OpenCASCADE, ngspice, Gmsh and Elmer. Manual editing and supporte
     </td>
     <td width="33%" valign="top">
       <img src="assets/readme/pcb-layout.jpg" alt="OpenPE PCB layout comparison of copper around D3, D7, C18 and C19">
-      <p><b>PCB layout.</b> Place and route the board manually, draw custom footprints and inspect it in 3D.</p>
+      <p><b>PCB layout.</b> Place and route the board manually. Draw custom footprints and their 3D STEP models in the editor or with an Agent.</p>
     </td>
     <td width="33%" valign="top">
-      <img src="assets/readme/model-cad.jpg" alt="OpenPE Model view of an enclosure with its lid raised over a populated board">
-      <p><b>Model CAD.</b> Create bounded CAD solids around the board and export enclosure STEP.</p>
+      <img src="assets/readme/model-cad.jpg" alt="OpenPE Assembly view of an enclosure with its lid raised over a populated board">
+      <p><b>Assembly.</b> Inspect the populated board in 3D, draw CAD solids around it and export the enclosure as STEP.</p>
     </td>
   </tr>
 </table>
@@ -52,7 +52,8 @@ OpenPE bundles OpenCASCADE, ngspice, Gmsh and Elmer. Manual editing and supporte
 
 - **Native KiCad 10 files.** Edit `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` in Source and save a portable project with its supporting assets. Save retains the bytes of unchanged native files.
 - **Local checks and fabrication files.** Run read-only ERC and DRC and export supported Gerber X2, Excellon and board-outline DXF files without installing KiCad. See the [design rules](docs/DESIGN-RULES.md) and [export coverage](docs/FORMAT.md#manufacturing-export).
-- **One project, three views.** Schematic, Layout and Model share one native project and one undo history.
+- **One project, four views.** Schematic, Layout, Assembly and Source share one native project. Applied design edits share one undo history.
+- **Draw component.** Use Symbol for the schematic symbol, Footprint for pads and artwork, and Model for the component’s STEP geometry. Inspect the populated board in Assembly.
 - **Local Agents.** Discuss the open project and request edits from an Agent you already run.
 - **Built-in analysis.** Simulation, board temperature, parasitics and EMC review run as plugins on the same project.
 - **Local by default.** Manage independent projects and conversations, recover design drafts and compare local Git history.
@@ -63,10 +64,10 @@ OpenPE connects to Agent runtimes you install separately. Supported runtimes sha
 
 | Agent | Access |
 | --- | --- |
-| Codex | Scoped tools on the open schematic, PCB layout, Model CAD and supported simulation |
-| Claude Code | Scoped tools on the open schematic, PCB layout, Model CAD and supported simulation |
-| DeepSeek Harness | Scoped tools on the open schematic, PCB layout, Model CAD and supported simulation |
-| Pi | Scoped tools on the open schematic, PCB layout, Model CAD and supported simulation |
+| Codex | Scoped tools on the open schematic, PCB layout, CAD in Assembly and supported simulation |
+| Claude Code | Scoped tools on the open schematic, PCB layout, CAD in Assembly and supported simulation |
+| DeepSeek Harness | Scoped tools on the open schematic, PCB layout, CAD in Assembly and supported simulation |
+| Pi | Scoped tools on the open schematic, PCB layout, CAD in Assembly and supported simulation |
 
 [Raw KiCad mode](DESIGN.md#settings-and-appearance) pauses the workbench and sends selected native files from a chat-only view. Projects stay on disk as native KiCad files. The provider you choose receives the prompts and context you send. See [Agent tools](docs/API.md#agent-tools).
 
@@ -113,7 +114,7 @@ The [development guide](docs/DEVELOPMENT.md#run-from-source) also covers browser
 | Install or run OpenPE | [Setup and development](docs/DEVELOPMENT.md) |
 | Know what is supported | [Coverage and limits](docs/README.md#coverage-and-limits) |
 | Start from an example | [Examples](docs/EXAMPLES.md) |
-| Edit PCB and Model geometry | [Layout and Model](docs/LAYOUT.md) |
+| Edit the PCB and its 3D assembly | [Layout and Assembly](docs/LAYOUT.md) |
 | Run simulation or thermal analysis | [SPICE Simulation](docs/SIMULATION.md), [Layout Thermal](docs/THERMAL.md) |
 | Review EMC | [EMC Analysis](docs/EMC.md) |
 | Write a plugin | [Plugins](docs/PLUGINS.md) |

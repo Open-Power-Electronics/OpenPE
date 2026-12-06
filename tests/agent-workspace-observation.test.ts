@@ -93,7 +93,6 @@ function fixture(active: boolean) {
     pcb3DView: { current: null },
     layoutAgentContext: { current: null },
     modal: null,
-    toast: '',
     getProjects: () => [],
     captureAgentPresentation: () => {
       captures++;

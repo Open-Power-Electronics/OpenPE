@@ -5,6 +5,7 @@ import { isOwnedCircuit } from '@/lib/immutable-project';
 import type { RuleCheckFocus } from '@/lib/design-rule-checks';
 import RuleCheckMarker from './RuleCheckMarker';
 import CanvasContextMenu, { type CanvasMenuAction } from './CanvasContextMenu';
+import CanvasPlanarScale from './CanvasPlanarScale';
 import {
   ImageDown,
   Maximize,
@@ -93,6 +94,7 @@ import {
   type SchematicWireDraft,
 } from '@/lib/schematic-wire-draft';
 import {
+  createSchematicPinPlacementResolver,
   createSchematicWireTargetResolver,
   visibleSchematicPins,
 } from '@/lib/schematic-wire-target';
@@ -135,6 +137,7 @@ type PointerDrag = {
   screen: Point;
   moved: boolean;
   connected: boolean;
+  pinOffsets: Point[];
   axis: 'x' | 'y' | null;
   preview: Circuit | null;
   error: string | null;
@@ -195,7 +198,7 @@ type Props = {
   sectionView?: SchematicSectionView;
   selectionFilters?: SchematicSelectionFilters;
   leftButtonDrag?: LeftButtonDrag;
-  onNotify?: (message: string) => void;
+  onError?: (message: string) => void;
 };
 export default function Canvas({
   capabilityHost,
@@ -237,7 +240,7 @@ export default function Canvas({
   sectionView = 'all',
   selectionFilters = defaultSchematicSelectionFilters,
   leftButtonDrag = defaultLeftButtonDrag,
-  onNotify,
+  onError,
 }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -296,6 +299,9 @@ export default function Canvas({
     }
   }, [wireDraft, cursor]);
   const [placementRotation, setPlacementRotation] = useState(0);
+  const placementLibId = catalog.find((entry) => entry.kind === kind)!.libId;
+  const placementLibrary =
+    placement?.symbol ?? doc.libraries[placementLibId] ?? libraries[placementLibId];
   const placementRequest = useRef<AbortController | null>(null);
   function cancelPlacement() {
     placementRequest.current?.abort();
@@ -366,9 +372,9 @@ export default function Canvas({
     () => createSchematicWireTargetResolver(doc, wireTargetIds),
     [doc.parts, doc.libraries, doc.wires, doc.labels, doc.junctions, wireTargetIds],
   );
-  const snapTargets = useMemo(
-    () => [
-      ...(layers.symbols
+  const pinTargets = useMemo(
+    () =>
+      layers.symbols
         ? doc.parts
             .filter((part) => visibleIds.has(part.id))
             .flatMap((part) =>
@@ -377,7 +383,16 @@ export default function Canvas({
                 point: pin.point,
               })),
             )
-        : []),
+        : [],
+    [doc.parts, doc.libraries, layers.symbols, visibleIds],
+  );
+  const resolvePinPlacement = useMemo(
+    () => createSchematicPinPlacementResolver(pinTargets),
+    [pinTargets],
+  );
+  const snapTargets = useMemo(
+    () => [
+      ...pinTargets,
       ...(layers.wires
         ? doc.wires
             .filter((wire) => visibleIds.has(wire.id))
@@ -387,7 +402,7 @@ export default function Canvas({
             ])
         : []),
     ],
-    [doc.parts, doc.libraries, doc.wires, layers.symbols, layers.wires, visibleIds],
+    [pinTargets, doc.wires, layers.wires, visibleIds],
   );
   const editable = tool === 'select' || tool === 'drag';
   const outlineIds = useMemo(
@@ -498,6 +513,7 @@ export default function Canvas({
     const wire = doc.wires.find((w) => w.id === id);
     const origin = objectPosition(doc, id) || wire?.a;
     if (!origin) return;
+    const part = doc.parts.find((part) => part.id === id);
     storeDrag({
       basis: doc,
       id,
@@ -507,6 +523,12 @@ export default function Canvas({
       current: origin,
       screen: { x: e.clientX, y: e.clientY },
       moved: false,
+      pinOffsets: part
+        ? visibleSchematicPins(part, doc.libraries[part.libId]).map(({ point }) => ({
+            x: point.x - origin.x,
+            y: point.y - origin.y,
+          }))
+        : [],
       connected:
         tool === 'drag' ||
         ids.some((selectedId) =>
@@ -616,7 +638,7 @@ export default function Canvas({
       return true;
     } catch (error) {
       pickupRejected.current = (error as Error).message;
-      onNotify?.(pickupRejected.current);
+      onError?.(pickupRejected.current);
       return false;
     }
   }
@@ -692,7 +714,7 @@ export default function Canvas({
     const current = pickupRef.current;
     if (!current) return;
     if (pickupRejected.current) {
-      onNotify?.(pickupRejected.current);
+      onError?.(pickupRejected.current);
       return;
     }
     if (!active || editingBlocked || current.basis !== doc) {
@@ -761,10 +783,9 @@ export default function Canvas({
   );
   async function exportImage() {
     try {
-      const { name } = await saveImage();
-      if (name) onNotify?.(`Exported ${name}`);
+      await saveImage();
     } catch (error) {
-      onNotify?.((error as Error).message);
+      onError?.((error as Error).message);
     }
   }
   function fit() {
@@ -1058,7 +1079,7 @@ export default function Canvas({
         if (onCommit(commitWireRoute(doc, [...next.points]))) updateWireDraft(null);
       } else updateWireDraft(next);
     } catch (error) {
-      onNotify?.((error as Error).message);
+      onError?.((error as Error).message);
     }
   }
   function wirePoint(
@@ -1066,6 +1087,25 @@ export default function Canvas({
     raw = point(e, false),
   ) {
     return resolveWireTarget(raw, (view.width / canvasWidth) * 9, !e.shiftKey);
+  }
+  function placementPoint(
+    e: { clientX: number; clientY: number },
+    rotation = placementRotation,
+    bounds?: DOMRect,
+  ) {
+    const pins = visibleSchematicPins(
+      { x: 0, y: 0, rotation, unit: placement?.unit },
+      placementLibrary,
+    );
+    const raw = point(e, false, bounds);
+    const contact = resolvePinPlacement(
+      raw,
+      pins.map(({ point }) => point),
+      (view.width / canvasWidth) * 9,
+    );
+    if (contact) return contact;
+    const fallback = point(e, true, bounds);
+    return { x: snap(fallback.x), y: snap(fallback.y) };
   }
   function refreshWireCursor(shiftKey: boolean) {
     if (
@@ -1107,7 +1147,7 @@ export default function Canvas({
       }
       if (onCommit(commitWireRoute(doc, next))) updateWireDraft(null);
     } catch (error) {
-      onNotify?.((error as Error).message);
+      onError?.((error as Error).message);
     }
   }
   function backtrackWire() {
@@ -1120,7 +1160,7 @@ export default function Canvas({
       setCursor(previous?.points.at(-1) ?? null);
       if (previous) setVertical(previous.vertical);
     } catch (error) {
-      onNotify?.((error as Error).message);
+      onError?.((error as Error).message);
     }
   }
   function down(e: React.PointerEvent<SVGSVGElement>) {
@@ -1139,7 +1179,7 @@ export default function Canvas({
       startAnnotation(e);
       return;
     }
-    const p = tool === 'wire' ? wirePoint(e) : point(e);
+    const p = tool === 'wire' ? wirePoint(e) : tool === 'place' ? placementPoint(e) : point(e);
     if (tool === 'place') {
       if (placementRequest.current) return;
       const d = structuredClone(doc);
@@ -1147,6 +1187,9 @@ export default function Canvas({
         ? createLibraryPart(d, placement.symbol, p.x, p.y, placement.unit)
         : createPart(d, kind, p.x, p.y);
       if (placement) d.libraries[part.libId] = structuredClone(placement.symbol);
+      // The exact magnetic position may lie off the regular component grid.
+      part.x = p.x;
+      part.y = p.y;
       part.rotation = placementRotation;
       d.parts.push(part);
       const prepared = prepareSchematicSection(
@@ -1164,7 +1207,7 @@ export default function Canvas({
               if (placed) setTool('select');
             })
             .catch((error: Error) => {
-              if (!request.signal.aborted) onNotify?.(error.message);
+              if (!request.signal.aborted) onError?.(error.message);
             })
             .finally(() => {
               if (placementRequest.current === request) placementRequest.current = null;
@@ -1251,15 +1294,15 @@ export default function Canvas({
       return;
     }
     const pointerDragging = !!dragRef.current && !pickupRef.current;
-    // Pointer drag follows its original anchor plus the raw pointer delta below.
-    // Its readout only needs the grid; searching every fixed pin cannot affect
-    // that pose. Floating M/G placement and wire magnetism keep their targets.
+    // Pointer drag resolves its placement separately from the cursor readout.
     const p =
       tool === 'wire'
         ? wirePoint(e, raw)
-        : pointerDragging
-          ? { x: snap(raw.x), y: snap(raw.y) }
-          : point(e, true, bounds);
+        : tool === 'place'
+          ? placementPoint(e, placementRotation, bounds)
+          : pointerDragging
+            ? { x: snap(raw.x), y: snap(raw.y) }
+            : point(e, true, bounds);
     onPosition(p);
     if (['place', 'wire', 'label', 'global-label', 'no-connect'].includes(tool))
       setCursor((current) => (current?.x === p.x && current?.y === p.y ? current : p));
@@ -1316,17 +1359,19 @@ export default function Canvas({
         Math.hypot(e.clientX - currentDrag.screen.x, e.clientY - currentDrag.screen.y) > 3)
     ) {
       probeClick.current = null;
-      const at = raw,
-        target = {
-          x:
-            currentDrag.axis === 'y'
-              ? currentDrag.origin.x
-              : snap(currentDrag.origin.x + at.x - currentDrag.start.x),
-          y:
-            currentDrag.axis === 'x'
-              ? currentDrag.origin.y
-              : snap(currentDrag.origin.y + at.y - currentDrag.start.y),
-        };
+      const position = {
+        x: currentDrag.origin.x + raw.x - currentDrag.start.x,
+        y: currentDrag.origin.y + raw.y - currentDrag.start.y,
+      };
+      const target = resolvePinPlacement(
+        position,
+        currentDrag.pinOffsets,
+        (view.width / canvasWidth) * 9,
+        currentDrag.ids,
+      ) ?? {
+        x: currentDrag.axis === 'y' ? currentDrag.origin.x : snap(position.x),
+        y: currentDrag.axis === 'x' ? currentDrag.origin.y : snap(position.y),
+      };
       if (target.x === currentDrag.current.x && target.y === currentDrag.current.y) return;
       try {
         storeDrag({
@@ -1346,7 +1391,7 @@ export default function Canvas({
       } catch (error) {
         const message = (error as Error).message;
         storeDrag({ ...currentDrag, moved: true, current: target, preview: null, error: message });
-        if (message !== currentDrag.error) onNotify?.(message);
+        if (message !== currentDrag.error) onError?.(message);
       }
     }
   }
@@ -1916,7 +1961,7 @@ export default function Canvas({
                 setTool('wire');
               }
             } catch (error) {
-              onNotify?.((error as Error).message);
+              onError?.((error as Error).message);
             }
             return;
           }
@@ -1973,7 +2018,7 @@ export default function Canvas({
                 ),
               );
             } catch (error) {
-              onNotify?.((error as Error).message);
+              onError?.((error as Error).message);
             }
           }
           if (plain && !e.shiftKey && e.key === '/' && tool === 'wire') {
@@ -1992,7 +2037,15 @@ export default function Canvas({
           if (plain && key === 'r' && tool === 'place') {
             e.preventDefault();
             e.stopPropagation();
-            if (!e.repeat) setPlacementRotation((v) => (v + (e.shiftKey ? 270 : 90)) % 360);
+            if (!e.repeat) {
+              const rotation = (placementRotation + (e.shiftKey ? 270 : 90)) % 360;
+              setPlacementRotation(rotation);
+              if (pointerInside.current && pointerPosition.current && !pan.current) {
+                const next = placementPoint(pointerPosition.current, rotation);
+                setCursor(next);
+                onPosition(next);
+              }
+            }
           }
           if (editable && plain && ['r', 'x', 'y'].includes(key) && !currentPickup) {
             e.preventDefault();
@@ -2173,12 +2226,7 @@ export default function Canvas({
             transform={`translate(${cursor.x} ${cursor.y}) rotate(${-placementRotation})`}
             color="var(--symbol)"
           >
-            <SymbolGraphic
-              library={
-                placement?.symbol || libraries[catalog.find((entry) => entry.kind === kind)!.libId]
-              }
-              unit={placement?.unit}
-            />
+            <SymbolGraphic library={placementLibrary} unit={placement?.unit} />
           </g>
         )}
         {cursor && ['place', 'wire', 'label', 'global-label', 'no-connect'].includes(tool) && (
@@ -2222,6 +2270,7 @@ export default function Canvas({
           </g>
         )}
       </svg>
+      <CanvasPlanarScale unitsPerPixel={view.width / canvasWidth} label="Schematic scale" />
       <CanvasAnnotations
         ref={annotationController}
         svg={svg}
@@ -2244,7 +2293,7 @@ export default function Canvas({
         target={svg}
         active={active && !ruleTargetPicker}
         identity={contextIdentity}
-        onError={(message) => onNotify?.(message)}
+        onError={(message) => onError?.(message)}
         onOpen={(target) => {
           if (
             !editable ||

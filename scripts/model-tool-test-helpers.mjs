@@ -3,7 +3,7 @@ import { openDisplayDrawer } from './visualization-test-helpers.mjs';
 const actionMenus = new Map([
   ...['Chamfer edges', 'Fillet edges', 'Boolean solids'].map((label) => [label, 'Modify solids']),
   ...['Move solid', 'Rotate solid 90°', 'Duplicate solid', 'Delete solid', 'Pan 3D view'].map(
-    (label) => [label, 'Edit model'],
+    (label) => [label, 'Edit assembly'],
   ),
 ]);
 
@@ -27,7 +27,7 @@ export async function chooseModelTool(page, label) {
         .map((option) => option.id),
     );
   const index = enabled.indexOf(targetId);
-  if (index < 0) throw new Error(`The Model tool is unavailable: ${label}`);
+  if (index < 0) throw new Error(`The Assembly tool is unavailable: ${label}`);
   await trigger.press('Home');
   for (let step = 0; step < index; step++) await trigger.press('ArrowDown');
   await trigger.press('Enter');
@@ -56,7 +56,7 @@ export async function modelToolAvailable(page, label) {
 export async function setModelSelectionCategories(page, names) {
   const categories = ['Solids', 'Faces', 'Edges', 'Lines'];
   if (names.some((name) => !categories.includes(name)))
-    throw new Error(`Unknown Model selection category: ${names.join(', ')}`);
+    throw new Error(`Unknown Assembly selection category: ${names.join(', ')}`);
   await openDisplayDrawer(page, 'Selection');
   const drawer = page.getByRole('group', { name: 'Selection', exact: true });
   for (const category of categories)

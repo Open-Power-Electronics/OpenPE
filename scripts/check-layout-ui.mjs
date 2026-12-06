@@ -171,6 +171,7 @@ try {
       onCloseRequested: () => () => {},
       save: async ({ source, name }) => {
         await window.writeLayoutSave(source);
+        window.layoutSaveCount = (window.layoutSaveCount ?? 0) + 1;
         return { name };
       },
       exportImage: async (image) => {
@@ -306,7 +307,7 @@ try {
   await canvas.press('Space');
   await runCanvasAction(page, 'Fit board to canvas');
   assert.equal(modelRequests, 0, 'Models remain deferred before opening 3D.');
-  await button('Model').click();
+  await button('Assembly').click();
   await page.waitForFunction(
     () =>
       document.querySelector('.pcb-model-canvas canvas')?.width > 0 &&
@@ -316,7 +317,7 @@ try {
   assert.equal(
     await readModelVisibility(page, 'Show silkscreen'),
     true,
-    'Silkscreen is visible on first Model entry.',
+    'Silkscreen is visible on first Assembly entry.',
   );
   assert.equal(await button('Enhanced rendering').count(), 0);
   await selectModelView(page, 'Top view');
@@ -352,7 +353,7 @@ try {
   const hiddenSilk = await boardCanvas.screenshot();
   assert.ok(!visibleSilk.equals(hiddenSilk), 'Default silkscreen changes actual board pixels.');
   await button('Source').click();
-  await button('Model').click();
+  await button('Assembly').click();
   await page.waitForFunction(
     () =>
       document.querySelector('.pcb-model-canvas canvas')?.width > 0 &&
@@ -399,7 +400,7 @@ try {
   );
   assert.equal(await page.locator('.pcb-model-canvas').isVisible(), false);
   const warmModelRequests = modelRequests;
-  await button('Model').click();
+  await button('Assembly').click();
   await page.locator('.pcb-model-canvas canvas').waitFor();
   assert.equal(
     await readModelVisibility(page, 'Show components'),
@@ -415,7 +416,7 @@ try {
   assert.deepEqual(
     await readNativeProject(page),
     original,
-    'Retained Model state never changes project bytes.',
+    'Retained Assembly state never changes project bytes.',
   );
   await button('Layout').click();
   const gridDensity = page.getByRole('combobox', { name: 'Grid density', exact: true });
@@ -442,7 +443,7 @@ try {
   await button('Schematic').click();
   await assertGridLabel('2 mm');
   await chooseGrid('5 mm');
-  await button('Model').click();
+  await button('Assembly').click();
   await page.locator('.pcb-model-canvas canvas').waitFor();
   await assertGridLabel('0.5 mm');
   await gridDensity.click();
@@ -460,7 +461,7 @@ try {
   await assertGridLabel('5 mm');
   await button('Layout').click();
   await assertGridLabel('1 mm');
-  await button('Model').click();
+  await button('Assembly').click();
   await assertGridLabel('10 mm');
   await chooseGrid('Off');
   await button('Layout').click();
@@ -469,14 +470,14 @@ try {
   await button('Schematic').click();
   await assertGridLabel('Off');
   await chooseGrid('2 mm');
-  await button('Model').click();
+  await button('Assembly').click();
   await assertGridLabel('10 mm');
   await chooseGrid('0.5 mm');
   await button('Layout').click();
   await assertGridLabel('1 mm');
   assert.equal(await canvas.locator('pattern').getAttribute('width'), '1');
   assert.equal(await canvas.locator('rect[fill^="url(#layout-grid-"]').count(), 1);
-  assert.equal(modelRequests, warmModelRequests, 'Grid choices retain loaded Model resources.');
+  assert.equal(modelRequests, warmModelRequests, 'Grid choices retain loaded Assembly resources.');
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   assert.equal(await button('Undo').isEnabled(), false, 'Grid choices create no design history.');
   await button('Source').click();
@@ -488,7 +489,7 @@ try {
   await selectSourceFile(page, 'layout.kicad_sch');
   const originalSchematicSource = await readSource(page);
   await fillSource(page, '(kicad_sch invalid layout draft');
-  await button('Model').click();
+  await button('Assembly').click();
   assert.equal(
     await page.locator('.pcb-model-canvas').isVisible(),
     false,
@@ -525,7 +526,7 @@ try {
   await button('Layout').click();
   await button('Redo').click();
   await canvas.press('Control+s');
-  await page.getByText('Save project', { exact: true }).waitFor();
+  await page.waitForFunction(() => window.layoutSaveCount === 1);
   assert.deepEqual(
     parseProject(saved).extensions,
     fixture.extensions,
@@ -723,7 +724,7 @@ try {
   assert.equal(drawn.pcb.graphics.at(-1).layer, 'Edge.Cuts');
   await button('Layout').click();
   await canvas.press('Control+s');
-  await page.getByText('Save project', { exact: true }).waitFor();
+  await page.waitForFunction(() => window.layoutSaveCount === 2);
   assert.deepEqual(
     projectFromNativeFiles(projectNativeFiles(parseProject(saved), 'layout.kicad_pro')),
     drawn,
@@ -769,13 +770,13 @@ try {
   await page
     .locator('.project-navigation [data-project-id="00000000-0000-4000-8000-000000000002"]')
     .click();
-  await button('Model').click();
+  await button('Assembly').click();
   await page.getByText('No PCB layout in this project.', { exact: true }).waitFor();
   assert.equal(await page.locator('.pcb-model-canvas canvas').count(), 0);
   await button('Open Layout').click();
   await button('Layout').click();
   await canvas.press('Control+s');
-  await page.getByText('Save project', { exact: true }).waitFor();
+  await page.waitForFunction(() => window.layoutSaveCount === 3);
   assert.equal(
     parseProject(saved).pcb,
     null,

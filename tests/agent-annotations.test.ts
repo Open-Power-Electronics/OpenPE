@@ -96,7 +96,7 @@ test('layout annotations capture PCB identities and physical properties without 
   );
 });
 
-test('Model solid annotations preserve CAD identity and appearance across later edits', () => {
+test('Assembly solid annotations preserve CAD identity and appearance across later edits', () => {
   const project = exampleProject();
   const board = project.pcb!;
   const lid = { ...newModelCadObject(board, 'box'), name: 'Enclosure lid' };
@@ -110,6 +110,7 @@ test('Model solid annotations preserve CAD identity and appearance across later 
     { viewBasis, cad },
   );
   assert.equal(snapshot.target, 'object');
+  assert.equal(snapshot.title, `${project.schematic.title} · Assembly`);
   assert.equal(snapshot.viewBasis, viewBasis);
   assert.equal(snapshot.basis, pcbAnnotationFingerprint(board, project.schematic));
   assert.deepEqual(
@@ -244,17 +245,20 @@ test('layout attachments remain versioned, bounded and distinct from schematic a
   );
 });
 
-test('Model captures retain PCB identity, screen view and immutable images through conversation recovery', () => {
+test('Assembly captures retain PCB identity, screen view and immutable images through conversation recovery', () => {
   const project = exampleProject();
   const object = {
     ...annotationFixture(),
-    ...capturePCBAnnotationSelection(project.pcb!, project.schematic, [
-      project.pcb!.footprints[0].id,
-    ]),
-    target: 'object' as const,
-    viewBasis: '10:123:456',
-    title: '3D board · Model',
+    ...capturePCBAnnotationSelection(
+      project.pcb!,
+      { ...project.schematic, title: 'A'.repeat(4096) },
+      [project.pcb!.footprints[0].id],
+      undefined,
+      { viewBasis: '10:123:456' },
+    ),
   };
+  assert.equal(object.title.length, 4096);
+  assert.ok(object.title.endsWith(' · Assembly'));
   const session = { ...createSession(), annotations: [object] };
   const state = { sessions: [session], activeSessionId: session.id };
   assert.deepEqual(restoreSessions(JSON.parse(JSON.stringify(state))), state);

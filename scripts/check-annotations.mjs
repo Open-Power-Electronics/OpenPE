@@ -1,4 +1,5 @@
 import { formatTestProjectSource } from './format-test-project.mjs';
+import { assertTextAction } from './footer-test-helpers.mjs';
 import {
   runCanvasAction,
   exportCanvasImage,
@@ -161,7 +162,7 @@ try {
   await page.getByTestId('part-R1').click();
   await page.getByTestId('schematic-canvas').press('Escape');
   await exportCanvasImage(page);
-  await page.getByText('Exported schematic.png', { exact: true }).waitFor();
+  await page.waitForFunction(() => window.exportedImages.length > 0);
   const schematicImage = await page.evaluate(() => window.exportedImages[0]);
   assert.ok(schematicImage.width > 100 && schematicImage.height > 100);
   assert.ok(schematicImage.width <= 4096 && schematicImage.height <= 4096);
@@ -177,6 +178,15 @@ try {
   const comment = page.getByRole('textbox', { name: 'Annotation comment' });
   const pendingAttachments = page.getByLabel('Pending annotations', { exact: true });
   const annotationToolbar = page.getByRole('toolbar', { name: 'Annotation tools', exact: true });
+  const openAnnotationMode = async (view) => {
+    await button(view).click();
+    // The previous editor stays mounted while the requested view loads.
+    await page
+      .getByRole('group', { name: `${view} tools`, exact: true })
+      .getByRole('button', { name: 'Annotation mode', exact: true })
+      .click();
+    await annotationToolbar.waitFor();
+  };
   const queuedAnnotations = () => state.documents[0].sessions[0].annotations ?? [];
   const chooseTheme = async (theme) => {
     await button('Settings').click();
@@ -218,8 +228,7 @@ try {
     return structuredClone(state.documents[0].sessions[0].annotations ?? []);
   };
   const annotationFilters = async (mode, canvas, target, masterName, category) => {
-    await button(mode).click();
-    await button('Annotation mode').click();
+    await openAnnotationMode(mode);
     await annotationToolbar.getByRole('button', { name: 'Select elements', exact: true }).click();
     const filters = page.getByRole('group', { name: 'Selection', exact: true });
     const setAll = async (checked) => {
@@ -507,8 +516,7 @@ try {
   await button('Interaction mode').click();
   await button('Source').click();
   assert.deepEqual(await readNativeFiles(page), nativeBaseline);
-  await button('Schematic').click();
-  await button('Annotation mode').click();
+  await openAnnotationMode('Schematic');
   await page.getByTestId('part-R1').click();
   await comment.fill('Check R1.');
   assert.equal(await page.locator('dialog[open]').count(), 0);
@@ -524,7 +532,7 @@ try {
     await annotationToolbar.getByRole('button', { name: 'Send', exact: true }).count(),
     0,
   );
-  assert.equal(await button('Add').innerText(), 'Add');
+  await assertTextAction(button('Add'), 'Add', { title: 'Add annotation' });
   await button('Add').click();
   const firstAdded = await waitQueuedAnnotations((items) => items.length === 1);
   assert.equal(await comment.count(), 0);
@@ -550,7 +558,7 @@ try {
   await button('Edit canvas annotation 1').click();
   assert.equal(await comment.inputValue(), 'Check R1.');
   await comment.fill('Check the resistor value.');
-  assert.equal(await button('Update').innerText(), 'Update');
+  await assertTextAction(button('Update'), 'Update', { title: 'Update annotation' });
   assert.deepEqual(queuedAnnotations(), beforeEdit);
   await button('Update').click();
   const updated = await waitQueuedAnnotations(
@@ -884,8 +892,7 @@ try {
   assert.equal(await staleBadges.count(), 4);
   for (const badge of await staleBadges.all())
     assert.equal(await badge.getAttribute('aria-description'), 'Captured before latest edits');
-  await button('Schematic').click();
-  await button('Annotation mode').click();
+  await openAnnotationMode('Schematic');
   assert.equal(await page.locator('.annotation-pin').count(), 0);
   await button('Interaction mode').click();
   await button('Undo').click();
@@ -989,8 +996,7 @@ try {
   await button('Source').click();
   assert.deepEqual(await readNativeFiles(page), nativeBaseline);
   // A capture completing after navigation cannot reopen an obsolete local editor.
-  await button('Schematic').click();
-  await button('Annotation mode').click();
+  await openAnnotationMode('Schematic');
   await annotationToolbar.getByRole('button', { name: 'Select elements', exact: true }).click();
   await page.evaluate(() => {
     const descriptor = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
@@ -1008,17 +1014,16 @@ try {
   await button('Source').click();
   await page.waitForTimeout(500);
   await page.evaluate(() => window.restoreAnnotationImage());
-  await button('Schematic').click();
-  await button('Annotation mode').click();
+  await openAnnotationMode('Schematic');
   assert.equal(await comment.count(), 0);
   assert.equal(await page.getByLabel('Pending annotations', { exact: true }).count(), 0);
   assert.equal(sent.length, 1);
-  // Model shares the mode toolbar and comment UI, capturing WebGL rather than an SVG substitute.
+  // Assembly shares the mode toolbar and comment UI, capturing WebGL rather than an SVG substitute.
   await page.setViewportSize({ width: 1440, height: 960 });
   await button('Interaction mode').click();
   const schematicModeBox = await button('Annotation mode').boundingBox();
   assert.equal(await page.locator('.schematic-drawing .zoom-controls').count(), 0);
-  await button('Model').click();
+  await button('Assembly').click();
   try {
     await page.waitForFunction(
       () =>
@@ -1044,51 +1049,48 @@ try {
   assert.equal(objectModeBox.height, schematicModeBox.height);
   assert.equal(await page.locator('.pcb-model-preview .zoom-controls').count(), 0);
   const boardCanvas = page.locator('.pcb-model-canvas canvas');
-  const readModelScale = () => page.locator('.pcb-model-preview .model-spatial-scale').innerHTML();
-  const beforeActualSize = await page
-    .locator('.pcb-model-canvas')
-    .getAttribute('data-render-count');
+  // Reconstruct pixels/mm from the ruler. Projecting the three unit axes onto
+  // two screen axes gives a sum of squared lengths of two, at any orientation.
+  const modelScale = (expected) => {
+    const svg = document.querySelector('.pcb-model-preview .model-spatial-scale');
+    if (!svg) return false;
+    const length = parseFloat(svg.querySelector('.model-scale-value').textContent);
+    const squares = [...svg.querySelectorAll('.model-scale-axis line')].reduce(
+      (sum, line) => sum + line.x2.baseVal.value ** 2 + line.y2.baseVal.value ** 2,
+      0,
+    );
+    const scale = Math.sqrt(squares / 2) / length;
+    if (!Number.isFinite(scale) || scale <= 0) return false;
+    if (expected === undefined) return scale;
+    // The UI rounds each projected axis component to four decimal places.
+    return expected.above ? scale > expected.above : Math.abs(scale / expected - 1) < 0.001;
+  };
+  const readModelScale = () => page.evaluate(modelScale);
   await button('Interaction mode').click();
   await runCanvasAction(page, 'Actual size (100%)');
-  await page.waitForFunction(
-    (before) =>
-      Number(document.querySelector('.pcb-model-canvas')?.dataset.renderCount) > Number(before),
-    beforeActualSize,
-  );
-  const actualScale = await readModelScale();
+  const actualScale = 96 / 25.4;
+  await page.waitForFunction(modelScale, actualScale);
   const unzoomed = await boardCanvas.screenshot();
   await runCanvasAction(page, 'Zoom in');
-  await page.waitForFunction(
-    (previous) =>
-      document.querySelector('.pcb-model-preview .model-spatial-scale')?.innerHTML !== previous,
-    actualScale,
-  );
+  await page.waitForFunction(modelScale, actualScale * 1.2);
   assert.ok(
     !unzoomed.equals(await boardCanvas.screenshot()),
     'Zoom changes the rendered board scale.',
   );
   await runCanvasAction(page, 'Zoom out');
-  await page.waitForFunction(
-    (previous) =>
-      document.querySelector('.pcb-model-preview .model-spatial-scale')?.innerHTML === previous,
-    actualScale,
-  );
+  await page.waitForFunction(modelScale, actualScale);
   await boardCanvas.hover();
   await page.mouse.wheel(0, -200);
-  await page.waitForFunction(
-    (previous) =>
-      document.querySelector('.pcb-model-preview .model-spatial-scale')?.innerHTML !== previous,
-    actualScale,
-  );
+  await page.waitForFunction(modelScale, { above: actualScale * 1.01 });
   const retainedScale = await readModelScale();
   await button('Source').click();
-  await button('Model').click();
-  assert.equal(await readModelScale(), retainedScale, 'Model retains zoom through view switches.');
+  await button('Assembly').click();
+  assert.equal(await readModelScale(), retainedScale, 'Assembly retains zoom through view switches.');
   assert.equal(await page.locator('.pcb-model-preview .zoom-controls').count(), 0);
   await runCanvasAction(page, 'Fit 3D board');
   assert.equal(
     await page
-      .getByRole('group', { name: 'Model tools' })
+      .getByRole('group', { name: 'Assembly tools' })
       .getByRole('button', { name: 'Fit 3D board', exact: true })
       .count(),
     0,
@@ -1109,13 +1111,13 @@ try {
   assert.equal(
     await objectCanvas.locator('[data-selection-id]').count(),
     0,
-    'Disabled solid selection removes component rectangle-selection candidates in Model.',
+    'Disabled solid selection removes component rectangle-selection candidates in Assembly.',
   );
   await page.mouse.click(body.x + body.width / 2, body.y + body.height / 2);
   assert.equal(
     await comment.count(),
     0,
-    'Disabled solid selection prevents component raycast selection without hiding the Model.',
+    'Disabled solid selection prevents component raycast selection without hiding the assembly.',
   );
   await openDisplayDrawer(page, 'Selection');
   await objectFilters.getByRole('checkbox', { name: 'Solids', exact: true }).check();
@@ -1140,7 +1142,7 @@ try {
       (channel, i) =>
         i % 3 === 2 && channel > objectPixels[i - 2] + 60 && channel > objectPixels[i - 1] + 30,
     ),
-    'Model element captures retain their blue silhouette.',
+    'Assembly element captures retain their blue silhouette.',
   );
   assert.match(objectAnnotation.viewBasis, /^\d+:\d+:\d+$/);
   await openDisplayDrawer(page, 'Selection');
@@ -1182,19 +1184,17 @@ try {
   await comment.fill('Inspect this edge.');
   await comment.press('Enter');
   await page.screenshot({ path: 'test-results/agent-annotation-object.png' });
-  await button('Layout').click();
-  await button('Annotation mode').click();
+  await openAnnotationMode('Layout');
   assert.equal(
     await page.locator('.annotation-pin:visible').count(),
     0,
-    'Model screen marks never appear on Layout.',
+    'Assembly screen marks never appear on Layout.',
   );
-  await button('Schematic').click();
-  await button('Annotation mode').click();
+  await openAnnotationMode('Schematic');
   assert.equal(
     await page.locator('.annotation-pin:visible').count(),
     0,
-    'Model screen marks never appear on Schematic.',
+    'Assembly screen marks never appear on Schematic.',
   );
   await button('Source').click();
   assert.deepEqual(await readNativeFiles(page), nativeBaseline);
@@ -1205,8 +1205,7 @@ try {
   assert.equal(objectQueued[1].markup.kind, 'rectangle');
   assert.equal(objectQueued[2].markup.kind, 'freehand');
   await mount();
-  await button('Model').click();
-  await button('Annotation mode').click();
+  await openAnnotationMode('Assembly');
   await button('View annotations').click();
   await page.getByText('Check this package in 3D.', { exact: true }).last().waitFor();
   await button('View annotations').click();
@@ -1218,7 +1217,7 @@ try {
   assert.deepEqual(sent[1].annotations, objectQueued);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: schematic PNG export after tool cancellation, bounds/flat-pixel preservation across pan, cancellation/errors, scoped mode controls, context-menu/wheel zoom, Model annotations, recovery and clean project data.',
+    'PASS: schematic PNG export after tool cancellation, bounds/flat-pixel preservation across pan, cancellation/errors, scoped mode controls, context-menu/wheel zoom, Assembly annotations, recovery and clean project data.',
   );
 } finally {
   await browser.close();

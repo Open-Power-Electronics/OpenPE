@@ -93,7 +93,7 @@ import{modelCadFromProject,newModelCadObject}from'./lib/model-cad';import{serial
 const core=new ProjectCore(${JSON.stringify(project)}),host=createCapabilityHost({revision:()=>String(core.getSnapshot().revision)});
 registerProjectCapabilities(host,core,{prepareModelCad:(objects,signal)=>prepareModelCadObjects(core,objects,signal)});let enabled=true;
 registerWorkbenchCapabilities(host,()=>({revision:()=>String(core.getSnapshot().revision),state:()=>core.query('project.snapshot'),
-enclosureExportAvailable:()=>core.getSnapshot().sourceDraft!==null?'Apply Source edits.':enabled||'Open Model.',
+enclosureExportAvailable:()=>core.getSnapshot().sourceDraft!==null?'Apply Source edits.':enabled||'Open Assembly.',
 enclosureExport:async signal=>{signal.throwIfAborted();return window.openpe.exportEnclosure({source:serializeProject(core.getSnapshot().project)});}}));
 function Harness(){const snapshot=useSyncExternalStore(listener=>core.subscribe(listener),()=>core.getSnapshot());
 const[active,setActive]=useState(true),[sidebarVisible,setSidebarVisible]=useState(true),view=useRef(null);
@@ -148,6 +148,9 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
             renderMarker,
             renderMarker + '\nwindow.scene=scene;window.camera=camera;window.modelOrbit=orbit;',
           );
+          const displayMarker = '        const view = displayCamera();';
+          assert.ok(source.includes(displayMarker));
+          source = source.replace(displayMarker, displayMarker + '\nwindow.renderedCamera=view;');
           return { contents: source, loader: 'tsx', resolveDir: path.dirname(args.path) };
         });
       },
@@ -229,15 +232,15 @@ try {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const state = () => page.evaluate(() => window.cad.state());
   const solids = () => page.evaluate(() => window.cad.state().modelCad?.objects ?? []);
-  const sidebar = page.getByRole('complementary', { name: 'Model sidebar', exact: true });
+  const sidebar = page.getByRole('complementary', { name: 'Assembly sidebar', exact: true });
   const canvas = page.locator('.pcb-model-canvas');
   async function assertDocked() {
     const [drawing, dock] = await Promise.all([canvas.boundingBox(), sidebar.boundingBox()]);
-    assert.ok(drawing.width >= 160, 'The dock preserves a usable Model drawing area.');
-    assert.ok(dock.width >= 224, 'Model properties remain readable.');
+    assert.ok(drawing.width >= 160, 'The dock preserves a usable Assembly drawing area.');
+    assert.ok(dock.width >= 224, 'Assembly properties remain readable.');
     assert.ok(
       dock.x >= drawing.x + drawing.width - 1,
-      'Model properties do not overlay the drawing.',
+      'Assembly properties do not overlay the drawing.',
     );
     assert.ok(dock.y + dock.height <= page.viewportSize().height + 1);
     assert.equal(
@@ -368,6 +371,137 @@ try {
   });
   await sidebar.waitFor();
   await assertDocked();
+  if (process.argv.includes('--board-color')) {
+    const properties = sidebar.getByRole('region', { name: 'Board properties', exact: true });
+    const swatch = properties.getByRole('button', { name: 'Solder mask color', exact: true });
+    const palette = page.getByRole('dialog', { name: 'Solder mask color', exact: true });
+    const picker = palette.getByLabel('Custom color', { exact: true });
+    const hex = properties.getByRole('textbox', { name: 'HEX color', exact: true });
+    const reset = palette.getByRole('button', { name: 'Reset to default', exact: true });
+    const swatchColor = () => swatch.locator('span').evaluate((node) =>
+      '#' + node.style.backgroundColor.match(/\d+/g).map((value) =>
+        Number(value).toString(16).padStart(2, '0')).join(''));
+    await swatch.waitFor({ state: 'hidden' });
+    await selectModelView(page, 'Top view');
+    await clickWorld({ x: 50, y: 38, z: 0.8 });
+    await swatch.waitFor();
+    const row = properties.getByRole('group', { name: 'Solder mask', exact: true });
+    const colorField = row.locator('.model-board-mask-field');
+    const thicknessField = properties.locator('.quantity-input');
+    async function assertAlignedColorRow() {
+      const { centers, widths, overflow } = await row.evaluate((element) => {
+        const parts = element.querySelectorAll('.model-board-mask-label, input, button');
+        const bounds = [...parts].map((part) => part.getBoundingClientRect());
+        return {
+          centers: bounds.map(({ top, bottom }) => (top + bottom) / 2),
+          widths: [element.clientWidth, ...bounds.map(({ width }) => width)],
+          overflow: element.scrollWidth - element.clientWidth,
+        };
+      });
+      assert.ok(Math.max(...centers) - Math.min(...centers) <= 1, JSON.stringify({ centers, widths }));
+      assert.ok(overflow <= 1);
+      const colorBounds = await colorField.boundingBox();
+      const thicknessBounds = await thicknessField.boundingBox();
+      for (const dimension of ['x', 'width', 'height']) {
+        assert.ok(
+          Math.abs(colorBounds[dimension] - thicknessBounds[dimension]) <= 0.5,
+          `Expected matching ${dimension}: ${JSON.stringify({ colorBounds, thicknessBounds })}`,
+        );
+      }
+    }
+    await assertAlignedColorRow();
+    const grip = page.getByRole('button', { name: 'Resize assembly properties width', exact: true });
+    await grip.press('ArrowRight');
+    await grip.press('ArrowRight');
+    assert.ok(Math.abs((await sidebar.boundingBox()).width - 280) <= 1);
+    await assertAlignedColorRow();
+    assert.ok(
+      await properties.locator('.layout-field > span:first-child').evaluate((label) =>
+        label.getBoundingClientRect().height <= parseFloat(getComputedStyle(label).lineHeight) + 1,
+      ),
+      'Board thickness stays on one line at the minimum sidebar width.',
+    );
+    const before = await state();
+    const beforeCamera = await cameraState();
+    const existing = await swatchColor();
+    const maskMeshes = () =>
+      page.evaluate(() =>
+        window.scene.getObjectByName('mask').children.map(({ geometry, material }) => ({
+          geometry: geometry.uuid,
+          material: material.uuid,
+          color: `#${material.color.getHexString()}`,
+        })),
+      );
+    const original = await maskMeshes();
+    assert.equal(original.length, 2);
+    assert.ok(original.every(({ color }) => color === existing));
+    assert.equal(await properties.getByRole('button', { name: /reset/i }).count(), 0);
+    await swatch.press('Enter');
+    await palette.waitFor();
+    assert.equal(await reset.isDisabled(), true);
+    const nextColor = '#1d4ed8';
+    await picker.fill(nextColor);
+    assert.equal(await hex.inputValue(), '#1D4ED8');
+    await picker.press('Escape');
+    await palette.waitFor({ state: 'hidden' });
+    assert.equal(await swatch.evaluate((node) => node === document.activeElement), true);
+    assert.deepEqual(await maskMeshes(), original.map((mesh) => ({ ...mesh, color: nextColor })));
+    assert.deepEqual(await state(), before);
+    assert.deepEqual(await cameraState(), beforeCamera);
+    const display = await selectModelVisualizationTab(page, 'Display');
+    const maskSwatch = display
+      .locator('.editor-visibility-row')
+      .filter({ has: page.getByRole('checkbox', { name: 'Show solder mask', exact: true }) })
+      .locator('.editor-visibility-swatch');
+    assert.equal(
+      await maskSwatch.evaluate((node) => node.style.backgroundColor),
+      'rgb(29, 78, 216)',
+    );
+    await hex.fill('A1B2C3');
+    await hex.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
+    assert.equal(await swatchColor(), nextColor, 'IME Enter leaves the accepted color intact.');
+    await hex.press('Enter');
+    assert.equal(await swatchColor(), '#a1b2c3');
+    assert.equal(await hex.inputValue(), '#A1B2C3');
+    const hexColor = '#ff1e10';
+    await hex.fill(hexColor);
+    await hex.press('Tab');
+    assert.equal(await swatchColor(), hexColor);
+    assert.equal(await hex.inputValue(), '#FF1E10');
+    assert.deepEqual(await maskMeshes(), original.map((mesh) => ({ ...mesh, color: hexColor })));
+    await hex.fill('#broken');
+    await hex.press('Enter');
+    assert.equal(await hex.getAttribute('aria-invalid'), 'true');
+    assert.equal(await swatchColor(), hexColor);
+    await hex.press('Escape');
+    assert.equal(await hex.inputValue(), '#FF1E10');
+    assert.equal(await hex.getAttribute('aria-invalid'), null);
+    assert.deepEqual(await cameraState(), beforeCamera);
+    await page.evaluate(() => window.cad.setSidebarVisible(false));
+    await sidebar.waitFor({ state: 'hidden' });
+    await page.evaluate(() => window.cad.setSidebarVisible(true));
+    await swatch.waitFor();
+    assert.equal(await swatchColor(), hexColor);
+    await swatch.click();
+    await palette.waitFor();
+    await palette.screenshot({ path: 'test-results/assembly-solder-mask-palette.png' });
+    await reset.click();
+    await palette.waitFor({ state: 'hidden' });
+    assert.equal(await swatchColor(), existing);
+    assert.equal(await hex.inputValue(), existing.toUpperCase());
+    assert.deepEqual(await maskMeshes(), original);
+    assert.deepEqual(await state(), before);
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+    await assertAlignedColorRow();
+    await properties.locator('.model-properties-body').screenshot({
+      path: 'test-results/assembly-solder-mask-hex.png',
+    });
+    assert.deepEqual(errors, []);
+    console.log(
+      'PASS: aligned board fields, HEX and picker edits, validation, IME, reset, and retained Assembly camera and native data.',
+    );
+    throw sketchPlaneComplete;
+  }
   if (process.argv.includes('--ground')) {
     const ruler = page.getByRole('img', { name: /^3D scale:/ });
     await ruler.waitFor();
@@ -422,6 +556,36 @@ try {
       -JSON.parse(before.pcb).thickness / 2 - 0.05,
       'The ground sits directly below the PCB underside.',
     );
+    const orbitPosition = await page.evaluate(() => {
+      const { camera, modelOrbit, THREE } = window;
+      const position = camera.position.toArray();
+      camera.position.copy(modelOrbit.target).add(new THREE.Vector3(12, -12, 12));
+      modelOrbit.update();
+      return position;
+    });
+    await page.waitForFunction(() => {
+      const { camera, renderedCamera, modelOrbit, scene, THREE } = window;
+      if (!renderedCamera || renderedCamera === camera) return false;
+      if (camera.position.distanceTo(modelOrbit.target) > 21) return false;
+      const floor = scene.getObjectByName('model-ground').children[0];
+      camera.updateMatrixWorld(true);
+      return [-0.5, 0.5].every((x) =>
+        [-0.5, 0.5].every((y) => {
+          const corner = floor.localToWorld(new THREE.Vector3(x, y, 0));
+          const orbit = corner.clone().project(camera);
+          const rendered = corner.project(renderedCamera);
+          return (
+            rendered.z > -1 &&
+            rendered.z < 1 &&
+            Math.hypot(rendered.x - orbit.x, rendered.y - orbit.y) < 1e-8
+          );
+        }),
+      );
+    });
+    await page.evaluate((position) => {
+      window.camera.position.fromArray(position);
+      window.modelOrbit.update();
+    }, orbitPosition);
     assert.equal(
       await ruler.locator('.model-scale-axis line').count(),
       3,
@@ -578,7 +742,7 @@ try {
     );
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: Model ground, Off/density, theme, camera-following 3D ruler and unchanged Core/native state.',
+      'PASS: Assembly ground, Off/density, theme, camera-following 3D ruler and unchanged Core/native state.',
     );
     throw sketchPlaneComplete;
   }
@@ -591,15 +755,15 @@ try {
         !!element.closest('.editor-mode-actions'),
     ),
     true,
-    'The Model toggle occupies the shared upper project-action group.',
+    'The Assembly toggle occupies the shared upper project-action group.',
   );
   await assertToolbarSidebarPlacement(
-    preview.getByRole('group', { name: 'Model tools', exact: true }),
+    preview.getByRole('group', { name: 'Assembly tools', exact: true }),
     ['List', 'Git', 'Toggle right sidebar'],
   );
   const originalDockWidth = (await sidebar.boundingBox()).width;
   const resize = sidebar.locator('..').getByRole('button', {
-    name: 'Resize model properties width',
+    name: 'Resize assembly properties width',
     exact: true,
   });
   await resize.press('ArrowLeft');
@@ -715,7 +879,7 @@ try {
     assert.deepEqual(
       await page.evaluate(() => window.cad.core.getNativeFiles()),
       manual,
-      'Model component Delete and Agent layout.delete produce the same native files.',
+      'Assembly component Delete and Agent layout.delete produce the same native files.',
     );
     await button('Undo').click();
     await button('Place box').click();
@@ -745,7 +909,7 @@ try {
     assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), nativeSolid);
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: Upper Model Properties actions, component/CAD deletion, IME/Source/draft gates, Agent parity and native undo.',
+      'PASS: Upper Assembly Properties actions, component/CAD deletion, IME/Source/draft gates, Agent parity and native undo.',
     );
     throw sketchPlaneComplete;
   }
@@ -943,9 +1107,9 @@ try {
     assert.equal(
       await button(name).count(),
       1,
-      `A visible Model toolbar action is available: ${name}`,
+      `A visible Assembly toolbar action is available: ${name}`,
     );
-  const toolbar = page.getByRole('group', { name: 'Model tools', exact: true });
+  const toolbar = page.getByRole('group', { name: 'Assembly tools', exact: true });
   assert.deepEqual(
     await toolbar
       .getByRole('button')
@@ -1007,14 +1171,14 @@ try {
         ['Solid modifications', '0px'],
       ],
     },
-    'Model uses one compact CAD group with dividers at Canvas modes and Measurement.',
+    'Assembly uses one compact CAD group with dividers at Canvas modes and Measurement.',
   );
   await toolbar.screenshot({ path: 'test-results/model-toolbar-categories.png' });
-  for (const name of ['Modify solids', 'Edit model'])
+  for (const name of ['Modify solids', 'Edit assembly'])
     assert.equal(
       await toolbar.getByRole('combobox', { name, exact: true }).count(),
       1,
-      `Model groups related commands in ${name}.`,
+      `Assembly groups related commands in ${name}.`,
     );
   assert.equal(
     await page
@@ -1033,9 +1197,9 @@ try {
   );
   assert.equal(await modelToolAvailable(page, 'Pan 3D view'), true);
   assert.equal(
-    await button('Export model STEP').count(),
+    await button('Export assembly STEP').count(),
     0,
-    'Model has no STEP export toolbar action.',
+    'Assembly has no STEP export toolbar action.',
   );
 
   await button('Place box').click();
@@ -1177,7 +1341,7 @@ try {
   await selectModelVisualizationTab(page, 'Display');
   await page.getByRole('checkbox', { name: 'Show CAD solids', exact: true }).uncheck();
   await page.keyboard.press('Escape');
-  await sidebar.getByRole('region', { name: 'Model properties', exact: true }).waitFor();
+  await sidebar.getByRole('region', { name: 'Assembly properties', exact: true }).waitFor();
   assert.equal(await componentProperties.isVisible(), false);
   await sidebar.getByText('Select an element to view its properties.', { exact: true }).waitFor();
   assert.deepEqual(
@@ -1589,7 +1753,7 @@ try {
   );
   assert.equal(
     await page
-      .getByRole('combobox', { name: 'Edit model', exact: true })
+      .getByRole('combobox', { name: 'Edit assembly', exact: true })
       .evaluate(
         (element) =>
           document.activeElement === element ||
@@ -1836,7 +2000,7 @@ try {
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
-  assert.equal(await meshCount(), visibleMeshes, 'Hidden Model defers CAD mesh rebuilds.');
+  assert.equal(await meshCount(), visibleMeshes, 'Hidden Assembly defers CAD mesh rebuilds.');
   assert.equal(requests, frozenRequests, 'Hidden CAD updates start no library requests.');
   await page.evaluate(() => window.cad.setActive(true));
   await page.waitForFunction((id) => {

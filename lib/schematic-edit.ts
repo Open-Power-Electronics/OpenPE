@@ -399,39 +399,65 @@ export function rerouteSelectionConnections(
       after = next === part ? before : posedPinsFor(part);
     return before.map((from, index) => ({ from, to: after[index] }));
   });
+  // Coincident pin tips are a native connection. A routed lead may meet the
+  // other pin's net at this new contact while still avoiding it elsewhere.
+  const pinContacts = new Map<string, Set<number>>();
+  for (const { from, to } of pinTargets)
+    if (key(from) !== key(to)) pinContacts.set(key(to), new Set());
+  for (const { from, to } of pinTargets) {
+    const net = pointNets.get(key(from));
+    if (net !== undefined) pinContacts.get(key(to))?.add(net);
+  }
   const sourceNet = (wire: Wire) => wireNets.get(wire.id) ?? pointNets.get(key(wire.a));
   const routeWithoutNewJoins = (points: Point[], wire: Wire) => {
-    const net = sourceNet(wire),
-      forbidden = pinTargets
-        .filter(({ from }) => {
-          if (attached(from, wire)) return false;
-          const pinNet = pointNets.get(key(from));
-          // A pin drawn over this segment without an explicit anchor remains
-          // incidental, even when geometric grouping gave it the same identity.
-          return onWire(from, wire) || net === undefined || pinNet === undefined || pinNet !== net;
-        })
-        .map(({ to }) => to),
-      foreign = [
-        ...d.wires.filter((other) => routedNets.get(other.id) !== net),
-        ...source.wires
-          .filter((other) => !segments.has(other.id) && sourceNet(other) !== net)
-          .map((other) =>
-            selected.has(other.id)
-              ? posedWires.get(other.id)!
-              : { ...other, a: movedOnWire(other.a, other), b: movedOnWire(other.b, other) },
-          ),
-      ];
+    const net = sourceNet(wire);
+    const allowedContacts = new Map<string, Set<number>>();
+    if (net !== undefined)
+      for (const point of [points[0], points.at(-1)!]) {
+        const contact = key(point);
+        const nets = pinContacts.get(contact);
+        if (nets && nets.size > 1 && nets.has(net)) allowedContacts.set(contact, nets);
+      }
+    const isPinContact = (point: Point, otherNet: number | undefined) =>
+      otherNet !== undefined &&
+      allowedContacts.size > 0 &&
+      allowedContacts.get(key(point))?.has(otherNet);
+    const forbidden = pinTargets
+      .filter(({ from, to }) => {
+        if (attached(from, wire)) return false;
+        const pinNet = pointNets.get(key(from));
+        if (isPinContact(to, pinNet)) return false;
+        // A pin drawn over this segment without an explicit anchor remains
+        // incidental, even when geometric grouping gave it the same identity.
+        return onWire(from, wire) || net === undefined || pinNet === undefined || pinNet !== net;
+      })
+      .map(({ to }) => to);
+    const foreign = d.wires.flatMap((other) => {
+      const otherNet = routedNets.get(other.id);
+      return otherNet === net ? [] : [{ wire: other, net: otherNet }];
+    });
+    for (const other of source.wires) {
+      if (segments.has(other.id)) continue;
+      const otherNet = sourceNet(other);
+      if (otherNet === net) continue;
+      foreign.push({
+        net: otherNet,
+        wire: selected.has(other.id)
+          ? posedWires.get(other.id)!
+          : { ...other, a: movedOnWire(other.a, other), b: movedOnWire(other.b, other) },
+      });
+    }
     const clear = (route: Point[]) =>
       route.slice(1).every((b, index) => {
         const segment = { a: route[index], b, id: '' };
         return (
           !forbidden.some((pin) => onWire(pin, segment)) &&
           !foreign.some(
-            (other) =>
-              onWire(segment.a, other) ||
-              onWire(segment.b, other) ||
-              onWire(other.a, segment) ||
-              onWire(other.b, segment),
+            ({ wire: other, net }) =>
+              (onWire(segment.a, other) && !isPinContact(segment.a, net)) ||
+              (onWire(segment.b, other) && !isPinContact(segment.b, net)) ||
+              (onWire(other.a, segment) && !isPinContact(other.a, net)) ||
+              (onWire(other.b, segment) && !isPinContact(other.b, net)),
           )
         );
       });

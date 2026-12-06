@@ -6,7 +6,7 @@ resources and host adapters without installed KiCad resource discovery or runtim
 CLI conversion.
 Catalog availability does not imply support
 for every feature or simulation model. [FORMAT.md](FORMAT.md) defines native
-data, [LAYOUT.md](LAYOUT.md) defines synchronization/Model editing, and
+data, [LAYOUT.md](LAYOUT.md) defines synchronization and editing in Assembly, and
 [API.md](API.md#library-capabilities) defines capability schemas.
 
 ## Resources and preparation
@@ -62,7 +62,7 @@ before placement. Multi-unit instances have distinct UUIDs with shared
 reference/value/fields; import/round trips check references and units.
 
 New `Connector`/`Connector_*` symbols default to simulation-excluded; other
-placements honour upstream defaults. The chooser only places components.
+placements honour upstream defaults. The schematic chooser places components.
 The SPICE settings Components list or `part.participation` edits
 `simulation.excluded`, exported as `exclude_from_sim`, independently of model
 support. The list requires the enabled plugin; Core/Source edits remain available
@@ -110,6 +110,14 @@ catalogs within the real resource root and file bounds. Shared resolution,
 placement and ranking rules in `lib/library.ts` generate
 `server/library-format.mjs` through `npm run build:format`; edit sources, not
 bundles.
+
+Symbol and Footprint drawing reuse the KiCad, NextPCB and JLCPCB catalog search,
+categories and detail. The Project source previews current project objects
+without a catalog request. Catalog selections load the editable geometry
+supported by [component drawing transactions](CORE.md#component-drawing-transactions).
+KiCad footprint imports also retain native `point` records with their local
+position, size and layer. The footprint drawing shows them with the layer
+artwork and carries them into the saved package alongside its STEP references.
 
 The KiCad source in the Footprint and Model choosers combines official
 namespaces with pinned native examples, including all seven reviewed Würth
@@ -474,7 +482,7 @@ mechanical identifier and may match an electrical pad number. Polygon pads
 that match their declared rectangle or a rectangle with equal 45-degree
 chamfers use those native pad shapes. Other surface-mount and centred plated
 pads can use a single simple polygon within the [Layout custom pad
-limits](LAYOUT.md#layout-and-model). The original origin and
+limits](LAYOUT.md#layout-and-assembly). The original origin and
 rotation locate the native pad, and its outline determines the copper. The
 polygon must fully enclose the rectangular anchor and any plated round drill
 or slot. It retains its vertices through preview, placement and Save.
@@ -603,7 +611,7 @@ Failure/cancellation/timeout/close terminates the affected worker. Reuse keeps
 identical tessellation parameters and never caches failures. A missing STEP
 source or explicit tessellation rejection confirms the current preview is
 unavailable. Network errors, timeouts and worker failures remain retryable.
-Chooser 3D previews one footprint. Model renders the board and available packages.
+Chooser 3D previews one footprint. Assembly renders the board and available packages.
 
 Four pinned Würth STEP assemblies (WE-DD-7345straight, WE-LQSH-2010,
 WE-LQSH-2512 and WE-CMB 744822222) carry surface colours on the component
@@ -614,9 +622,9 @@ colours fill uncoloured ranges. Positions, normals, indices, face ranges and
 saved STEP bytes come from the original model. The analytical 750311591 STEP
 has no colour records and uses the neutral preview material.
 
-### Model lifetime and caches
+### Assembly lifetime and caches
 
-Lazy editors remain mounted. Each Model retains scene/camera/display state
+Lazy editors remain mounted. Each Assembly view retains scene/camera/display state
 across navigation; hiding pauses rendering/new requests and defers board rebuilds
 until return. Replacement/close cancels obsolete work and disposes GPU resources;
 late models never reset the camera.
@@ -649,7 +657,7 @@ the bundled PDF.js font/CMap/codec notices. npm production dependencies deliver
 the PDF.js worker, fonts, CMaps and WASM; the canvas native packages are unpacked
 from ASAR. No system PDF renderer or runtime executable discovery is used.
 
-Model Render bundles `three-gpu-pathtracer` 0.0.24 and `three-mesh-bvh` 0.9.5
+Render in Assembly bundles `three-gpu-pathtracer` 0.0.24 and `three-mesh-bvh` 0.9.5
 under MIT. Their unmodified license texts are delivered as
 `public/licenses/three-gpu-pathtracer.txt` and `public/licenses/three-mesh-bvh.txt`
 and appear in About OpenPE. The installed `xatlas-web` 0.1.0 peer retains its
@@ -705,7 +713,7 @@ results and retry the remaining identities in a new output directory.
 | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `npm run libraries:verify`                                                                                          | Prepared catalogs, symbols, fields and starter models                                                                                                                                                                    |
 | `node scripts/download-kicad-models.mjs --verify`                                                                   | Complete archive/inventory, offline                                                                                                                                                                                      |
-| `npm run examples:check-models -- --render`                                                                         | Real parsing of 46 reference/31 EMC files and all ten Home Model views; 83 visible EMC model instances, five mounting-hole notices                                                                                       |
+| `npm run examples:check-models -- --render`                                                                         | Real parsing of 46 reference/31 EMC files and all ten Home Assembly views; 83 visible EMC model instances, five mounting-hole notices                                                                                       |
 | `tests/libraries.test.ts`, `tests/core-integration.test.ts`, `tests/project-core.test.ts`                           | Catalog/access boundaries, placement/assignment and atomic synchronization                                                                                                                                               |
 | `tests/library-prices.test.ts`                                                                                   | Mocked pricing across the three CAD catalogs and both suppliers, with exact match filtering and reviewed LM2596 orderable identities.                                                                                     |
 | `tests/datasheet-pages.test.ts`, `tests/browser-previews.test.ts`, `node scripts/check-nextpcb-library-ui.mjs` | Exact datasheet identities, bounded fetching, PDF rasterization and chooser paging, retry and focus with mocked catalog responses |
@@ -714,7 +722,7 @@ results and retry the remaining identities in a new output directory.
 | `node scripts/check-nextpcb-prices.mjs --cad test-results/nextpcb-models/components.jsonl`                         | Opt-in live HQ Online quote audit for identities with validated NextPCB symbols and footprints. Repeat `--cad` for additional reports. |
 | `tests/jlcpcb-library.test.ts`, `node scripts/check-library-details-ui.mjs`                                         | Catalog transport, EasyEDA conversion, GUI/Agent queries, portable adoption and the attribution disclosure/links in an isolated browser                                                                                  |
 | `tests/library-footprint-geometry.test.ts`, `tests/nextpcb-project-assets.test.ts`, `tests/library-package.test.ts` | Exact vendor geometry, native package sidecars, portable STEP adoption, offline reuse and shared undo                                                                                                                    |
-| `node scripts/check-model-sync-ui.mjs`                                                                              | Isolated Workbench Model synchronization status/retry, Source/close/IME gates and retained scene/camera; mocked host, no Electron                                                                                        |
+| `node scripts/check-model-sync-ui.mjs`                                                                              | Isolated Workbench Assembly synchronization status/retry, Source/close/IME gates and retained scene/camera; mocked host, no Electron                                                                                        |
 | `node scripts/check-layout-package-ui.mjs`                                                                          | Isolated Layout package preparation/placement, sidecars, undo and cancelled/stale/Source/close/IME rejection; mocked host, no Electron                                                                                   |
 | `tests/step-parser-pool.test.ts`, `node scripts/check-step-parser-reuse.mjs`                                        | Worker bounds/recovery and exact 31-file mesh parity                                                                                                                                                                     |
 | `node scripts/check-library-scroll-ui.mjs`, `node scripts/check-object-retention-ui.mjs`                            | Mocked isolated chooser/state retention                                                                                                                                                                                  |

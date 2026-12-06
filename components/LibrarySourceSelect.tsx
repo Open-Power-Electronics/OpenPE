@@ -11,6 +11,7 @@ import {
 import Select, { type SelectOption } from './Select';
 
 type Category = { id: string; name: string; children: Category[] };
+export const projectDrawingSource = 'project:drawings';
 export type LibraryCategoryReload = { source: Source; serial: number };
 export type LibraryCategoryStatus = {
   source: string;
@@ -43,6 +44,7 @@ export default function LibrarySourceSelect({
   reload,
   onStatus,
   onChange,
+  includeProjectDrawings = false,
 }: {
   kind: 'symbols' | 'footprints';
   library: string;
@@ -52,6 +54,7 @@ export default function LibrarySourceSelect({
   reload?: LibraryCategoryReload | null;
   onStatus?: (status: LibraryCategoryStatus) => void;
   onChange: (library: string, category: string) => void;
+  includeProjectDrawings?: boolean;
 }) {
   const [catalogs, setCatalogs] = useState<Partial<Record<Source, Category[]>>>({});
   const [errors, setErrors] = useState<Partial<Record<Source, string>>>({});
@@ -64,6 +67,7 @@ export default function LibrarySourceSelect({
   const [completedReload, setCompletedReload] = useState(0);
   const consumedReload = useRef(0);
   const source = catalogSource(library);
+  const project = includeProjectDrawings && library === projectDrawingSource;
   const online = isOnlineLibrary(source);
   const activeCategory = online ? category : library;
   const localCategories = libraries
@@ -86,17 +90,17 @@ export default function LibrarySourceSelect({
   useEffect(() => {
     setRequest(null);
     setLoading(null);
-    if (!categoriesFor(source)) load(source, true);
-  }, [source, kind]);
+    if (!project && !categoriesFor(source)) load(source, true);
+  }, [source, kind, project]);
 
   useEffect(() => {
-    if (!reload || consumedReload.current === reload.serial) return;
+    if (project || !reload || consumedReload.current === reload.serial) return;
     consumedReload.current = reload.serial;
     if (reload.source === source) load(source, true, reload.serial);
-  }, [reload, source, kind]);
+  }, [reload, source, kind, project]);
 
   useEffect(() => {
-    if (!request) return;
+    if (project || !request) return;
     const control = new AbortController();
     const { source: provider } = request;
     void (
@@ -129,19 +133,20 @@ export default function LibrarySourceSelect({
         setCompletedReload(request.reloadSerial);
       });
     return () => control.abort();
-  }, [request, kind, capabilityHost]);
+  }, [request, kind, capabilityHost, project]);
 
   const categories = categoriesFor(source);
   const categoryPending = !categories || loading === source;
   const categoryError = errors[source] ?? '';
   useEffect(() => {
-    onStatus?.({
-      source,
-      pending: categoryPending && !categoryError,
-      error: categoryError,
-      reloadSerial: completedReload,
-    });
-  }, [source, categoryPending, categoryError, completedReload, onStatus]);
+    if (!project)
+      onStatus?.({
+        source,
+        pending: categoryPending && !categoryError,
+        error: categoryError,
+        reloadSerial: completedReload,
+      });
+  }, [source, categoryPending, categoryError, completedReload, onStatus, project]);
   const options: SelectOption[] = [
     { value: '', label: 'All categories' },
     ...(categories
@@ -166,40 +171,50 @@ export default function LibrarySourceSelect({
     <div className="library-source-filters">
       <Select
         label="Library source"
-        value={source}
-        options={librarySources.map((value) => ({ value, label: value }))}
-        onChange={(provider) => {
-          if (provider !== source) onChange(provider === 'KiCad' ? '' : provider, '');
-        }}
-      />
-      <Select
-        label="Category level 1"
-        value={online ? (root?.id ?? '') : activeCategory}
-        options={options}
-        popupMaxHeight={280}
-        onChange={(value) => {
-          if (value === 'action:retry') load(source, true);
-          else if (online) onChange(source, value);
-          else onChange(value, '');
-        }}
-      />
-      <Select
-        label="Category level 2"
-        value={path.length > 1 ? activeCategory : ''}
-        disabled={!subcategories.length}
+        value={project ? projectDrawingSource : source}
         options={[
-          {
-            value: '',
-            label:
-              !subcategories.length && (root || !online) ? 'No subcategories' : 'All subcategories',
-          },
-          ...finalLevelOptions(subcategories),
+          ...librarySources.map((value) => ({ value, label: value })),
+          ...(includeProjectDrawings ? [{ value: projectDrawingSource, label: 'Project' }] : []),
         ]}
-        popupMaxHeight={280}
-        onChange={(value) => {
-          if (root) onChange(source, value || root.id);
+        onChange={(provider) => {
+          if (provider !== (project ? projectDrawingSource : source))
+            onChange(provider === 'KiCad' ? '' : provider, '');
         }}
       />
+      {!project && (
+        <>
+          <Select
+            label="Category level 1"
+            value={online ? (root?.id ?? '') : activeCategory}
+            options={options}
+            popupMaxHeight={280}
+            onChange={(value) => {
+              if (value === 'action:retry') load(source, true);
+              else if (online) onChange(source, value);
+              else onChange(value, '');
+            }}
+          />
+          <Select
+            label="Category level 2"
+            value={path.length > 1 ? activeCategory : ''}
+            disabled={!subcategories.length}
+            options={[
+              {
+                value: '',
+                label:
+                  !subcategories.length && (root || !online)
+                    ? 'No subcategories'
+                    : 'All subcategories',
+              },
+              ...finalLevelOptions(subcategories),
+            ]}
+            popupMaxHeight={280}
+            onChange={(value) => {
+              if (root) onChange(source, value || root.id);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }

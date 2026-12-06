@@ -26,7 +26,7 @@ export const symbolPinTypes = [
   'open_emitter',
   'no_connect',
 ] as const;
-const symbolPinShapes = [
+export const symbolPinShapes = [
   'line',
   'inverted',
   'clock',
@@ -169,13 +169,15 @@ function editableLibrary(circuit: Circuit, partId: string) {
   if (!part) return fail('The component no longer exists.');
   const library = circuit.libraries[part.libId];
   if (!library) return fail('The component has no embedded symbol.');
-  if (
-    symbolUnits(library) !== 1 ||
-    (part.unit ?? 1) !== 1 ||
-    circuit.parts.some((p) => p.id !== part.id && p.ref === part.ref)
-  )
+  if ((part.unit ?? 1) !== 1 || circuit.parts.some((p) => p.id !== part.id && p.ref === part.ref))
     fail('Drawing supports single-unit symbols only.');
-  for (const group of children(library, 'symbol')) {
+  return { part, library, primitives: editablePrimitives(library) };
+}
+function editablePrimitives(library: SExpr) {
+  if (library[0] !== 'symbol' || symbolUnits(library) !== 1)
+    fail('Drawing supports single-unit symbols only.');
+  const groups = children(library, 'symbol');
+  for (const group of groups) {
     const match = val(group).match(/_(\d+)_(\d+)$/);
     if (!match || Number(match[1]) > 1 || Number(match[2]) > 1)
       fail('Drawing does not support alternate symbol bodies.');
@@ -185,11 +187,7 @@ function editableLibrary(circuit: Circuit, partId: string) {
           `Drawing cannot edit the symbol primitive ${primitive[0]}. Use Source for this symbol.`,
         );
   }
-  return {
-    part,
-    library,
-    primitives: children(library, 'symbol').flatMap((g) => g.filter(Array.isArray)) as SExpr[],
-  };
+  return groups.flatMap((group) => group.filter(Array.isArray)) as SExpr[];
 }
 const fromNativePoint = (node: SExpr | undefined): Point => ({
   x: num(node),
@@ -242,13 +240,21 @@ export function readSymbolDrawing(
 ): Omit<SymbolDrawingInput, 'partId'> {
   const { part, library, primitives } = editableLibrary(circuit, partId);
   return {
+    ...symbolDrawing(library, primitives),
+    value: part.value,
+    position: { x: part.x, y: part.y },
+  };
+}
+export function readLibrarySymbolDrawing(library: SExpr) {
+  return symbolDrawing(library, editablePrimitives(library));
+}
+function symbolDrawing(library: SExpr, primitives: SExpr[]) {
+  return {
     name: val(library)
       .split(':')
       .at(-1)!
       .replace(/_[0-9a-f-]{36}$/i, ''),
     referencePrefix: propertyValue(library, 'Reference') || 'U',
-    value: part.value,
-    position: { x: part.x, y: part.y },
     drawing: validatedDrawing({
       graphics: primitives.filter((p) => p[0] !== 'pin').map(readGraphic),
       pins: primitives.filter((p) => p[0] === 'pin').map(readPin),

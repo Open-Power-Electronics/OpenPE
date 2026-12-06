@@ -87,8 +87,12 @@ export function emptyCircuit(): Circuit {
     libraries: {},
   };
 }
-const ownedPartPins = new WeakMap<Part, { library: SExpr; points: readonly Point[] }>();
-export function pinPositions(part: Part, library: SExpr): Point[] {
+export type SchematicSymbolPose = Pick<Part, 'x' | 'y' | 'rotation' | 'mirror' | 'unit'>;
+const ownedPartPins = new WeakMap<
+  SchematicSymbolPose,
+  { library: SExpr; points: readonly Point[] }
+>();
+export function pinPositions(part: SchematicSymbolPose, library: SExpr): Point[] {
   const owned = isOwnedProjectNode(part) && isOwnedProjectNode(library);
   const cached = owned ? ownedPartPins.get(part) : undefined;
   if (cached && cached.library === library) return cached.points.map((point) => ({ ...point }));

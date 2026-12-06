@@ -10,6 +10,7 @@ import {
 import { ChevronRight, ListOrdered, WrapText } from 'lucide-react';
 import type { Element } from 'hast';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 import { isGoToCodeLineShortcut, revealCodeLine } from './agent-code-navigation';
 
 const maxNumberedLines = 2000;
@@ -238,14 +239,11 @@ export default function AgentCodeBlock({
           compact
           onClose={closeLineDialog}
           footer={
-            <button
-              type="button"
-              className="dialog-button primary"
+            <FooterAction
+              label="Jump"
               disabled={!validLine}
               onClick={goToLine}
-            >
-              Jump
-            </button>
+            />
           }
         >
           <label className="agent-code-line-field">

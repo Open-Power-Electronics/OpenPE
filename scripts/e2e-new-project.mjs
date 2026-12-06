@@ -64,9 +64,16 @@ try {
       dialog.showSaveDialog = async () =>
         filePath ? { canceled: false, filePath } : { canceled: true };
     }, file);
-  const save = async (action = 'Save') => {
+  const save = async (action = 'Save', nextEntry) => {
     await fileMenuAction(page, action);
-    await page.getByRole('status').filter({ hasText: 'Save project' }).waitFor();
+    if (nextEntry) {
+      await button('Source').click();
+      await page
+        .getByRole('navigation', { name: 'Project files', exact: true })
+        .getByRole('button', { name: nextEntry, exact: true })
+        .waitFor();
+    }
+    await page.locator('.project-navigation .dirty-dot').waitFor({ state: 'hidden' });
     await clean();
   };
   const open = async (file) => {
@@ -99,7 +106,7 @@ try {
   assert.equal(initial.schematic.parts.length, 0);
   assert.ok(initial.pcb);
   assert.deepEqual(initial.extensions['org.openpe.model-cad'], { version: 1, objects: [] });
-  for (const name of ['Layout', 'Model', 'Source']) {
+  for (const name of ['Layout', 'Assembly', 'Source']) {
     await button(name).click();
     await clean();
   }
@@ -170,7 +177,8 @@ try {
   await fillSource(page, '(kicad_sch (unfinished');
   await fileMenuAction(page, 'Save');
   await page
-    .getByRole('status')
+    .locator('.app-header')
+    .getByRole('alert')
     .filter({ hasText: 'Fix the source errors before saving' })
     .waitFor();
   assert.deepEqual(await disk(resaved, design), resaved);
@@ -181,7 +189,7 @@ try {
   step('Invalid native Source blocks Save and preserves the previously saved files');
 
   await picker(copyDestination);
-  await save('Save as');
+  await save('Save as', 'Copied circuit.kicad_pro');
   const copied = await source();
   assert.equal(copied.entry, 'Copied circuit.kicad_pro');
   assert.deepEqual(await disk(copied, copy), copied);
@@ -193,7 +201,7 @@ try {
   assert.equal(projectFromNativeFiles(copied).schematic.parts[0].value, '10k');
   evidence.design = await captureReopenedDesign(page, dir, copied);
   step(
-    'Reopen every saved design view and retain exact wires, package poses, routed copper, outline and Model parameters',
+    'Reopen every saved design view and retain exact wires, package poses, routed copper, outline and Assembly parameters',
   );
   await page.screenshot({ path: path.join(dir, 'reopened-source.png') });
   await close();

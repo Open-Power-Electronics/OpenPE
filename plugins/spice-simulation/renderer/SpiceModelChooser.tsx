@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, FolderSearch, Search } from 'lucide-react';
 import Dialog from '@/components/Dialog';
+import FooterAction from '@/components/FooterAction';
 import Select from '@/components/Select';
 import { api, type SpiceModelCatalog, type SpiceModelDeclaration } from '@/lib/bridge';
 
@@ -213,14 +214,12 @@ export default function SpiceModelChooser({
       icon={<Activity size={20} />}
       onClose={close}
       footer={
-        <button
-          className="dialog-button primary"
-          type="button"
+        <FooterAction
+          label={busy === 'download' ? 'Downloading…' : downloaded ? 'Apply' : 'Download'}
+          busy={busy === 'download'}
           disabled={busy !== null || (downloaded ? !model : !choice)}
           onClick={downloaded ? choose : download}
-        >
-          {busy === 'download' ? 'Downloading…' : downloaded ? 'Apply' : 'Download'}
-        </button>
+        />
       }
     >
       <div

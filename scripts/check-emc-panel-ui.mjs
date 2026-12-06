@@ -5,6 +5,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
+import { assertFooterActions } from './footer-test-helpers.mjs';
 
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
 const board = createEmptyPCB();
@@ -125,12 +126,35 @@ const bundle = await build({
     contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';
 import EmcAnalysisPanel from './plugins/emc-analysis/renderer/EmcAnalysisPanel';
 import {reviewEmcLayout} from './plugins/emc-analysis/domain/review';
+import {createCapabilityHost} from './api/capabilities';
+import {loadWorkbenchPlugins} from './lib/workbench-plugins';
+import {registerEmcCapabilities} from './plugins/emc-analysis/renderer/capabilities';
+import {EMC_PLUGIN_ID} from './plugins/catalog.mjs';
 window.requests=[];window.located=[];window.closes=0;window.allowLocate=true;
-const host={query:(id,args,options)=>new Promise((resolve,reject)=>window.requests.push({id,args,options,board:window.board,resolve,reject}))};
+window.openpe={connection:async()=>({base:'http://localhost',token:'emc-fixture'})};
+window.fetch=async url=>{
+  if(url!=='http://localhost/api/workbench-plugins')throw new Error('Unexpected fixture request: '+url);
+  return Response.json({controlsVersion:1,plugins:[{id:EMC_PLUGIN_ID,installed:true,enabled:true}],actions:[],updatedAt:Date.now()});
+};
+// Keep review replies controllable for stale/cancelled cases, but use the real export command.
+const commands=createCapabilityHost({revision:()=>String(window.panelState.revision)});
+registerEmcCapabilities(commands,()=>({
+  project:{pcb:window.panelState.board},revision:window.panelState.revision,sourceDraft:null,editingBlocked:null,
+}),()=>window.panelState.visible);
+window.reportExports=[];
+const host={
+  query:(id,args,options)=>new Promise((resolve,reject)=>window.requests.push({id,args,options,board:window.panelState.board,resolve,reject})),
+  execute:(id,args,options)=>{
+    const result=commands.execute(id,args,options);
+    window.reportExports.push(result);
+    return result;
+  },
+};
 window.reply=(index,patch={})=>{const request=window.requests[index];request.resolve({boardId:request.board.id,revision:Number(request.options.expectedRevision),result:reviewEmcLayout(request.board,request.args),...patch});};
-function Fixture(){const[state,setState]=useState({revision:1,board:window.fixtureBoard,visible:true,selectedNetId:'switch'});window.board=state.board;window.updatePanel=patch=>setState(current=>({...current,...patch}));
+function Fixture(){const[state,setState]=useState({revision:1,board:window.fixtureBoard,visible:true,selectedNetId:'switch'});window.panelState=state;window.updatePanel=patch=>setState(current=>({...current,...patch}));
 return state.visible&&<EmcAnalysisPanel {...state} host={host} onLocate={id=>{window.located.push(id);return window.allowLocate;}} onClose={()=>{window.closes++;setState(current=>({...current,visible:false}));}}/>;}
-window.root=createRoot(document.getElementById('root'));window.root.render(<Fixture/>);`,
+window.root=createRoot(document.getElementById('root'));
+window.ready=loadWorkbenchPlugins().then(()=>window.root.render(<Fixture/>));`,
     resolveDir: process.cwd(),
     loader: 'tsx',
   },
@@ -176,8 +200,15 @@ try {
   for (const output of bundle.outputFiles)
     if (output.path.endsWith('.css')) await page.addStyleTag({ content: output.text });
     else if (output.path.endsWith('.js')) await page.addScriptTag({ content: output.text });
+  await page.evaluate(() => window.ready);
   const panel = page.getByRole('region', { name: 'EMC Analysis', exact: true });
   const check = panel.locator('.emc-check-button');
+  const checkActions = (label) =>
+    assertFooterActions(panel.locator('.emc-actions'), [
+      'Export HTML report',
+      'Export JSON report',
+      label,
+    ]);
   const close = panel.getByRole('button', { name: 'Close EMC Analysis', exact: true });
   const frames = () =>
     page.evaluate(
@@ -207,6 +238,7 @@ try {
     await popup.getByRole('option', { name, exact: true }).click();
   }
   await panel.waitFor();
+  await checkActions('Check');
   await tab('Setup').focus();
   await page.keyboard.press('ArrowRight');
   assert.equal(await tab('Findings').getAttribute('aria-selected'), 'true');
@@ -266,6 +298,7 @@ try {
   await reply(0);
   const results = panel.getByLabel('Layout review results', { exact: true });
   await results.waitFor();
+  await checkActions('Recheck');
   assert.equal(await tab('Findings').getAttribute('aria-selected'), 'true');
   assert.ok((await panel.locator('.emc-finding').count()) > 2);
   const locate = panel.getByRole('button', { name: 'Locate finding object', exact: true });
@@ -306,6 +339,7 @@ try {
   await manual.getByRole('textbox').fill('Board drawing and operating-state review recorded.');
   await panel.getByRole('button', { name: 'Export JSON report', exact: true }).click();
   await panel.getByRole('button', { name: 'Export HTML report', exact: true }).click();
+  await page.evaluate(() => Promise.all(window.reportExports));
   assert.deepEqual(await page.evaluate(() => window.downloadNames), [
     'emc-review.json',
     'emc-review.html',
@@ -351,7 +385,7 @@ try {
   await waitRequests(3);
   await page.evaluate(() => window.requests[2].reject(new Error('Fixture review failed.')));
   await panel.getByText('Fixture review failed.', { exact: true }).waitFor();
-  assert.equal(await check.innerText(), 'Retry');
+  await checkActions('Retry');
   await check.click();
   await waitRequests(4);
   await reply(3);
@@ -385,6 +419,7 @@ try {
     .getByRole('button', { name: 'Export JSON report', exact: true })
     .click({ force: true });
   assert.equal(await page.evaluate(() => window.closes), 0);
+  assert.equal(await page.evaluate(() => window.reportExports.length), 2);
   assert.equal(await page.evaluate(() => window.downloadNames.length), 2);
   await notes.dispatchEvent('compositionend');
   await close.focus();

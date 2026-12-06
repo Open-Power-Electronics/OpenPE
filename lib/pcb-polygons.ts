@@ -3,8 +3,10 @@ import type { Point } from './circuit';
 import type { BoardLine, BoardZone, CopperLayer, Footprint, Pad, PCB } from './pcb';
 import {
   pcbArc,
+  pcbArcBoundsPoints,
   pcbBezierIsStationary,
   pcbBezierVertices,
+  pcbGraphicPoints,
   pcbPadChamferEndpoints,
   pcbPadCorners,
   pcbPadTrapezoid,
@@ -38,6 +40,7 @@ import {
 import { isOwnedPCB, isOwnedProjectNode, ownProjectData } from './immutable-project';
 import { padCopperLayers, partitionPCBRoutingCopper } from './pcb-connectivity';
 import { borrowPCBPadCopperContour } from './pcb-pad-contour';
+import { pcbPadCopperSections } from './pcb-padstack';
 import {
   matchingPCBClearanceRule,
   pcbRuleNetClass,
@@ -261,18 +264,61 @@ function boundedGraphicPolygons(g: BoardLine, curveTolerance?: number): Polygon[
   const interior = [{ outer: points.map((point) => ({ ...point })), holes: [] }];
   return g.width > 0 ? offset(interior, g.width / 2, curveTolerance) : interior;
 }
-/** An empty Model canvas has no board surface; actual artwork still requires a valid outline. */
+
+function previewRectangle(left: number, top: number, right: number, bottom: number): Polygon[] {
+  return [
+    {
+      outer: [
+        { x: left, y: top },
+        { x: right, y: top },
+        { x: right, y: bottom },
+        { x: left, y: bottom },
+      ],
+      holes: [],
+    },
+  ];
+}
+
+/** Assembly-only surface. Explicit board edges always go through normal outline validation. */
 export function modelBoardPolygons(board: PCB): Polygon[] {
-  if (
-    !board.footprints.length &&
-    !board.tracks.length &&
-    !board.arcTracks?.length &&
-    !board.vias.length &&
-    !board.graphics.length &&
-    !board.zones.length
-  )
-    return [];
-  return boardPolygons(board);
+  if (board.graphics.some((g) => g.layer === 'Edge.Cuts')) return boardPolygons(board);
+  if (!board.footprints.length) return previewRectangle(-5, -5, 5, 5);
+
+  // Measure placed geometry, not captions, schematic positions or remote footprint origins.
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  let hasCutouts = false;
+  for (const footprint of board.footprints) {
+    let measured = false;
+    const include = ({ x, y }: Point, radius = 0) => {
+      measured = true;
+      minX = Math.min(minX, x - radius);
+      minY = Math.min(minY, y - radius);
+      maxX = Math.max(maxX, x + radius);
+      maxY = Math.max(maxY, y + radius);
+    };
+    for (const pad of footprint.pads) {
+      for (const section of pcbPadCopperSections(pad, board.layers))
+        for (const polygon of displayPadPolygons(footprint, section.pad))
+          for (const point of polygon.outer) include(point);
+      if (pad.drill)
+        for (const point of padDrillLine(footprint, pad)) include(point, pad.drill / 2);
+    }
+    for (const graphic of footprint.graphics) {
+      if (graphic.layer === 'Edge.Cuts') hasCutouts = true;
+      if (graphic.kind === 'text' || graphic.kind === 'dimension' || graphic.kind === 'point')
+        continue;
+      const world = transformPCBGraphic(graphic, (point) => footprintPoint(footprint, point));
+      const points = world.kind === 'arc' ? pcbArcBoundsPoints(world) : pcbGraphicPoints(world);
+      for (const point of points) include(point, graphic.width / 2);
+    }
+    if (!measured) include(footprint);
+  }
+  const margin = 0.5;
+  const surface = previewRectangle(minX - margin, minY - margin, maxX + margin, maxY + margin);
+  return hasCutouts ? subtractPolygons(surface, boardPolygons(board)) : surface;
 }
 
 /** Closed Edge.Cuts loops, including footprint cutouts. Never invent a board rectangle. */

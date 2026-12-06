@@ -546,13 +546,7 @@ try {
       await actions
         .locator('button:visible')
         .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
-      [
-        'Draw component',
-        'List',
-        'Git',
-        'Rules',
-        ...(mode === 'Source' ? [] : ['Toggle right sidebar']),
-      ],
+      ['List', 'Git', 'Rules', ...(mode === 'Source' ? [] : ['Toggle right sidebar'])],
       'Rules occupies the rightmost slot before dock visibility.',
     );
   };
@@ -574,11 +568,15 @@ try {
     const placement = await pluginGroup.evaluate((element) => {
       const style = getComputedStyle(element.firstElementChild);
       return {
-        leftGroup:
+        pluginGroup:
           element.classList.contains('editor-plugin-actions') &&
           !element.classList.contains('editor-tool-group-end'),
-        followsEditing:
-          element.previousElementSibling?.getAttribute('aria-label') === 'Edit and history',
+        followsHistory:
+          element.previousElementSibling?.lastElementChild?.getAttribute('aria-label') ===
+          'Edit and history',
+        rightInset:
+          element.parentElement.getBoundingClientRect().right -
+          element.getBoundingClientRect().right,
         drawingToolbar: Boolean(element.closest('.editor-drawing-region .editor-toolbar')),
         separator: parseFloat(
           getComputedStyle(element.firstElementChild, '::before').borderLeftWidth,
@@ -587,9 +585,12 @@ try {
       };
     });
     assert.equal(
-      placement.leftGroup && placement.followsEditing && placement.drawingToolbar,
+      placement.pluginGroup &&
+        placement.followsHistory &&
+        placement.drawingToolbar &&
+        placement.rightInset === 4,
       true,
-      'Plugin actions follow editing tools on the left, separate from window actions.',
+      'Plugins sit at the right edge after the left-side history group.',
     );
     assert.ok(
       placement.separator > 0 && placement.inset >= 8,
@@ -862,8 +863,6 @@ try {
   await clean();
   await page.getByTestId('part-R1').click();
   await properties.getByRole('textbox', { name: 'Component value', exact: true }).waitFor();
-  if (await button('Dismiss notification').isVisible())
-    await button('Dismiss notification').click();
   const numericInputStyle = (input) =>
     input.evaluate((element) => {
       const style = getComputedStyle(element);
@@ -1053,7 +1052,7 @@ try {
   await expectLayoutWidth(Math.min(480, combinedWidth - 160));
   await assertDocked(canvas, sidebar);
   for (let index = 0; index < 20; index++) await layoutResize.press('ArrowRight');
-  await expectLayoutWidth(224);
+  await expectLayoutWidth(280);
   await layoutResize.dblclick();
   await expectLayoutWidth(300);
   await layoutResize.press('ArrowLeft');
@@ -1268,8 +1267,6 @@ try {
   await button('Layout').click();
   await clean();
   assert.equal(await button('Undo').isEnabled(), false);
-  if (await button('Dismiss notification').isVisible())
-    await button('Dismiss notification').click();
   await assertEditorViewControls(page, 'Layout');
   await assertDocked(canvas, sidebar);
   await assertSidebarTogglePlacement(page.locator('.layout-toolbar'));
@@ -1511,8 +1508,6 @@ try {
   await button('Settings').click();
   await page.getByRole('radio', { name: 'Dark', exact: true }).check();
   await button('Done').click();
-  if (await button('Dismiss notification').isVisible())
-    await button('Dismiss notification').click();
   await page.screenshot({ path: 'test-results/editor-sidebar-layout-dark.png' });
   await screenshotEditorCorner(canvas, 'dark');
   await button('Home').click();

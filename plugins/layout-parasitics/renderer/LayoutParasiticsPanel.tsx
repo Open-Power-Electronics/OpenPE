@@ -7,7 +7,8 @@ import {
   type MouseEvent,
   type RefObject,
 } from 'react';
-import { Eraser, FileInput, LoaderCircle, RotateCcw, X } from 'lucide-react';
+import { Eraser, LoaderCircle, RotateCcw, X } from 'lucide-react';
+import FooterAction from '@/components/FooterAction';
 import type { CapabilityHost } from '@/api/capabilities';
 import type { Circuit } from '@/lib/circuit';
 import {
@@ -501,21 +502,14 @@ export default function LayoutParasiticsPanel({
           text={importing ? '' : (network?.spice ?? measurement?.spice ?? '')}
           label="Copy SPICE subcircuits"
         />
-        <button
-          type="button"
-          className="dialog-button quiet analysis-footer-button"
-          aria-label="Import into Schematic"
-          title="Import into Schematic"
-          aria-busy={importing}
+        <FooterAction
+          label="Import into Schematic"
+          variant="quiet"
+          busy={importing}
+          busyLabel="Importing…"
           disabled={!importAnalysis || importing}
           onClick={() => void importSchematic()}
-        >
-          {importing ? (
-            <LoaderCircle className="spin" aria-hidden="true" />
-          ) : (
-            <FileInput aria-hidden="true" />
-          )}
-        </button>
+        />
       </footer>
     </section>
   );

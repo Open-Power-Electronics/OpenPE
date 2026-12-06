@@ -59,7 +59,7 @@ export default function ModelComparison({
   const before = useMemo(() => parseProject(sources.beforeSource), [sources.beforeSource]);
   const after = useMemo(() => parseProject(sources.afterSource), [sources.afterSource]);
   return (
-    <section className="model-comparison" aria-label="Model comparison">
+    <section className="model-comparison" aria-label="Assembly comparison">
       <div className="schematic-compare-panes">
         {(
           [
@@ -70,7 +70,7 @@ export default function ModelComparison({
           <section
             key={side}
             className="schematic-compare-pane"
-            aria-label={`${side} model`}
+            aria-label={`${side} assembly`}
             aria-description={label}
           >
             <Preview project={project} source={source} fileId={fileId} active={active} />

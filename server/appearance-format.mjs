@@ -11830,9 +11830,9 @@ function validateLayoutPreferences(value) {
 var defaultAppearance = {
   leftButtonDrag: defaultLeftButtonDrag,
   schematicLayers: { ...defaultSchematicLayers },
-  gridSpacing: 2,
+  gridSpacing: defaultLayoutGridSpacing,
   layoutGridSpacing: defaultLayoutGridSpacing,
-  modelGridSpacing: 5,
+  modelGridSpacing: defaultLayoutGridSpacing,
   theme: "light",
   textSize: "standard",
   motion: "system",

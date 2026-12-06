@@ -4,6 +4,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import type { PCB } from '@/lib/pcb';
 import { preparePCBRegionFillet, type PCBRegionTarget } from '@/lib/pcb-region-fillet';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 import QuantityInput from './QuantityInput';
 
 export default function LayoutRegionFilletDialog({
@@ -100,17 +101,13 @@ export default function LayoutRegionFilletDialog({
             }
           }}
         >
-          <button type="button" className="dialog-button" onClick={close}>
-            Cancel
-          </button>
-          <button
+          <FooterAction label="Cancel" variant="secondary" onClick={close} />
+          <FooterAction
+            label="Apply"
             type="submit"
             form={formId}
-            className="dialog-button primary"
             disabled={stale || !preview.candidate}
-          >
-            Apply
-          </button>
+          />
         </div>
       }
     >

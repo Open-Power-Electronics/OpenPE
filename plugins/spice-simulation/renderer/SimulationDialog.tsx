@@ -2,7 +2,8 @@
 import QuantityInput from '../../../components/QuantityInput';
 import { quantityUnitFromLabel, quantityLabel } from '../../../components/quantity-units';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { Play, Square, X } from 'lucide-react';
+import { X } from 'lucide-react';
+import FooterAction from '@/components/FooterAction';
 import Select from '../../../components/Select';
 import { api } from '@/lib/bridge';
 import { serializeProject, type Project } from '@/lib/project';
@@ -1082,21 +1083,17 @@ export default function SimulationDialog({
                 <SavedResultLoading analysis="spice" stage={savedResultStage} />
               )}
               {solving ? (
-                <button
-                  className="dialog-button quiet analysis-footer-button"
-                  aria-label="Stop"
-                  title="Stop"
+                <FooterAction
+                  label="Stop"
+                  variant="quiet"
                   onClick={() => {
                     executeSimulation('simulation.cancel');
                   }}
-                >
-                  <Square aria-hidden="true" />
-                </button>
+                />
               ) : (
-                <button
-                  className="dialog-button quiet analysis-footer-button"
-                  aria-label="Run"
-                  title="Run"
+                <FooterAction
+                  label="Run"
+                  variant="quiet"
                   disabled={
                     !preview.deck ||
                     !status?.available ||
@@ -1105,9 +1102,7 @@ export default function SimulationDialog({
                     sourcePending
                   }
                   onClick={() => executeSimulation('simulation.run')}
-                >
-                  <Play aria-hidden="true" />
-                </button>
+                />
               )}
             </footer>
           </section>,

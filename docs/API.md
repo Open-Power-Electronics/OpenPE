@@ -11,7 +11,7 @@ GUI/Agent parity covers design, simulation and project-file operations through s
 | Schematic symbol drawing, placement, Properties, wiring, connected pickup, copy/paste and removal | `schematic.*`, `part.*`, `library.*`                                                 | Validated Core edit; original identities/connections retained, copies receive fresh identities       |
 | PCB footprint drawing, placement, routing, pickup, Properties, zones and board drawings           | `layout.*`                                                                           | Shared geometry and undo, with [footprint positioning rules](LAYOUT.md#connected-footprint-drag)     |
 | Model CAD and component model selection                                                           | `modelCad.*`, `enclosure.exportStep`, `layout.model.*`                                | Exact host-prepared geometry/resource identities, then Core validation                               |
-| Electrical, PCB and Model preview checks, severities and native board minima                      | `schematic.erc`, `layout.drc`, `workbench.rules.*`, `layout.drc.settings`               | Same applied settings and checks, with native minima edits in Core                                   |
+| Electrical, PCB and Assembly preview checks, severities and native board minima                      | `schematic.erc`, `layout.drc`, `workbench.rules.*`, `layout.drc.settings`               | Same applied settings and checks, with native minima edits in Core                                   |
 | Project component clearance and component placement rules                                          | `part.rules.get`, `part.rules`, `layout.drc.settings`                                 | Shared component rule preparation, native settings and whole-project undo                          |
 | Pad placement rules                                                                              | `pad.rules.get`, `pad.rules.list`, `pad.rules`                                         | Shared rule validation, native PCB object IDs and whole-project undo                               |
 | SPICE and Layout Thermal settings, probes, Run/Stop and supported result operations               | `simulation.*`, `thermal.*`, `part.spiceModel.*`, `part.sourceType`                    | Same mounted plugin handlers, saved-destination gates and automatic verified result restoration      |
@@ -350,9 +350,15 @@ primitives and rounded rectangles reject explicitly without discarding their
 native records.
 
 `schematic.symbol.draw` is a Core object command accepting
-`{schematicId,name,drawing:SymbolDrawing,partId?,referencePrefix?,value?,position?}`.
+`{schematicId,name,drawing:SymbolDrawing,partId?,referencePrefix?,value?,position?,footprint?}`.
 Omit `partId` to create a component; supply its current identity to edit it.
-The result is `EditResult` with `selection:[partId]`. GUI and Agent use
+The optional companion `footprint` takes
+`{boardId?,name,drawing:FootprintDrawing,position?,reference?,value?,models?,referencePoints?}`.
+Supply the current board ID if a PCB exists. Core creates the PCB when the
+companion is supplied and the project has no PCB. A companion requires a
+primary-sheet symbol without a placed footprint. The result is `EditResult`
+with `selection:[partId]` and the companion's `footprintId` when supplied.
+GUI and Agent use
 `prepareSymbolDrawing` and the same revision, Source, close and whole-project
 transaction gates. An identical drawing adds no undo edit.
 
@@ -496,40 +502,54 @@ in order. Source and close barriers apply to both operations. The
 
 ### Embedded footprint drawing
 
+`layout.footprint.get` is a Core query taking
+`{boardId,footprintId,estimateContacts?:boolean}`. It returns
+`{boardId,footprintId,name,side,modelCount,drawing:FootprintDrawing,contacts?:ComponentStepBody[]}`.
+Pass `drawing` to the drawing command after editing it. With `estimateContacts:true`,
+the query also returns [editable contact estimates](LAYOUT.md#custom-component-drawings)
+in the untransformed STEP frame. An empty set produces `[]`. Estimates outside
+the STEP bounds reject the request. Omit the option to read the 2D drawing alone.
+
 `layout.footprint.draw` is a Core object command accepting
-`{boardId,name,drawing:FootprintDrawing,footprintId?,partId?,position?,reference?,value?}`.
+`{boardId,name,drawing:FootprintDrawing,footprintId?,partId?,position?,reference?,value?,models?,referencePoints?}`.
 It returns `{revision,boardId,footprintId,selection:[footprintId]}`. Omit
 `footprintId` to create an embedded package, or supply its current identity to
 replace its local drawing. Optional `partId` links a new package to an unplaced
-primary-sheet component. Existing packages cannot be reassigned by this command.
+primary-sheet component. A new drawing accepts native `models` with validated
+paths, placement and display attributes. Prepare online assets through the
+library package service before passing their portable references. A new drawing
+can also carry up to 256 native `referencePoints` with local millimetre
+coordinates and size (`x`, `y`, `size`) and a native `layer`. Core assigns
+their UUIDs. Existing packages retain their models, reference points and
+schematic assignment.
 GUI and Agent share `prepareFootprintDrawing`, complete project validation and
 one undo transaction, including required refresh of already-filled enabled zones.
 
 ```ts
-// Pad and BoardLine are the canonical records in lib/pcb.ts.
-type FootprintDrawing = {
-  pads: (Omit<Pad, 'id' | 'netId' | 'locked' | 'unconnected'> & { id?: string })[];
-  graphics: (Omit<BoardLine, 'id' | 'locked'> & { id?: string })[];
-};
+import type { FootprintDrawing } from '../lib/footprint-drawing';
 ```
 
 Supply both complete arrays: at most 2,000 pads and 10,000 graphics. Their schemas
 derive from the generated canonical pad/graphic definitions, rather than a second
-property schema. `layout.object` supplies the existing footprint; omit pad
-`netId`, `locked`, `unconnected` and graphic `locked` from the drawing. Runtime
-discovery exposes all supported fabrication, text, layer and corner fields.
+property schema. The query omits connectivity, locks, preserved native metadata
+and SMD land offsets. Runtime discovery lists editable geometry, text, layer and
+corner fields. Omitting `drillSlot` on a drilled pad selects a round hole.
+Omitting `drillOffset` centers the hole. Changed plated slots and offset
+holes must leave a positive copper margin.
 
 Pad types are `smd`, `thru_hole` and `np_thru_hole`. Shapes are `rect`, `circle`,
-`oval`, `roundrect` and `custom`. Custom pad outlines use the [Layout
-limits](LAYOUT.md#layout-and-model), with `customAnchor:'circle'` for a circular
+`oval`, `roundrect`, `trapezoid` and `custom`. Custom pad outlines use the [Layout
+limits](LAYOUT.md#layout-and-assembly), with `customAnchor:'circle'` for a circular
 anchor. Pad dimensions and through-hole drills are 0.0001–1,000 mm, with a
 0.000001 mm minimum for circular custom anchors. Circular pads and anchors
 require equal dimensions, plated drills must fit
 inside the copper, and SMD pads cannot have drills. Rounded pads require a
 0–0.5 corner ratio.
 Local coordinates use ±100,000 mm at 0.000001 mm precision; pad rotation is within
-±360°. Graphics support lines, arcs, circles, polygons and text, using the same
-canonical record fields as board graphics. Arcs require `mid`, polygons require
+±360°. Graphics support lines, arcs, circles, cubic Bézier curves, polygons and
+text, using the same canonical record fields as board graphics. New and edited
+arc sweeps require three distinct non-collinear points including `mid` and
+must stay within the coordinate bounds. Curves require two control `points`, polygons require
 intermediate `points`, text requires `text`, and fill applies only to circles and
 polygons. Footprint dimensions are rejected. Full project geometry and aggregate
 limits also apply.
@@ -917,15 +937,15 @@ The two engines load by asynchronous import on demand. Core captures the immutab
 
 Checks neither apply Source nor commit an edit, advance Core revision, create undo, change selection or modify native files. Results and settings stay outside canonical project content, Source, recovery and Git history; the human adapter retains report/presentation state separately and marks old reports stale. Standard capability lifecycle events can be emitted, but a successful check emits no Core document-change event.
 
-`workbench.rules.model` takes `{boardId}` and reads the exact current Model
+`workbench.rules.model` takes `{boardId}` and reads the exact current Assembly
 preview's `{boardId,state,errorCount,warningCount,truncated,issues}`. State is
 `unopened`, `loading`, `ready` or `error`. Counts are `null` before a result is
 available. Up to 256 issue rows contain a fixed diagnostic `code`, `severity`
 and an optional `footprintId`. Renderer messages, parser output, model contents
-and native paths stay outside this result. This observation never opens Model.
+and native paths stay outside this result. This observation never opens Assembly.
 `workbench.rules.locateModel` takes `{boardId,footprintId}` from a current ready
 preview and returns the selected target. It uses the Rule row's focus and
-selection path in an active Model view, respects selection and draft gates,
+selection path in an active Assembly view, respects selection and draft gates,
 and opens Rule with the located component. Both require applied Source and a
 live project.
 
@@ -946,14 +966,14 @@ Owner is `host`, level is absent. Document and external commands have optional r
 | `workbench.state`                                                   | query / false                          | `{}`                                                 | Originating project's bounded `WorkspaceContext`; without a document returns `ProjectSnapshot`.                                                                                                                                                                   |
 | `project.datasheet.page`                                            | query / false                          | `{page:integer,image?:boolean}`                      | One complete pinned PDF page: `{exampleId,projectId,bindings,document,page,pageCount,text,image?:{mimeType:'image/png',data,width,height}}`. One-based page ≤ 1,000 and actual page count; image defaults to true. No URL/path/selectors.                         |
 | `project.datasheet`                                                 | query / false                          | `{}`                                                 | `ProjectDatasheetContext` for the current example controller, including reviewed parameter JSON and source locators. No paths, URLs or example selectors are accepted.                                                                                            |
-| `workbench.view`                                                    | command / document                     | `{view:'canvas'/'source'/'layout'/'3d'}`             | `{view}`; GUI navigation validates/applies pending Source. Agent navigation has review none; leaving Source requires pending edits to be applied separately, while viewing Source retains drafts. UI names are Schematic, Source, Layout and Model.               |
+| `workbench.view`                                                    | command / document                     | `{view:'canvas'/'source'/'layout'/'3d'}`             | `{view}`; GUI navigation validates/applies pending Source. Agent navigation has review none; leaving Source requires pending edits to be applied separately, while viewing Source retains drafts. UI names are Schematic, Source, Layout and Assembly.               |
 | `workbench.schematicSection`                                        | command / session                      | `{section:'hardware'/'simulation'/'all'}`            | `{section}`; selects the active schematic's presentation section. Requires Schematic view with applied Source and no conflicting Properties draft or IME composition. Native data, dirty state and undo are unchanged.                                            |
 | `workbench.sourceFile`                                             | command / session                      | `{name:string}`                                      | `{name}`; exact listed filename, 1–1,024 characters. Requires the originating Source editor to be active, retains pending drafts and rejects Agent selection of restricted model/log files. |
 | `workbench.selection`                                               | command / session                      | `{ids:string[]}`                                     | `{ids}`; selects visible schematic objects allowed by current selection filters. Unique IDs, at most 30,000.                                                                                                                                                      |
 | `workbench.panel`                                                   | command / session                      | `{panel:'parts'/'layers'/'history'/'settings'/null}` | `{panel}`. `history` opens Git without switching editor mode. `layers` enters Schematic and opens Visualization. The GUI validates pending Source first. Agent calls for either panel require applied Source.                                                     |
 | `project.save`                                                      | command / external                     | `{saveAs?:boolean}`                                  | `{status:'saved'/'cancelled'}`; validates and uses the native dialog/live grant. Default `saveAs` is false.                                                                                                                                                       |
 | `project.export`                                                    | command / external                     | `{format:ProjectExportFormat}`                       | `{status:'exported'/'cancelled'}`. Applies Source, compiles the requested output, then opens its native picker. Preserves the native save destination and baseline.                                                                                               |
-| `enclosure.exportStep`                                              | command / external                     | `{}`                                                 | `{status:'exported',name:string}` or `{status:'cancelled'}`; requires the originating active Model view, applied Source, CAD bodies, and the native bridge. Exports the current validated CAD solids through the STEP destination picker; saving is not required. |
+| `enclosure.exportStep`                                              | command / external                     | `{}`                                                 | `{status:'exported',name:string}` or `{status:'cancelled'}`; requires the originating active Assembly view, applied Source, CAD bodies, and the native bridge. Exports the current validated CAD solids through the STEP destination picker; saving is not required. |
 | `versions.list`                                                     | query / false                          | `{offset?:integer}`                                  | `HistoryPage`; offset defaults to 0, range 0–100,000.                                                                                                                                                                                                             |
 | `versions.read`                                                     | query / false                          | `{id:string}`                                        | `{source:string}` for a validated reachable Git version. ID is 40–64 lowercase hexadecimal characters.                                                                                                                                                            |
 | `versions.create`                                                   | command / external                     | `{message:string}`                                   | `{id:string}`; message length 1–2,000; pending Source and overlapping file operations block creation.                                                                                                                                                             |
@@ -993,7 +1013,7 @@ type HistoryPage = {
 };
 ```
 
-`WorkspaceContext` includes bounded layer/grid/viewport, Layout/Model presentation, visible controls/errors and resident simulation observations, scoped to its project. It does not contain credentials, model bytes or solver logs. View/context capture is not a separate editable design model. Full context contracts are in [`context/`](../context/agent-workspace-context.ts).
+`WorkspaceContext` includes bounded layer/grid/viewport, Layout/Assembly presentation, visible controls/errors and resident simulation observations, scoped to its project. App header messages stay private to the renderer. It does not contain credentials, model bytes or solver logs. View/context capture is not a separate editable design model. Full context contracts are in [`context/`](../context/agent-workspace-context.ts).
 
 Layout's routing observation reports fixed `obstacleMode: "walk-around"`,
 `angle: "45"`, `clearance: 0.25` mm and `useExistingTrackWidth: false`, alongside
@@ -1105,12 +1125,13 @@ Component resource selection is also host-backed and shares the GUI preparation 
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `layout.model.import`     | `{boardId,footprintId,index?}`                                                                                                                                                         | Native STEP picker; prepares a verified resource and appends/replaces one footprint model through `layout.footprint.properties`. Picker cancellation returns `{status:'cancelled'}`.                    |
 | `layout.model.library`    | `{boardId,footprintId,index?,libraryId,modelIndex}`                                                                                                                                    | Same append/replace transaction using a fixed library identity and model index.                                                                                                                         |
+| `layout.model.draw` | `{boardId,footprintId,index?,name?,bodies:ComponentStepBody[]}` | Generate a [component STEP](#component-step-models) on desktop and append or replace one link in the same transaction. |
 | `part.spiceModel.choose`  | `{schematicId,partId}`                                                                                                                                                                 | Native library picker and the GUI library-selection transaction; returns declaration metadata and an opaque observation, or cancellation.                                                               |
 | `part.spiceModel.inspect` | `{schematicId,partId}`                                                                                                                                                                 | Query the accepted project-relative library through its grant, returning declaration metadata and compatible mappings without model contents.                                                           |
 | `part.spiceModel.bind`    | `{schematicId,partId,source:'basic',passiveModel?:'R'/'C'/'L'/null}`, `{schematicId,partId,source:'external'}` or `{schematicId,partId,source:'external',observationId,name,mapping?}` | Select an intrinsic model, clear a no-file passive override with null, select the retained external model, or bind an observed declaration. Ambiguous terminal roles require an explicit valid mapping. |
 | `part.sourceType`         | `{schematicId,partId,type:'DC'/'PULSE'/'SIN'}`                                                                                                                                         | Shared intrinsic-source conversion preserving levels/timing and linked native fields.                                                                                                                   |
 
-These commands declare host ownership, object level and document mutation; inspection is a read-only host query. Successful STEP selection returns `{status:'applied',revision,boardId,footprintId,index,models}`. SPICE observations contain `{status:'available',observationId,revision,path,models,issues,bindings}` with declaration names/kinds/device/pins only. The cache holds at most eight observations and invalidates on Core changes; binding rechecks the exact component, revision, library and grant. Native selection, inspection and asynchronous library preparation recheck Source, close, active-origin and cancellation gates. SPICE resource controls require the enabled SPICE plugin. Retained inactive fields survive intrinsic/external switching. No capability accepts model bodies, executable paths or arbitrary library paths.
+These commands declare host ownership, object level and document mutation. Inspection is a read-only host query. Successful STEP selection returns `{status:'applied',revision,boardId,footprintId,index,models}`. SPICE observations contain `{status:'available',observationId,revision,path,models,issues,bindings}` with declaration names/kinds/device/pins only. The cache holds at most eight observations and invalidates on Core changes. Binding rechecks the exact component, revision, library and grant. Native selection, inspection and asynchronous model preparation recheck Source, close, active-origin and cancellation gates. SPICE resource controls require the enabled SPICE plugin. Retained inactive fields survive intrinsic/external switching. No resource capability accepts file contents, executable paths or arbitrary library paths.
 
 `library.price` takes `{id,kind,source}` with `source:'lcsc'/'huaqiu'` and
 returns the same bounded USD quote as [the chooser](LIBRARIES.md#component-pricing).
@@ -1553,7 +1574,7 @@ Schematic and Layout. Saved appearance settings require all current fields; inco
 
 `Appearance.modelGridSpacing` accepts 0.5, 1, 2, 5 or 10 mm, independently of
 `gridSpacing` and `layoutGridSpacing`; saved settings must include it. All three drawing views share `schematicLayers.grid` visibility.
-Model spacing defaults to 5 mm and controls ground and sketch workplane lines,
+Assembly spacing defaults to 5 mm and controls ground and sketch workplane lines,
 independently of CAD snapping.
 Workspace UI observations include `modelGridSpacing` alongside the other grid settings.
 
@@ -1643,7 +1664,7 @@ An unavailable or mismatched continuation returns HTTP 409 with `code: 'OPENPE_A
 
 DeepSeek catalog entries use `deepseekReasoning: {currentValue, options:[{value,label,description?}]}` for a model whose ACP `reasoning_effort` select has been read. `null` means the model advertises no such option. Omission means its options have yet to be loaded. The option list has at most 64 distinct values and includes `currentValue`. Labels and descriptions are bounded to 100 and 300 code units. The initial catalog reads the default model's options. An exact-model query reads one selected model's configuration in an isolated discovery session without sending a prompt or replacing the catalog default. The desktop shares each successful lookup within the current catalog. An explicit `deepseekReasoningEffort` value is an opaque string of up to 128 code units without control characters. An advertised empty string requests Provider default. OpenPE checks the selected model's options again in the turn's ACP session and verifies the model and strength in the returned `session/set_config_option` state when a change is needed. Omitting the field uses the session's native setting.
 
-Model attachments use `target: 'object'` and can include a `solid` element. Its ID is the native Model CAD object UUID. The snapshot records its name, shape, position, rotation, size, material, opacity and any colour override. Its board fingerprint and Model view fingerprint retain their existing meanings. The solid properties describe the capture time. Query current Model state before editing a captured solid.
+Assembly attachments use `target: 'object'` and can include a `solid` element. Its ID is the native Model CAD object UUID. The snapshot records its name, shape, position, rotation, size, material, opacity and any colour override. Its board fingerprint and Assembly view fingerprint retain their existing meanings. The solid properties describe the capture time. Query the current Assembly state before editing a captured solid.
 
 The host derives the controller reference from the validated project. PDF pages are loaded by explicit page queries. [Datasheets](DATASHEETS.md#submission-and-on-demand-context) owns the reference and page limits.
 
@@ -1677,7 +1698,7 @@ child's `CLAUDE_CODE_EFFORT_LEVEL`, without changing the parent environment or
 provider configuration. Its model-only `agent-info` does not claim an effective
 effort that the CLI has not reported.
 
-The provider prompt uses the validated workspace. With scoped tools, the initial overview includes sheet identities and counts, active view and selection, selected component identities and values, Source status, PCB and Model counts, analysis status and reviewed datasheet identity. Read the smallest current query for the task, including `core.state` for revisions, `schematic.get` for a sheet, `layout.get` or `modelCad.get` for geometry, and `workbench.state` for current presentation and analysis. Its optional `ui.schematicSection` is `hardware`, `simulation` or `all` for the active schematic's emphasis mode; it does not narrow canonical sheet queries or solver input. A Workbench prompt without a capability bridge retains the bounded active-sheet components, simulation fields, pin definitions and geometry-derived connections, selected-object geometry, view-specific PCB/Model summaries, reduced analysis observations and reviewed controller parameters. Connection pin tuples are `[reference,pinNumber]`. Bounded collections report `total`, `items` and optional `truncated:true` at 256 entries, with selections taking priority. The layout attachment context carries the board ID, linked sheet ID and fingerprint. Project navigation lists, duplicate design summaries, native and Source draft text, artwork, copper geometry and preservation metadata stay outside these prompt projections.
+The provider prompt uses the validated workspace. With scoped tools, the initial overview includes sheet identities and counts, active view and selection, selected component identities and values, Source status, PCB and Assembly counts, analysis status and reviewed datasheet identity. Read the smallest current query for the task, including `core.state` for revisions, `schematic.get` for a sheet, `layout.get` or `modelCad.get` for geometry, and `workbench.state` for current presentation and analysis. Its optional `ui.schematicSection` is `hardware`, `simulation` or `all` for the active schematic's emphasis mode; it does not narrow canonical sheet queries or solver input. A Workbench prompt without a capability bridge retains the bounded active-sheet components, simulation fields, pin definitions and geometry-derived connections, selected-object geometry, view-specific PCB/Assembly summaries, reduced analysis observations and reviewed controller parameters. Connection pin tuples are `[reference,pinNumber]`. Bounded collections report `total`, `items` and optional `truncated:true` at 256 entries, with selections taking priority. The layout attachment context carries the board ID, linked sheet ID and fingerprint. Project navigation lists, duplicate design summaries, native and Source draft text, artwork, copper geometry and preservation metadata stay outside these prompt projections.
 
 The accepted PCB's pad placement overview includes up to 32 rules, prioritizes
 the current Layout selection and identifies truncated collections. Prompt labels
@@ -1971,7 +1992,7 @@ Project export uses `openpe:export` with `{source:string,name:string,format:Proj
 
 Image export accepts a verified PNG data URL, at most 48,000,000 characters, with integer dimensions from 1 to 4,096 pixels. It opens a native picker and does not change project dirty state or destination grants.
 
-Model STEP export retains the `exportEnclosure` bridge method and `enclosure.exportStep` capability as current protocol identifiers. It accepts validated source containing CAD bodies within the Core snapshot limits. The host reuses the preview kernel's fixed OpenCASCADE construction with verified packaged Gmsh, a 60-second geometry bound and completed-artifact validation, then opens the native STEP/STP picker and writes atomically to that selection. Renderer input supplies no path, executable or script. Overlapping independent bodies remain separate unless explicitly combined. STEP contains analytical profiles, selected-edge treatments and Boolean cutouts with their XYZ poses, excluding PCB/package shapes and material/color/opacity properties. Export is independent of Layout Thermal plugin state and does not run a solve, edit the project or grant a native project destination.
+STEP export from Assembly retains the `exportEnclosure` bridge method and `enclosure.exportStep` capability as current protocol identifiers. It accepts validated source containing CAD bodies within the Core snapshot limits. The host reuses the preview kernel's fixed OpenCASCADE construction with verified packaged Gmsh, a 60-second geometry bound and completed-artifact validation, then opens the native STEP/STP picker and writes atomically to that selection. Renderer input supplies no path, executable or script. Overlapping independent bodies remain separate unless explicitly combined. STEP contains analytical profiles, selected-edge treatments and Boolean cutouts with their XYZ poses, excluding PCB/package shapes and material/color/opacity properties. Export is independent of Layout Thermal plugin state and does not run a solve, edit the project or grant a native project destination.
 
 ## Examples
 
@@ -2116,6 +2137,42 @@ native design and undo intact. [EMC reports](EMC.md#manual-review-exceptions-and
 Update this reference when registered IDs, schemas, metadata, results, routes, bridge methods or lifecycle gates change. Runtime `capabilities.list` remains authoritative for an individual mounted project's schema and availability. Architecture diagram nodes describe responsibilities; callable interfaces use the exact registered IDs. No `/api/capabilities` route is registered. Keep [Core](CORE.md), [Architecture](ARCHITECTURE.md) and the relevant subsystem contract aligned with the implementation.
 
 ## Component STEP models
+
+Desktop `layout.model.draw` takes 1–64 independent solids in millimetres.
+Each `ComponentStepBody` takes
+`{kind:'box'|'cylinder',position:{x,y,z},size:{x,y,z},rotation:number,rotationX?:number,rotationY?:number,bore?:number}`.
+Position is the center within ±1,000 mm on each axis. Full dimensions range
+from 0.01 to 1,000 mm. Cylinders require equal X and Y diameters. Only cylinders
+accept `bore`, the diameter of a concentric local Z through-hole from 0.01 to
+999.98 mm with at least 0.01 mm of radial wall. Omit it for a solid cylinder.
+Apply `rotation` about Z, then `rotationY` and `rotationX` before translation.
+Angles are right-handed in degrees within ±360°. Omitted tilts are zero.
+The [mounting frame](LAYOUT.md#custom-component-drawings) uses upward Y.
+Omit `index` to append. Replacing an existing zero-based slot retains its
+transform, visibility and opacity. The footprint must be unlocked.
+
+The read-only `layout.model.transform` query takes
+`{boardId,footprintId,bodies,selected,operation}` and returns `{bodies,selected}`
+for further editing or submission to `layout.model.draw`. Selection is a zero-based
+solid index. Every operation works in the local drawing frame before any slot transform.
+
+- `{kind:'seat'}` moves the lowest point of the rotated solid to Z = 0.
+- `{kind:'mirrorX'}` or `{kind:'mirrorY'}` reflects the center and orientation by negating that coordinate.
+- `{kind:'alignPad',padId}` sets XY to a pad or its offset drill center, preserving Z.
+- `{kind:'array',copies,spacing:{x,y,z}}` appends 1–63 copies and selects the last.
+  Signed spacing is bounded by ±2,000 mm per axis. At least one component must be
+  nonzero. Every copy must fit the position and total solid limits.
+
+Authenticated desktop `POST /api/component-model/draw` accepts
+`{bodies:ComponentStepBody[],name?:string}` within 32 KiB. A supplied name has
+1–48 letters, digits, underscores or hyphens and starts with a letter or digit.
+The name prefixes the content hash in the portable STEP filename. Up to two generations can run
+concurrently. Disconnect or shutdown cancels preparation. The host validates
+the closed geometry schema, constructs analytical STEP with the bundled CAD
+kernel, normalizes the export timestamp and verifies tessellation before
+returning `{path}` from the content-addressed store. Only the shared capability
+can commit the assignment through Core. The route takes no script, model
+bytes, destination, executable or grant. Browser development has no such route.
 
 `window.openpe.chooseComponentModel(fileId)` invokes `openpe:choose-component-model`. It requires a live project grant and trusted main frame, including for unsaved projects. It selects one local `.step`/`.stp` file, validates at most 32 MiB without links or changed bytes, and tessellates before returning `{path:string}` or `null` on cancellation. Frame and location checks surround asynchronous work. The path is a portable content-addressed `${KIPRJMOD}/models/<SHA-256>.step` reference. Shared Properties commits the assignment through Core after revision, selection and activation checks.
 

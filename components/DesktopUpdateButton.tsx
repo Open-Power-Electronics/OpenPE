@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'r
 import { CircleAlert, Download, LoaderCircle, RotateCw } from 'lucide-react';
 import type { DesktopUpdate } from '@/lib/bridge';
 import Dialog, { hasOpenOverlay } from './Dialog';
+import FooterAction from './FooterAction';
 
 let currentUpdate: DesktopUpdate | null = null;
 const listeners = new Set<() => void>();
@@ -121,28 +122,22 @@ export default function DesktopUpdateButton() {
       {showDialog && (
         <Dialog
           compact
-          maximizable={false}
           title={title}
           icon={<Download size={20} />}
           onClose={() => setDialogOpen(false)}
           footer={
             busy ? undefined : (
               <>
-                <button
-                  className="dialog-button secondary"
-                  type="button"
+                <FooterAction
+                  label="Later"
+                  variant="secondary"
                   data-autofocus
                   onClick={() => setDialogOpen(false)}
-                >
-                  Later
-                </button>
-                <button
-                  className="dialog-button primary"
-                  type="button"
+                />
+                <FooterAction
+                  label={ready ? 'Restart now' : error ? 'Retry' : 'Download and restart'}
                   onClick={() => void startUpdate()}
-                >
-                  {ready ? 'Restart now' : error ? 'Retry' : 'Download and restart'}
-                </button>
+                />
               </>
             )
           }
@@ -156,16 +151,14 @@ export default function DesktopUpdateButton() {
             )}
           </div>
           {downloading && (
-            <>
-              <progress
-                className="desktop-update-progress"
-                aria-label="Download progress"
-                max={100}
-                value={progress}
-              />
-              <p>Restarts after any save prompts.</p>
-            </>
+            <progress
+              className="desktop-update-progress"
+              aria-label="Download progress"
+              max={100}
+              value={progress}
+            />
           )}
+          <p>OpenPE will restart after any save prompts.</p>
           {!busy && error && (
             <p className="dialog-error" role="alert">
               {error}

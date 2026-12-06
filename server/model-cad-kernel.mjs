@@ -7,6 +7,7 @@ import { engineeringResources } from './engineering-resources.mjs';
 import { logicalSuffixOfCanonical } from './host-path.cjs';
 import { hostSolverPlatform } from './solver-platform.mjs';
 import { createStepParserPool } from './libraries.mjs';
+import { validateComponentStepBodies } from './component-step-format.mjs';
 import {
   modelCadGeometryKey,
   modelCadSelectableEdges,
@@ -31,6 +32,50 @@ export function appendModelCadPose(lines, volumes, position, rotation) {
   lines.push(
     `Translate {${[position.x, position.y, position.z].join(',')}} { Volume{${volumes}()}; }`,
   );
+}
+
+// The callers validate their own size ranges. Package leads can be much thinner
+// than the minimum dimension of a project-level mechanical CAD object.
+function appendPrimitive(lines, tag, result, { kind, size }) {
+  lines.push(
+    kind === 'cylinder'
+      ? `Cylinder(${tag}) = {0,0,${-size.z / 2},0,0,${size.z},${size.x / 2},2*Pi};`
+      : `Box(${tag}) = {${[-size.x / 2, -size.y / 2, -size.z / 2, size.x, size.y, size.z].join(',')}};`,
+    `${result}() = {${tag}};`,
+  );
+}
+
+/** Independent footprint-local solids. Keep the model origin at the package anchor. */
+export function componentStepGeometry(input) {
+  const bodies = validateComponentStepBodies(input);
+  const lines = ['SetFactory("OpenCASCADE");'];
+  for (const [index, body] of bodies.entries()) {
+    const tag = `volume${index}`,
+      result = `solid${index}`;
+    lines.push(`${tag} = newv;`);
+    appendPrimitive(lines, tag, result, body);
+    let posed = result;
+    if (body.bore !== undefined) {
+      // Overrun each end face so the through cut never depends on a coincident cap.
+      const tool = `tool${index}`;
+      posed = `ring${index}`;
+      lines.push(
+        `${tool} = newv;`,
+        `Cylinder(${tool}) = {0,0,${-body.size.z / 2 - 0.01},0,0,${body.size.z + 0.02},${body.bore / 2},2*Pi};`,
+        `${posed}() = BooleanDifference{ Volume{${result}()}; Delete; }{ Volume{${tool}}; Delete; };`,
+        `If (#${posed}() != 1)`,
+        '  Error("The bore must leave one solid.");',
+        'EndIf',
+      );
+    }
+    appendModelCadPose(lines, posed, body.position, {
+      x: body.rotationX ?? 0,
+      y: body.rotationY ?? 0,
+      z: body.rotation,
+    });
+  }
+  lines.push('Save "enclosure.step";', '');
+  return lines.join('\n');
 }
 
 /** Fixed OCC construction, receiving finite validated shape data, never user script text. */
@@ -181,13 +226,7 @@ export function appendModelCadShape(lines, input, prefix = 'cad') {
         `${result}() = {${extrude}(1)};`,
       );
     } else {
-      const tag = allocate('volume', 'newv');
-      lines.push(
-        body.kind === 'cylinder'
-          ? `Cylinder(${tag}) = {0,0,${-size.z / 2},0,0,${size.z},${size.x / 2},2*Pi};`
-          : `Box(${tag}) = {${[-size.x / 2, -size.y / 2, -size.z / 2, size.x, size.y, size.z].join(',')}};`,
-        `${result}() = {${tag}};`,
-      );
+      appendPrimitive(lines, allocate('volume', 'newv'), result, body);
     }
     ensureVolume(result);
     if (body.edgeTreatment) result = selectedEdges(result, body);

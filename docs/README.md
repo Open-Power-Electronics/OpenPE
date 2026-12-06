@@ -7,7 +7,7 @@ Choose a workflow below. Each feature contract owns its detailed behaviour and l
 | --- | --- |
 | Install, develop, check or package | [Setup and development](DEVELOPMENT.md) |
 | Use the workspace and its controls | [Design](../DESIGN.md) |
-| Edit PCB layout or Model CAD | [Layout and Model](LAYOUT.md) · [ERC/DRC](DESIGN-RULES.md) |
+| Edit PCB layout or CAD in Assembly | [Layout and Assembly](LAYOUT.md) · [ERC/DRC](DESIGN-RULES.md) |
 | Save, export or inspect native files | [KiCad 10 native format](FORMAT.md) · [Version history](VERSION-HISTORY.md) |
 | Run electrical, thermal or EMC analysis | [SPICE](SIMULATION.md) · [Layout Thermal](THERMAL.md) · [PCB parasitics](LAYOUT.md#layout-parasitics) · [EMC Analysis](EMC.md) |
 | Explore reference designs and resources | [Examples](EXAMPLES.md) · [EMC Flyback](EMC-FLYBACK.md) · [Datasheets](DATASHEETS.md) · [Libraries and licenses](LIBRARIES.md) |

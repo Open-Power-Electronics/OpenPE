@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { AlertCircle, AlertTriangle, ClipboardCheck, ListChecks, RotateCcw } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ClipboardCheck, ListChecks } from 'lucide-react';
 import { isComponentDistance, type ComponentRuleBounds } from '@/lib/component-rules';
 import {
   defaultPCBRuleSeverity,
@@ -15,6 +15,7 @@ import {
   type SchematicRuleSeverities,
 } from '@/lib/design-rule-checks';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 import { NumericalLimitsIcon } from './EditorIcons';
 import {
   parseRuleLimitDrafts,
@@ -305,11 +306,9 @@ export default function RuleSettings({
       onClose={onClose}
       footer={
         <div className="dialog-footer-toolbar">
-          <button
-            type="button"
-            className="icon-button dialog-footer-icon"
-            aria-label="Reset to default"
-            title="Reset to default"
+          <FooterAction
+            label="Reset to default"
+            variant="secondary"
             disabled={!!blockedReason}
             onPointerDown={(event) => {
               if (composing.current) event.preventDefault();
@@ -319,21 +318,16 @@ export default function RuleSettings({
             onClick={() => {
               if (!composing.current && !blockedReason) setConfirmReset(true);
             }}
-          >
-            <RotateCcw size={18} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="dialog-button primary"
+          />
+          <FooterAction
+            label="Done"
             onPointerDown={(event) => {
               if (composing.current) event.preventDefault();
             }}
             onKeyDown={guardKey}
             onKeyUp={guardKey}
             onClick={done}
-          >
-            Done
-          </button>
+          />
         </div>
       }
     >
@@ -517,22 +511,18 @@ export default function RuleSettings({
         {confirmReset && (
           <Dialog
             compact
-            maximizable={false}
             title="Reset rule settings?"
             onClose={() => setConfirmReset(false)}
             footer={
               <>
-                <button
-                  type="button"
-                  className="dialog-button secondary"
+                <FooterAction
+                  label="Cancel"
+                  variant="secondary"
                   data-autofocus
                   onClick={() => setConfirmReset(false)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="dialog-button primary"
+                />
+                <FooterAction
+                  label="Reset"
                   disabled={!!blockedReason}
                   onClick={() => {
                     if (
@@ -546,12 +536,12 @@ export default function RuleSettings({
                     )
                       setConfirmReset(false);
                   }}
-                >
-                  Reset
-                </button>
+                />
               </>
             }
-          />
+          >
+            <p>This replaces the current rule settings with the defaults.</p>
+          </Dialog>
         )}
       </div>
     </Dialog>

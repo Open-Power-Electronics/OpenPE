@@ -3,15 +3,17 @@ import type { DocumentState } from './workspace-state';
 export type CloseSnapshot = {
   native: Pick<DocumentState, 'source' | 'sourceDraft' | 'dirty'>;
   ordinaryDraftRevision: number | null;
+  drawingDraftRevision: number | null;
 };
 export type CloseChoice = 'save' | 'discard';
 export type CloseDocument = CloseSnapshot & { id: string };
 
-export function isCloseSnapshotUnsaved({ native, ordinaryDraftRevision }: CloseSnapshot) {
+export function isCloseSnapshotUnsaved({ native, ordinaryDraftRevision, drawingDraftRevision }: CloseSnapshot) {
   return (
     native.dirty ||
     (native.sourceDraft !== null && native.sourceDraft !== native.source) ||
-    ordinaryDraftRevision !== null
+    ordinaryDraftRevision !== null ||
+    drawingDraftRevision !== null
   );
 }
 
@@ -19,7 +21,8 @@ const matches = (a: CloseSnapshot, b: CloseSnapshot) =>
   a.native.source === b.native.source &&
   a.native.sourceDraft === b.native.sourceDraft &&
   a.native.dirty === b.native.dirty &&
-  a.ordinaryDraftRevision === b.ordinaryDraftRevision;
+  a.ordinaryDraftRevision === b.ordinaryDraftRevision &&
+  a.drawingDraftRevision === b.drawingDraftRevision;
 
 /** Decisions belong to the exact document revision the user reviewed. */
 export class WorkspaceCloseReview {

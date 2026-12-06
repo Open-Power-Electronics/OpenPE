@@ -56,7 +56,13 @@ import {
 import type { AgentThermalContext } from '@/context/agent-thermal-context';
 import ThermalField, { ThermalFieldMarkers } from '../plugins/layout-thermal/renderer/ThermalField';
 import ThermalComponentHighlight from '../plugins/layout-thermal/renderer/ThermalComponentHighlight';
-import { ComponentHighlightIcon, GitIcon, SymbolIcon, WireIcon } from './EditorIcons';
+import {
+  ComponentHighlightIcon,
+  EditProjectIcon,
+  GitIcon,
+  SymbolIcon,
+  WireIcon,
+} from './EditorIcons';
 import ThermalLayoutResults, {
   type ThermalLayoutPresentation,
 } from '../plugins/layout-thermal/renderer/ThermalLayoutResults';
@@ -66,7 +72,7 @@ import {
   ClipboardCheck,
   FolderPlus,
   FolderOpen,
-  Grid3X3,
+  FolderX,
   MessageSquareText,
   Home as HomeIcon,
   List,
@@ -193,14 +199,16 @@ import {
   selectableSchematicIds,
   selectableSchematicOutlineIds,
 } from '@/lib/schematic-selection-filters';
-import { gridSpacingOptions } from '@/lib/schematic-layers';
-import { layoutGridSpacingOptions } from '@/lib/layout-grid';
+import GridDensityControl, { editorGridSettings, type GridView } from './GridDensityControl';
 import AgentPicker from './AgentPicker';
 import Home from './Home';
 import { useExampleList } from './useExampleList';
 import { homeExampleCatalog, type HomeExampleId as ExampleId } from '@/lib/home-examples';
 import { hasOpenOverlay } from './Dialog';
 import DeferredDialog from './DeferredDialog';
+import type { ComponentDrawingHandle } from './ComponentDrawingEditor';
+import { drawingModes, drawingTabForView, type DrawingTab } from './component-drawing-modes';
+import { defaultDrawingPresentation } from './component-drawing-presentation';
 import DesktopTitlebar, {
   titlebarMenuOptions,
   runTitlebarMenuAction,
@@ -224,7 +232,7 @@ import type { FootprintDetail } from './LibraryChooser';
 import PartProperties from './PartProperties';
 import FootprintModels, { UnassignedModelField } from './FootprintModels';
 import FieldProperties from './FieldProperties';
-import InspectorResize, { type InspectorSize } from './InspectorResize';
+import InspectorResize, { editorDockResizeBounds, type InspectorSize } from './InspectorResize';
 import BottomPanelResize from './BottomPanelResize';
 import type { ProbeTarget } from '@/plugins/spice-simulation/domain/spice';
 import SchematicNoteProperties, {
@@ -267,7 +275,7 @@ import {
   type DocumentState,
 } from '@/lib/workspace-state';
 import { useProjectDirectory } from './useProjectDirectory';
-import { isCloseSnapshotUnsaved, type CloseSnapshot } from '@/lib/workspace-close';
+import { isCloseSnapshotUnsaved, type CloseChoice, type CloseSnapshot } from '@/lib/workspace-close';
 import type { DocumentController, DocumentUpdate } from './DesktopWorkspace';
 import {
   pcbDesignRuleLimitKeys,
@@ -354,6 +362,7 @@ type Modal =
   | 'history'
   | 'drawing'
   | null;
+type DrawingTransition = 'opening' | 'closing';
 type Confirmation = {
   kind: ConfirmationKind;
   documentTitle?: string;
@@ -412,7 +421,6 @@ export default function Workbench({
   getInitialProject,
   fileId,
   initiallyDirty,
-  recovered,
   initialNotice,
   projects = emptyWorkspaceProjects,
   getProjects,
@@ -445,7 +453,6 @@ export default function Workbench({
   getInitialProject?: (id: string, source: string) => Project | undefined;
   fileId?: string;
   initiallyDirty: boolean;
-  recovered: boolean;
   initialNotice?: string;
   projects?: readonly ProjectNavigationItem[];
   getProjects?: () => ProjectNavigationItem[];
@@ -616,7 +623,7 @@ export default function Workbench({
     (id: string | null) => setSelection(id ? [id] : emptySelection),
     [setSelection],
   );
-  const clipboard = useRef<{ doc: Circuit; ids: string[] } | null>(null);
+  const [clipboard, setClipboard] = useState<{ doc: Circuit; ids: string[] } | null>(null);
   const [probe, setProbe] = useState<ProbeTarget | null>(null);
   const [simulationEnabled, setSimulationEnabled] = useState(false);
   const workbenchPlugins = useWorkbenchPlugins();
@@ -688,6 +695,18 @@ export default function Workbench({
     unavailableFootprint?: string;
   }>();
   const [modal, setModal] = useState<Modal>(null);
+  const drawingOpen = modal === 'drawing';
+  const [drawingPending, setDrawingPending] = useState(false);
+  const [drawingSavedRevision, setDrawingSavedRevision] = useState<string>();
+  const preparingDrawingSave = useRef(false);
+  const [drawingTab, setDrawingTab] = useState<DrawingTab>('symbol');
+  const [drawingTransition, setDrawingTransition] = useState<DrawingTransition | null>(null);
+  const drawingPanelId = useId();
+  const drawingEditor = useRef<ComponentDrawingHandle>(null);
+  const drawingPresentation = useRef(defaultDrawingPresentation);
+  const drawingHost = useRef<HTMLDivElement>(null);
+  const drawingTrigger = useRef<HTMLButtonElement>(null);
+  const projectEditorVisible = !drawingOpen || drawingTransition !== null;
   const workspaceElement = useRef<HTMLDivElement>(null);
   const panelFindControl = useRef<PanelFindHandle | null>(null);
   const openPanelFind = useCallback(() => panelFindControl.current?.open(), []);
@@ -712,7 +731,16 @@ export default function Workbench({
     schematicId: string;
     objectId: string;
   } | null>(null);
-  const [inspectorSize, setInspectorSize] = useState<InspectorSize>({});
+  const [planarSidebarSize, setPlanarSidebarSize] = useState<InspectorSize>({});
+  const [assemblySidebarSize, setAssemblySidebarSize] = useState<InspectorSize>({});
+  const planarSidebarSizing = useMemo(
+    () => ({ size: planarSidebarSize, onResize: setPlanarSidebarSize }),
+    [planarSidebarSize],
+  );
+  const assemblySidebarSizing = useMemo(
+    () => ({ size: assemblySidebarSize, onResize: setAssemblySidebarSize }),
+    [assemblySidebarSize],
+  );
   const [partsSize, setPartsSize] = useState<InspectorSize>({});
   const [schematicSections, setSchematicSectionOpen] = useEditorSidebarSections(
     simulationEnabled ? SPICE_PLUGIN_ID : null,
@@ -730,7 +758,7 @@ export default function Workbench({
   }, [modal, confirmation]);
   const confirmationRef = useRef(confirmation);
   confirmationRef.current = confirmation;
-  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [pendingConfirmationAction, setPendingConfirmationAction] = useState<CloseChoice | null>(null);
   const [confirmError, setConfirmError] = useState('');
   const nativeFileBusy = useRef(false);
   const confirmBusyRef = useRef(false);
@@ -763,7 +791,7 @@ export default function Workbench({
   const [sourceOpened, setSourceOpened] = useState(sourceDraft !== null);
   const [gitOpened, setGitOpened] = useState(false);
   const [gitDestination, setGitDestination] = useState(0);
-  const sourceVisible = active && screen === 'workspace' && view === 'source';
+  const sourceVisible = active && screen === 'workspace' && view === 'source' && !drawingOpen;
   const retainedNativeSource = useRef<ReturnType<ProjectCore['getNativeFiles']>>({
     entry: '',
     files: [],
@@ -791,6 +819,7 @@ export default function Workbench({
   const [rightSidebarVisible, setRightSidebarVisible] = useState(true);
   const showRightSidebar = useCallback(() => setRightSidebarVisible(true), []);
   const toggleRightSidebar = useCallback(() => setRightSidebarVisible((value) => !value), []);
+  const drawingSidebarSizing = view === '3d' ? assemblySidebarSizing : planarSidebarSizing;
   const schematicNavigationEligible = Boolean(
     schematicNavigationRequest &&
     active &&
@@ -1002,7 +1031,7 @@ export default function Workbench({
           ...(boundsChanged ? { componentRuleBounds: componentBounds } : {}),
         });
       } catch (error) {
-        notify((error as Error).message);
+        reportError((error as Error).message);
         return false;
       }
       const retained = ruleSettingsDraft.current;
@@ -1349,7 +1378,7 @@ export default function Workbench({
   const modelChecksAvailability = useCallback((): true | string => {
     const snapshot = core.getSnapshot();
     if (snapshot.editingBlocked) return snapshot.editingBlocked;
-    if (snapshot.sourceDraft !== null) return 'Apply Source edits before accessing Model checks.';
+    if (snapshot.sourceDraft !== null) return 'Apply Source edits before accessing Assembly checks.';
     return !!snapshot.project?.pcb || 'This project has no PCB layout.';
   }, [core]);
   const readModelChecks = useEditorAction((boardId: string) => {
@@ -1474,13 +1503,20 @@ export default function Workbench({
   const diskObservationSelected =
     directoryObservation.files.some((file) => file.name === selectedSourceFile) &&
     !nativeSource.files.some((file) => file.name === selectedSourceFile);
+  const selectedSourcePending = diskObservationSelected
+    ? directoryObservation.selectedPending && !directoryObservation.saving
+    : sourcePending;
+  const sourceDraftActionsBlocked =
+    Boolean(coreSnapshot.editingBlocked) ||
+    (diskObservationSelected && coreSnapshot.sourceDraft !== null);
+  const canRefreshProjectFiles = Boolean(fileId && typeof window !== 'undefined' && window.openpe);
   const [nativeProjectDirty] = useState(createNativeProjectDirtyChecker);
   const dirty = useMemo(
     () => nativeProjectDirty(project, cleanSource, filename),
     [project, cleanSource, filename],
   );
-  const unsaved = dirty || sourcePending || directoryObservation.pending;
-  const [toast, setToast] = useState<{ text: string; dismissible: boolean } | null>(null);
+  const unsaved = dirty || sourcePending || directoryObservation.pending || drawingPending;
+  const [actionError, reportError] = useState(initialNotice ?? '');
   const layers = useMemo(
     () => ({
       ...appearanceSettings.appearance.schematicLayers,
@@ -1684,6 +1720,7 @@ export default function Workbench({
     const disposeProviderPlugins = registerProviderPluginCapabilities(capabilityHost);
     const disposeLibraries = registerLibraryCapabilities(capabilityHost, core, {
       available: () => resourcePorts.current.available?.() ?? false,
+      drawingAvailable: () => resourcePorts.current.drawingAvailable?.() ?? false,
       spiceAvailable: () => resourcePorts.current.spiceAvailable?.() ?? false,
       getFileId: () => resourcePorts.current.getFileId?.(),
       stageFootprint: (source) => {
@@ -1741,12 +1778,6 @@ export default function Workbench({
     setPlacement(undefined);
     setModal(null);
   }, [doc?.id]);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const notify = useCallback((text: string, kind: 'standard' | 'recovery' = 'standard') => {
-    setToast({ text, dismissible: kind === 'standard' });
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), kind === 'recovery' ? 1800 : 5500);
-  }, []);
   const cancelAppClose = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (active) setScreen(projectRef.current ? 'workspace' : 'home');
@@ -1791,6 +1822,7 @@ export default function Workbench({
         dirty: nativeProjectDirty(current.project, cleanSourceRef.current, filenameRef.current),
       },
       ordinaryDraftRevision: directoryEditorRef.current.pendingRevision(),
+      drawingDraftRevision: drawingEditor.current?.draftRevision() ?? null,
     };
   }, [core, nativeProjectDirty]);
   useEffect(() => {
@@ -1819,7 +1851,7 @@ export default function Workbench({
           capabilityHost.resume();
         };
       },
-      notify,
+      reportError,
       fileAction: (action) => fileActionRef.current(action),
       requestClose: (done, cancel) => {
         if (confirmBusyRef.current && confirmationRef.current?.kind !== 'close') {
@@ -1839,15 +1871,11 @@ export default function Workbench({
     });
     return () => registerController(documentId, null);
   }, [documentId, registerController, readCloseSnapshot, core, capabilityHost]);
-  useEffect(() => {
-    if (initialNotice) notify(initialNotice);
-    else if (recovered) notify('Recovered your previous project draft.', 'recovery');
-  }, [recovered, initialNotice]);
   function commitProject(next: Project) {
     try {
       return core.commitProject(next);
     } catch (error) {
-      notify((error as Error).message);
+      reportError((error as Error).message);
       return false;
     }
   }
@@ -1856,11 +1884,11 @@ export default function Workbench({
       try {
         return core.replaceSchematic(next, nativeFiles);
       } catch (error) {
-        notify((error as Error).message);
+        reportError((error as Error).message);
         return false;
       }
     },
-    [core, notify],
+    [core, reportError],
   );
   const commitBoard = useCallback(
     (board: PCB, source?: FootprintSource, edit?: 'footprint-position') => {
@@ -1872,11 +1900,11 @@ export default function Workbench({
           : snapshot.project;
         return core.replaceBoard(board, packaged.nativeFiles, edit);
       } catch (error) {
-        notify((error as Error).message);
+        reportError((error as Error).message);
         return false;
       }
     },
-    [core, notify],
+    [core, reportError],
   );
   const sourcePreparation = useRef<AbortController | null>(null);
   const editorPreparation = useRef<AbortController | null>(null);
@@ -1921,7 +1949,7 @@ export default function Workbench({
         if (!parsed) core.applySource();
         // Applying below retains the normal native Source diagnostics. Kernel
         // failures keep the same drafts and report the actionable host error.
-        notify((error as Error).message);
+        reportError((error as Error).message);
         setSourceOpened(true);
         setView('source');
         setScreen('workspace');
@@ -1944,7 +1972,12 @@ export default function Workbench({
     }
     return next;
   }
-  async function changeView(next: EditorView, signal?: AbortSignal, showLoading = false) {
+  async function changeView(
+    next: EditorView,
+    signal?: AbortSignal,
+    showLoading = false,
+    preserveDrawing = false,
+  ) {
     signal?.throwIfAborted();
     if (showLoading && editComposing.current) return false;
     const intent = cancelPendingNavigation();
@@ -1972,7 +2005,7 @@ export default function Workbench({
       if (next === '3d') setObjectOpened(true);
       if (next === 'layout') setLayoutOpened(true);
       if (next === 'layout' || next === '3d') retryLayoutSync();
-      if (next !== view) setModal(null);
+      if (next !== view && !preserveDrawing) setModal(null);
       setView(next);
       return true;
     } catch (error) {
@@ -2023,7 +2056,7 @@ export default function Workbench({
       )
         return false;
       if (propertiesDraftPending()) {
-        notify('Apply or discard the Properties edits before switching section.');
+        reportError('Apply or discard the Properties edits before switching section.');
         return false;
       }
       if (next === schematicSectionRef.current) return true;
@@ -2040,7 +2073,7 @@ export default function Workbench({
       setSchematicSection(next);
       return true;
     },
-    [active, screen, view, modal, confirmation, core, notify],
+    [active, screen, view, modal, confirmation, core, reportError],
   );
   function revealSchematicTargets(
     sheet: Circuit,
@@ -2131,11 +2164,6 @@ export default function Workbench({
       setSelection([]);
       setSelected(null);
       setTool('select');
-      notify(
-        file
-          ? 'File restored. Save to write it to disk.'
-          : 'Version restored. Save to write it to disk.',
-      );
     } finally {
       signal.removeEventListener('abort', abort);
       if (sourcePreparation.current === control) sourcePreparation.current = null;
@@ -2145,21 +2173,21 @@ export default function Workbench({
     try {
       if (core.undo()) setSelected(null);
     } catch (error) {
-      notify((error as Error).message);
+      reportError((error as Error).message);
     }
-  }, [core, setSelected, notify]);
+  }, [core, setSelected, reportError]);
   const redoStep = useCallback(() => {
     try {
       if (core.redo()) setSelected(null);
     } catch (error) {
-      notify((error as Error).message);
+      reportError((error as Error).message);
     }
-  }, [core, setSelected, notify]);
+  }, [core, setSelected, reportError]);
   function remove(targets: string[] = selection) {
     if (!doc || sourcePending || !targets.length) return false;
     const ids = targets.filter((id) => !selectedField(id));
     if (!ids.length) {
-      notify('Component text fields cannot be deleted.');
+      reportError('Component text fields cannot be deleted.');
       return false;
     }
     try {
@@ -2167,7 +2195,7 @@ export default function Workbench({
       setSelected(null);
       return true;
     } catch (error) {
-      notify((error as Error).message);
+      reportError((error as Error).message);
       return false;
     }
   }
@@ -2191,17 +2219,16 @@ export default function Workbench({
     if (!ids.length || (cut && (tool === 'annotate' || propertiesDraftPending()))) return;
     const clip = { doc: structuredClone(doc), ids };
     if (cut && !remove(ids)) return;
-    clipboard.current = clip;
-    notify(cut ? 'Selection cut.' : 'Selection copied.');
+    setClipboard(clip);
   }
   function pasteSelection() {
-    if (!doc || !clipboard.current || propertiesDraftPending()) return;
-    const clip = clipboard.current;
+    if (!doc || !clipboard || propertiesDraftPending()) return;
+    const clip = clipboard;
     try {
       const result = pasteSchematicSelection(doc, clip.doc, clip.ids);
       if (result.selection.length && commit(result.circuit)) setSelection(result.selection);
     } catch (error) {
-      notify((error as Error).message);
+      reportError((error as Error).message);
     }
   }
   async function save(
@@ -2219,8 +2246,20 @@ export default function Workbench({
     nativeFileBusy.current = true;
     try {
       checkOrdinaryDrafts();
-      const applied = await applySource(signal);
+      if (actor === 'agent' && drawingEditor.current?.draftRevision() != null)
+        throw new Error('Review pending drawings and save them in the project editor.');
+      let applied = await applySource(signal);
       if (!applied) throw new Error('Fix the source errors before saving.');
+      if (actor === 'human' && drawingEditor.current) {
+        preparingDrawingSave.current = true;
+        try {
+          await drawingEditor.current.prepareProjectSave(signal);
+        } finally {
+          preparingDrawingSave.current = false;
+        }
+        applied = core.getSnapshot().project;
+        if (!applied) throw new Error('The project closed while preparing the drawings.');
+      }
       const snapshot = await completeLayout(applied);
       signal?.throwIfAborted();
       // Carry the complete native Save packet through the private host adapter.
@@ -2267,14 +2306,15 @@ export default function Workbench({
           'The project changed while saving. Save again to include the latest edits.',
         );
       core.setNativeEntryName(savedName);
+      setDrawingSavedRevision(String(core.getSnapshot().revision));
       const savedSource = core.getSnapshot().source;
       setCleanSource(savedSource);
       cleanSourceRef.current = savedSource;
       directoryObservation.refresh();
-      notify('Save project');
+      reportError('');
       return 'saved';
     } catch (e) {
-      notify((e as Error).message);
+      if (!confirmationRef.current) reportError((e as Error).message);
       return e as Error;
     } finally {
       nativeFileBusy.current = false;
@@ -2287,7 +2327,7 @@ export default function Workbench({
     if (!project || !doc) return new Error('A project export is not available.');
     if (nativeFileBusy.current || closingDocument.current) {
       const error = new Error('A project file operation is already in progress.');
-      notify(error.message);
+      reportError(error.message);
       return error;
     }
     nativeFileBusy.current = true;
@@ -2316,10 +2356,10 @@ export default function Workbench({
         const output = exportProjectFile(snapshot, format, filename);
         downloadBytes(output.bytes, output.name, output.mime);
       }
-      notify(`Exported ${projectExportFormats.find((entry) => entry.id === format)!.label}`);
+      reportError('');
       return 'exported';
     } catch (e) {
-      notify((e as Error).message);
+      reportError((e as Error).message);
       return e as Error;
     } finally {
       nativeFileBusy.current = false;
@@ -2345,7 +2385,7 @@ export default function Workbench({
     if (!isCloseSnapshotUnsaved(readCloseSnapshot())) {
       void closeProject().catch((e) => {
         onSelectProject(documentId);
-        notify((e as Error).message);
+        reportError((e as Error).message);
       });
       return;
     }
@@ -2379,7 +2419,7 @@ export default function Workbench({
   async function finishConfirmation(saveFirst = false) {
     if (!confirmation || confirmBusyRef.current) return;
     confirmBusyRef.current = true;
-    setConfirmBusy(true);
+    setPendingConfirmationAction(saveFirst ? 'save' : 'discard');
     setConfirmError('');
     try {
       if (saveFirst) {
@@ -2398,7 +2438,7 @@ export default function Workbench({
       setConfirmError((e as Error).message);
     } finally {
       confirmBusyRef.current = false;
-      setConfirmBusy(false);
+      setPendingConfirmationAction(null);
     }
   }
   async function enterDocument(
@@ -2432,7 +2472,7 @@ export default function Workbench({
         }),
       );
     } catch (error) {
-      notify((error as Error).message);
+      reportError((error as Error).message);
     } finally {
       openingProject.current = false;
       setProjectOpeningStatus(null);
@@ -2647,7 +2687,7 @@ export default function Workbench({
         return accepted;
       } catch (error) {
         restore();
-        notify((error as Error).message);
+        reportError((error as Error).message);
         return false;
       }
     }
@@ -2661,7 +2701,7 @@ export default function Workbench({
     const limit = key === 'rotation' ? 360 : 100000;
     const value = Number(input);
     if (!input.trim() || !Number.isFinite(value) || Math.abs(value) > limit) {
-      notify(
+      reportError(
         `${key === 'rotation' ? 'Rotation' : 'Position'} must be between ${-limit} and ${limit}${key === 'rotation' ? '°' : ' mm'}.`,
       );
       return { success: false, value: existing[key] };
@@ -2670,7 +2710,7 @@ export default function Workbench({
     try {
       next = preparePartGeometry(key, value);
     } catch (error) {
-      notify((error as Error).message);
+      reportError((error as Error).message);
       return { success: false, value: existing[key] };
     }
     if (next !== existing[key]) {
@@ -2683,16 +2723,15 @@ export default function Workbench({
   function onApply(ops: Operation[], basis?: string) {
     const latest = current.current;
     if (!latest || (basis && circuitFingerprint(latest) !== basis)) {
-      notify('The schematic has changed. Ask your agent for a fresh proposal.');
+      reportError('The schematic has changed. Ask your agent for a fresh proposal.');
       return false;
     }
     try {
       const next = applyProposal(latest, ops);
       if (!commit(next)) return false;
-      notify(`Applied ${ops.length} changes.`);
       return true;
     } catch (e) {
-      notify((e as Error).message);
+      reportError((e as Error).message);
       return false;
     }
   }
@@ -2771,7 +2810,7 @@ export default function Workbench({
         return;
       }
       if (input || screen === 'plugins' || el.closest('.chat-panel')) return;
-      if (e.altKey) return;
+      if (e.altKey || drawingOpen) return;
       if (e.key === 'Escape') {
         setModal(null);
         setTool('select');
@@ -3018,6 +3057,7 @@ export default function Workbench({
   }
   const propertiesDeleteAction = !inspectedField && (!note || note.kind === 'Annotation') ? (
     <PropertyDeleteButton
+      text={!part}
       disabled={
         !propertiesActive || (!inspectedPartId && selection.every((id) => !!selectedField(id)))
       }
@@ -3028,7 +3068,7 @@ export default function Workbench({
   function saveNetName(value: string): boolean {
     if (!canEditProperties() || !doc || !label) return false;
     if (!value.trim()) {
-      notify('Enter a net name.');
+      reportError('Enter a net name.');
       return false;
     }
     if (value === label.text) return true;
@@ -3061,7 +3101,7 @@ export default function Workbench({
       })
       .catch(() => {
         if (!cancelled)
-          notify('Could not load IC datasheet references. Save your work and reload OpenPE.');
+          reportError('Could not load IC datasheet references. Save your work and reload OpenPE.');
       });
     return () => {
       cancelled = true;
@@ -3209,7 +3249,6 @@ export default function Workbench({
         modelView: pcb3DView.current,
         layoutView: layoutAgentContext.current,
         modal,
-        toast: toast ? 'A notification is visible in the workspace.' : '',
         projects: getProjects?.() ?? projects,
         presentation: active
           ? captureAgentPresentation()
@@ -3228,6 +3267,8 @@ export default function Workbench({
   };
   resourcePorts.current = {
     available: nativeActionAvailability,
+    drawingAvailable: () =>
+      preparingDrawingSave.current ? active && !closingDocument.current : nativeActionAvailability(),
     spiceAvailable: () =>
       spiceAvailable || 'Install and enable SPICE Simulation in Plugins > Marketplace.',
     getFileId: () => (window.openpe ? fileId : undefined),
@@ -3353,18 +3394,18 @@ export default function Workbench({
           newFile(exampleId);
         }
       },
-      failed: notify,
+      failed: reportError,
     },
     enclosureExportAvailable: () => {
       const state = core.getSnapshot();
-      if (!state.project?.pcb) return 'Open a PCB layout before exporting a model.';
-      if (state.sourceDraft !== null) return 'Apply Source edits before exporting a model.';
+      if (!state.project?.pcb) return 'Open a PCB layout before exporting STEP.';
+      if (state.sourceDraft !== null) return 'Apply Source edits before exporting STEP.';
       if (state.editingBlocked) return state.editingBlocked;
       if (!modelCadFromProject(state.project)?.objects.length)
         return 'Create a CAD solid before exporting STEP.';
       if (!active || screen !== 'workspace' || view !== '3d')
-        return 'Open the active Model view before exporting a model.';
-      if (!window.openpe) return 'Use the desktop app to export a model STEP file.';
+        return 'Open Assembly before exporting STEP.';
+      if (!window.openpe) return 'Use the desktop app to export STEP from Assembly.';
       return true;
     },
     enclosureExport: async (signal) => {
@@ -3372,7 +3413,7 @@ export default function Workbench({
       const availability = capabilityPorts.current.enclosureExportAvailable!();
       if (availability !== true)
         throw new Error(
-          typeof availability === 'string' ? availability : 'Model STEP export is unavailable.',
+          typeof availability === 'string' ? availability : 'STEP export is unavailable in Assembly.',
         );
       if (nativeFileBusy.current || closingDocument.current)
         throw new Error('A project file operation is already in progress.');
@@ -3560,7 +3601,7 @@ export default function Workbench({
       if (!text) return;
       void runTextEdit(text, command, mac, canUseEditCommands).catch(() => {
         if (canUseEditCommands() && document.activeElement === text)
-          notify('Could not access the clipboard.');
+          reportError('Could not access the clipboard.');
       });
     }
     function runDesign(action: () => void) {
@@ -3604,7 +3645,7 @@ export default function Workbench({
       {
         label: 'Paste',
         keyShortcuts: `${modifier}+V`,
-        disabled: !writable && !(schematic && clipboard.current && !propertiesDraftPending()),
+        disabled: !writable && !(schematic && clipboard && !propertiesDraftPending()),
         run: () => (text ? runText('paste') : runDesign(pasteSelection)),
       },
       {
@@ -3713,6 +3754,23 @@ export default function Workbench({
                   })),
               },
               { label: 'Close project', run: requestProjectClose, separatorBefore: true },
+              ...(sourceVisible
+                ? [
+                    {
+                      label: 'Discard changes',
+                      separatorBefore: true,
+                      disabled: !selectedSourcePending || sourceDraftActionsBlocked,
+                      run: () => onSourceDiscard(),
+                    },
+                    {
+                      label: 'Refresh project files',
+                      disabled: !canRefreshProjectFiles,
+                      run: () => {
+                        if (!editComposing.current) directoryObservation.refresh();
+                      },
+                    },
+                  ]
+                : []),
             ]
           : []),
       ],
@@ -3731,26 +3789,26 @@ export default function Workbench({
         ...(doc
           ? [
               {
-                label: 'Schematic',
+                label: editorViewLabels.canvas,
                 separatorBefore: true,
                 run: async () => {
                   if (await changeView('canvas', undefined, true)) setScreen('workspace');
                 },
               },
               {
-                label: 'Layout',
+                label: editorViewLabels.layout,
                 run: async () => {
                   if (await changeView('layout', undefined, true)) setScreen('workspace');
                 },
               },
               {
-                label: 'Model',
+                label: editorViewLabels['3d'],
                 run: async () => {
                   if (await changeView('3d', undefined, true)) setScreen('workspace');
                 },
               },
               {
-                label: 'Source',
+                label: editorViewLabels.source,
                 run: async () => {
                   if (await changeView('source', undefined, true)) setScreen('workspace');
                 },
@@ -3781,10 +3839,6 @@ export default function Workbench({
       items: [{ label: 'About OpenPE', run: () => setModal('about') }],
     },
   ];
-  const activeGridSpacing =
-    view === 'layout' ? layoutGridSpacing : view === '3d' ? modelGridSpacing : gridSpacing;
-  const activeGridSpacingOptions =
-    view === 'layout' ? layoutGridSpacingOptions : gridSpacingOptions;
   const canvasProperties = useEditorAction(openObjectProperties);
   const canvasDelete = useEditorAction(remove);
   const canPlaceCanvasPart = useEditorAction(
@@ -3805,7 +3859,7 @@ export default function Workbench({
       )
         return false;
       if (propertiesDraftPending()) {
-        notify('Apply or discard the Properties edits before placing a component.');
+        reportError('Apply or discard the Properties edits before placing a component.');
         return false;
       }
       return true;
@@ -3874,7 +3928,7 @@ export default function Workbench({
       return;
     }
     if (runningSessions[id] && (action === 'archive' || action === 'delete')) {
-      notify('Stop the conversation before archiving or deleting it.');
+      reportError('Stop the conversation before archiving or deleting it.');
       return;
     }
     setSessionState((current) => updateSession(current, id, action));
@@ -3908,7 +3962,7 @@ export default function Workbench({
   const openThermal = useEditorAction(() => {
     void capabilityHost
       .execute(thermalEnabled && rightSidebarVisible ? 'thermal.hide' : 'thermal.show')
-      .catch((error: Error) => notify(error.message));
+      .catch((error: Error) => reportError(error.message));
   });
   const dismissParasitics = useCallback(() => {
     setLayoutAnalysis((current) => (current === 'parasitics' ? null : current));
@@ -4493,12 +4547,12 @@ export default function Workbench({
           },
         });
       } catch (error) {
-        notify((error as Error).message);
+        reportError((error as Error).message);
       }
     } else await applySource();
   });
   const onSourceDiscard = useEditorAction(() => {
-    if (nativeActionAvailability() !== true || editComposing.current) return;
+    if (!sourceVisible || nativeActionAvailability() !== true || editComposing.current) return;
     const basis = core.getSnapshot();
     const name = diskObservationSelected ? activeSourceFile?.name : undefined;
     const fileRevision = directoryObservation.pendingRevision();
@@ -4536,74 +4590,31 @@ export default function Workbench({
     () =>
       void navigator.clipboard
         .writeText(activeSourceFile?.source ?? '')
-        .then(() => notify('File source copied'))
-        .catch(() => notify('Clipboard access is unavailable.')),
+        .catch(() => reportError('Clipboard access is unavailable.')),
   );
+  const editorGrids = useMemo(() => {
+    const settings = (gridView: GridView) => ({
+      ...editorGridSettings(gridView, appearanceSettings.appearance, appearanceSettings.update),
+      active: active && screen === 'workspace',
+      disabled: !appearanceSettings.ready,
+    });
+    return { canvas: settings('canvas'), layout: settings('layout'), '3d': settings('3d') };
+  }, [active, appearanceSettings, screen]);
   const gridDensityControl = useMemo(
     () => (
-      <span className="grid-density">
-        <Select
-          label="Grid density"
-          icon={<Grid3X3 size={14} aria-hidden="true" />}
-          showChevron={false}
-          popupClassName="grid-density-popup"
-          popupPlacement="top-end"
-          popupAnchor=".status-bar"
-          popupBoundary=".editor-drawing-region, .file-editor-surface"
-          active={active && screen === 'workspace'}
-          value={grid ? String(activeGridSpacing) : 'off'}
-          options={[
-            ...activeGridSpacingOptions.map((spacing) => ({
-              value: String(spacing),
-              label: `${spacing} mm`,
-            })),
-            { value: 'off', label: 'Off' },
-          ]}
-          disabled={!appearanceSettings.ready}
-          onChange={(value) => {
-            const schematicSpacing = gridSpacingOptions.find((item) => String(item) === value);
-            const layoutSpacing = layoutGridSpacingOptions.find((item) => String(item) === value);
-            if (
-              value !== 'off' &&
-              (view === 'layout' ? layoutSpacing : schematicSpacing) === undefined
-            )
-              return;
-            appearanceSettings.update({
-              ...appearanceSettings.appearance,
-              gridSpacing: view === 'canvas' ? (schematicSpacing ?? gridSpacing) : gridSpacing,
-              layoutGridSpacing:
-                view === 'layout' ? (layoutSpacing ?? layoutGridSpacing) : layoutGridSpacing,
-              modelGridSpacing:
-                view === '3d' ? (schematicSpacing ?? modelGridSpacing) : modelGridSpacing,
-              schematicLayers: { ...layers, grid: value !== 'off' },
-            });
-          }}
-        />
+      <GridDensityControl {...editorGrids[view === 'source' ? 'canvas' : view]}>
         {appearanceSettings.error && (
           <ToolButton
             label={appearanceSettings.error}
             hint="Appearance settings"
-            onClick={() => notify(appearanceSettings.error)}
+            onClick={() => reportError(appearanceSettings.error)}
           >
             <AlertCircle size={14} aria-hidden="true" />
           </ToolButton>
         )}
-      </span>
+      </GridDensityControl>
     ),
-    [
-      activeGridSpacing,
-      activeGridSpacingOptions,
-      active,
-      appearanceSettings,
-      screen,
-      view,
-      gridSpacing,
-      layoutGridSpacing,
-      modelGridSpacing,
-      layers,
-      grid,
-      notify,
-    ],
+    [appearanceSettings.error, editorGrids, reportError, view],
   );
   const highlightComponent = useEditorAction(
     async (origin: ComponentHighlightOrigin, mode: ComponentMode) => {
@@ -4681,7 +4692,7 @@ export default function Workbench({
                   : propertiesDraftPending()
                     ? 'Apply or discard the Properties edits before highlighting a component.'
                     : modelDrawingBlocked
-                      ? 'Finish the Model draft before highlighting a component.'
+                      ? 'Finish the Assembly draft before highlighting a component.'
                       : layoutSyncStatus.pending || layoutSyncStatus.error
                         ? 'Wait for PCB synchronization before highlighting a component.'
                         : '';
@@ -4695,7 +4706,7 @@ export default function Workbench({
           }
           return {
             id: `highlight-${mode}`,
-            label: `Highlight in ${mode === 'canvas' ? 'Schematic' : mode === 'layout' ? 'Layout' : 'Model'}`,
+            label: `Highlight in ${editorViewLabels[mode]}`,
             icon: ComponentHighlightIcon,
             disabled: !!reason,
             description: reason || undefined,
@@ -4868,11 +4879,65 @@ export default function Workbench({
   );
   const selectEditorView = useEditorAction((next: EditorView) => changeView(next, undefined, true));
   const closeHistory = useCallback(() => setModal(null), []);
-  const saveHistoryProject = useEditorAction(() => save());
+  const saveCurrentProject = useEditorAction((saveAs?: boolean) => save(saveAs));
   const runHeaderFileAction = useEditorAction((value: string) =>
     runTitlebarMenuAction(titlebarMenus[0].items, value),
   );
   const closeHeaderProject = useEditorAction(requestProjectClose);
+  const drawingDisabled =
+    sourcePending || Boolean(coreSnapshot.editingBlocked) || modelDrawingBlocked;
+  const finishClosingDrawing = useCallback(() => {
+    setModal((current) => (current === 'drawing' ? null : current));
+    drawingTrigger.current?.focus({ preventScroll: true });
+  }, []);
+  const drawingEntryTab = project?.pcb ? drawingTabForView[view] : 'symbol';
+  const closeComponentDrawing = useEditorAction(async (target?: EditorView) => {
+    if (target && target !== view) {
+      if (!(await changeView(target, undefined, false, true))) return;
+    }
+    setDrawingTransition('closing');
+  });
+  const toggleComponentDrawing = useEditorAction(() => {
+    if (editComposing.current) return;
+    if (drawingOpen) {
+      if (drawingEditor.current) drawingEditor.current.switchToProjectView();
+      else void closeComponentDrawing(drawingModes[drawingTab].editor);
+    } else if (!drawingDisabled && !modal && !confirmation && !editorPreparation.current) {
+      setDrawingTab(drawingEntryTab);
+      setDrawingTransition('opening');
+      setModal('drawing');
+    }
+  });
+  useLayoutEffect(() => {
+    if (!drawingTransition) return;
+    const host = drawingHost.current;
+    if (!drawingOpen || !active || screen !== 'workspace' || !host) {
+      setDrawingTransition(null);
+      return;
+    }
+
+    let current = true;
+    const finish = () => {
+      if (!current) return;
+      setDrawingTransition(null);
+      if (drawingTransition === 'closing') finishClosingDrawing();
+    };
+    const surfaces = host.parentElement?.querySelectorAll(
+      ':scope > :is(.editor-mode-bar, .editor-body, .component-drawing-host)',
+    );
+    const transitions = Array.from(surfaces ?? [host])
+      .flatMap((surface) => surface.getAnimations())
+      .filter(
+        (animation) =>
+          animation instanceof CSSTransition && animation.transitionProperty === 'translate',
+      );
+    if (transitions.length)
+      void Promise.allSettled(transitions.map((transition) => transition.finished)).then(finish);
+    else finish();
+    return () => {
+      current = false;
+    };
+  }, [drawingOpen, drawingTransition, active, screen, finishClosingDrawing]);
   const hasDocument = Boolean(doc);
   const headerProjectTitle = project?.name ?? project?.schematic.title;
   // Keep fallback labels aligned with the latest menu indices used by the guarded actions.
@@ -4885,6 +4950,10 @@ export default function Workbench({
       exampleList.sections,
       sourcePending,
       coreSnapshot.editingBlocked,
+      sourceVisible,
+      selectedSourcePending,
+      sourceDraftActionsBlocked,
+      canRefreshProjectFiles,
     ],
   );
   const appHeader = useMemo(
@@ -4892,6 +4961,16 @@ export default function Workbench({
       <AppHeader
         title={screen === 'workspace' && hasDocument ? headerProjectTitle : undefined}
         inert={projectOpening}
+        message={actionError && (
+          <div className="app-header-message" data-agent-private>
+            <span role="alert" tabIndex={0}>
+              {actionError}
+            </span>
+            <ToolButton label="Dismiss message" onClick={() => reportError('')}>
+              <X size={14} aria-hidden="true" />
+            </ToolButton>
+          </div>
+        )}
       >
         {!hasNativeTitlebar && (
           <nav className="header-file-menu" aria-label="Application menus">
@@ -4902,23 +4981,36 @@ export default function Workbench({
               compact
               showChevron={false}
               popupClassName="application-menu"
+              popupMatchWidth="content"
               options={headerFileOptions}
               onChange={runHeaderFileAction}
             />
           </nav>
         )}
         {screen === 'workspace' && hasDocument && (
-          <RevealButton
-            className="header-project-close"
-            icon={X}
-            iconSize={17}
-            label="Close project"
-            onClick={closeHeaderProject}
-          />
+          <>
+            <RevealButton
+              className="header-project-draw"
+              icon={drawingOpen ? EditProjectIcon : PencilRuler}
+              label={drawingOpen ? 'Edit project' : 'Draw component'}
+              ref={drawingTrigger}
+              controls={drawingOpen ? drawingPanelId : undefined}
+              expanded={drawingOpen}
+              disabled={!drawingOpen && drawingDisabled}
+              onClick={toggleComponentDrawing}
+            />
+            <RevealButton
+              className="header-project-close"
+              icon={FolderX}
+              label="Close project"
+              onClick={closeHeaderProject}
+            />
+          </>
         )}
       </AppHeader>
     ),
     [
+      actionError,
       screen,
       projectOpening,
       hasDocument,
@@ -4926,6 +5018,10 @@ export default function Workbench({
       hasNativeTitlebar,
       headerFileOptions,
       runHeaderFileAction,
+      drawingOpen,
+      drawingDisabled,
+      drawingPanelId,
+      toggleComponentDrawing,
       closeHeaderProject,
     ],
   );
@@ -5034,7 +5130,7 @@ export default function Workbench({
         }
         return true;
       } catch (error) {
-        notify((error as Error).message);
+        reportError((error as Error).message);
         return false;
       }
     },
@@ -5397,30 +5493,27 @@ export default function Workbench({
               />
             ))}
             <WorkspaceDivider active={active && screen === 'workspace'} />
-            <section className="editor" data-editor-view={view}>
-              <div className="editor-mode-bar">
+            <section
+              className="editor"
+              data-editor-view={view}
+              data-drawing-open={drawingOpen || undefined}
+              data-drawing-transition={drawingTransition ?? undefined}
+            >
+              <div className="editor-mode-bar" hidden={!projectEditorVisible} inert={drawingOpen}>
                 <EditorViewSwitch view={view} onChange={selectEditorView} />
                 <div className="editor-mode-actions" role="group" aria-label="Project actions">
-                  <ToolButton
-                    label="Draw component"
-                    opensDialog
-                    active={modal === 'drawing'}
-                    disabled={
-                      sourcePending || Boolean(coreSnapshot.editingBlocked) || modelDrawingBlocked
-                    }
-                    onClick={() => {
-                      if (!modelDrawingBlocked) setModal('drawing');
-                    }}
-                  >
-                    <PencilRuler size={17} aria-hidden="true" />
-                  </ToolButton>
                   {projectWindowActions}
                   {(view === 'canvas' ||
                     ((view === 'layout' || view === '3d') && Boolean(project?.pcb))) &&
                     rightSidebarAction}
                 </div>
               </div>
-              <div className="editor-body" data-view={view}>
+              <div
+                className="editor-body"
+                data-view={view}
+                hidden={!projectEditorVisible}
+                inert={drawingOpen}
+              >
                 <div
                   className="file-editor-surface schematic-surface"
                   hidden={view !== 'canvas'}
@@ -5428,7 +5521,9 @@ export default function Workbench({
                 >
                   <div className="schematic-drawing editor-drawing-region">
                     <RetainedSchematicToolbar
-                      visible={active && screen === 'workspace' && view === 'canvas'}
+                      visible={
+                        active && screen === 'workspace' && view === 'canvas' && projectEditorVisible
+                      }
                     >
                       {() => (
                         <div
@@ -5437,87 +5532,89 @@ export default function Workbench({
                           aria-label="Schematic tools"
                           hidden={view !== 'canvas'}
                         >
-                          {schematicModeActions}
-                          {schematicPlaceActions}
-                          <div
-                            className="editor-tool-group"
-                            role="group"
-                            aria-label="Edit and history"
-                          >
+                          <div className="editor-primary-actions">
+                            {schematicModeActions}
+                            {schematicPlaceActions}
                             <div
-                              className={
-                                view === 'canvas' && (tool === 'drag' || schematicMoveMode)
-                                  ? 'tool-menu active'
-                                  : 'tool-menu'
-                              }
+                              className="editor-tool-group editor-history-actions"
+                              role="group"
+                              aria-label="Edit and history"
                             >
-                              <Select
-                                label="Edit schematic"
-                                value=""
-                                icon={<RotateCw size={16} />}
-                                compact
-                                iconOnly
-                                showChevron={false}
-                                options={[
-                                  ...(selection.length
-                                    ? [{ value: 'move', label: 'Move selection' }]
-                                    : []),
-                                  ...(selection.some((id) => !selectedField(id))
-                                    ? [
-                                        { value: 'copy', label: 'Copy selection' },
-                                        { value: 'duplicate', label: 'Duplicate selection' },
-                                        { value: 'rotate', label: 'Rotate' },
-                                        { value: 'mirrorY', label: 'Mirror horizontally' },
-                                        { value: 'mirrorX', label: 'Mirror vertically' },
-                                        { value: 'delete', label: 'Delete selection' },
-                                      ]
-                                    : []),
-                                  ...(clipboard.current?.doc.id === doc.id
-                                    ? [{ value: 'paste', label: 'Paste' }]
-                                    : []),
-                                  { value: 'drag', label: 'Drag with connections' },
-                                  { value: 'simplify', label: 'Simplify wires' },
-                                ]}
-                                onChange={async (value) => {
-                                  if (!(await changeView('canvas'))) return;
-                                  if (value === 'copy') copySelection();
-                                  else if (value === 'paste') pasteSelection();
-                                  else if (value === 'duplicate') duplicate();
-                                  else if (value === 'rotate') rotate();
-                                  else if (value === 'delete') remove();
-                                  else if (value === 'move') requestSchematicMove(false);
-                                  else if (value === 'drag') {
-                                    if (selection.length) requestSchematicMove(true);
-                                    else {
-                                      setTool('drag');
-                                      queueSchematicNavigation('drag');
-                                    }
-                                  } else if (value === 'simplify') commit(simplifyWires(doc));
-                                  else
-                                    commit(
-                                      transformSelection(
-                                        doc,
-                                        selection,
-                                        value as 'mirrorX' | 'mirrorY',
-                                      ),
-                                    );
-                                }}
-                              />
+                              <div
+                                className={
+                                  view === 'canvas' && (tool === 'drag' || schematicMoveMode)
+                                    ? 'tool-menu active'
+                                    : 'tool-menu'
+                                }
+                              >
+                                <Select
+                                  label="Edit schematic"
+                                  value=""
+                                  icon={<RotateCw size={16} />}
+                                  compact
+                                  iconOnly
+                                  showChevron={false}
+                                  options={[
+                                    ...(selection.length
+                                      ? [{ value: 'move', label: 'Move selection' }]
+                                      : []),
+                                    ...(selection.some((id) => !selectedField(id))
+                                      ? [
+                                          { value: 'copy', label: 'Copy selection' },
+                                          { value: 'duplicate', label: 'Duplicate selection' },
+                                          { value: 'rotate', label: 'Rotate' },
+                                          { value: 'mirrorY', label: 'Mirror horizontally' },
+                                          { value: 'mirrorX', label: 'Mirror vertically' },
+                                          { value: 'delete', label: 'Delete selection' },
+                                        ]
+                                      : []),
+                                    ...(clipboard?.doc.id === doc.id
+                                      ? [{ value: 'paste', label: 'Paste' }]
+                                      : []),
+                                    { value: 'drag', label: 'Drag with connections' },
+                                    { value: 'simplify', label: 'Simplify wires' },
+                                  ]}
+                                  onChange={async (value) => {
+                                    if (!(await changeView('canvas'))) return;
+                                    if (value === 'copy') copySelection();
+                                    else if (value === 'paste') pasteSelection();
+                                    else if (value === 'duplicate') duplicate();
+                                    else if (value === 'rotate') rotate();
+                                    else if (value === 'delete') remove();
+                                    else if (value === 'move') requestSchematicMove(false);
+                                    else if (value === 'drag') {
+                                      if (selection.length) requestSchematicMove(true);
+                                      else {
+                                        setTool('drag');
+                                        queueSchematicNavigation('drag');
+                                      }
+                                    } else if (value === 'simplify') commit(simplifyWires(doc));
+                                    else
+                                      commit(
+                                        transformSelection(
+                                          doc,
+                                          selection,
+                                          value as 'mirrorX' | 'mirrorY',
+                                        ),
+                                      );
+                                  }}
+                                />
+                              </div>
+                              <ToolButton
+                                label="Undo"
+                                disabled={!coreSnapshot.canUndo}
+                                onClick={undoStep}
+                              >
+                                <Undo2 size={16} />
+                              </ToolButton>
+                              <ToolButton
+                                label="Redo"
+                                disabled={!coreSnapshot.canRedo}
+                                onClick={redoStep}
+                              >
+                                <Redo2 size={16} />
+                              </ToolButton>
                             </div>
-                            <ToolButton
-                              label="Undo"
-                              disabled={!coreSnapshot.canUndo}
-                              onClick={undoStep}
-                            >
-                              <Undo2 size={16} />
-                            </ToolButton>
-                            <ToolButton
-                              label="Redo"
-                              disabled={!coreSnapshot.canRedo}
-                              onClick={redoStep}
-                            >
-                              <Redo2 size={16} />
-                            </ToolButton>
                           </div>
                           {spiceAvailable && (
                             <div
@@ -5543,85 +5640,77 @@ export default function Workbench({
                         </div>
                       )}
                     </RetainedSchematicToolbar>
-                    <div className="schematic-canvas-area">
-                      <SchematicCanvas
-                        capabilityHost={capabilityHost}
-                        getComponentActions={schematicComponentActions}
-                        ruleFocus={schematicViewFocus}
-                        showRuleMarker={schematicViewFocus !== canvasFocus}
-                        active={active && screen === 'workspace' && view === 'canvas'}
-                        editingBlocked={sourcePending || Boolean(coreSnapshot.editingBlocked)}
-                        moveRequest={schematicMoveRequest}
-                        onMoveStateChange={setSchematicMoveMode}
-                        onMoveRequestHandled={onMoveRequestHandled}
-                        navigationRequest={
-                          schematicNavigationEligible ? schematicNavigationRequest : null
-                        }
-                        onNavigationRequestHandled={onNavigationRequestHandled}
-                        key={doc.id}
-                        sectionView={schematicSection}
-                        onViewportChange={onCanvasViewportChange}
-                        doc={doc}
-                        selection={canvasSelection}
-                        onSelection={setSelection}
-                        onSelect={setSelected}
-                        tool={tool}
-                        probing={simulationVisible && rightSidebarVisible && !sourcePending}
-                        onProbe={setProbe}
-                        kind="R"
-                        placement={placement}
-                        onProperties={canvasProperties}
-                        onDelete={canvasDelete}
-                        annotationSessionId={activeSessionId}
-                        annotations={annotations}
-                        onAnnotationsChange={onAnnotationsChange}
-                        onAnnotationAdd={onAnnotationAdd}
-                        onCommit={commit}
-                        onPlacePart={placeCanvasPart}
-                        setTool={setTool}
-                        fitKey={fitKey}
-                        onPosition={coordinates.update}
-                        ruleTargetPicker={view === 'canvas' ? currentRuleTargetPicker : undefined}
-                        grid={grid}
-                        gridSpacing={gridSpacing}
-                        layers={layers}
-                        selectionFilters={selectionFilters}
-                        leftButtonDrag={appearanceSettings.appearance.leftButtonDrag}
-                        onNotify={notify}
-                      />
-                    </div>
-                    <div
-                      ref={waveformHost}
-                      className="simulation-host"
-                      hidden={!simulationVisible || !waveformRequested}
-                    >
-                      <BottomPanelResize
-                        label="Resize waveform panel"
-                        target={waveformHost}
-                        visible={simulationVisible && waveformRequested}
-                      />
+                    <div className="schematic-viewport">
+                      <div className="schematic-canvas-area">
+                        <SchematicCanvas
+                          capabilityHost={capabilityHost}
+                          getComponentActions={schematicComponentActions}
+                          ruleFocus={schematicViewFocus}
+                          showRuleMarker={schematicViewFocus !== canvasFocus}
+                          active={active && screen === 'workspace' && view === 'canvas' && !drawingOpen}
+                          editingBlocked={sourcePending || Boolean(coreSnapshot.editingBlocked)}
+                          moveRequest={schematicMoveRequest}
+                          onMoveStateChange={setSchematicMoveMode}
+                          onMoveRequestHandled={onMoveRequestHandled}
+                          navigationRequest={
+                            schematicNavigationEligible ? schematicNavigationRequest : null
+                          }
+                          onNavigationRequestHandled={onNavigationRequestHandled}
+                          key={doc.id}
+                          sectionView={schematicSection}
+                          onViewportChange={onCanvasViewportChange}
+                          doc={doc}
+                          selection={canvasSelection}
+                          onSelection={setSelection}
+                          onSelect={setSelected}
+                          tool={tool}
+                          probing={simulationVisible && rightSidebarVisible && !sourcePending}
+                          onProbe={setProbe}
+                          kind="R"
+                          placement={placement}
+                          onProperties={canvasProperties}
+                          onDelete={canvasDelete}
+                          annotationSessionId={activeSessionId}
+                          annotations={annotations}
+                          onAnnotationsChange={onAnnotationsChange}
+                          onAnnotationAdd={onAnnotationAdd}
+                          onCommit={commit}
+                          onPlacePart={placeCanvasPart}
+                          setTool={setTool}
+                          fitKey={fitKey}
+                          onPosition={coordinates.update}
+                          ruleTargetPicker={view === 'canvas' ? currentRuleTargetPicker : undefined}
+                          grid={grid}
+                          gridSpacing={gridSpacing}
+                          layers={layers}
+                          selectionFilters={selectionFilters}
+                          leftButtonDrag={appearanceSettings.appearance.leftButtonDrag}
+                          onError={reportError}
+                        />
+                      </div>
+                      <div
+                        ref={waveformHost}
+                        className="simulation-host"
+                        hidden={!simulationVisible || !waveformRequested}
+                      >
+                        <BottomPanelResize
+                          label="Resize waveform panel"
+                          target={waveformHost}
+                          visible={simulationVisible && waveformRequested}
+                        />
+                      </div>
                     </div>
                     {view === 'canvas' && rulePanel}
                     {view === 'canvas' && drawingStatusBar}
                   </div>
                   <InspectorResize
                     target={propertiesDock}
-                    size={inspectorSize}
-                    onResize={setInspectorSize}
+                    {...planarSidebarSizing}
                     axes={['width']}
                     gutter
                     hidden={!rightSidebarVisible}
                     minWidth={280}
-                    bounds={() => ({
-                      width: Math.min(
-                        480,
-                        Math.max(
-                          0,
-                          (propertiesDock.current?.parentElement?.clientWidth ?? 440) - 172,
-                        ),
-                      ),
-                      height: propertiesDock.current?.parentElement?.clientHeight ?? 0,
-                    })}
+                    bounds={() => editorDockResizeBounds(propertiesDock.current?.parentElement)}
                   />
                   <div
                     ref={propertiesDock}
@@ -5631,7 +5720,7 @@ export default function Workbench({
                     data-testid="schematic-properties-panel"
                     data-analysis-open={simulationVisible || undefined}
                     hidden={!rightSidebarVisible}
-                    style={{ width: inspectorSize.width }}
+                    style={{ width: planarSidebarSize.width }}
                   >
                     <div
                       ref={simulationSettingsHost}
@@ -5955,8 +6044,14 @@ export default function Workbench({
                       <RetainedLayoutEditor
                         fillRules={fillRules}
                         getComponentActions={layoutComponentActions}
-                        visible={active && screen === 'workspace' && view === 'layout'}
+                        visible={
+                          active &&
+                          screen === 'workspace' &&
+                          view === 'layout' &&
+                          projectEditorVisible
+                        }
                         sidebarVisible={rightSidebarVisible}
+                        sidebarSizing={planarSidebarSizing}
                         onShowSidebar={showRightSidebar}
                         ruleFocus={layoutViewFocus}
                         showRuleMarker={layoutViewFocus !== canvasFocus}
@@ -6155,7 +6250,7 @@ export default function Workbench({
                             <WorkspaceLoading
                               panel
                               detail={editorProjectTitle}
-                              label="Loading the 3D model editor"
+                              label="Loading the Assembly editor"
                             />
                           }
                         >
@@ -6167,8 +6262,14 @@ export default function Workbench({
                                 ? modelComponentFocus
                                 : null
                             }
-                            visible={active && screen === 'workspace' && view === '3d'}
+                            visible={
+                              active &&
+                              screen === 'workspace' &&
+                              view === '3d' &&
+                              projectEditorVisible
+                            }
                             sidebarVisible={rightSidebarVisible}
+                            sidebarSizing={assemblySidebarSizing}
                             onShowSidebar={showRightSidebar}
                             onToggleSidebar={toggleRightSidebar}
                             active={
@@ -6263,26 +6364,15 @@ export default function Workbench({
                         files={sourceFiles}
                         directories={directoryObservation.directories}
                         fileError={directoryObservation.error}
-                        onRefreshFiles={
-                          fileId && window.openpe ? directoryObservation.refresh : undefined
-                        }
                         activeFile={activeSourceFile?.name}
                         onSelectFile={setSelectedSourceFile}
                         value={activeSourceFile?.source ?? ''}
-                        pending={
-                          diskObservationSelected
-                            ? directoryObservation.selectedPending && !directoryObservation.saving
-                            : sourcePending
-                        }
+                        pending={selectedSourcePending}
                         applyLabel={diskObservationSelected ? 'Save file' : 'Apply'}
-                        draftActionsBlocked={
-                          Boolean(coreSnapshot.editingBlocked) ||
-                          (diskObservationSelected && coreSnapshot.sourceDraft !== null)
-                        }
+                        draftActionsBlocked={sourceDraftActionsBlocked}
                         error={sourceError}
                         onChange={onSourceChange}
                         onApply={onSourceApply}
-                        onDiscard={onSourceDiscard}
                         onCopy={onSourceCopy}
                       />
                     </Suspense>
@@ -6298,7 +6388,7 @@ export default function Workbench({
                       fileId={fileId}
                       source={source}
                       sourcePending={sourcePending || Boolean(coreSnapshot.editingBlocked)}
-                      onSave={saveHistoryProject}
+                      onSave={saveCurrentProject}
                     />
                   </Suspense>
                 )}
@@ -6308,6 +6398,47 @@ export default function Workbench({
                   </div>
                 )}
               </div>
+              {(drawingOpen || drawingPending) && project && doc && (
+                <div
+                  className="component-drawing-host"
+                  id={drawingPanelId}
+                  ref={drawingHost}
+                  hidden={!drawingOpen}
+                  inert={!drawingOpen || drawingTransition === 'closing'}
+                >
+                  <Suspense fallback={<WorkspaceLoading panel label="Loading the drawing editor" />}>
+                    <ComponentDrawingEditor
+                      ref={drawingEditor}
+                      project={project}
+                      schematic={doc}
+                      fileId={fileId}
+                      capabilityHost={capabilityHost}
+                      revision={String(coreSnapshot.revision)}
+                      initialTab={drawingTab}
+                      visible={active && drawingOpen}
+                      savedRevision={drawingSavedRevision}
+                      onPendingChange={setDrawingPending}
+                      onSaveProject={saveCurrentProject}
+                      onTabChange={setDrawingTab}
+                      gridSettings={editorGrids}
+                      presentationRef={drawingPresentation}
+                      sidebar={{
+                        visible: rightSidebarVisible,
+                        onToggle: toggleRightSidebar,
+                        sizing: { ...drawingSidebarSizing, minWidth: 280 },
+                      }}
+                      onClose={closeComponentDrawing}
+                      onApplied={(kind, id) => {
+                        if (kind === 'symbol' && id) {
+                          followSchematicPartSection(doc.id, id);
+                          setTool('select');
+                        }
+                        void closeComponentDrawing('canvas');
+                      }}
+                    />
+                  </Suspense>
+                </div>
+              )}
             </section>
           </div>
         )}
@@ -6331,20 +6462,6 @@ export default function Workbench({
               setRenameTarget(null);
             }}
           />
-        )}
-        {toast && (
-          <div className="toast" role="status" data-agent-private>
-            <span>{toast.text}</span>
-            {toast.dismissible && (
-              <button
-                aria-label="Dismiss notification"
-                title="Dismiss notification"
-                onClick={() => setToast(null)}
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
         )}
         <input
           ref={fileInput}
@@ -6442,29 +6559,6 @@ export default function Workbench({
               />
             </Suspense>
           </div>
-        )}
-        {modal === 'drawing' && project && doc && (
-          <DeferredDialog
-            title="Draw component"
-            icon={<PencilRuler size={20} />}
-            onClose={() => setModal(null)}
-          >
-            <ComponentDrawingEditor
-              project={project}
-              schematic={doc}
-              capabilityHost={capabilityHost}
-              revision={String(coreSnapshot.revision)}
-              initialTab={view === 'layout' || view === '3d' ? 'footprint' : 'symbol'}
-              onClose={() => setModal(null)}
-              onApplied={(kind, id) => {
-                if (kind === 'symbol' && id) {
-                  followSchematicPartSection(doc.id, id);
-                  setTool('select');
-                  void changeView('canvas');
-                } else if (kind === 'footprint') void changeView('layout');
-              }}
-            />
-          </DeferredDialog>
         )}
         {(modal === 'library' || modal === 'power') && doc && (
           <DeferredDialog title="Choose symbol" onClose={() => setModal(null)}>
@@ -6647,7 +6741,7 @@ export default function Workbench({
             key={confirmation.kind}
             kind={confirmation.kind}
             documentTitle={confirmation.documentTitle ?? project?.name ?? project?.schematic.title}
-            busy={confirmBusy}
+            pendingAction={pendingConfirmationAction}
             error={confirmError}
             onCancel={cancelConfirmation}
             onConfirm={finishConfirmation}

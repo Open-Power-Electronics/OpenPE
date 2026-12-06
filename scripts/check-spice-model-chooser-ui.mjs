@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { assertTextAction } from './footer-test-helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const { readNativeProject } = require('../electron/native-project.cjs');
@@ -613,6 +614,11 @@ try {
   await field('Map ALPHA').selectOption('1');
   await field('Map BETA').selectOption('1');
   const apply = page.getByRole('button', { name: 'Apply model', exact: true });
+  await assertTextAction(
+    page.getByRole('button', { name: 'Cancel mapping', exact: true }),
+    'Cancel mapping',
+    { text: 'Cancel' },
+  );
   await apply.click();
   assert.equal((await state()).source, beforeMapping.source);
   await field('Map BETA').selectOption('2');

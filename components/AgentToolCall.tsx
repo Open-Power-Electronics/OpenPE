@@ -1,7 +1,6 @@
 'use client';
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import {
-  Check,
   ChevronRight,
   CircleAlert,
   CircleCheck,
@@ -177,19 +176,20 @@ export default memo(function AgentToolCall({
               if (status === 'review') onReject?.();
             }}
             aria-label={`Reject ${name}`}
+            title={`Reject ${name}`}
           >
-            <X size={14} aria-hidden="true" />
-            Reject
+            <X size={18} aria-hidden="true" />
           </button>
           <button
-            className="proposal-apply"
+            className="proposal-apply dialog-footer-text"
             aria-disabled={status === 'applying' || undefined}
             onClick={() => {
               if (status === 'review') onApply?.();
             }}
             aria-label={`Apply ${name}`}
+            aria-busy={status === 'applying'}
+            title={status === 'applying' ? 'Applying…' : `Apply ${name}`}
           >
-            <Check size={14} aria-hidden="true" />
             {status === 'applying' ? 'Applying…' : 'Apply'}
           </button>
         </div>

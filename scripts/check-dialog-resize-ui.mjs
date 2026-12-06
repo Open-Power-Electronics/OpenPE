@@ -88,8 +88,7 @@ try {
   const resizeEdge = (label) =>
     dialog.getByRole('button', { name: `Resize resize fixture ${label}`, exact: true });
   const header = dialog.locator('.dialog-header');
-  const maximize = dialog.getByRole('button', { name: 'Maximize dialog', exact: true });
-  const restore = dialog.getByRole('button', { name: 'Restore dialog', exact: true });
+  const close = header.getByRole('button', { name: 'Close dialog', exact: true });
   async function frame() {
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
@@ -128,34 +127,13 @@ try {
     if (release) await page.mouse.up();
     await frame();
   }
-  async function assertMaximized() {
-    assert.equal(await dialog.getAttribute('data-maximized'), 'true');
-    assert.equal(
-      await dialog.locator('.dialog-resize-edge').count(),
-      0,
-      'Maximized dialogs omit all resize edges and corners.',
-    );
-    const box = await dialog.boundingBox();
-    const viewport = page.viewportSize();
-    const titlebar = await dialog.evaluate(
-      (element) =>
-        parseFloat(getComputedStyle(element).getPropertyValue('--desktop-titlebar-height')) || 0,
-    );
-    near(box.x, 0, 'Maximized dialog starts at the viewport left');
-    near(box.y, titlebar, 'Maximized dialog starts below the desktop titlebar');
-    near(box.width, viewport.width, 'Maximized dialog spans the viewport width');
-    near(
-      box.height,
-      viewport.height - titlebar,
-      'Maximized dialog spans the available viewport height',
-    );
-    assert.equal(
-      await dialog.evaluate((element) => getComputedStyle(element).borderTopLeftRadius),
-      '0px',
-      'Maximized windows have square corners.',
-    );
-  }
   async function assertCorner() {
+    assert.deepEqual(
+      await header.getByRole('button').evaluateAll((buttons) =>
+        buttons.map((button) => button.getAttribute('aria-label')),
+      ),
+      ['Close dialog'],
+    );
     assert.equal(
       await dialog.locator('.dialog-resize-edge').count(),
       8,
@@ -356,17 +334,6 @@ try {
     const keyboard = await dialog.boundingBox();
     near(keyboard.width, resized.width + 16, `${kind}: keyboard resizes width`);
     near(keyboard.height, resized.height + 16, `${kind}: keyboard resizes height`);
-    assert.equal(await maximize.count(), 1, `${kind}: maximize is available in the header`);
-    await maximize.click();
-    await frame();
-    await assertMaximized();
-    await restore.click();
-    await frame();
-    sameBox(
-      await dialog.boundingBox(),
-      keyboard,
-      `${kind}: restore returns the exact previous size and position`,
-    );
     await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
     await render({ open: true });
     sameBox(await dialog.boundingBox(), keyboard, `${kind}: close/reopen retains size and origin`);
@@ -549,32 +516,16 @@ try {
   await page.evaluate(() => document.body.style.setProperty('--desktop-titlebar-height', '40px'));
   await render({ kind: 'standard', open: true, large: false, controlled: false, size: {} });
   const beforeMove = await dialog.boundingBox();
-  for (const control of [
-    maximize,
-    dialog.getByRole('button', { name: 'Close dialog', exact: true }),
-  ]) {
-    const box = await control.boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 - 40, box.y + box.height / 2 + 30, { steps: 3 });
-    await page.mouse.up();
-    await frame();
-    assert.equal(
-      await dialog.isVisible(),
-      true,
-      'Dragging a title-bar control does not dismiss the window.',
-    );
-    assert.equal(
-      await maximize.count(),
-      1,
-      'Dragging a title-bar control does not maximize the window.',
-    );
-    sameBox(
-      await dialog.boundingBox(),
-      beforeMove,
-      'Title-bar controls do not initiate window dragging',
-    );
-  }
+  const closeBox = await close.boundingBox();
+  const closeX = closeBox.x + closeBox.width / 2;
+  const closeY = closeBox.y + closeBox.height / 2;
+  await page.mouse.move(closeX, closeY);
+  await page.mouse.down();
+  await page.mouse.move(closeX - 40, closeY + 30, { steps: 3 });
+  await page.mouse.up();
+  await frame();
+  assert.equal(await dialog.isVisible(), true, 'Dragging from Close keeps the window open.');
+  sameBox(await dialog.boundingBox(), beforeMove, 'Close cannot initiate window dragging');
   await dragTitle(100, 70);
   const moved = await dialog.boundingBox();
   near(moved.x, beforeMove.x + 100, 'Title dragging moves the dialog horizontally');
@@ -611,33 +562,6 @@ try {
   await assertInViewport();
   await page.setViewportSize({ width: 1800, height: 1200 });
   await frame();
-  const beforeMaximize = await dialog.boundingBox();
-  await maximize.click();
-  await frame();
-  await assertMaximized();
-  const maximized = await dialog.boundingBox();
-  await dragTitle(100, 70);
-  sameBox(
-    await dialog.boundingBox(),
-    maximized,
-    'Maximized title dragging leaves the maximized window in place',
-  );
-  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
-  await render({ open: true });
-  await assertMaximized();
-  await page.setViewportSize({ width: 1000, height: 720 });
-  await frame();
-  await assertMaximized();
-  await restore.click();
-  await frame();
-  await assertInViewport();
-  await page.setViewportSize({ width: 1800, height: 1200 });
-  await frame();
-  sameBox(
-    await dialog.boundingBox(),
-    beforeMaximize,
-    'Restore retains the prior dimensions after viewport space returns',
-  );
   await page.evaluate(() => document.body.style.removeProperty('--desktop-titlebar-height'));
   await render({ kind: 'fresh', open: true, large: false, controlled: false, size: {} });
   await render({ kind: 'standard', open: true, large: false, controlled: false, size: {} });
@@ -687,7 +611,7 @@ try {
   await page.screenshot({ path: 'test-results/dialog-resize-viewport.png' });
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: shared dialog variants support all eight invisible resize edges/corners, maximize/restore and bounded title dragging, retaining opposite anchors and size/position with keyboard/reset/Escape/IME and viewport behavior.',
+    'PASS: Close-only dialog headers, eight invisible resize targets, bounded title dragging, retained size and position, and keyboard, Escape and IME handling.',
   );
 } catch (error) {
   if (page) {

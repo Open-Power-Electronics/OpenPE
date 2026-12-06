@@ -2,6 +2,7 @@
 import { _electron as electron } from 'playwright';
 import { electronTestLaunch } from './electron-test-launch.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
@@ -47,6 +48,17 @@ const diskFiles = async (directory = nativeDir, stem = 'combined') =>
       }),
     ),
   );
+async function readExport(destination) {
+  const deadline = Date.now() + 30_000;
+  while (true) {
+    try {
+      return await readFile(destination, 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT' || Date.now() >= deadline) throw error;
+      await delay(50);
+    }
+  }
+}
 const application = await electron.launch({
   ...electronTestLaunch(),
   env: {
@@ -66,7 +78,10 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   recoveryObserver = await observeWorkspaceRecovery(application, page, path.join(dir, 'profile'));
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const toast = (text) => page.getByRole('status').filter({ hasText: text }).waitFor();
+  const headerError = (text) =>
+    page.locator('.app-header').getByRole('alert').filter({ hasText: text }).waitFor();
+  const savedProject = () =>
+    page.locator('.project-navigation [data-active="true"] .dirty-dot').waitFor({ state: 'hidden' });
   const selectFile = async (name) =>
     page
       .getByRole('navigation', { name: 'Project files', exact: true })
@@ -171,7 +186,7 @@ try {
     await button('Schematic').click();
     await page.locator('.source-editor-error').waitFor();
     await fileMenuAction(page, 'Save');
-    await toast('Fix the source errors before saving');
+    await headerError('Fix the source errors before saving');
     assert.deepEqual(await diskFiles(), initialFiles, 'Invalid native drafts never reach disk.');
     assert.equal(
       await readFile(notePath, 'utf8'),
@@ -190,7 +205,7 @@ try {
     };
   });
   await fileMenuAction(page, ['Export', 'BOM']);
-  await toast('Test export failure');
+  await headerError('Test export failure');
   assert.deepEqual(await diskFiles(), initialFiles, 'Failed export preserves the native files.');
   await application.evaluate(({ dialog }) => {
     dialog.showSaveDialog = async () => ({ canceled: true });
@@ -208,8 +223,7 @@ try {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
     }, destination);
     await fileMenuAction(page, ['Export', label]);
-    await toast('Exported ' + label);
-    assert.ok((await readFile(destination, 'utf8')).startsWith('"' + header + '",'));
+    assert.ok((await readExport(destination)).startsWith('"' + header + '",'));
     assert.equal(
       await page.locator('.project-navigation .dirty-dot').count(),
       1,
@@ -247,7 +261,7 @@ try {
     JSON.stringify(beforeSaveState, null, 2),
   );
   await fileMenuAction(page, 'Save');
-  await toast('Save project');
+  await savedProject();
   assert.equal(await readFile(notePath, 'utf8'), draftNote);
   const saved = await diskFiles();
   await writeFile(path.join(dir, 'actual-save-native.json'), JSON.stringify(saved, null, 2));
@@ -267,7 +281,7 @@ try {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
   }, rejectedFile);
   await button('Open project').click();
-  await toast('Invalid KiCad project');
+  await headerError('Invalid KiCad project');
   assert.equal(await readFile(rejectedFile, 'utf8'), badSource);
   assert.deepEqual(await diskFiles(), saved);
   await waitForAsync(
@@ -351,7 +365,7 @@ try {
     saved[names[1]].replace('(property "Value" "2k"', '(property "Value" "4k"'),
   );
   await fileMenuAction(page, 'Save');
-  await toast('Save project');
+  await savedProject();
   const recovered = await diskFiles(recoveredDir, 'source-recovered');
   assert.equal(
     nativeProject(recovered, 'source-recovered.kicad_pro').schematic.parts.find(
@@ -378,7 +392,7 @@ try {
   const closeDialog = page.getByRole('dialog', { name: 'Save changes?', exact: true });
   await closeDialog.getByRole('button', { name: 'Save', exact: true }).click();
   await closeDialog.getByRole('alert').filter({ hasText: 'Fix the source errors' }).waitFor();
-  await closeDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await closeDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   assert.equal(await readSource(page), '{unfinished');
   await fillSource(
     page,
@@ -410,6 +424,16 @@ try {
   await button('New project').click();
   await button('Source').click();
   await fillSource(page, '{unfinished');
+  await fileMenuAction(page, 'Discard changes');
+  await page
+    .getByRole('dialog', { name: 'Discard Source changes?', exact: true })
+    .getByRole('button', { name: 'Discard', exact: true })
+    .click();
+  await fileMenuAction(page, 'Close project');
+  await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
+  await button('New project').click();
+  await button('Source').click();
+  await fillSource(page, '{discard on close');
   await fileMenuAction(page, 'Close project');
   await closeDialog.getByRole('button', { name: 'Discard', exact: true }).click();
   await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
@@ -418,7 +442,7 @@ try {
   assert.equal(await page.locator('.project-navigation .project-folder > button').count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: native KiCad file-set save/recovery, multi-file Source validation and undo, invalid drafts, cancelled/manufacturing exports, destination retention and save/discard close review.',
+    'PASS: native KiCad file-set save/recovery, multi-file Source validation and undo, invalid drafts, cancelled/manufacturing exports, destination retention and save/discard/cancel close review.',
   );
 } catch (error) {
   const page = application.windows()[0];

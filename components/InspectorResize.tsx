@@ -3,7 +3,20 @@
 import { useEffect, useRef, type RefObject } from 'react';
 
 export type InspectorSize = { width?: number; height?: number };
+export type InspectorSizing = { size: InspectorSize; onResize: (size: InspectorSize) => void };
 type Axis = 'width' | 'height' | 'both';
+
+export function editorDockResizeBounds(container: HTMLElement | null | undefined) {
+  if (!container) return { width: 0, height: 0 };
+  const style = getComputedStyle(container);
+  const drawingWidth = Number.parseFloat(style.getPropertyValue('--editor-drawing-min-width'));
+  const gutter = Number.parseFloat(style.getPropertyValue('--editor-properties-gutter'));
+  const maxWidth = Number.parseFloat(style.getPropertyValue('--editor-sidebar-max-width'));
+  return {
+    width: Math.min(maxWidth, Math.max(0, container.clientWidth - drawingWidth - gutter)),
+    height: container.clientHeight,
+  };
+}
 
 export default function InspectorResize({
   target,

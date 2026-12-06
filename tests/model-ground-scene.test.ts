@@ -97,6 +97,40 @@ test('empty assemblies and extreme zoom retain finite bounded ground geometry', 
   }
 });
 
+test('a close isometric orbit retains the signed depths of all four floor corners', () => {
+  const root = new THREE.Group();
+  const scene = createModelGroundScene(root);
+  try {
+    scene.update({
+      ...display,
+      bounds: new THREE.Box3(new THREE.Vector3(-5, -5, 0), new THREE.Vector3(5, 5, 0)),
+      boardCenter: { x: 0, y: 0 },
+      boardThickness: 1.6,
+      spacing: 2,
+      unitsPerPixel: 0.1,
+      dark: true,
+      visible: true,
+    });
+    const camera = new THREE.OrthographicCamera(-60, 60, 60, -60, 0.001, 100);
+    camera.up.set(0, 0, 1);
+    camera.position.set(12, -12, 12);
+    camera.lookAt(0, 0, 0);
+    const direction = camera.getWorldDirection(new THREE.Vector3());
+    const floor = root.children[0];
+    const depths = [-0.5, 0.5].flatMap((x) =>
+      [-0.5, 0.5].map((y) =>
+        floor.localToWorld(new THREE.Vector3(x, y, 0)).sub(camera.position).dot(direction),
+      ),
+    );
+    assert.ok(Math.min(...depths) < 0 && Math.max(...depths) > 0);
+    const { near, far } = scene.clippingRange(camera)!;
+    assert.ok(Math.abs(near - (Math.min(...depths) - 0.05)) < 1e-9);
+    assert.ok(Math.abs(far - (Math.max(...depths) + 0.05)) < 1e-9);
+  } finally {
+    scene.dispose();
+  }
+});
+
 test('zoom and grid changes retain exact symmetric floor edges and the PCB-centered colored axes', () => {
   const root = new THREE.Group();
   const scene = createModelGroundScene(root);

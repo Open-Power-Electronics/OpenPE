@@ -52,7 +52,7 @@ import {
   detectThermal,
   runThermalSimulation,
 } from '../plugins/layout-thermal/host/thermal-runtime.mjs';
-import { createModelCadPreviewService } from './model-cad-kernel.mjs';
+import { createModelCadPreviewService, runModelCadStep } from './model-cad-kernel.mjs';
 import { createDatasheetService, registerDatasheets } from './datasheets.mjs';
 import { createRawKiCadSession, rawKiCadExtensions } from './raw-kicad-chat.mjs';
 export async function startServer({
@@ -78,6 +78,7 @@ export async function startServer({
   thermalRunner = runThermalSimulation,
   thermalDetector = detectThermal,
   modelCadPreviewFactory = createModelCadPreviewService,
+  componentStepRunner = runModelCadStep,
   datasheetFetcher = fetch,
   datasheetRoots = undefined,
   datasheetServiceFactory = createDatasheetService,
@@ -224,6 +225,7 @@ export async function startServer({
   // Recovery envelopes JSON-escape an already bounded project source string.
   app.use('/api/state', express.json({ limit: '96mb' }));
   app.use('/api/component-model/library', express.json({ limit: '2kb' }));
+  app.use('/api/component-model/draw', express.json({ limit: '32kb' }));
   const projectRequest = express.json({ limit: MAX_PROJECT_REQUEST_BYTES });
   app.use(
     [
@@ -248,7 +250,14 @@ export async function startServer({
   app.use('/api', (_req, res, next) => {
     if (!res.destroyed) next();
   });
-  registerComponentModels(app, componentModels, libraries, componentModelFiles);
+  const closeComponentModels = registerComponentModels(
+    app,
+    componentModels,
+    libraries,
+    componentModelFiles,
+    componentStepRunner,
+    thermalRoot,
+  );
   registerAppearance(app, dataDir, atomicWrite);
   registerAgentSettings(app, dataDir, atomicWrite);
   const datasheets = datasheetServiceFactory({ request: datasheetFetcher, roots: datasheetRoots });
@@ -832,6 +841,7 @@ export async function startServer({
       simulations.close();
       thermal.close();
       modelCadPreviews.close();
+      closeComponentModels();
       datasheets.close();
       libraries.close();
       resetAgentSessions();

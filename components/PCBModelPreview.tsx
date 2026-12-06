@@ -11,10 +11,13 @@ import type {
 import { previewAssignedModel } from '@/lib/pcb-preview-cache';
 import { useModelPreviewBudget } from './useModelPreviewBudget';
 import PropertiesEmptyState from './PropertiesEmptyState';
+import { AssemblyIcon } from './EditorIcons';
+import FooterAction from './FooterAction';
 import WorkspaceLoading from './WorkspaceLoading';
 import PropertyDeleteButton from './PropertyDeleteButton';
 import { PropertyActionRow } from './PropertyTabs';
 import { NumberField } from './LayoutPropertyFields';
+import SolderMaskColorField from './SolderMaskColorField';
 import { modelReferenceKey } from '@/lib/example-model-paths';
 import {
   memo,
@@ -37,6 +40,7 @@ import {
   Box,
   Minus,
   Plus,
+  RotateCw,
   SlidersHorizontal,
   Trash2,
   X,
@@ -49,7 +53,11 @@ import { pcbPadOnLayer, pcbViaDiameter } from '@/lib/pcb-padstack';
 import { pcbTextLineAdvance } from '@/lib/pcb-text';
 import type { Circuit } from '@/lib/circuit';
 import type { CapabilityHost } from '@/api/capabilities';
-import InspectorResize, { type InspectorSize } from './InspectorResize';
+import InspectorResize, {
+  editorDockResizeBounds,
+  type InspectorSize,
+  type InspectorSizing,
+} from './InspectorResize';
 import {
   modelCadColor,
   modelCadMaterialColors,
@@ -58,10 +66,13 @@ import {
 } from '@/lib/model-cad';
 import {
   applyModelBoardDisplay,
+  applyModelSolderMaskColor,
   componentModelEstimateColor,
+  modelEdgeColors,
   createModelBoardDisplayGroups,
   createModelSolderMaskSurface,
   defaultModelBoardDisplay,
+  defaultModelSolderMaskColor,
   modelBoardDisplayColors,
   type ModelBoardDisplay,
 } from '@/lib/model-board-display';
@@ -119,7 +130,7 @@ import {
   defaultModelExplodedView,
   type ModelExplodedView,
 } from '@/lib/model-exploded-view';
-import { modelCameraClipping } from '@/lib/model-camera-clipping';
+import { modelCameraClipping, modelCameraMinimumNear } from '@/lib/model-camera-clipping';
 import { prepareModelShaders } from '@/lib/model-shader-warmup';
 import { applySelection, selectionMode } from '@/lib/schematic-selection';
 import useCanvasBrightness from './useCanvasBrightness';
@@ -284,6 +295,7 @@ function PCBModelPreview({
   undoDepth = 0,
   redoDepth = 0,
   sidebarVisible = true,
+  sidebarSizing,
   onShowSidebar,
   onToggleSidebar,
   onModelChecksChange,
@@ -328,6 +340,7 @@ function PCBModelPreview({
   undoDepth?: number;
   redoDepth?: number;
   sidebarVisible?: boolean;
+  sidebarSizing?: InspectorSizing;
   onShowSidebar?: () => void;
   onToggleSidebar?: () => void;
   onModelChecksChange?: (report: ModelCheckReport) => void;
@@ -339,7 +352,7 @@ function PCBModelPreview({
   const previewBudget = useModelPreviewBudget();
   const gridOptions = useRef({ visible: grid, spacing: gridSpacing });
   gridOptions.current = { visible: grid, spacing: gridSpacing };
-  // Layout may emit many edits while Model is hidden. Build only the latest
+  // Layout may emit many edits while Assembly is hidden. Build only the latest
   // snapshot on return, retaining the previous scene in the meantime.
   const [snapshot, setSnapshot] = useState({
     board: latestBoard,
@@ -374,7 +387,11 @@ function PCBModelPreview({
     ...DEFAULT_MODEL_CAD_SELECTION_FILTERS,
   }));
   const propertiesDock = useRef<HTMLElement>(null);
-  const [inspectorSize, setInspectorSize] = useState<InspectorSize>({});
+  const [localInspectorSize, setLocalInspectorSize] = useState<InspectorSize>({});
+  const { size: inspectorSize, onResize: setInspectorSize } = sidebarSizing ?? {
+    size: localInspectorSize,
+    onResize: setLocalInspectorSize,
+  };
   const [propertiesExpanded, setPropertiesExpanded] = useState(true);
   const [componentDeleteBusy, setComponentDeleteBusy] = useState(false);
   const [componentDeleteError, setComponentDeleteError] = useState('');
@@ -394,6 +411,7 @@ function PCBModelPreview({
   const searchableSolids = useRef<() => Set<string>>(() => new Set());
   const searchableFootprints = useRef<() => Set<string>>(() => new Set());
   const modelFindBoard = useRef<PCB | null>(null);
+  const lastBoardFrame = useRef<{ bounds: THREE.Box2; automatic: boolean } | null>(null);
   const issueComposition = useRef(false);
   function previewNavigationBlocked() {
     const element = host.current;
@@ -475,6 +493,10 @@ function PCBModelPreview({
   const [boardDisplay, setBoardDisplay] = useState<ModelBoardDisplay>(() =>
     viewState?.current ? { ...viewState.current.boardDisplay } : defaultModelBoardDisplay(),
   );
+  const [maskColor, setMaskColor] = useState(defaultModelSolderMaskColor);
+  const maskColorRef = useRef(maskColor);
+  maskColorRef.current = maskColor;
+  const applyMaskColor = useRef(() => {});
   const [referencePlaneVisible, setReferencePlaneVisible] = useState(
     viewState?.current?.referencePlaneVisible ?? true,
   );
@@ -526,7 +548,7 @@ function PCBModelPreview({
   const exportPNG = useRef<((check: () => void) => Promise<string | null>) | null>(null);
   const saveImage = useDrawingImageExport(
     readOnly ? undefined : capabilityHost,
-    'Model',
+    'Assembly',
     revision,
     active && visible && ready && !failed && !sourcePending,
     setExporting,
@@ -859,6 +881,9 @@ function PCBModelPreview({
     applyDisplay.current();
     if (!Object.values(boardDisplay).some(Boolean)) setBoardSelected(false);
   }, [boardDisplay, referencePlaneVisible]);
+  useLayoutEffect(() => {
+    applyMaskColor.current();
+  }, [maskColor]);
   useEffect(() => {
     applyProjection.current();
   }, [orthographic]);
@@ -965,7 +990,7 @@ function PCBModelPreview({
             const materials = Array.isArray(node.material) ? node.material : [node.material];
             for (const material of materials)
               if (material instanceof THREE.LineBasicMaterial)
-                material.color.set(cadState.current.darkCanvas ? 0x989da3 : 0x646a70);
+                material.color.set(cadState.current.darkCanvas ? modelEdgeColors.dark : modelEdgeColors.light);
           }
         });
         edgeGroup.add(outline, createModelCadEdgeHighlight(displayed, selection.ids));
@@ -1109,7 +1134,7 @@ function PCBModelPreview({
         omittedLayers.add(layer);
         issues.push({
           code: 'surface-preview-budget',
-          message: `${layer}: some surface detail exceeds the Model preview budget.`,
+          message: `${layer}: some surface detail exceeds the Assembly preview budget.`,
           severity: 'warning',
         });
       };
@@ -1166,7 +1191,7 @@ function PCBModelPreview({
       if (!showHoles)
         issues.push({
           code: 'drill-preview-budget',
-          message: 'Drill holes and board surface detail exceed the Model preview budget.',
+          message: 'Drill holes and board surface detail exceed the Assembly preview budget.',
           severity: 'warning',
         });
       const layerHoles = new Map<string, Polygon[]>(
@@ -1252,35 +1277,35 @@ function PCBModelPreview({
         issues.push({
           code: 'track-mask',
           message:
-            'Model omits native track mask openings. Layout shows openings from explicit margins.',
+            'Assembly omits native track mask openings. Layout shows openings from explicit margins.',
           severity: 'warning',
         });
       if (hasPCBGraphicMask(board))
         issues.push({
           code: 'graphic-mask',
           message:
-            'Model omits native copper graphic mask openings. Source retains these openings.',
+            'Assembly omits native copper graphic mask openings. Source retains these openings.',
           severity: 'warning',
         });
       if (hasNativePCBPadMachining(board))
         issues.push({
           code: 'pad-machining',
           message:
-            'Model shows the primary drill geometry for pads with machining or press-fit settings. Open the native board in KiCad for depth cuts.',
+            'Assembly shows the primary drill geometry for pads with machining or press-fit settings. Open the native board in KiCad for depth cuts.',
           severity: 'warning',
         });
       if (board.vias.some((via) => via.span || via.backdrills || pcbViaHasTreatment(via.treatment)))
         issues.push({
           code: 'via-treatment',
           message:
-            'Model shows via rings on their native copper layers. It omits partial-depth bores and via treatments from the substrate.',
+            'Assembly shows via rings on their native copper layers. It omits partial-depth bores and via treatments from the substrate.',
           severity: 'warning',
         });
       if (board.vias.some((via) => via.removeUnusedLayers))
         issues.push({
           code: 'via-rings',
           message:
-            'Model shows retained end and saved zone rings on vias with unused-layer removal. Verify additional connected rings in KiCad.',
+            'Assembly shows retained end and saved zone rings on vias with unused-layer removal. Verify additional connected rings in KiCad.',
           severity: 'warning',
         });
       let fills = new Map<string, Polygon[]>();
@@ -1362,7 +1387,7 @@ function PCBModelPreview({
             const coating = createModelSolderMaskSurface(
               new THREE.ShapeGeometry(maskShape.map(shape)),
             );
-            // Apply the green lacquer after translucent pours while leaving pad
+            // Apply the tinted lacquer after translucent pours while leaving pad
             // apertures, drills and higher silkscreen/component surfaces untouched.
             coating.position.z = (side === 'front' ? 1 : -1) * (board.thickness / 2 + 0.02);
             coating.renderOrder = 1;
@@ -1580,6 +1605,19 @@ function PCBModelPreview({
       let camera: THREE.OrthographicCamera | THREE.PerspectiveCamera = orthographicRef.current
         ? orthographicCamera
         : perspectiveCamera;
+      const orthographicDisplay = new THREE.OrthographicCamera();
+      let displayRetreat = 0;
+      const displayCamera = () => {
+        if (camera !== orthographicCamera || displayRetreat === 0) return camera;
+        // Moving an orthographic eye along its view axis changes only depth.
+        // Leave the orbit pose intact for Fit, saved views and perspective.
+        orthographicDisplay.copy(orthographicCamera, false);
+        orthographicDisplay.translateZ(displayRetreat);
+        orthographicDisplay.far += displayRetreat;
+        orthographicDisplay.updateProjectionMatrix();
+        orthographicDisplay.updateMatrixWorld(true);
+        return orthographicDisplay;
+      };
       const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(perspectiveCamera.fov) / 2);
       orbit = new OrbitControls(camera, renderer.domElement);
       // OrbitControls initializes the canvas cursor inline, above the host's cursor.
@@ -1630,6 +1668,7 @@ function PCBModelPreview({
         capture = false,
         continuation = false,
       ) => {
+        const view = displayCamera();
         if (capture && renderEnabledRef.current && !studio)
           throw new Error(
             'Render is still preparing. Try exporting the image again when it is ready.',
@@ -1637,7 +1676,7 @@ function PCBModelPreview({
         if (studio && renderEnabledRef.current) {
           const progress = selectionPaint.withoutSelection(() =>
             cadPaint.withoutSelection(() =>
-              studio!.render(camera, {
+              studio!.render(view, {
                 dark: cadState.current.darkCanvas,
                 bounds: clippingBounds,
                 moving,
@@ -1663,7 +1702,7 @@ function PCBModelPreview({
             host.current.dataset.renderSamples = String(progress.samples);
           }
         } else {
-          annotationOutline.render(renderer!, scene, camera, selected);
+          annotationOutline.render(renderer!, scene, view, selected);
           if (host.current) host.current.dataset.renderMode = 'standard';
         }
       };
@@ -1785,12 +1824,14 @@ function PCBModelPreview({
             });
             updateReferencePlane();
             const planeClipping = sketchScene.clippingRange(camera);
-            const groundClipping = groundScene.clippingRange(camera, orbit!.target);
-            camera.near = Math.min(
+            const groundClipping = groundScene.clippingRange(camera);
+            const nearest = Math.min(
               clipping.near,
               planeClipping?.near ?? clipping.near,
               groundClipping?.near ?? clipping.near,
             );
+            camera.near = Math.max(modelCameraMinimumNear, nearest);
+            displayRetreat = camera.near - nearest;
             camera.far = Math.max(
               clipping.far,
               planeClipping?.far ?? clipping.far,
@@ -2196,7 +2237,13 @@ function PCBModelPreview({
       observer.observe(host.current);
       fit.current();
       const saved = viewState?.current;
-      if (saved?.boardId === board.id) {
+      // The first synchronized packages can be far from the blank preview at the origin.
+      const automatic = !board.graphics.some((graphic) => graphic.layer === 'Edge.Cuts');
+      const previous = lastBoardFrame.current;
+      const relocated =
+        previous && (automatic || previous.automatic) && !previous.bounds.intersectsBox(boardFrame);
+      lastBoardFrame.current = { bounds: boardFrame, automatic };
+      if (saved?.boardId === board.id && !relocated) {
         extent = saved.extent;
         camera.position.fromArray(saved.position);
         camera.up.fromArray(saved.up);
@@ -2223,13 +2270,14 @@ function PCBModelPreview({
       };
       const raycaster = new THREE.Raycaster();
       const pointRay = (point: { x: number; y: number }) => {
-        camera.updateMatrixWorld(true);
+        const view = displayCamera();
+        view.updateMatrixWorld(true);
         raycaster.setFromCamera(
           new THREE.Vector2(
             point.x / 500 - 1,
             1 - point.y / ((500 * host.current!.clientHeight) / host.current!.clientWidth),
           ),
-          camera,
+          view,
         );
       };
       measurePoint.current = (point, snap = true) => {
@@ -2281,8 +2329,9 @@ function PCBModelPreview({
       };
       projectMeasurement.current = (point) => {
         if (!host.current) return null;
-        camera.updateMatrixWorld(true);
-        const projected = new THREE.Vector3(point.x, -point.y, point.z).project(camera);
+        const view = displayCamera();
+        view.updateMatrixWorld(true);
+        const projected = new THREE.Vector3(point.x, -point.y, point.z).project(view);
         if (
           ![projected.x, projected.y, projected.z].every(Number.isFinite) ||
           projected.z < -1 ||
@@ -2326,7 +2375,7 @@ function PCBModelPreview({
           return null;
         return pickModelCadEdge({
           object: candidate,
-          camera,
+          camera: displayCamera(),
           viewport: { width: host.current.clientWidth, height: host.current.clientHeight },
           point: {
             x: (point.x * host.current.clientWidth) / 1000,
@@ -2383,6 +2432,8 @@ function PCBModelPreview({
       pickAnnotation.current = pick;
       updateAnnotationView.current = () => {
         if (!host.current || !renderer || !annotatingRef.current) return;
+        const view = displayCamera();
+        view.updateMatrixWorld(true);
         const ratio = host.current.clientHeight / host.current.clientWidth;
         const elements: ObjectAnnotationView['elements'] = [];
         const projectBounds = (object: THREE.Object3D) => {
@@ -2390,7 +2441,7 @@ function PCBModelPreview({
           if (box.isEmpty()) return null;
           const points = [box.min.x, box.max.x].flatMap((x) =>
             [box.min.y, box.max.y].flatMap((y) =>
-              [box.min.z, box.max.z].map((z) => new THREE.Vector3(x, y, z).project(camera)),
+              [box.min.z, box.max.z].map((z) => new THREE.Vector3(x, y, z).project(view)),
             ),
           );
           const x = Math.max(0, Math.min(...points.map((p) => (p.x + 1) * 500)));
@@ -2444,6 +2495,9 @@ function PCBModelPreview({
           modelsVisible: components.visible,
           exploded: explodedRef.current,
           boardDisplay: displayRef.current,
+          ...(maskColorRef.current === defaultModelSolderMaskColor
+            ? {}
+            : { maskColor: maskColorRef.current }),
           referencePlaneVisible: referencePlaneVisibleRef.current,
           renderEnabled: renderEnabledRef.current,
           darkCanvas: cadState.current.darkCanvas,
@@ -2502,6 +2556,12 @@ function PCBModelPreview({
         render();
       };
       applyDisplay.current();
+      applyMaskColor.current = () => {
+        applyModelSolderMaskColor(boardGroups.mask, maskColorRef.current);
+        updateAnnotationView.current();
+        render();
+      };
+      applyMaskColor.current();
       exportPNG.current = async (check) => {
         if (!renderer) throw new Error('The 3D preview is not ready.');
         if (!annotatingRef.current && !renderEnabledRef.current) orbit?.update();
@@ -2785,6 +2845,7 @@ function PCBModelPreview({
       });
       cadPoint.current = () => null;
       applyDisplay.current = () => {};
+      applyMaskColor.current = () => {};
       applyExploded.current = () => {};
       applyProjection.current = () => {};
       applyRenderMode.current = () => {};
@@ -3018,7 +3079,7 @@ function PCBModelPreview({
       annotating ||
       previewNavigationBlocked()
     ) {
-      setExportStatus('Finish the current Model tool or draft before highlighting a component.');
+      setExportStatus('Finish the current Assembly tool or draft before highlighting a component.');
       return;
     }
     if (!board.footprints.some((footprint) => footprint.id === componentFocus.footprintId)) return;
@@ -3106,25 +3167,34 @@ function PCBModelPreview({
       {failed && (
         <span className="model-error-status" role="alert">
           <span>{status}</span>
-          <button className="secondary" onClick={() => setRetry((n) => n + 1)}>
-            Retry 3D preview
-          </button>
+          <FooterAction
+            label="Retry 3D preview"
+            icon={RotateCw}
+            variant="quiet"
+            onClick={() => setRetry((n) => n + 1)}
+          />
         </span>
       )}
       {(cadGeometryErrors.document || cadGeometryErrors.preview) && (
         <span className="model-error-status" role="alert">
           <span>{cadGeometryErrors.preview || cadGeometryErrors.document}</span>
-          <button type="button" className="secondary" onClick={() => retryCadGeometry.current()}>
-            Retry CAD geometry
-          </button>
+          <FooterAction
+            label="Retry CAD geometry"
+            icon={RotateCw}
+            variant="quiet"
+            onClick={() => retryCadGeometry.current()}
+          />
         </span>
       )}
       {renderEnabled && renderImportStatus === 'component-error' && !failed && (
         <span className="model-error-status" role="alert">
           <span>Component model import failed. Render will continue after the models load.</span>
-          <button className="secondary" onClick={() => setRetry((n) => n + 1)}>
-            Retry component models
-          </button>
+          <FooterAction
+            label="Retry component models"
+            icon={RotateCw}
+            variant="quiet"
+            onClick={() => setRetry((n) => n + 1)}
+          />
         </span>
       )}
     </>
@@ -3178,6 +3248,17 @@ function PCBModelPreview({
     )
   ) : null;
   const contextHasSelection = Boolean(selection.length || boardSelected || cad.selection.length);
+  const boardPropertiesActive =
+    active &&
+    boardSelected &&
+    sidebarVisible &&
+    propertiesExpanded &&
+    !sourcePending &&
+    !annotating &&
+    !cad.tool &&
+    ready &&
+    !failed &&
+    !cad.selectionBlocked;
   const contextToolActive = Boolean(cad.tool || cad.pan || measuring || annotating);
   const contextActions: CanvasMenuAction[] = measuring || annotating ? [] : [...cad.contextActions];
   if (interacting && selectedFootprint && selection.length === 1 && getComponentActions)
@@ -3229,7 +3310,7 @@ function PCBModelPreview({
             <div
               className="editor-toolbar pcb-object-toolbar"
               role="group"
-              aria-label="Model tools"
+              aria-label="Assembly tools"
             >
               <div className="editor-tool-group" role="group" aria-label="Canvas modes">
                 <button
@@ -3798,25 +3879,19 @@ function PCBModelPreview({
             target={propertiesDock}
             size={inspectorSize}
             onResize={setInspectorSize}
-            label="model properties"
+            label="assembly properties"
             axes={['width']}
             gutter
             hidden={!sidebarVisible}
             minWidth={280}
-            bounds={() => ({
-              width: Math.min(
-                480,
-                Math.max(0, (propertiesDock.current?.parentElement?.clientWidth ?? 480) - 172),
-              ),
-              height: propertiesDock.current?.parentElement?.clientHeight ?? 0,
-            })}
+            bounds={() => editorDockResizeBounds(propertiesDock.current?.parentElement)}
           />
         )}
         {!readOnly && (
           <aside
             ref={propertiesDock}
             className="model-properties-dock editor-sidebar-sections"
-            aria-label="Model sidebar"
+            aria-label="Assembly sidebar"
             hidden={!sidebarVisible}
             style={{ width: inspectorSize.width }}
           >
@@ -3828,7 +3903,7 @@ function PCBModelPreview({
             >
               {cad.panel}
               <section
-                className="model-properties-content"
+                className="model-properties-content model-board-properties"
                 aria-label="Board properties"
                 hidden={!boardSelected || cad.inspecting}
               >
@@ -3838,27 +3913,22 @@ function PCBModelPreview({
                     value={board.thickness}
                     min={0.1}
                     max={20}
-                    active={
-                      active &&
-                      boardSelected &&
-                      sidebarVisible &&
-                      propertiesExpanded &&
-                      !sourcePending &&
-                      !annotating &&
-                      !cad.tool &&
-                      ready &&
-                      !failed &&
-                      !cad.selectionBlocked
-                    }
+                    active={boardPropertiesActive}
                     disabled={!onBoardThicknessChange}
                     onCommit={(thickness) => onBoardThicknessChange?.(board, thickness) ?? false}
+                  />
+                  <SolderMaskColorField
+                    value={maskColor}
+                    defaultValue={defaultModelSolderMaskColor}
+                    disabled={!boardPropertiesActive}
+                    onChange={setMaskColor}
                   />
                 </div>
               </section>
               {!cad.inspecting && !boardSelected && (
                 <section
                   className="model-properties-content"
-                  aria-label={selectedFootprint ? 'Component properties' : 'Model properties'}
+                  aria-label={selectedFootprint ? 'Component properties' : 'Assembly properties'}
                   onCompositionStart={() => {
                     componentComposition.current = true;
                   }}
@@ -3896,7 +3966,7 @@ function PCBModelPreview({
                         </>
                       )
                     ) : (
-                      <PropertiesEmptyState icon={Box}>
+                      <PropertiesEmptyState icon={AssemblyIcon}>
                         Select an element to view its properties.
                       </PropertiesEmptyState>
                     )}
@@ -3934,6 +4004,7 @@ function PCBModelPreview({
               modelsVisible={modelsVisible}
               onModelsVisibleChange={setModelsVisible}
               boardDisplay={boardDisplay}
+              maskColor={maskColor}
               onBoardDisplayChange={setBoardDisplay}
               referencePlaneVisible={referencePlaneVisible}
               onReferencePlaneVisibleChange={setReferencePlaneVisible}

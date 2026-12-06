@@ -5,6 +5,7 @@ import { PathTracingSceneGenerator } from 'three-gpu-pathtracer';
 import { createModelRenderScene } from '../components/model-render-scene';
 import { modelMeshGroup } from '../lib/model-mesh';
 import {
+  applyModelSolderMaskColor,
   createModelBoardDisplayGroups,
   createModelSolderMaskSurface,
   defaultModelBoardDisplay,
@@ -396,6 +397,17 @@ test('visible physical surfaces alone enter tracing, with lacquer, copper and al
   assert.notEqual(ink.map, texture);
   assert.equal(ink.map!.image, texture.image);
   assert.equal(ink.alphaTest, 0.02);
+  const maskPaint = mask.material;
+  applyModelSolderMaskColor(groups.mask, '#1d4ed8');
+  assert.equal(render.sync(bounds, false), true, 'A changed mask color invalidates Render paint.');
+  assert.deepEqual(
+    copyOf(render.scene, mask).material.color.toArray(),
+    new THREE.Color('#1d4ed8').multiplyScalar(0.48).toArray(),
+  );
+  assert.equal(render.sync(bounds, false), false);
+  assert.equal(mask.material, maskPaint);
+  assert.equal(mask.geometry, geometry);
+  assert.equal(copper.material, fillPaint);
   render.dispose();
   geometry.dispose();
   paint.dispose();

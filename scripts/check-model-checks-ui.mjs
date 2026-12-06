@@ -128,7 +128,7 @@ onModelChecksChange={setReport} modelCheckFocus={focus}
 viewState={view} sidebarVisible={sidebarVisible} onShowSidebar={()=>setSidebarVisible(true)}
 rulePanel={open&&<RulePanel kind="model" report={null} sourcePending={sourcePending}
 modelReport={report?{...report,canLocate:report.canLocate&&active}:null} onSelectModelCheckIssue={issue=>{setFocus({request:++sequence.current,board:window.fixture,footprintId:issue.footprintId});setOpen(false)}}
-onRun={()=>{throw Error('Model checks must not run ERC/DRC')}} onSelectIssue={()=>{}} onClose={()=>setOpen(false)}/>}/>
+onRun={()=>{throw Error('Assembly checks must not run ERC/DRC')}} onSelectIssue={()=>{}} onClose={()=>setOpen(false)}/>}/>
 </div></div><Find workspace={workspace} control={find} active={active&&!readOnly} scopeKey="model"/></div>}
 createRoot(document.getElementById('root')).render(<Harness/>);`,
     loader: 'tsx',
@@ -216,16 +216,16 @@ try {
   assert.equal(await ruleStatus.locator('.rule-status-count').count(), 2);
   assert.equal(await ruleStatus.locator('[data-rule-errors]').textContent(), '1');
   assert.equal(await ruleStatus.locator('[data-rule-warnings]').textContent(), '2');
-  assert.equal(await ruleStatus.getAttribute('aria-description'), 'MODEL. 1 errors, 2 warnings');
+  assert.equal(await ruleStatus.getAttribute('aria-description'), 'ASSEMBLY. 1 errors, 2 warnings');
   assert.equal(await page.locator('.pcb-model-issues').count(), 0);
   const panel = page.getByRole('dialog', { name: 'Rule', exact: true });
   const buttons = panel
-    .getByRole('list', { name: 'Model issues', exact: true })
+    .getByRole('list', { name: 'Assembly issues', exact: true })
     .getByRole('button');
   const open = async () => {
     await page.getByRole('button', { name: 'Rule', exact: true }).click();
     await panel.waitFor();
-    await panel.getByRole('heading', { name: 'Model checks', exact: true }).waitFor();
+    await panel.getByRole('heading', { name: 'Assembly checks', exact: true }).waitFor();
     assert.equal(await panel.getByRole('tab').count(), 0);
   };
   const inspect = () =>
@@ -250,7 +250,7 @@ try {
       const warningColor = getComputedStyle(probe).color;
       probe.remove();
       const warning = element.querySelector('[data-severity="warning"]');
-      const summary = element.querySelector('[aria-label="Model summary"]');
+      const summary = element.querySelector('[aria-label="Assembly summary"]');
       const footerWarning = document.querySelector('[data-rule-warnings]');
       return (
         summary.children.length === 2 &&
@@ -346,7 +346,7 @@ try {
   await query.press('Escape');
   await page.getByRole('tab', { name: 'Views', exact: true }).click();
   await open();
-  assert.equal(await panel.getByLabel('Model summary').textContent(), '1 error2 warnings');
+  assert.equal(await panel.getByLabel('Assembly summary').textContent(), '1 error2 warnings');
   await assertWarningStyle();
   assert.deepEqual(await buttons.allTextContents(), [
     'MH1: No 3D model',
@@ -454,7 +454,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.inspectModelChecks().board), board);
   assert.deepEqual(errors, []);
   console.log(
-    'Model search/checks: component metadata and CAD names, selection/zoom, camera orientation, scene/visibility/filter refresh, Source/IME guards, both projections, existing issue locating and unchanged board passed.',
+    'Assembly search/checks: component metadata and CAD names, selection/zoom, camera orientation, scene/visibility/filter refresh, Source/IME guards, both projections, existing issue locating and unchanged board passed.',
   );
 } finally {
   await browser.close();

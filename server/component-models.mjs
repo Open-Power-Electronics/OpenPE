@@ -7,8 +7,10 @@ import { footprintModels, parseProject, projectFootprintSource, projectPackageMo
 import { children, onlineFootprintLibrary, quote, val } from './library-format.mjs';
 import { isOmittableJlcpcbStep } from './jlcpcb-library.mjs';
 import { portableExampleModelBytes } from './example-footprints.mjs';
+import { componentStepGeometry } from './model-cad-kernel.mjs';
+import { componentStepNamePattern } from './component-step-format.mjs';
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const local = /^\$\{KIPRJMOD\}\/models\/([a-f0-9]{64})\.step$/;
+const local = /^\$\{KIPRJMOD\}\/models\/(?:[A-Za-z0-9][A-Za-z0-9_-]{0,47}-)?([a-f0-9]{64})\.step$/;
 const relative = /^\$\{KIPRJMOD\}\/((?:[\w .()+,-]+\/)*[\w .()+,-]+\.(?:step|stp))$/i;
 async function bytesAt(file) {
   const before = await lstat(file);
@@ -215,7 +217,55 @@ export async function prepareLibraryPackage(libraries, store, id, signal) {
   return { ...prepared, projectAssets: true };
 }
 
-export function registerComponentModels(app, store, libraries, files) {
+// OCC stamps every export. Pin just that header field so identical generated
+// solids can share the same hash and replacing an unchanged drawing is clean.
+function stableComponentStep(bytes) {
+  const end = bytes.indexOf('DATA;');
+  if (end < 0 || end > 8192) throw new Error('Invalid analytical STEP header.');
+  const header = bytes
+    .subarray(0, end)
+    .toString('latin1')
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?/g, '2000-01-01T00:00:00');
+  return Buffer.concat([Buffer.from(header, 'latin1'), bytes.subarray(end)]);
+}
+
+export function registerComponentModels(app, store, libraries, files, createStep, resourceRoot) {
+  const drawings = new Set();
+  let closed = false;
+  app.post('/api/component-model/draw', async (req, res) => {
+    if (!req.body || !Object.hasOwn(req.body, 'bodies') ||
+        Object.keys(req.body).some((key) => key !== 'bodies' && key !== 'name'))
+      return res.status(422).json({ error: 'Send component STEP bodies and an optional name.' });
+    const { name, bodies } = req.body;
+    if (name !== undefined && (typeof name !== 'string' || !new RegExp(componentStepNamePattern).test(name)))
+      return res.status(422).json({ error: 'Use a model name of 1–48 letters, digits, underscores or hyphens.' });
+    if (closed || drawings.size >= 2)
+      return res.status(422).json({ error: 'Component drawing is busy. Retry shortly.' });
+    const control = new AbortController();
+    const abort = () => control.abort();
+    drawings.add(control);
+    res.once('close', abort);
+    let source;
+    try {
+      source = componentStepGeometry(bodies);
+      const bytes = await createStep(source, control.signal, resourceRoot);
+      control.signal.throwIfAborted();
+      const selected = await store.importBytes(stableComponentStep(bytes), control.signal);
+      if (!res.destroyed) {
+        const path = name ? selected.path.replace('/models/', `/models/${name}-`) : selected.path;
+        res.json({ path });
+      }
+    } catch (error) {
+      // Kernel logs and filesystem paths stay private to the host.
+      if (!res.destroyed)
+        res.status(422).json({
+          error: source ? 'The component STEP could not be generated or verified.' : error.message,
+        });
+    } finally {
+      drawings.delete(control);
+      res.off('close', abort);
+    }
+  });
   let packages = Promise.resolve();
   let packageRequests = 0;
   app.post('/api/library-package', async (req, res) => {
@@ -317,4 +367,8 @@ export function registerComponentModels(app, store, libraries, files) {
       if (!res.destroyed) res.status(422).json({ error: error.message });
     }
   });
+  return () => {
+    closed = true;
+    for (const control of drawings) control.abort();
+  };
 }

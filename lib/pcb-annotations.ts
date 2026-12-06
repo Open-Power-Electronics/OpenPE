@@ -237,13 +237,14 @@ export function capturePCBAnnotationSelection(
       };
     throw new Error('A selected element no longer exists. Select the elements again.');
   });
+  const suffix = model ? ' · Assembly' : ' · Layout';
   return {
     id: crypto.randomUUID(),
     target: model ? 'object' : 'layout',
     version: 1,
     boardId: board.id,
     circuitId: schematic.id,
-    title: `${schematic.title.slice(0, 4087)} · ${model ? 'Model' : 'Layout'}`,
+    title: schematic.title.slice(0, 4096 - suffix.length) + suffix,
     basis: pcbAnnotationFingerprint(board, schematic),
     elements,
     ...(model ? { viewBasis: model.viewBasis } : {}),

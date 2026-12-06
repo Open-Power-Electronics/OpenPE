@@ -469,7 +469,7 @@ try {
   );
   assert.equal(await drc.getByRole('heading', { name: 'DRC', exact: true }).count(), 1);
   await update({ kind: 'model' });
-  assert.equal(await button('Run MODEL').count(), 0);
+  assert.equal(await button('Run ASSEMBLY').count(), 0);
   await drc.getByText('Preview not loaded.', { exact: true }).waitFor();
   const runsBeforeModel = await page.evaluate(() => window.checkRuns.length);
   await update({
@@ -482,8 +482,8 @@ try {
     },
   });
   await drc.getByText('Loading models…', { exact: true }).waitFor();
-  assert.equal(await drc.getByText('No model issues.', { exact: true }).count(), 0);
-  const modelError = 'Model preview failed. '.repeat(30).trim();
+  assert.equal(await drc.getByText('No assembly issues.', { exact: true }).count(), 0);
+  const modelError = 'Assembly preview failed. '.repeat(30).trim();
   await update({
     modelReport: {
       board: {},
@@ -493,7 +493,7 @@ try {
       canLocate: false,
     },
   });
-  const modelBody = drc.getByRole('region', { name: 'Model report' });
+  const modelBody = drc.getByRole('region', { name: 'Assembly report' });
   const modelText = modelBody.getByText(modelError, { exact: true });
   assert.equal(
     await modelText.evaluate((element) => getComputedStyle(element).whiteSpace),
@@ -509,7 +509,7 @@ try {
       return message.getBoundingClientRect().right <= body.getBoundingClientRect().right;
     }),
     true,
-    'Model horizontal scrolling still reaches the end of the message.',
+    'Assembly horizontal scrolling still reaches the end of the message.',
   );
   await update({
     modelReport: {
@@ -520,7 +520,7 @@ try {
       canLocate: true,
     },
   });
-  await drc.getByText('No model issues.', { exact: true }).waitFor();
+  await drc.getByText('No assembly issues.', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.checkRuns.length), runsBeforeModel);
   await update({ kind: 'drc' });
   const quickLimits = [

@@ -2,34 +2,40 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { assertFooterActions, assertTextAction } from './footer-test-helpers.mjs';
 
-// Compare actual dialog footers in a browser fixture.
+// Compare actual dialog headers and footers in a browser fixture.
 const bundle = await build({
   stdin: {
     contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';
-    import Chooser from './components/LibraryChooser';import Drawing from './components/ComponentDrawingEditor';
+    import Chooser from './components/LibraryChooser';
     import Dialog from './components/Dialog';
     import Confirmation from './components/ConfirmationDialog';
+    import DrawingSetup from './components/ComponentDrawingSetup';
     import FootprintModels from './components/FootprintModels';
+    import RuleSettings from './components/RuleSettings';
     import Settings from './components/SettingsDialog';
     import SpiceChooser from './plugins/spice-simulation/renderer/SpiceModelChooser';
-    import{ProjectCore}from'./core/project-core';import{createBlankProject}from'./lib/create-blank-project';
-    import{createCapabilityHost}from'./api/capabilities';import{registerProjectCapabilities}from'./core/register-project';
     import{appearanceVariables,defaultAppearance}from'./lib/appearance';
-    const core=new ProjectCore(createBlankProject()),host=createCapabilityHost();registerProjectCapabilities(host,core);
+    import{workbenchPCBDesignRules}from'./lib/design-rule-checks';
     const footprint={id:'fixture',models:[]};
     const appearance={appearance:defaultAppearance,update:()=>{},ready:true,error:'',resolvedTheme:'light',
       layoutPreferences:{enabled:false,busy:false,error:'',update:()=>{}}};
     window.theme=value=>{document.documentElement.dataset.theme=value;for(const[key,color]of Object.entries(appearanceVariables(defaultAppearance,value)))document.documentElement.style.setProperty(key,color)};
-    function App(){const[mode,setMode]=useState('chooser');window.show=setMode;
+    function App(){const[mode,setMode]=useState('chooser'),[pendingAction,setPendingAction]=useState(null);window.show=setMode;
+      window.finishConfirmation=(close=false)=>{setPendingAction(null);if(close)setMode('generic');};
       if(['generic','compact','wide'].includes(mode))return <Dialog title="Generic" compact={mode==='compact'} wide={mode==='wide'} onClose={()=>{}}>Content</Dialog>;
-      if(mode==='confirm')return <Confirmation documentTitle="Fixture" busy={false} error="" onCancel={()=>{}}
-        onConfirm={async(saveFirst)=>{window.closeChoice=saveFirst?'save':'discard';}}/>;
+      if(mode.startsWith('confirm-'))return <Confirmation key={mode} kind={mode.slice(8)} documentTitle="Fixture" pendingAction={pendingAction} error=""
+        onCancel={()=>{window.closeChoice='cancel';setMode('generic');}}
+        onConfirm={async(saveFirst)=>{window.confirmSaveFirst=saveFirst;window.closeChoice=saveFirst?'save':'discard';setPendingAction(window.closeChoice);}}/>;
+      if(mode==='model-setup')return <DrawingSetup initial={{footprintId:'',slot:''}}
+        links={[]} slots={()=>[]} blocked={false}
+        onClose={()=>setMode('generic')} onAccept={()=>{}} onOpenFootprint={()=>{}}/>;
       if(mode==='spice') return <SpiceChooser component="U1 · LM25017" initialSearch="LM25017" onClose={()=>{}} onBrowse={()=>{}} onChoose={()=>{}} modelIssue={()=>''}/>;
+      if(mode==='rules') return <RuleSettings erc={{}} drc={workbenchPCBDesignRules} componentBounds={{}}
+        retainedDraft={{current:null}} blockedReason="" onApply={()=>true} onClose={()=>setMode('generic')}/>;
       if(mode==='settings') return <Settings appearance={appearance} agents={[]} detecting={false} error="" onClose={()=>{}} onDetect={async()=>{}}/>;
       if(mode==='models') return <FootprintModels footprint={footprint} active onChange={()=>true}/>;
-      if(mode==='drawing') return <Drawing project={core.getSnapshot().project} schematic={core.getSnapshot().project.schematic}
-        capabilityHost={host} revision="0" onClose={()=>{}}/>
       return <Chooser key={mode} onClose={()=>{}} onChoose={()=>{}} kind={mode==='chooser'?'symbols':'footprints'}
         label={mode==='assignment'?'Choose component model':mode==='placement'?'Footprint placement':undefined}
         actionLabel={mode==='placement'?'Place':undefined} requireModel={mode==='assignment'}/>;
@@ -85,13 +91,12 @@ try {
       const styles = [];
       const viewportHeight = width === 1480 ? 1000 : 800;
       await page.setViewportSize({ width, height: viewportHeight });
-      for (const [mode, name, text] of [
+      for (const [mode, name, action] of [
         ['spice', 'Choose SPICE model', 'Download'],
         ['chooser', 'Components', 'Place'],
         ['footprint', 'Footprints', 'Assign'],
         ['placement', 'Footprint placement', 'Place'],
         ['assignment', 'Choose component model', 'Update'],
-        ['drawing', 'Draw component', 'Apply'],
         ['settings', 'Settings', 'Done'],
         ['models', 'Component models', 'Done'],
       ]) {
@@ -101,79 +106,47 @@ try {
         const dialog = page.getByRole('dialog', { name, exact: true });
         await dialog.waitFor();
         await page.evaluate((theme) => window.theme(theme), theme);
-        if (mode === 'drawing') {
-          for (const label of ['Name', 'Drawing target']) {
-            const field = page.getByLabel(label, { exact: true });
-            assert.ok(
-              Math.abs((await field.boundingBox()).height - 30) < 0.5,
-              `${label} matches the chooser field height.`,
-            );
-          }
-        }
+        await assertFooterActions(dialog.locator('.dialog-footer'), [action]);
         const style = await dialog.evaluate((element) => {
           const footer = element.querySelector('.dialog-footer'),
             rect = footer.getBoundingClientRect();
-          const css = getComputedStyle(footer),
-            buttons = [...footer.querySelectorAll('button')];
+          const css = getComputedStyle(footer);
+          const primary = footer.querySelector('button.primary');
           const frame = element.getBoundingClientRect();
+          const header = element.querySelector('.dialog-header').getBoundingClientRect();
           return {
+            headerBand: header.bottom - frame.top,
+            footerBand: frame.bottom - rect.top,
             dialogWidth: frame.width,
             dialogHeight: frame.height,
             height: rect.height,
             padding: css.padding,
-            controls: buttons.map((button) => {
-              const r = button.getBoundingClientRect(),
-                s = getComputedStyle(button),
-                svg = button.querySelector('svg');
-              return {
-                height: r.height,
-                width: r.width,
-                primary: button.classList.contains('primary'),
-                text: button.textContent.trim(),
-                rightInset: rect.right - r.right,
-                radius: s.borderRadius,
-                stroke: svg?.getAttribute('stroke-width'),
-                svgSize: svg?.getBoundingClientRect().width,
-                center: Math.abs((r.top + r.bottom - rect.top - rect.bottom) / 2),
-              };
-            }),
+            action: primary.getAttribute('aria-label'),
+            rightInset: rect.right - primary.getBoundingClientRect().right,
+            radius: getComputedStyle(primary).borderRadius,
           };
         });
         const context = `${mode} ${theme} at ${width}px`;
-        assert.ok(style.controls.every((control) => control.height === 30 && control.center < 1), context);
-        const primary = style.controls.at(-1);
-        assert.equal(primary.primary, true);
-        assert.equal(primary.text, text);
-        assert.equal(primary.svgSize, undefined);
-        assert.ok(primary.width > 30 && Math.abs(primary.rightInset - 12) < 1, context);
-        assert.ok(
-          style.controls
-            .slice(0, -1)
-            .every(
-              (control) => control.width === 30 && control.stroke === '2' && control.svgSize === 18,
-            ),
-          context,
-        );
-        assert.ok(style.height <= 43, context);
+        const header = dialog.locator('.dialog-header');
+        assert.equal(await header.getByRole('button').count(), 1, context);
+        assert.equal(await header.getByRole('button', { name: 'Close dialog' }).count(), 1, context);
+        assert.equal(style.action, action, context);
+        assert.ok(Math.abs(style.rightInset - 12) < 1, context);
+        assert.equal(style.headerBand, 44, `${context}: header matches the editor mode bar`);
+        assert.equal(style.footerBand, style.headerBand, `${context}: matching footer`);
         assert.ok(Math.abs(style.dialogWidth - Math.min(1000, width - 48)) < 1);
         assert.ok(Math.abs(style.dialogHeight - Math.min(720, viewportHeight - 48)) < 1);
         styles.push(style);
-        if (width !== 1480 && mode !== 'chooser' && mode !== 'drawing') continue;
-        await page.screenshot({ path: `test-results/dialog-style/${mode}-${theme}-${width}.png` });
-        await page.getByRole('button', { name: 'Maximize dialog', exact: true }).click();
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
           true,
         );
-        await page.screenshot({
-          path: `test-results/dialog-style/${mode}-${theme}-${width}-max.png`,
-        });
-        await page.getByRole('button', { name: 'Restore dialog', exact: true }).click();
+        if (width === 1480 || mode === 'chooser')
+          await page.screenshot({ path: `test-results/dialog-style/${mode}-${theme}-${width}.png` });
       }
       for (const style of styles.slice(1)) {
-        for (const key of ['height', 'dialogWidth', 'dialogHeight', 'padding'])
+        for (const key of ['height', 'dialogWidth', 'dialogHeight', 'padding', 'radius'])
           assert.equal(style[key], styles[0][key]);
-        assert.equal(style.controls.at(-1).radius, styles[0].controls.at(-1).radius);
       }
       for (const mode of ['generic', 'compact', 'wide']) {
         await page.evaluate((mode) => window.show(mode), mode);
@@ -213,17 +186,93 @@ try {
   assert.equal(compactSettings.columns, 1);
   assert.ok(compactSettings.overflow <= 1);
   assert.equal(compactSettings.iconDisplay, 'none');
-  await page.evaluate(() => window.show('confirm'));
   const confirmation = page.getByRole('dialog', { name: 'Save changes?', exact: true });
-  await confirmation.waitFor();
-  assert.deepEqual(
-    await confirmation.locator('.dialog-footer button').allTextContents(),
-    ['Cancel', 'Discard', 'Save'],
+  const footer = confirmation.locator('.dialog-footer');
+  const buttonSizes = () =>
+    footer.locator('button').evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { width, height } = button.getBoundingClientRect();
+        return { width, height };
+      }),
+    );
+  for (const [kind, width] of [
+    ['close-project', 1120],
+    ['close', 360],
+  ]) {
+    await page.setViewportSize({ width, height: 760 });
+    await page.evaluate((kind) => window.show(`confirm-${kind}`), kind);
+    await confirmation.waitFor();
+    await assertFooterActions(footer, ['Discard', 'Save']);
+    const idleSizes = await buttonSizes();
+    assert.deepEqual(idleSizes[0], idleSizes[1]);
+    const cancel = confirmation.getByRole('button', { name: 'Close dialog', exact: true });
+    assert.equal(await cancel.evaluate((button) => document.activeElement === button), true);
+    await cancel.click();
+    await confirmation.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.closeChoice), 'cancel');
+    await page.evaluate((kind) => window.show(`confirm-${kind}`), kind);
+    await confirmation.getByRole('button', { name: 'Discard', exact: true }).press('Enter');
+    assert.equal(await page.evaluate(() => window.confirmSaveFirst), false);
+    assert.equal(await page.evaluate(() => window.closeChoice), 'discard');
+    await assertFooterActions(footer, [
+      { label: 'Discard', title: 'Closing…', text: 'Closing…' },
+      'Save',
+    ]);
+    assert.deepEqual(await buttonSizes(), idleSizes);
+    assert.equal(await cancel.isDisabled(), true);
+    assert.equal(await confirmation.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await confirmation.isVisible(), true);
+    await page.evaluate(() => window.finishConfirmation(true));
+    await confirmation.waitFor({ state: 'hidden' });
+    await page.evaluate((kind) => window.show(`confirm-${kind}`), kind);
+    await confirmation.getByRole('button', { name: 'Save', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.closeChoice), 'save');
+    await assertFooterActions(footer, [
+      'Discard',
+      { label: 'Save', title: 'Saving…', text: 'Saving…' },
+    ]);
+    assert.deepEqual(await buttonSizes(), idleSizes);
+    await page.evaluate(() => window.finishConfirmation());
+    await confirmation
+      .getByRole('button', { name: 'Save', exact: true })
+      .filter({ hasText: /^Save$/ })
+      .waitFor();
+    await page.keyboard.press('Escape');
+    await confirmation.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.closeChoice), 'cancel');
+  }
+  await page.setViewportSize({ width: 1120, height: 760 });
+  await page.evaluate(() => window.show('confirm-discard-source'));
+  const discard = page.getByRole('dialog', { name: 'Discard Source changes?', exact: true });
+  await discard.waitFor();
+  await assertFooterActions(discard.locator('.dialog-footer'), ['Cancel', 'Discard']);
+  await discard.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+  await discard.waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.show('model-setup'));
+  const setup = page.getByRole('dialog', { name: 'Model setup', exact: true });
+  await setup.waitFor();
+  await assertFooterActions(setup.locator('.dialog-footer'), ['Open Footprint', 'Cancel', 'Continue']);
+  await page.setViewportSize({ width: 360, height: 760 });
+  const setupFooter = setup.locator('.dialog-footer');
+  for (const label of ['Open Footprint', 'Cancel', 'Continue'])
+    await assertTextAction(setupFooter.getByRole('button', { name: label, exact: true }), label);
+  assert.equal(
+    await setupFooter.evaluate((element) => element.scrollWidth <= element.clientWidth),
+    true,
   );
-  await confirmation.getByRole('button', { name: 'Discard', exact: true }).click();
-  assert.equal(await page.evaluate(() => window.closeChoice), 'discard');
+  await page.setViewportSize({ width: 1120, height: 760 });
+  await page.evaluate(() => window.show('rules'));
+  const rules = page.getByRole('dialog', { name: 'Rules', exact: true });
+  await assertFooterActions(rules.locator('.dialog-footer'), ['Reset to default', 'Done']);
+  await rules.getByRole('button', { name: 'Reset to default', exact: true }).press('Enter');
+  const reset = page.getByRole('dialog', { name: 'Reset rule settings?', exact: true });
+  await assertFooterActions(reset.locator('.dialog-footer'), ['Cancel', 'Reset']);
+  await reset.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+  await reset.waitFor({ state: 'hidden' });
+  assert.equal(await rules.isVisible(), true);
   assert.deepEqual(errors, []);
-  console.log('PASS: shared dialog footer labels, control height, spacing and right alignment.');
+  console.log('PASS: text-only dialog footer actions, confirmation behavior, sizing and alignment.');
 } finally {
   await browser.close();
 }

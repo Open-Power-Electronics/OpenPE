@@ -155,7 +155,7 @@ export async function exerciseNewProjectDesign(page, step) {
   );
 
   const beforeModel = await readNativeFilesInView(page);
-  await button('Model').click();
+  await button('Assembly').click();
   const model = page.locator('.pcb-model-canvas');
   await model.locator('canvas').waitFor();
   await button('Place box').click();
@@ -201,15 +201,15 @@ export async function exerciseNewProjectDesign(page, step) {
   await material.press('Enter');
   assert.equal(await material.innerText(), 'Plastic');
   await inspector.getByRole('button', { name: 'Apply', exact: true }).click();
-  const finished = await read('Model');
+  const finished = await read('Assembly');
   assertModel(finished);
   const finalModel = JSON.stringify(finished.extensions['org.openpe.model-cad']);
   await button('Undo').click();
-  const undone = await read('Model');
+  const undone = await read('Assembly');
   assert.notEqual(JSON.stringify(undone.extensions['org.openpe.model-cad']), finalModel);
   await button('Redo').click();
   assert.equal(
-    JSON.stringify((await read('Model')).extensions['org.openpe.model-cad']),
+    JSON.stringify((await read('Assembly')).extensions['org.openpe.model-cad']),
     finalModel,
   );
   const afterModel = await readNativeFilesInView(page);
@@ -217,10 +217,10 @@ export async function exerciseNewProjectDesign(page, step) {
     assert.equal(
       afterModel.files.find((file) => file.name.endsWith(extension)).source,
       beforeModel.files.find((file) => file.name.endsWith(extension)).source,
-      `Model edits preserve exact ${extension} bytes`,
+      `Assembly edits preserve exact ${extension} bytes`,
     );
   step(
-    'Create and edit a Model box with dimensions, position, rotation, material and opacity; undo and redo retain PCB bytes',
+    'Create and edit a box in Assembly with dimensions, position, rotation, material and opacity. Undo and redo retain PCB bytes.',
   );
   return assertNewProjectDesign(projectFromNativeFiles(afterModel));
 }
@@ -310,11 +310,11 @@ export async function captureReopenedDesign(page, dir, expected) {
   for (const [view, filename, selector] of [
     ['Schematic', 'reopened-schematic.png', '[data-testid="schematic-canvas"]'],
     ['Layout', 'reopened-layout.png', '[data-testid="layout-canvas"]'],
-    ['Model', 'reopened-model.png', '.pcb-model-canvas canvas'],
+    ['Assembly', 'reopened-model.png', '.pcb-model-canvas canvas'],
   ]) {
     await page.getByRole('button', { name: view, exact: true }).click();
     await page.locator(selector).waitFor();
-    if (view === 'Model') {
+    if (view === 'Assembly') {
       await page
         .locator('.pcb-model-status')
         .filter({ hasText: /Loading/ })
@@ -325,13 +325,13 @@ export async function captureReopenedDesign(page, dir, expected) {
       assert.equal(await page.locator('.pcb-model-status[role="alert"]').count(), 0);
       assert.deepEqual(await page.locator('.pcb-model-issues li').allTextContents(), []);
     }
-    await page.locator(selector).press(view === 'Model' ? 'Space' : 'Control+Home');
+    await page.locator(selector).press(view === 'Assembly' ? 'Space' : 'Control+Home');
     await page.screenshot({ path: path.join(dir, filename) });
   }
   assert.deepEqual(
     await readNativeFilesInView(page),
     expected,
-    'Reopened Schematic, Layout and Model presentation preserves every saved native byte',
+    'Reopened Schematic, Layout and Assembly presentation preserves every saved native byte',
   );
   return summary;
 }

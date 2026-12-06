@@ -185,24 +185,19 @@
   padding: 6px 4px;
   border-left: 1px solid var(--line-soft);
 }
-.footer button:not(:global(.property-apply-action)) {
-  flex: none;
-  min-height: var(--control-height);
-  padding: 4px 8px;
-  border-radius: var(--radius);
-  background: var(--tint);
-  color: var(--text);
-  white-space: nowrap;
-}
+.footer .edit,
 .footer .close {
+  flex: none;
   display: grid;
   place-items: center;
   width: 30px;
   height: 30px;
   padding: 0;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--muted);
 }
+.footer .edit:hover:not(:disabled),
 .footer .close:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text-strong);

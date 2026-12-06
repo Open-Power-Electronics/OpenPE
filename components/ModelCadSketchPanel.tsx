@@ -2,7 +2,7 @@
 import QuantityInput from './QuantityInput';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, Focus, RotateCcw, Undo2, X } from 'lucide-react';
+import { Check, Focus, Pencil, RotateCcw, Undo2, X } from 'lucide-react';
 import type { Point } from '@/lib/circuit';
 import type { ModelCadObject, ModelCadBooleanOperation } from '@/lib/model-cad';
 import {
@@ -1070,8 +1070,15 @@ export default function ModelCadSketchPanel({
             </button>
           ) : phase !== 'sketch' ? (
             <>
-              <button type="button" disabled={blocked} onClick={enterSketch}>
-                Edit sketch
+              <button
+                type="button"
+                className={styles.edit}
+                aria-label="Edit sketch"
+                title="Edit sketch"
+                disabled={blocked}
+                onClick={enterSketch}
+              >
+                <Pencil size={17} aria-hidden="true" />
               </button>
               {phase === 'extrude' && (
                 <button

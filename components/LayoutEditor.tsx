@@ -50,11 +50,12 @@ import {
   X,
 } from 'lucide-react';
 import CanvasContextMenu, { type CanvasMenuAction } from './CanvasContextMenu';
+import CanvasPlanarScale from './CanvasPlanarScale';
 import { FootprintIcon } from './EditorIcons';
 import LayoutRegionFilletDialog from './LayoutRegionFilletDialog';
 import type { PCBRegionTarget } from '@/lib/pcb-region-fillet';
 import { MeasurementDrawing, MeasurementReadout } from './CanvasMeasurement';
-import { canvasScaleLength, createCanvasMeasurement } from '@/lib/canvas-measurement';
+import { createCanvasMeasurement } from '@/lib/canvas-measurement';
 import { pcbLockObject, setPCBLocked } from '@/lib/pcb-lock';
 import { nearestMeasurementAnchor, pcbMeasurementAnchors } from '@/lib/pcb-measurement';
 import PropertiesEmptyState from './PropertiesEmptyState';
@@ -196,6 +197,7 @@ import CanvasAnnotations, {
 } from './CanvasAnnotations';
 import LibraryChooser, { type FootprintDetail } from './LibraryChooser';
 import Select from './Select';
+import EditorEditMenu from './EditorEditMenu';
 import { NumberField } from './LayoutPropertyFields';
 import LayoutProperties from './LayoutProperties';
 import type {
@@ -231,7 +233,11 @@ import { isOwnedProjectNode } from '@/lib/immutable-project';
 import LayoutAppearancePanel, { type LayoutAppearanceTab } from './LayoutAppearancePanel';
 import useEditorSidebarSections from './useEditorSidebarSections';
 import EditorDisplayDrawer from './EditorDisplayDrawer';
-import InspectorResize, { type InspectorSize } from './InspectorResize';
+import InspectorResize, {
+  editorDockResizeBounds,
+  type InspectorSize,
+  type InspectorSizing,
+} from './InspectorResize';
 import { hasOpenOverlay } from './Dialog';
 import type { CapabilityHost } from '@/api/capabilities';
 import { isCommandModifier } from '@/lib/command-modifier';
@@ -379,6 +385,7 @@ type Props = {
   active?: boolean;
   visible?: boolean;
   sidebarVisible?: boolean;
+  sidebarSizing?: InspectorSizing;
   onShowSidebar?: () => void;
   onCommit: (board: PCB, source?: FootprintSource, edit?: 'footprint-position') => boolean;
   fileId?: string;
@@ -463,6 +470,7 @@ function LayoutEditor({
   active = true,
   visible = true,
   sidebarVisible = true,
+  sidebarSizing,
   onShowSidebar,
   onCommit,
   fileId,
@@ -641,7 +649,11 @@ function LayoutEditor({
     },
     setSidebarSectionOpen,
   ] = useEditorSidebarSections(analysisPanelMode);
-  const [sidebarSize, setSidebarSize] = useState<InspectorSize>({});
+  const [localSidebarSize, setLocalSidebarSize] = useState<InspectorSize>({});
+  const { size: sidebarSize, onResize: setSidebarSize } = sidebarSizing ?? {
+    size: localSidebarSize,
+    onResize: setLocalSidebarSize,
+  };
   const sidebarDock = useRef<HTMLElement>(null);
   const appearancePanel = useRef<HTMLElement>(null);
   const [hiddenNets, setHiddenNets] = useState<Set<string>>(new Set());
@@ -5760,25 +5772,39 @@ function LayoutEditor({
       >
         <div className="layout-drawing-region editor-drawing-region">
           <div className="editor-toolbar layout-toolbar" role="group" aria-label="Layout tools">
-            {modeToolGroup}
-            <div className="editor-tool-group" role="group" aria-label="Place and connect">
-              {connectToolButtons}
-            </div>
-            <div className="editor-tool-group" role="group" aria-label="Measurement">
-              <button
-                type="button"
-                className={`tool-button${tool === 'measure' ? ' active' : ''}`}
-                aria-label="Measure distance"
-                title="Measure distance"
-                aria-pressed={tool === 'measure'}
-                disabled={analysisPicking}
-                onClick={() => activate(tool === 'measure' ? 'select' : 'measure')}
+            <div className="editor-primary-actions">
+              {modeToolGroup}
+              <div className="editor-tool-group" role="group" aria-label="Place and connect">
+                {connectToolButtons}
+              </div>
+              <div className="editor-tool-group" role="group" aria-label="Measurement">
+                <button
+                  type="button"
+                  className={`tool-button${tool === 'measure' ? ' active' : ''}`}
+                  aria-label="Measure distance"
+                  title="Measure distance"
+                  aria-pressed={tool === 'measure'}
+                  disabled={analysisPicking}
+                  onClick={() => activate(tool === 'measure' ? 'select' : 'measure')}
+                >
+                  <Ruler size={17} />
+                </button>
+              </div>
+              <div
+                className="editor-tool-group editor-history-actions"
+                role="group"
+                aria-label="Edit and history"
               >
-                <Ruler size={17} />
-              </button>
-            </div>
-            <div className="editor-tool-group" role="group" aria-label="Edit and history">
-              {undoAction}
+                <EditorEditMenu
+                  label="Edit layout"
+                  active={active && !selectionChoice && !pickingRuleTarget}
+                  onError={setError}
+                  actions={contextObjectActions.filter(({ id }) =>
+                    ['rotate', 'flip', 'duplicate'].includes(id),
+                  )}
+                />
+                {undoAction}
+              </div>
             </div>
             {analysisAction && (
               <div
@@ -6611,15 +6637,9 @@ function LayoutEditor({
               </div>
             )}
             <LayoutCameraScaleRender camera={camera}>
-              {(view) => {
-                const scaleLength = canvasScaleLength(view.width / size.width);
-                return (
-                  <div className="layout-scale" aria-label="Layout scale">
-                    <i style={{ width: (scaleLength * size.width) / view.width }} />
-                    {scaleLength} mm
-                  </div>
-                );
-              }}
+              {(view) => (
+                <CanvasPlanarScale unitsPerPixel={view.width / size.width} label="Layout scale" />
+              )}
             </LayoutCameraScaleRender>
             {selectionChoice && selectionChoice.basis === pcb && contextIdle && visible && (
               <CanvasContextMenu
@@ -6865,14 +6885,8 @@ function LayoutEditor({
           axes={['width']}
           gutter
           hidden={!sidebarVisible}
-          minWidth={224}
-          bounds={() => ({
-            width: Math.min(
-              480,
-              Math.max(0, (sidebarDock.current?.parentElement?.clientWidth ?? 480) - 172),
-            ),
-            height: sidebarDock.current?.parentElement?.clientHeight ?? 0,
-          })}
+          minWidth={280}
+          bounds={() => editorDockResizeBounds(sidebarDock.current?.parentElement)}
         />
         <aside
           ref={sidebarDock}

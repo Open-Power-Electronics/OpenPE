@@ -7,7 +7,6 @@ import {
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { tsImport } from 'tsx/esm/api';
-const { defaultAppearance } = await tsImport('../lib/appearance.ts', import.meta.url);
 const { switchingStageSource } = await tsImport(
   '../tests/fixtures/switching-stage.ts',
   import.meta.url,
@@ -154,7 +153,7 @@ async function closeCurrentProject(page) {
     .then((label) => /Unsaved changes/.test(label ?? ''));
   await fileMenuAction(page, 'Close project');
   const dialog = page.getByRole('dialog', { name: 'Save changes?', exact: true });
-  if (unsaved) await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
+  if (unsaved) await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await page.waitForFunction(
     ({ selector, expected }) => document.querySelectorAll(selector).length === expected,
     { selector: projectButtonSelector, expected: count - 1 },
@@ -236,7 +235,7 @@ async function checkHome(page) {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
   }, rejectedPath);
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
-  await page.locator('.toast').waitFor();
+  await page.locator('.app-header').getByRole('alert').waitFor();
   assert.equal(await home.isVisible(), true);
   assert.equal(await state(), null);
   assert.equal(await readFile(rejectedPath, 'utf8'), 'not a KiCad schematic');
@@ -517,11 +516,11 @@ async function checkAppearance(page) {
     await textSizeInput.press('Enter');
   };
   const choose = async (label, value) => {
-    if (label === 'Motion' || label === 'Source indentation') {
+    if (label === 'Source indentation') {
       if (!(await dialog.locator('.appearance-advanced').evaluate((el) => el.open)))
         await dialog.getByText('Advanced', { exact: true }).click();
     }
-    if (label === 'Theme' || label === 'Motion') {
+    if (label === 'Theme') {
       await dialog
         .getByRole('radiogroup', { name: label, exact: true })
         .getByRole('radio', { name: value, exact: true })
@@ -578,7 +577,6 @@ async function checkAppearance(page) {
     );
   }
   await setTextSize(17);
-  await choose('Motion', 'On');
   await page.waitForFunction(
     () =>
       document.documentElement.dataset.theme === 'dark' &&
@@ -614,7 +612,6 @@ async function checkAppearance(page) {
       value.uiSize === 17 &&
       value.contentSize === 17 &&
       value.codeSize === 16 &&
-      value.motion === 'reduced' &&
       value.sourceWhitespace === 'guides'
     );
   });
@@ -622,7 +619,6 @@ async function checkAppearance(page) {
   await page.waitForFunction(
     () =>
       document.documentElement.dataset.theme === 'dark' &&
-      document.documentElement.dataset.motion === 'reduced' &&
       document.documentElement.dataset.sourceWhitespace === 'guides',
   );
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -630,10 +626,7 @@ async function checkAppearance(page) {
   await choose('Theme', 'System');
   await page.emulateMedia({ colorScheme: 'light' });
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
-  await choose('Theme', 'Light');
-  await setTextSize(15);
-  await choose('Motion', 'System');
-  await choose('Source indentation', 'Colored blocks');
+  await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await waitForAsync(page, async () => {
     const c = await window.openpe.connection();
@@ -643,7 +636,12 @@ async function checkAppearance(page) {
         cache: 'no-store',
       })
     ).json();
-    return value.theme === 'light' && value.uiSize === 15 && value.motion === 'system';
+    return (
+      value.theme === 'light' &&
+      value.uiSize === null &&
+      value.sourceWhitespace === 'rainbow' &&
+      value.motion === 'system'
+    );
   });
   await page.setViewportSize({ width: 1480, height: 920 });
   console.log(
@@ -716,34 +714,16 @@ async function checkAdvancedAppearance(page) {
   assert.match(await css('--code-font'), /Consolas/);
   assert.equal(await css('--code-style'), 'italic');
   await dialog
-    .getByRole('switch', { name: 'Separate light and dark settings', exact: true })
-    .click();
-  await choose('Editing mode', 'Light');
-  await choose('Theme preset', 'Paper');
-  await choose('Editing mode', 'Dark');
-  await choose('Theme preset', 'Graphite');
-  await dialog
     .getByRole('radiogroup', { name: 'Theme', exact: true })
     .getByRole('radio', { name: 'Dark', exact: true })
     .check();
-  await page.waitForFunction(
-    () => document.documentElement.style.getPropertyValue('--surface') === '#191c21',
-  );
-  assert.equal(await css('--surface'), '#191c21');
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  assert.equal(await css('--surface'), '#f2f4f8');
   await dialog
     .getByRole('radiogroup', { name: 'Theme', exact: true })
     .getByRole('radio', { name: 'Light', exact: true })
     .check();
-  await page.waitForFunction(
-    () => document.documentElement.style.getPropertyValue('--surface') === '#faf7ef',
-  );
-  assert.equal(await css('--surface'), '#faf7ef');
-  await dialog
-    .getByRole('switch', { name: 'Separate light and dark settings', exact: true })
-    .click();
-  await page.waitForFunction(
-    () => document.documentElement.style.getPropertyValue('--surface') === '#f2f4f8',
-  );
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   assert.equal(await css('--surface'), '#f2f4f8');
   for (const name of ['Translucent sidebar', 'Smart punctuation', 'Full-width content'])
     await dialog.getByRole('switch', { name, exact: true }).click();
@@ -751,22 +731,7 @@ async function checkAdvancedAppearance(page) {
   await contrast.focus();
   await contrast.press('End');
   assert.equal(await contrast.inputValue(), '100');
-  await dialog
-    .getByRole('radiogroup', { name: 'Motion', exact: true })
-    .getByRole('radio', { name: 'Off', exact: true })
-    .check();
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  assert.notEqual(
-    await page
-      .locator('.home-signal-current')
-      .first()
-      .evaluate((el) => getComputedStyle(el).animationName),
-    'none',
-  );
-  await dialog
-    .getByRole('radiogroup', { name: 'Motion', exact: true })
-    .getByRole('radio', { name: 'On', exact: true })
-    .check();
   assert.equal(
     await page
       .locator('.home-signal-current')
@@ -802,27 +767,20 @@ async function checkAdvancedAppearance(page) {
   assert.equal(await css('--content-size'), '24px');
   assert.equal(await css('--surface'), '#f2f4f8');
   // Restore the isolated fixture's preferences for subsequent checks.
-  await page.evaluate(async (appearance) => {
-    const c = await window.openpe.connection();
-    const response = await fetch(c.base + '/api/appearance', {
-      method: 'POST',
-      headers: { 'X-OpenPE-Token': c.token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(appearance),
-    });
-    if (!response.ok) throw new Error('Could not restore fixture appearance.');
-  }, defaultAppearance);
-  await page.reload();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.waitForFunction(() => document.documentElement.dataset.smartPunctuation === 'false');
   console.log(
-    'PASS: custom colors/fonts, independent modes, motion override, smart typing, translucent/full-width layouts and persistence.',
+    'PASS: custom colors/fonts, shared theme profile, system motion, smart typing, translucent/full-width layouts and persistence.',
   );
 }
 async function checkGrid(page) {
   const canvas = page.getByTestId('schematic-canvas');
   const density = page.getByRole('combobox', { name: 'Grid density', exact: true });
   const dirtyBefore = await page.locator(projectDirtyDot).count();
-  assert.equal(await density.getAttribute('aria-description'), '2 mm');
+  assert.equal(await density.getAttribute('aria-description'), '0.5 mm');
   for (const spacing of [0.5, 1, 2, 5, 10]) {
     await density.click();
     await page.getByRole('option', { name: `${spacing} mm`, exact: true }).click();
@@ -1158,7 +1116,7 @@ async function checkDialogs(page) {
   await capture('test-results/dialog-replace-compact.png');
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'Save cancelled' }).waitFor();
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close dialog', exact: true }).click();
   assert.equal(await page.getByTestId('part-C2').count(), 1);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.getByTestId('part-C2').click();
@@ -2154,7 +2112,7 @@ try {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
     }, destination);
     await fileMenuAction(page, 'Save as');
-    await page.getByRole('status').filter({ hasText: 'Save project' }).waitFor();
+    await page.locator(activeProjectButton + ' .dirty-dot').waitFor({ state: 'hidden' });
     assert.ok(
       (await readFile(destination.replace(/\.kicad_pro$/, '.kicad_sch'), 'utf8')).includes('220uF'),
     );
@@ -2199,8 +2157,6 @@ try {
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     assert.equal(await page.locator(projectDirtyDot).count(), 0);
     await page.locator(projectButtonSelector).click();
-    if (await page.getByRole('button', { name: 'Dismiss notification', exact: true }).count())
-      await page.getByRole('button', { name: 'Dismiss notification', exact: true }).click();
     await capture('test-results/desktop.png');
     // A gated ReadableStream proves partial text is visible BEFORE completion.
     // Real child-process and HTTP/SSE transport are covered in tests/chat.test.ts.
@@ -2399,10 +2355,10 @@ try {
     await requestClose();
     await page.getByRole('dialog', { name: 'Save changes?', exact: true }).waitFor();
     await capture('test-results/dialog-close.png');
-    await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close dialog', exact: true }).click();
     // Cancelling app.quit also keeps the local service alive.
     await application.evaluate(({ app }) => app.quit());
-    await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close dialog', exact: true }).click();
     assert.equal(
       await page.evaluate(async () => {
         const c = await window.openpe.connection();

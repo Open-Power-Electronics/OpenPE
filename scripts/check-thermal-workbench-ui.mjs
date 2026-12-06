@@ -895,7 +895,6 @@ async function runChecks() {
       );
     };
     await section.waitFor();
-    await page.locator('.toast').waitFor({ state: 'hidden' });
     await sectionTrigger.click();
     assert.deepEqual(await sectionMenu().getByRole('option').allTextContents(), [
       'All',
@@ -1206,7 +1205,7 @@ async function runChecks() {
     assert.equal(await sectionMenu().count(), 0);
     assert.equal(await xPosition.inputValue(), '100001');
     assert.equal((await readDesign()).source, viewBaseline.source);
-    await page.getByRole('button', { name: 'Dismiss notification', exact: true }).click();
+    await page.getByRole('button', { name: 'Dismiss message', exact: true }).click();
     await xPosition.press('Escape');
     await chooseSection('simulation');
     await assertSection('simulation');
@@ -1917,7 +1916,7 @@ async function runChecks() {
   await openWithNativeWidth();
   await closeThermal();
   for (let i = 0; i < 20; i++) await sidebarResize.press('ArrowRight');
-  assert.ok(Math.abs((await nativeSidebar.boundingBox()).width - 224) <= 1);
+  assert.ok(Math.abs((await nativeSidebar.boundingBox()).width - 280) <= 1);
   await openWithNativeWidth();
   await closeThermal();
   for (let i = 0; i < 20; i++) await sidebarResize.press('ArrowLeft');
@@ -1995,9 +1994,9 @@ async function runChecks() {
     ['C1', 'C2'],
     'Thermal component labels show references only.',
   );
-  for (let i = 0; i < Math.ceil((nativeWidth - 224) / 16); i++)
+  for (let i = 0; i < Math.ceil((nativeWidth - 280) / 16); i++)
     await sidebarResize.press('ArrowRight');
-  assert.ok(Math.abs((await nativeSidebar.boundingBox()).width - 224) <= 1);
+  assert.ok(Math.abs((await nativeSidebar.boundingBox()).width - 280) <= 1);
   const parameterUnits = [
     ['Ambient', '°C'],
     ['Front convection', 'W/m²·K'],
@@ -2035,7 +2034,7 @@ async function runChecks() {
         );
       }),
       true,
-      `${name} retains room for the value and complete unit at 224 px.`,
+      `${name} retains room for the value and complete unit at 280 px.`,
     );
   }
   await panel.getByRole('textbox', { name: 'Ambient (°C)', exact: true }).scrollIntoViewIfNeeded();

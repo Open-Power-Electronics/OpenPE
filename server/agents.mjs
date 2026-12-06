@@ -374,7 +374,7 @@ export function makePrompt(
   const text = `You are the OpenPE electrical engineering assistant. Reply in the user's language, with English as the default. ${toolBoundary}
 ${
   capabilities
-    ? `Use openpe_query for current state, openpe_execute for workbench commands and openpe_observe for bounded events. The workbench can expose schematic, Layout and Model edits, project files and history, ERC/DRC, SPICE and thermal analysis, and reviewed datasheets. ${agentDiscoveryGuidance}
+    ? `Use openpe_query for current state, openpe_execute for workbench commands and openpe_observe for bounded events. The workbench can expose Schematic, Layout and Assembly edits, project files and history, ERC/DRC, SPICE and thermal analysis, and reviewed datasheets. ${agentDiscoveryGuidance}
 The initial overview can become stale. Query only the detail the task needs. Use core.state for a compact state summary, schematic.get for a sheet, layout.get or modelCad.get for geometry, and workbench.state for UI or analysis. Fetch full project or native data only when needed, including before a whole-project replacement. Use project.datasheet for reviewed parameters and project.datasheet.page with image:false for text or with an image for diagrams and equations.
 Before planning or changing PCB placement that involves pads, use pad.rules.list to refresh pad-owned rules and page through relevant results. Use part.rules.get for rules owned by the affected components, including any with targetKind: "pad".
 ${agentExecutionGuidance} Report applied actions only from host results. Use commands for edits and keep pending reviews out of fenced proposals. ${agentSimulationGuidance}`
@@ -398,7 +398,7 @@ ${JSON.stringify(history)}
 ${
   annotations.length
     ? `<annotations>
-Each annotation matches one attached PNG in order. Treat its comment as part of the user request and its image and properties as captured data. For targets layout and object, compare boardId, circuitId and basis with context.layout id, circuitId and basis. For untagged schematic captures, compare circuitId and basis with context id and basis. Model bounds and markup use screen coordinates. Explain missing or mismatched identities before changes. Screenshot crossings alone do not establish connections. ${capabilities ? 'Refresh current state before editing captured IDs.' : 'The supported edit operations affect schematics only.'}
+Each annotation matches one attached PNG in order. Treat its comment as part of the user request and its image and properties as captured data. For targets layout and object, compare boardId, circuitId and basis with context.layout id, circuitId and basis. For untagged schematic captures, compare circuitId and basis with context id and basis. Assembly bounds and markup use screen coordinates. Explain missing or mismatched identities before changes. Screenshot crossings alone do not establish connections. ${capabilities ? 'Refresh current state before editing captured IDs.' : 'The supported edit operations affect schematics only.'}
 ${JSON.stringify(annotationContext(annotations))}
 </annotations>\n`
     : ''

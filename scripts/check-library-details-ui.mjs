@@ -538,13 +538,13 @@ try {
     assert.equal(Object.hasOwn(pairs, 'Keywords'), false);
     assert.equal(await page.locator('.dialog-footer').getByRole('button').count(), 1);
     if (kind === 'symbols') {
-      assert.equal(await place.innerText(), '');
+      assert.equal(await place.innerText(), 'Place');
       assert.equal(await place.getAttribute('title'), 'Place');
       assert.equal(await place.isEnabled(), true);
       await place.click();
       await place.click();
       assert.equal(await page.evaluate(() => window.placements), 1);
-      assert.equal(await place.locator('svg').count(), 1);
+      assert.equal(await place.locator('svg').count(), 0);
       await section('Symbol details').waitFor();
       assert.equal(await section('Symbol details').count(), 1);
       assert.equal(pairs.Units, '1');
@@ -685,14 +685,15 @@ try {
       await page.screenshot({ path: `test-results/library-chooser-ui/${kind}-${width}-info.png` });
     }
     await page.setViewportSize({ width: 1120, height: 500 });
-    await page.getByRole('button', { name: 'Maximize dialog' }).click();
+    const header = page.getByRole('dialog').locator('.dialog-header');
+    assert.equal(await header.getByRole('button').count(), 1);
+    assert.equal(await header.getByRole('button', { name: 'Close dialog', exact: true }).count(), 1);
     await assertTopControls();
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true,
     );
-    await page.screenshot({ path: `test-results/library-chooser-ui/${kind}-maximized-short.png` });
-    await page.getByRole('button', { name: 'Restore dialog' }).click();
+    await page.screenshot({ path: `test-results/library-chooser-ui/${kind}-short.png` });
   }
   await page.evaluate(() => window.setSource('JLCPCB'));
   for (const [kind, width] of [

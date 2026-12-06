@@ -21,6 +21,9 @@ import { createPCBViaValidator } from '../lib/pcb-via-routing';
 import { preparePCBRoute } from '../lib/pcb-route-edit';
 import { fillCopperZone, fillCopperZones } from '../lib/pcb-polygons';
 import type { PCBFillRuleContext } from '../lib/pcb-clearance-sources';
+import { estimateFootprintContacts, readFootprintDrawing } from '../lib/footprint-drawing';
+import { componentStepBodiesSchema, componentStepBodyLimit } from '../lib/component-step';
+import { transformComponentModel } from '../lib/component-model-edit';
 import type { CoreDefinition } from './project-core';
 import propertySchemas from './layout-property-schemas.json';
 import {
@@ -71,6 +74,21 @@ const object = (properties: Record<string, unknown> = {}, required: string[] = [
 const point = object({ x: coordinate, y: coordinate }, ['x', 'y']);
 const layer = { enum: [...pcbCopperLayers] };
 const board = { boardId: identity };
+const pitch = { type: 'number', minimum: -2000, maximum: 2000 };
+const solidOperation = {
+  oneOf: [
+    object({ kind: { enum: ['seat', 'mirrorX', 'mirrorY'] } }, ['kind']),
+    object({ kind: { const: 'alignPad' }, padId: identity }, ['kind', 'padId']),
+    object(
+      {
+        kind: { const: 'array' },
+        copies: { type: 'integer', minimum: 1, maximum: componentStepBodyLimit - 1 },
+        spacing: object({ x: pitch, y: pitch, z: pitch }, ['x', 'y', 'z']),
+      },
+      ['kind', 'copies', 'spacing'],
+    ),
+  ],
+};
 const selection = {
   type: 'array',
   maxItems: 30000,
@@ -116,6 +134,23 @@ const operationCommand = (...args: Parameters<typeof definition>): CoreDefinitio
   level: 'operation',
 });
 export const layoutQueryDefinitions: CoreDefinition[] = [
+  definition(
+    'layout.model.transform',
+    'Transform one zero-based selected solid in a supplied 3D model draft. Seat its lowest point on local Z=0, mirror X or Y about the origin, align XY to a footprint pad ID or make copies at signed XYZ spacing in mm. Returns {bodies,selected} without editing. Supply bodies to layout.model.draw to apply.',
+    {
+      footprintId: identity,
+      bodies: componentStepBodiesSchema,
+      selected: { type: 'integer', minimum: 0, maximum: componentStepBodyLimit - 1 },
+      operation: solidOperation,
+    },
+    ['footprintId', 'bodies', 'selected', 'operation'],
+  ),
+  definition(
+    'layout.footprint.get',
+    'Read editable local pads and graphics for layout.footprint.draw. Retain IDs in edits. Set estimateContacts to request starting STEP bodies from numbered pads (up to 64) for layout.model.draw. Verify estimates against the package dimensions.',
+    { footprintId: identity, estimateContacts: { type: 'boolean' } },
+    ['footprintId'],
+  ),
   definition(
     'layout.get',
     'Read the full canonical project containing the board, physical packages, nets and artwork, plus board counts.',
@@ -479,6 +514,21 @@ function preparePlacement(board: PCB, footprintIds: string[], spacing: number) {
 
 export function queryLayout(board: PCB | null | undefined, id: string, args: Record<string, any>) {
   checkBoard(board, args.boardId);
+  if (id === 'layout.footprint.get' || id === 'layout.model.transform') {
+    const footprint = board.footprints.find((item) => item.id === args.footprintId);
+    if (!footprint) throw new Error('Choose a footprint on the current board.');
+    if (id === 'layout.model.transform')
+      return transformComponentModel(footprint, args.bodies, args.selected, args.operation);
+    return {
+      boardId: board.id,
+      footprintId: footprint.id,
+      name: footprint.libraryId.split(':').at(-1)!,
+      side: footprint.side,
+      modelCount: footprint.models?.length ?? 0,
+      drawing: readFootprintDrawing(footprint),
+      ...(args.estimateContacts ? { contacts: estimateFootprintContacts(footprint) } : {}),
+    };
+  }
   if (id === 'layout.placement.preview')
     return { poses: preparePlacement(board, args.footprintIds, args.spacing)?.poses ?? [] };
   if (id === 'layout.object') {

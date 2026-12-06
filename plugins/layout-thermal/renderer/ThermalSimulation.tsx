@@ -11,7 +11,8 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { Crosshair, Download, Eye, Layers2, Play, Square, X } from 'lucide-react';
+import { Crosshair, Download, Eye, Layers2, X } from 'lucide-react';
+import FooterAction from '@/components/FooterAction';
 import { createCapabilityHost, type CapabilityHost } from '@/api/capabilities';
 import { api } from '@/lib/bridge';
 import { saveDrawingPNG } from '@/lib/drawing-export';
@@ -1346,19 +1347,11 @@ export default function ThermalSimulation({
           </button>
         )}
         {session.status === 'running' || importingSpice ? (
-          <button
-            className="dialog-button quiet analysis-footer-button"
-            aria-label="Stop"
-            title="Stop"
-            onClick={() => execute('thermal.cancel')}
-          >
-            <Square aria-hidden="true" />
-          </button>
+          <FooterAction label="Stop" variant="quiet" onClick={() => execute('thermal.cancel')} />
         ) : (
-          <button
-            className="dialog-button quiet analysis-footer-button"
-            aria-label="Run"
-            title="Run"
+          <FooterAction
+            label="Run"
+            variant="quiet"
             disabled={
               sourcePending ||
               !project.pcb ||
@@ -1368,9 +1361,7 @@ export default function ThermalSimulation({
               (heatInput === 'spice' && !spiceAvailable)
             }
             onClick={() => execute('thermal.run')}
-          >
-            <Play aria-hidden="true" />
-          </button>
+          />
         )}
       </footer>
     </section>

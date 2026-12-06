@@ -2,13 +2,58 @@ import { localPadDrillLine } from '../lib/pcb-drill';
 import type { Point } from '@/lib/circuit';
 import type { FootprintDrawing } from '@/lib/footprint-drawing';
 import type { BoardLine } from '@/lib/pcb';
-import { pcbGraphicPoints, transformPCBGraphic } from '@/lib/pcb-geometry';
+import { pcbArcBoundsPoints, pcbGraphicPoints, transformPCBGraphic } from '@/lib/pcb-geometry';
+import { padHasElectricalPin } from '@/lib/pcb-pad-role';
 import type { SymbolDrawing } from '@/lib/symbol-drawing';
 
 type DrawingBounds = { minX: number; minY: number; maxX: number; maxY: number };
 type DrawingSelection = { kind: 'graphic' | 'pin' | 'pad'; index: number };
 type DrawingKind = 'symbol' | 'footprint';
 type Drawing = SymbolDrawing | FootprintDrawing;
+type Terminal = SymbolDrawing['pins'][number] | FootprintDrawing['pads'][number];
+
+/** Each step is measured from the original. Core assigns fresh native IDs on Apply. */
+export function repeatedTerminals<T extends Terminal>(
+  terminals: readonly T[],
+  index: number,
+  count: number,
+  step: Point,
+): T[] {
+  const source = terminals[index];
+  if (!source) throw new Error('Select a pin or pad to copy.');
+  const pad = 'size' in source;
+  const precision = pad ? 6 : 4;
+  const remaining = (pad ? 2000 : 256) - terminals.length;
+  if (remaining <= 0) throw new Error('This drawing has reached its pin or pad limit.');
+  if (!Number.isInteger(count) || count < 1 || count > remaining)
+    throw new Error(`Enter a whole number of copies between 1 and ${remaining}.`);
+  if (
+    (!step.x && !step.y) ||
+    ![step.x, step.y].every((n) => Number.isFinite(n) && Number(n.toFixed(precision)) === n)
+  )
+    throw new Error(`Use a nonzero spacing with at most ${precision} decimal places in mm.`);
+  const used = new Set(terminals.map((entry) => entry.number));
+  const start = Number(source.number);
+  let next =
+    /^\d+$/.test(source.number) && Number.isSafeInteger(start + terminals.length + count)
+      ? start + 1
+      : 1;
+  return Array.from({ length: count }, (_, i) => {
+    const copy = structuredClone(source);
+    copy.x = Number((source.x + (i + 1) * step.x).toFixed(precision));
+    copy.y = Number((source.y + (i + 1) * step.y).toFixed(precision));
+    if (Math.max(Math.abs(copy.x), Math.abs(copy.y)) > 100000)
+      throw new Error('All copies must stay within ±100,000 mm of the drawing origin.');
+    if ('size' in copy) {
+      delete copy.id;
+      if (!padHasElectricalPin(copy)) return copy;
+    }
+    while (used.has(String(next))) next++;
+    copy.number = String(next++);
+    if ('name' in copy && copy.name === `Pin_${source.number}`) copy.name = `Pin_${copy.number}`;
+    return copy;
+  });
+}
 
 /** Presentation bounds for Fit. They neither validate nor change native geometry. */
 export function drawingBounds(kind: DrawingKind, drawing: Drawing): DrawingBounds | null {
@@ -53,8 +98,13 @@ export function drawingBounds(kind: DrawingKind, drawing: Drawing): DrawingBound
     }
   } else {
     const footprint = drawing as FootprintDrawing;
-    for (const graphic of footprint.graphics)
-      for (const point of pcbGraphicPoints(graphic as BoardLine)) include(point, graphic.width / 2);
+    for (const graphic of footprint.graphics) {
+      const points =
+        graphic.kind === 'arc'
+          ? pcbArcBoundsPoints(graphic)
+          : pcbGraphicPoints(graphic as BoardLine);
+      for (const point of points) include(point, graphic.width / 2);
+    }
     for (const pad of footprint.pads) {
       const angle = (-pad.rotation * Math.PI) / 180;
       const cosine = Math.cos(angle),

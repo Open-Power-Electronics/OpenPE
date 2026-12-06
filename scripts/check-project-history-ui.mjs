@@ -113,6 +113,7 @@ try {
         versions,
         creates: [],
         fail: false,
+        directoryReads: 0,
         unavailableVersion: '',
         needsSave: false,
         saveCancelled: true,
@@ -131,7 +132,10 @@ try {
         listExamples: async () => ({ entries: [], warnings: [] }),
         listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
         onRecentChanged: () => () => {},
-        projectDirectory: async () => ({ entries: [], truncated: false }),
+        projectDirectory: async () => {
+          window.testHistory.directoryReads++;
+          return { entries: [], truncated: false };
+        },
         releaseFile: async () => {},
         setDirty: async () => {},
         onCloseRequested: () => () => {},
@@ -450,11 +454,17 @@ try {
   assert.equal(await button('Source').getAttribute('aria-pressed'), 'true');
   assert.equal(await history.isVisible(), false, 'Invalid Source blocks entering Git.');
   assert.equal(await readSource(page), '(kicad_sch (unfinished');
-  await button('Discard changes').click();
+  assert.deepEqual(
+    await page.locator('.source-editor-actions button').evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute('aria-label')),
+    ),
+    ['Copy', 'Apply'],
+  );
+  await fileMenuAction(page, 'Discard changes');
   const discard = page.getByRole('dialog', { name: 'Discard Source changes?', exact: true });
   await discard.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(await readSource(page), '(kicad_sch (unfinished');
-  await button('Discard changes').click();
+  await fileMenuAction(page, 'Discard changes');
   await discard.getByRole('button', { name: 'Discard', exact: true }).click();
   assert.equal(await readSource(page), nativeSchematic(source));
   await button('Git').click();
@@ -569,11 +579,17 @@ try {
     'true',
     'Git preserves the underlying Source mode.',
   );
+  const readsBeforeRefresh = await page.evaluate(() => window.testHistory.directoryReads);
+  await fileMenuAction(page, 'Refresh project files');
+  await page.waitForFunction(
+    (before) => window.testHistory.directoryReads > before,
+    readsBeforeRefresh,
+  );
   await button('Git').click();
   await history.waitFor();
   await page.mouse.click(8, 8);
   assert.equal(await history.isVisible(), false, 'Backdrop click closes Git.');
-  for (const view of ['Schematic', 'Layout', 'Model', 'Source']) {
+  for (const view of ['Schematic', 'Layout', 'Assembly', 'Source']) {
     await button(view).click();
     await checkGitPlacement();
   }

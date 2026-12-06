@@ -2,7 +2,7 @@ type Point3 = { x: number; y: number; z: number };
 export type ModelCameraBounds = { center: Point3; radius: number };
 
 const finitePoint = (point: Point3) => [point.x, point.y, point.z].every(Number.isFinite);
-const minimumNear = 0.001;
+export const modelCameraMinimumNear = 0.001;
 
 /** Tight camera-space depth bounds preserve the PCB's closely spaced surfaces.
  * The sphere is presentation geometry, independent of the orbit target after pan.
@@ -42,9 +42,9 @@ export function modelCameraClipping({
   // enters the sphere, retain nearby visible geometry rather than clipping it
   // merely to improve precision. Empty/invalid views still get finite planes.
   const padding = Math.max(0.05, sphere.radius * 0.02);
-  const near = Math.max(minimumNear, depth - sphere.radius - padding);
+  const near = Math.max(modelCameraMinimumNear, depth - sphere.radius - padding);
   const far = Math.max(near + 0.1, depth + sphere.radius + padding);
   return Number.isFinite(near) && Number.isFinite(far)
     ? { near, far }
-    : { near: minimumNear, far: 10 };
+    : { near: modelCameraMinimumNear, far: 10 };
 }

@@ -274,11 +274,7 @@ async function openFootprintChooser(page) {
     .click();
   const dialog = page.getByRole('dialog', { name: 'Footprint placement', exact: true });
   await dialog.waitFor({ state: 'visible' });
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll('dialog button')].some(
-      (button) => button.textContent === 'Place' && !button.disabled,
-    ),
-  );
+  await dialog.locator('.dialog-footer button[aria-label="Place"]:enabled').waitFor();
   return dialog;
 }
 

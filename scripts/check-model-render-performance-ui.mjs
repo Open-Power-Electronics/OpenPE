@@ -114,8 +114,8 @@ try {
             let contents = await readFile(file, 'utf8');
             for (const [marker, replacement] of [
               [
-                '  // Layout may emit many edits while Model is hidden.',
-                '  window.modelWork.reactRenders++;\n  // Layout may emit many edits while Model is hidden.',
+                '  const sceneImplementation = modelViewImplementation(viewState);',
+                '  window.modelWork.reactRenders++;\n  const sceneImplementation = modelViewImplementation(viewState);',
               ],
               [
                 '  activeRef.current = active;',
@@ -137,8 +137,8 @@ try {
                 '      if (activeRef.current || control.signal.aborted) return;window.modelLifecycle.waiting.push(board.id);',
               ],
               [
-                '      const boundary = boardPolygons(board);',
-                '      window.modelWork.start=performance.now();window.modelWork.startBeat=window.modelWork.beats;\n      const boundary = boardPolygons(board);',
+                '      const boundary = modelBoardPolygons(board);',
+                '      window.modelWork.start=performance.now();window.modelWork.startBeat=window.modelWork.beats;\n      const boundary = modelBoardPolygons(board);',
               ],
               [
                 '      renderer = new THREE.WebGLRenderer({',

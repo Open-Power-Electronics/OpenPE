@@ -120,9 +120,9 @@ export function validateLayoutPreferences(value: unknown): { placementSuggestion
 export const defaultAppearance: Appearance = {
   leftButtonDrag: defaultLeftButtonDrag,
   schematicLayers: { ...defaultSchematicLayers },
-  gridSpacing: 2,
+  gridSpacing: defaultLayoutGridSpacing,
   layoutGridSpacing: defaultLayoutGridSpacing,
-  modelGridSpacing: 5,
+  modelGridSpacing: defaultLayoutGridSpacing,
   theme: 'light',
   textSize: 'standard',
   motion: 'system',

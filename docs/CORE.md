@@ -10,7 +10,7 @@ A successful changed design creates one undo step, including PCB, extensions and
 
 `previewSource()` validates the Source candidate without changing the draft, error, revision or history. Native application retains project identity and unrelated extensions while reading the explicit native project name and recognized Model CAD settings from current native drafts, including removal. Project renaming is one validated whole-project edit behind the Source and close barriers; undo restores its previous name and native bytes.
 
-`lib/create-blank-project.ts` supplies new-project admission with one empty schematic, PCB and Model CAD document. Core validates this complete candidate as the initial clean baseline; opening Layout or Model adds no design transaction. [Format](FORMAT.md#document-ownership) defines the initial native files.
+`lib/create-blank-project.ts` supplies new-project admission with one empty schematic, PCB and Model CAD document. Core validates this complete candidate as the initial clean baseline; opening Layout or Assembly adds no design transaction. [Format](FORMAT.md#document-ownership) defines the initial native files.
 
 Advanced Model CAD uses a pure admission gate. `previewModelCadCommand()` returns an independent validated `{project,input}` candidate, materializing a Boolean result ID without publishing. The host prepares pending advanced shapes through its fixed CAD kernel and admits exact canonical keys with `acceptPreparedModelCadGeometry()`. The per-Core registry owns cloned geometry and is bounded to 64 entries/two million key characters. Central commit/materialization guards compare candidate shapes with current owned geometry or these proofs; direct commands, Source apply and `project.replace` cannot bypass preparation. Metadata/top-level pose and duplicates reuse unchanged shape keys. Native load is structurally validated, rejects obsolete recipes and clears prior proofs; undo/redo restore internally owned accepted snapshots. Preflight rechecks revision, Source and lifecycle state before the exact command commits once.
 
@@ -92,6 +92,8 @@ second document validator. [API](API.md) owns exact command parameters/results.
 
 `schematic.drag` shares canvas connection-preserving geometry, while `schematic.move` leaves unselected wires. Both use the same revision/Source gates and preserve no-op/rejection atomicity. An unpinned T contact follows its moving lead along an existing continuous straight trunk, carrying its junction and attached annotations without moving the trunk's subdivisions, stationary pins or other branches. Crossing contacts and contacts outside that trunk retain anchored rerouting. Track locks, connected drag, collapse handling and automatic copper refresh follow [Layout](LAYOUT.md).
 
+Coincident pin endpoints form a native electrical connection through the schematic geometry. A connected drag may join the two existing nets at that destination pin contact. Pulling the pins apart with connected drag routes an orthogonal lead in the same edit, using native wire segments and retaining stationary pin positions.
+
 `modelCad.add/update/remove/duplicate`, `modelCad.sketch.extrude` and `modelCad.boolean` are ordinary whole-project Core transactions. Box, cylinder, extrusion and Boolean bodies live in `org.openpe.model-cad`. Validation checks finite bounded geometry and global UUIDs; duplication allocates fresh body IDs. Model CAD permits up to 64 bodies; sketch extrusion accepts up to six ordered analytic contours and shares the prepared Boolean-solid path. Dedicated local-hole fields are rejected. Identical replacements are clean; read-only CAD queries remain available with pending Source. Rendering and analytical STEP share geometry; CAD adds no electrical/thermal simulation. [Format](FORMAT.md#document-ownership) owns native persistence and complete geometry limits.
 
 ### Component drawing transactions
@@ -105,6 +107,35 @@ retain package/pad/graphic identities, nets, models and native metadata; new
 records receive fresh IDs. Routed contacts and bounded copper collisions reject
 the complete drawing. Assignment changes share the originating board edit and
 whole-project undo. Accepted fills still refresh through central commit.
+
+The drawing editor prepares selected catalog geometry in a local draft and
+submits it to the same creation commands with no existing-object target.
+Symbols use the single-unit editable primitive subset. Footprints use validated
+front-side geometry with fresh pad, graphic and reference point identities at
+commit. Unsupported geometry is rejected before replacing the draft. Catalog
+browsing and loading geometry stay local until project Save or Place commits a
+custom drawing. Project Save prepares pending drafts through the same revision-
+checked capabilities before writing native files. Separate accepted drawings
+remain individually undoable and pending drafts remain available if a later
+drawing or the native write fails.
+New drawings use the shared component name. The editor derives bounded native
+footprint and STEP names from it before invoking the existing creation commands.
+Blank names use a numbered Comp name. New drawing advances the number, and
+reopening a project continues beyond its saved numbered drawings.
+For a linked catalog import, the drawing editor fetches the original footprint
+and previews its model references. The existing library package service prepares
+portable STEP references before commit. Core commits a paired symbol and
+footprint with those references in one transaction. Its board assignment and
+fill validation are shared with ordinary footprint edits.
+
+`layout.footprint.get` projects the same editable drawing as the inspector.
+Optional contact estimates and the local 3D preview have no document authority.
+The read-only `layout.model.transform` query and the editor use the same pure
+solid operations. Only the editor holds draft history.
+After the host prepares a [component STEP](API.md#component-step-models),
+`layout.model.draw` rechecks revision, active project, destination, Source,
+cancellation and close state. One `layout.footprint.properties` transaction
+assigns the portable reference. Undo restores the previous model list.
 
 ## Read-only rule checks
 

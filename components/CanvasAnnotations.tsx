@@ -8,7 +8,16 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { Eye, EyeOff, List, MousePointer2, Pencil, Scan, Trash2, X } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  List,
+  MousePointer2,
+  Pencil,
+  Scan,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { flushSync } from 'react-dom';
 import { circuitFingerprint, type Circuit } from '@/lib/circuit';
 import {
@@ -413,7 +422,9 @@ const CanvasAnnotations = forwardRef<CanvasAnnotationsHandle, Props>(
             })}
             <button
               type="button"
-              className="annotation-add"
+              className="annotation-add dialog-footer-text"
+              aria-label={current.saved ? 'Update' : 'Add'}
+              title={current.saved ? 'Update annotation' : 'Add annotation'}
               disabled={busy || !current.annotation.comment.trim()}
               onClick={addAnnotation}
             >

@@ -41,7 +41,7 @@ export default function RuleStatus({
     ready: incomplete ? 'Partial report' : '',
   }[state];
   const description = [
-    kind.toUpperCase(),
+    kind === 'model' ? 'ASSEMBLY' : kind.toUpperCase(),
     current ? `${errors} errors, ${warnings} warnings` : '',
     label,
   ]

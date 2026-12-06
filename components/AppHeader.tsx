@@ -4,10 +4,12 @@ import Logo from './Logo';
 export default function AppHeader({
   title,
   inert,
+  message,
   children,
 }: {
   title?: string;
   inert?: boolean;
+  message?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -26,6 +28,7 @@ export default function AppHeader({
           </div>
         </>
       )}
+      {message}
       {children && <div className="app-header-actions">{children}</div>}
     </header>
   );

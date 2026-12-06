@@ -133,8 +133,8 @@ function retainedPadGeometry(
 }
 export function padCopperLayers(
   board: Pick<PCB, 'layers'>,
-  footprint: Footprint,
-  pad: Pad,
+  footprint: Pick<Footprint, 'side'>,
+  pad: Pick<Pad, 'type' | 'layers'>,
 ): PCB['layers'][number][] {
   if (pad.type === 'np_thru_hole') return [];
   return pad.layers

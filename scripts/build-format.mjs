@@ -1272,6 +1272,7 @@ await Promise.all([
     declaration('../domain/thermal'),
   ),
   service('lib/model-cad.ts', 'server/model-cad-format.mjs', [sharedProject]),
+  service('lib/component-step.ts', 'server/component-step-format.mjs'),
   writeGeneratedFile('server/model-cad-format.d.mts', declaration('../lib/model-cad')),
   service('lib/workspace-state.ts', 'server/workspace-format.mjs', [sharedProject]),
   writeGeneratedFile('server/workspace-format.d.mts', declaration('../lib/workspace-state')),

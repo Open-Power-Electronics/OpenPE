@@ -79,7 +79,7 @@ const bundle = await build({
           capabilityHost: host, getRevision, onEditProjectClearance: editProjectClearance,
           onPickRuleTarget: startRuleTargetPick, onRequestSave: requestRuleSave};
         const padOwner = pcb.footprints.find(({id}) => id === padOwnerId);
-        return <><nav>{['Schematic','Layout','Model','Pad'].map((view) =>
+        return <><nav>{['Schematic','Layout','Assembly','Pad'].map((view) =>
           <button key={view} onClick={() => setMode(view)}>{view}</button>)}</nav>
           <button data-rule-target-pick="true" onClick={pickFixtureTarget}>Fixture view target</button>
           <div key={mode} data-rule-fixture style={{width:280,padding:12}}>
@@ -679,7 +679,7 @@ try {
   await waitForRules([bidirectionalRule, secondEditedRule]);
   assert.equal(await nativeRuleSource(), beforeRemove, 'Undo restores the exact native rules.');
 
-  for (const mode of ['Layout', 'Model']) {
+  for (const mode of ['Layout', 'Assembly']) {
     await page.getByRole('button', { name: mode, exact: true }).click();
     await rule.click();
     assert.equal(await maximum(first).inputValue(), '10.00');

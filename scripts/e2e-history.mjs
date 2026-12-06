@@ -159,7 +159,7 @@ try {
   await fillSource(page, applied[names[1]]);
   if (await button('Apply').isEnabled()) await button('Apply').click();
   await fileMenuAction(page, 'Save');
-  await page.getByRole('status').filter({ hasText: 'Save project' }).waitFor();
+  await page.locator('.project-navigation .dirty-dot').waitFor({ state: 'hidden' });
   assert.deepEqual(await diskFiles(), applied);
   await fileMenuAction(page, 'Close project');
   await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();

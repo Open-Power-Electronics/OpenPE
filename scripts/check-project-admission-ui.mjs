@@ -398,7 +398,7 @@ try {
   };
   await expectModeLoading('Layout', 'layout');
   await expectModeLoading('Schematic', 'canvas');
-  await expectModeLoading('Model', '3d');
+  await expectModeLoading('Assembly', '3d');
   await expectModeLoading('Schematic', 'canvas');
   assert.equal(
     await editorMode('Layout').evaluate((button) =>

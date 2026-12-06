@@ -7,6 +7,7 @@ import { tsImport } from 'tsx/esm/api';
 import { setTimeout as delay } from 'node:timers/promises';
 import { defaultAgentPreferences } from '../server/workspace-format.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
+import { assertFooterActions } from './footer-test-helpers.mjs';
 
 import { setLayoutVisibility, toggleLayoutVisualization } from './visualization-test-helpers.mjs';
 
@@ -177,7 +178,7 @@ const bundle = await build({
           async ({ path: file }) => {
             const original = await readFile(file, 'utf8');
             const marker = '      measurementScale.current = () => visibleHeight()';
-            assert.ok(original.includes(marker), 'Test observes the real Model projection.');
+            assert.ok(original.includes(marker), 'Test observes the real Assembly projection.');
             return {
               contents: original.replace(marker, `
       window.ruleTestModelPosition = (id) => {
@@ -196,7 +197,7 @@ ${marker}`),
         );
         plugin.onLoad({ filter: /[\\/]core[\\/]project-core\.ts$/ }, async ({ path: file }) => {
           const original = await readFile(file, 'utf8');
-          const marker = '    this.assertDraft(options.draft ?? null);';
+          const marker = '    assertSourceDraft(options.draft ?? null);';
           assert.ok(
             original.includes(marker),
             'Test instrumentation observes actual Core instances.',
@@ -373,12 +374,8 @@ try {
     type: 'module',
     url: 'http://localhost/bundles/' + path.basename(entry),
   });
-  const recoveryToast = page.getByRole('status').filter({
-    hasText: 'Recovered your previous project draft.',
-  });
-  await recoveryToast.waitFor();
-  assert.equal(await recoveryToast.getByRole('button').count(), 0);
-  await recoveryToast.waitFor({ state: 'hidden', timeout: 3000 });
+  await page.getByTestId('schematic-canvas').waitFor();
+  assert.equal(await page.getByText('Recovered your previous project draft.').count(), 0);
   const button = (name) => page.getByRole('button', { name, exact: true });
   const settled = async () => {
     // Successful writes hide the saving status. Observe persisted Core content
@@ -607,7 +604,6 @@ try {
     const sourceView =
       (await page.locator('.editor').getAttribute('data-editor-view')) === 'source';
     assert.deepEqual(order, [
-      'Draw component',
       'List',
       'Git',
       'Rules',
@@ -636,13 +632,13 @@ try {
       .boundingBox();
     const trigger = await action.boundingBox();
     assert.ok(Math.abs(bounds.x - trigger.x) <= 1);
-    const maxWidths = { ERC: 384, DRC: 384, Model: 480 };
+    const maxWidths = { ERC: 384, DRC: 384, Assembly: 480 };
     const maxWidth = maxWidths[kind];
     assert.ok(bounds.width <= maxWidth + 1 && bounds.width <= drawing.width - 8);
     assert.ok(bounds.y > drawing.y);
     assert.ok(Math.abs(bounds.y + bounds.height + 8 - footer.y) <= 2);
     assert.equal(await panel(kind).getByRole('tab').count(), 0);
-    if (kind === 'Model')
+    if (kind === 'Assembly')
       await panel(kind).getByRole('separator', { name: 'Resize Rule panel' }).waitFor();
     assert.equal(await page.locator('dialog[open]').count(), 0);
     assert.equal(await ruleButton.getAttribute('aria-expanded'), 'true');
@@ -721,7 +717,7 @@ try {
         assert.equal(
           await count.evaluate((element) => {
             const probe = document.createElement('span');
-            probe.style.color = 'var(--brand-ink)';
+            probe.style.color = 'var(--status-green)';
             document.body.append(probe);
             const expectedColor = getComputedStyle(probe).color;
             probe.remove();
@@ -735,7 +731,7 @@ try {
   };
   const assertViewReport = async () => {
     const view = await page.locator('.editor').getAttribute('data-editor-view');
-    const expected = view === '3d' ? 'Model checks' : view === 'layout' ? 'DRC' : 'ERC';
+    const expected = view === '3d' ? 'Assembly checks' : view === 'layout' ? 'DRC' : 'ERC';
     await panel().getByRole('heading', { name: expected, exact: true }).waitFor();
   };
   const waitForRuleReady = (kind) =>
@@ -1461,7 +1457,7 @@ try {
     await cancelReset.waitFor();
     assert.equal(await confirmation.locator(':scope > .dialog-content').count(), 0);
     assert.equal(await confirmation.getAttribute('aria-describedby'), null);
-    assert.equal(await confirmation.getByRole('button', { name: 'Maximize dialog' }).count(), 0);
+    assert.equal(await confirmation.locator('.dialog-header').getByRole('button').count(), 1);
     assert.equal(await confirmation.getByRole('button', { name: 'Close dialog' }).count(), 1);
     assert.equal(await cancelReset.evaluate((button) => document.activeElement === button), true);
     await cancelReset.click();
@@ -1650,7 +1646,7 @@ try {
   await openERC();
   await clean('ERC').waitFor();
   assert.equal(await page.locator('.editor').getAttribute('data-editor-view'), 'source');
-  await button('Model').click();
+  await button('Assembly').click();
   await panel().waitFor({ state: 'detached' });
   await unchanged(1, navigationBaseline, 'Changing views preserves native files and undo.');
   const modelDRCRuns = await runCount('layout.drc');
@@ -1667,25 +1663,25 @@ try {
   assert.equal(
     await ruleButton.locator('[data-rule-warnings]').getAttribute('data-rule-warnings'),
     '1',
-    'First Model admission publishes its own missing-model warning before Rule opens.',
+    'First Assembly admission publishes its own missing-model warning before Rule opens.',
   );
   assert.equal(
     await runCount('layout.drc'),
     modelDRCRuns,
-    'Model uses its own preview counts, not DRC.',
+    'Assembly uses its own preview counts, not DRC.',
   );
   await ruleButton.click();
-  await assertRulePlacement('Model');
+  await assertRulePlacement('Assembly');
   await assertViewReport();
   assert.equal(
     await runCount('layout.drc'),
     modelDRCRuns,
-    'Opening the Model report does not run DRC.',
+    'Opening the Assembly report does not run DRC.',
   );
   assert.equal(
     await page.locator('.pcb-model-issues').count(),
     0,
-    'Editable Model has no separate issue control.',
+    'Editable Assembly has no separate issue control.',
   );
   const modelIssue = panel().getByRole('button', { name: 'Locate J1: No 3D model', exact: true });
   await modelIssue.waitFor();
@@ -1702,7 +1698,7 @@ try {
   await unchanged(
     1,
     navigationBaseline,
-    'Model issue inspection and locating preserve native files, revision and undo.',
+    'Assembly issue inspection and locating preserve native files, revision and undo.',
   );
   await selectProject(0);
   await openERC(true, true);
@@ -1751,6 +1747,9 @@ try {
   const assertRuleSettingsEntry = async (mode) => {
     await button(mode).click();
     const trigger = button('Rules');
+    const draw = page.locator('.app-header-actions .header-project-draw');
+    assert.equal(await draw.getAttribute('aria-label'), 'Draw component');
+    assert.equal(await draw.getAttribute('aria-expanded'), 'false');
     const windowActions = page.locator(
       '.editor-mode-actions button[aria-haspopup="dialog"]:visible',
     );
@@ -1762,7 +1761,6 @@ try {
         ]),
       ),
       [
-        ['Draw component', true],
         ['List', true],
         ['Git', true],
         ['Rules', true],
@@ -1786,19 +1784,14 @@ try {
     );
     assert.equal(await trigger.locator('svg.lucide-clipboard-check').count(), 1);
     await openRuleSettings(mode === 'Schematic' || mode === 'Source' ? 'Schematic' : 'Layout');
-    await ruleSettings.getByRole('button', { name: 'Maximize dialog', exact: true }).waitFor();
+    const header = ruleSettings.locator('.dialog-header');
+    await header.getByRole('button', { name: 'Close dialog', exact: true }).waitFor();
+    assert.equal(await header.getByRole('button').count(), 1);
     assert.equal(
       await ruleSettings.locator('.dialog-header .dialog-icon svg.lucide-clipboard-check').count(),
       1,
     );
-    const footerActions = ruleSettings.locator('.dialog-footer > .dialog-footer-toolbar');
-    assert.equal(
-      await footerActions
-        .locator('.icon-button.dialog-footer-icon[aria-label="Reset to default"]')
-        .count(),
-      1,
-    );
-    assert.equal(await footerActions.getByRole('button', { name: 'Done', exact: true }).count(), 1);
+    await assertFooterActions(ruleSettings.locator('.dialog-footer'), ['Reset to default', 'Done']);
     const bounds = await ruleSettings.boundingBox();
     assert.ok(Math.abs(bounds.width - settingsBounds.width) <= 1);
     assert.ok(Math.abs(bounds.height - settingsBounds.height) <= 1);
@@ -1837,10 +1830,10 @@ try {
     page.getByRole('complementary', { name: 'Layout sidebar', exact: true }),
     'Resize layout sidebar width',
   );
-  await assertRuleSettingsEntry('Model');
+  await assertRuleSettingsEntry('Assembly');
   await assertDefaultSidebarWidth(
-    page.getByRole('complementary', { name: 'Model sidebar', exact: true }),
-    'Resize model properties width',
+    page.getByRole('complementary', { name: 'Assembly sidebar', exact: true }),
+    'Resize assembly properties width',
   );
   await openRuleSettings('Layout');
   await assertRuleSettingsSingleLine();
@@ -2116,7 +2109,7 @@ try {
   const clearedComponentPad = await clearRule('Q2 pad 1');
   assert.deepEqual(clearedComponentPad.native, componentPadBaseline.native);
 
-  await button('Model').click();
+  await button('Assembly').click();
   const modelPosition = async (id) => {
     await page.waitForFunction((id) => window.ruleTestModelPosition?.(id), id);
     return page.evaluate((id) => window.ruleTestModelPosition(id), id);
@@ -2283,7 +2276,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    'Workspace rule checks passed: component and pad target picking, qualitative pad preferences, automatic and manual distance DRC, severity and pair locating; settled counts, panel retry/IME, Layout cancellation/restart, Model diagnostics, lazy engines, Source/close/project gates, native bytes, undo and recovery.',
+    'Workspace rule checks passed: component and pad target picking, qualitative pad preferences, automatic and manual distance DRC, severity and pair locating; settled counts, panel retry/IME, Layout cancellation/restart, Assembly diagnostics, lazy engines, Source/close/project gates, native bytes, undo and recovery.',
   );
 } finally {
   releaseERC();

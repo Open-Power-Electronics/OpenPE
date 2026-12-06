@@ -1,6 +1,6 @@
 'use client';
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Box, FolderOpen, FolderSearch, Library, Trash2 } from 'lucide-react';
+import { FolderOpen, FolderSearch, Library, Trash2 } from 'lucide-react';
 import type { Footprint, FootprintModel } from '@/lib/pcb';
 import { api } from '@/lib/bridge';
 import { previewAssignedModel } from '@/lib/pcb-preview-cache';
@@ -9,6 +9,8 @@ import { footprintSearchTerm, onlineFootprintLibrary } from '@/lib/library';
 import type { CapabilityHost } from '@/api/capabilities';
 import { TextField, NumberField, PropertyGrid, PropertyToggle } from './LayoutPropertyFields';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
+import { ModelIcon } from './EditorIcons';
 import DeferredDialog from './DeferredDialog';
 import WorkspaceLoading from './WorkspaceLoading';
 import type { FootprintDetail } from './LibraryChooser';
@@ -109,7 +111,8 @@ export default function FootprintModels({
       ) {
         throw new Error('The project changed. Select the STEP file again.');
       }
-      if (!change(index, selected.path)) throw new Error('The model assignment could not be applied.');
+      if (!change(index, selected.path))
+        throw new Error('The model assignment could not be applied.');
     } catch (error) {
       if (token === request.current && latest.current.footprint === basis)
         setError((error as Error).message);
@@ -182,7 +185,9 @@ export default function FootprintModels({
         >
           {models.length
             ? models.map((model) => model.path.split(/[\\/]/).at(-1)).join('; ')
-            : footprint.models === undefined ? 'From footprint library' : 'Unassigned'}
+            : footprint.models === undefined
+              ? 'From footprint library'
+              : 'Unassigned'}
         </button>
         <button
           type="button"
@@ -204,13 +209,9 @@ export default function FootprintModels({
           open={choosing === null}
           className="component-model-dialog assignment-dialog"
           title="Component models"
-          icon={<Box size={20} />}
+          icon={<ModelIcon size={20} />}
           onClose={close}
-          footer={
-            <button type="button" className="dialog-button primary" onClick={close}>
-              Done
-            </button>
-          }
+          footer={<FooterAction label="Done" onClick={close} />}
         >
           <div className="component-model-browser assignment-browser">
             <div className="component-model-settings">
@@ -229,7 +230,7 @@ export default function FootprintModels({
                       title={model.path}
                       onClick={() => setPreviewIndex(index)}
                     >
-                      <Box size={15} />
+                      <ModelIcon size={15} />
                       <strong>{model.path.split(/[\\/]/).at(-1)}</strong>
                       {models.length > 1 && <span>{index + 1}</span>}
                     </button>
@@ -375,7 +376,7 @@ export default function FootprintModels({
                   </Suspense>
                 ) : (
                   <div className="component-model-preview-empty">
-                    <Box size={36} strokeWidth={1} />
+                    <ModelIcon size={36} strokeWidth={1} />
                     <p>Add a model to preview its geometry.</p>
                   </div>
                 )}
@@ -395,7 +396,9 @@ export default function FootprintModels({
             capabilityHost={capabilityHost}
             initialSearch={footprintSearchTerm(footprint.libraryId)}
             initialLibrary={onlineFootprintLibrary(footprint.libraryId) ?? ''}
-            initialFootprintId={onlineFootprintLibrary(footprint.libraryId) ? footprint.libraryId : undefined}
+            initialFootprintId={
+              onlineFootprintLibrary(footprint.libraryId) ? footprint.libraryId : undefined
+            }
             initialModelPath={models[choosing]?.path}
             fileId={fileId}
             projectSource={projectSource}

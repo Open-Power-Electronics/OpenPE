@@ -67,7 +67,7 @@ export function registerModelCheckCapabilities(
     owner: 'host',
     kind: 'query',
     description:
-      'Read the current Model preview diagnostic codes and counts without opening a preview.',
+      'Read the current Assembly preview diagnostic codes and counts without opening a preview.',
     inputSchema: {
       type: 'object',
       properties: { boardId: identity },
@@ -83,7 +83,7 @@ export function registerModelCheckCapabilities(
     kind: 'command',
     mutation: 'session',
     description:
-      'Locate a footprint reported by Model checks in the active Model view. Opens Rule and selects the footprint without changing the design.',
+      'Locate a footprint reported by Assembly checks in the active Assembly view. Opens Rule and selects the footprint without changing the design.',
     inputSchema: {
       type: 'object',
       properties: { boardId: identity, footprintId: identity },
@@ -94,7 +94,7 @@ export function registerModelCheckCapabilities(
     handler: async ({ boardId, footprintId }, { signal }) => {
       signal.throwIfAborted();
       if (!(await ports.locate(boardId, footprintId, signal)))
-        throw new Error('Open Model and choose a current, selectable footprint from its checks.');
+        throw new Error('Open Assembly and choose a current, selectable footprint from its checks.');
       return { boardId, footprintId };
     },
   });

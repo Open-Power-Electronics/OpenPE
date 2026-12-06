@@ -840,8 +840,9 @@ function PartProperties({
               </button>
               <button
                 type="button"
-                className="dialog-button secondary"
+                className="dialog-button quiet dialog-footer-text"
                 aria-label="Cancel mapping"
+                title="Cancel mapping"
                 disabled={!active || !spiceAvailable}
                 onClick={() => {
                   if (!composing.current) setMapping(null);

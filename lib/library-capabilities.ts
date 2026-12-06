@@ -5,6 +5,11 @@ import { readLibrarySearch } from './library-search';
 import { readLibraryDatasheet, readLibraryPrice } from './library-references';
 import { uid } from './circuit';
 import {
+  componentStepBodiesSchema,
+  componentStepNamePattern,
+  validateComponentStepBodies,
+} from './component-step';
+import {
   createLibraryPart,
   libraryDatasheetSources,
   libraryPriceSources,
@@ -50,6 +55,7 @@ export type SpiceModelCatalog = {
 export type LibraryCapabilityPorts = {
   /** Current originating editor availability, including busy/close/activation gates. */
   available?: () => boolean | string;
+  drawingAvailable?: () => boolean | string;
   spiceAvailable?: () => boolean | string;
   getFileId?: () => string | undefined;
   stageFootprint?: (source: FootprintSource) => () => void;
@@ -71,18 +77,18 @@ export function registerLibraryCapabilities(
       throw new Error(value.error || 'The library entry is unavailable.');
     return value;
   };
-  const resourceAvailability = (spice = false) => {
+  const resourceAvailability = (spice = false, drawing = false) => {
     const snapshot = core.getSnapshot();
     if (snapshot.editingBlocked) return snapshot.editingBlocked;
     if (snapshot.sourceDraft !== null)
       return 'Apply Source edits before preparing model resources.';
     if (!snapshot.project) return 'Open a project before preparing model resources.';
-    const active = ports.available?.() ?? true;
+    const active = (drawing ? ports.drawingAvailable : undefined)?.() ?? ports.available?.() ?? true;
     if (active !== true) return active;
     return spice ? (ports.spiceAvailable?.() ?? 'SPICE model controls are unavailable.') : true;
   };
-  const begin = (expectedRevision?: string, spice = false) => {
-    const available = resourceAvailability(spice);
+  const begin = (expectedRevision?: string, spice = false, drawing = false) => {
+    const available = resourceAvailability(spice, drawing);
     if (available !== true) throw new Error(String(available));
     const snapshot = core.getSnapshot();
     if (expectedRevision !== undefined && String(snapshot.revision) !== expectedRevision)
@@ -93,9 +99,10 @@ export function registerLibraryCapabilities(
     basis: ReturnType<typeof core.getSnapshot>,
     signal: AbortSignal,
     spice = false,
+    drawing = false,
   ) => {
     signal.throwIfAborted();
-    begin(String(basis.revision), spice);
+    begin(String(basis.revision), spice, drawing);
   };
   const currentFile = () => {
     const fileId = ports.getFileId?.();
@@ -196,7 +203,7 @@ export function registerLibraryCapabilities(
   const partSelection = { schematicId: identity, partId: identity };
   const dispose = [
     core.subscribe(() => observations.clear()),
-    ...(['import', 'library'] as const).map((method) =>
+    ...(['import', 'library', 'draw'] as const).map((method) =>
       host.register<any>({
         id: `layout.model.${method}`,
         owner: 'host',
@@ -207,10 +214,16 @@ export function registerLibraryCapabilities(
         description:
           method === 'import'
             ? 'Select and prepare a local STEP file through the native picker for the open project, then append or replace one footprint model in one undo edit. No path input is accepted.'
-            : 'Prepare an official footprint model by catalog ID/index, then append or replace one footprint model in one undo edit.',
+            : method === 'draw'
+              ? 'Draw a 3D component model as STEP from oriented boxes, cylinders and tubes. Use layout.footprint.get for pad guides and layout.model.transform for alignment and arrays. Omit index to append or replace one explicit index retaining its transform and visibility. One undo edit.'
+              : 'Prepare an official footprint model by catalog ID/index, then append or replace one footprint model in one undo edit.',
         inputSchema: object(
           {
             ...modelSelection,
+            ...(method === 'draw' ? {
+              bodies: componentStepBodiesSchema,
+              name: { type: 'string', pattern: componentStepNamePattern },
+            } : {}),
             ...(method === 'library'
               ? {
                   libraryId: { type: 'string', minLength: 1, maxLength: 256 },
@@ -218,14 +231,28 @@ export function registerLibraryCapabilities(
                 }
               : {}),
           },
-          ['boardId', 'footprintId', ...(method === 'library' ? ['libraryId', 'modelIndex'] : [])],
+          [
+            'boardId',
+            'footprintId',
+            ...(method === 'library'
+              ? ['libraryId', 'modelIndex']
+              : method === 'draw'
+                ? ['bodies']
+                : []),
+          ],
         ),
         available: () =>
           method === 'import'
             ? nativeAvailability(ports.chooseComponentModel)
-            : resourceAvailability(),
-        handler: async ({ boardId, footprintId, index, libraryId, modelIndex }, context) => {
-          const basis = begin(context.expectedRevision);
+            : method === 'draw' && (typeof window === 'undefined' || !window.openpe)
+              ? 'Apply 3D models in the desktop app.'
+              : resourceAvailability(false, method === 'draw'),
+        handler: async (
+          { boardId, footprintId, index, libraryId, modelIndex, bodies, name },
+          context,
+        ) => {
+          const preparingDrawing = method === 'draw' && context.actor === 'human';
+          const basis = begin(context.expectedRevision, false, preparingDrawing);
           const board = basis.project!.pcb;
           const footprint =
             board &&
@@ -243,15 +270,25 @@ export function registerLibraryCapabilities(
             method === 'import'
               ? await ports.chooseComponentModel!(fileId!)
               : await (
-                  await api('component-model/library', {
+                  await api(`component-model/${method}`, {
                     method: 'POST',
-                    body: JSON.stringify({ id: libraryId, index: modelIndex }),
+                    body: JSON.stringify(
+                      method === 'draw'
+                        ? { bodies: validateComponentStepBodies(bodies), name }
+                        : { id: libraryId, index: modelIndex },
+                    ),
                     signal: context.signal,
                   })
                 ).json();
-          recheck(basis, context.signal);
+          recheck(basis, context.signal, false, preparingDrawing);
           if (ports.getFileId?.() !== fileId)
             throw new Error('The project destination changed. Select the model again.');
+          if (
+            method === 'draw' &&
+            (typeof selected?.path !== 'string' ||
+              !new RegExp(`^\\$\\{KIPRJMOD\\}/models/${name ? `${name}-` : ''}[0-9a-f]{64}\\.step$`).test(selected.path))
+          )
+            throw new Error('The prepared STEP reference is invalid.');
           if (!selected) return { status: 'cancelled' };
           const models = prepareFootprintModelSelection(footprint, target, selected.path);
           core.execute(
@@ -482,10 +519,11 @@ export function registerLibraryCapabilities(
       owner: 'host',
       description:
         'Check current USD quotes and quantity tiers for a catalog symbol or footprint at HQ Online or LCSC Electronics.',
-      inputSchema: object(
-        { id: identity, kind, source: { enum: [...libraryPriceSources] } },
-        ['id', 'kind', 'source'],
-      ),
+      inputSchema: object({ id: identity, kind, source: { enum: [...libraryPriceSources] } }, [
+        'id',
+        'kind',
+        'source',
+      ]),
       handler: (input, { signal }) => readLibraryPrice(input, signal),
     }),
     host.register<Parameters<typeof readLibraryDatasheet>[0]>({

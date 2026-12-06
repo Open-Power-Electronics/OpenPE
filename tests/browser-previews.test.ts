@@ -300,7 +300,7 @@ test('browser library previews resolve identities without exposing file grants, 
       ['datasheet', { ...datasheet, url: 'https://example.invalid' }],
     ] as const)
       assert.equal((await post(route, body, token)).status, 400);
-    for (const route of ['component-model', 'component-model/library', 'state'])
+    for (const route of ['component-model', 'component-model/library', 'component-model/draw', 'state'])
       assert.equal(
         (
           await fetch(host.base + '/api/' + route, {

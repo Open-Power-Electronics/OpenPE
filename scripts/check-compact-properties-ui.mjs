@@ -58,8 +58,8 @@ try {
   await name.press('Tab');
   const fieldValue = fields.getByPlaceholder('Value', { exact: true }).last();
   await fieldValue.fill('draft');
-  await page.getByRole('button', { name: 'Toggle model', exact: true }).click();
-  await page.getByRole('button', { name: 'Toggle model', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle assembly', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle assembly', exact: true }).click();
   assert.equal(await name.inputValue(), 'Retained field');
   assert.equal(await fieldValue.inputValue(), 'draft');
 
@@ -90,8 +90,8 @@ try {
   await x.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
   assert.equal(await page.evaluate(() => window.solidApplies), 0);
   await placement.click();
-  await page.getByRole('button', { name: 'Toggle model', exact: true }).click();
-  await page.getByRole('button', { name: 'Toggle model', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle assembly', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle assembly', exact: true }).click();
   await placement.click();
   assert.equal(await x.inputValue(), '12.35');
   const apply = model.getByRole('button', { name: 'Apply', exact: true });
@@ -440,7 +440,7 @@ try {
     .evaluateAll((columns) => columns.map((column) => column.getBoundingClientRect().width));
   assert.deepEqual(dockWidths, [300, 300, 300]);
   await page.getByRole('button', { name: 'footprint', exact: true }).click();
-  for (const mode of ['Schematic', 'Layout', 'Model']) {
+  for (const mode of ['Schematic', 'Layout', 'Assembly']) {
     const dock = page.locator('.column').filter({
       has: page.locator('header').filter({ hasText: new RegExp(`^${mode}$`) }),
     });
@@ -461,10 +461,10 @@ try {
   for (const section of ['Solid dimensions', 'Solid position', 'Solid rotation']) {
     await assertInlineQuantities(
       model.locator(`[aria-label="${section}"] .quantity-input:visible`),
-      `Default Model dock, ${section}`,
+      `Default Assembly dock, ${section}`,
     );
   }
-  await assertControlBounds('300px default Model placement');
+  await assertControlBounds('300px default Assembly placement');
   await placement.click();
   await main.evaluate((element, width) => {
     element.style.setProperty('--inspector-width', width);
@@ -574,7 +574,7 @@ try {
     JSON.stringify({ scenarios: audit }, null, 2) + '\n',
   );
   console.log(
-    'PASS: inline default-width geometry, 26 inspector cases in light/dark at 280/480 px, measured 8 px group spacing, 224 px vias, 19 px UI, retained drafts, keyboard/IME and Model Apply.',
+    'PASS: inline default-width geometry, 26 inspector cases in light/dark at 280/480 px, measured 8 px group spacing, 224 px vias, 19 px UI, retained drafts, keyboard/IME and Assembly Apply.',
   );
 } finally {
   await browser.close();

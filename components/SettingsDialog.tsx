@@ -13,7 +13,9 @@ import type { Agent } from './Chat';
 import AppearanceSettings, { ToggleSetting, type useAppearance } from './AppearanceSettings';
 import AgentLogo from './AgentLogo';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 import { agentProviders } from '@/lib/agent-providers';
+import { defaultAppearance } from '@/lib/appearance';
 import { useAgentSettings } from './AgentSettings';
 import Select from './Select';
 import type { FollowUpMode } from '@/lib/agent-settings';
@@ -39,6 +41,7 @@ export default function SettingsDialog({
   initialSection?: 'appearance' | 'workspace' | 'agents';
 }) {
   const [section, setSection] = useState<string>(initialSection);
+  const [appearanceResetCount, setAppearanceResetCount] = useState(0);
   const [switchingMode, setSwitchingMode] = useState(false);
   const [modeError, setModeError] = useState('');
   const agentSettings = useAgentSettings();
@@ -49,15 +52,36 @@ export default function SettingsDialog({
     { id: 'workspace', label: 'Workspace', icon: PanelsTopLeft },
     { id: 'agents', label: 'Agents', icon: Bot },
   ];
+  function resetAppearance() {
+    const { leftButtonDrag, schematicLayers, gridSpacing, layoutGridSpacing, modelGridSpacing } =
+      appearance.appearance;
+    appearance.update({
+      ...defaultAppearance,
+      leftButtonDrag,
+      schematicLayers,
+      gridSpacing,
+      layoutGridSpacing,
+      modelGridSpacing,
+    });
+    setAppearanceResetCount((count) => count + 1);
+  }
   return (
     <Dialog
       title="Settings"
       className="settings-dialog"
       onClose={onClose}
       footer={
-        <button type="button" className="dialog-button primary" onClick={onClose}>
-          Done
-        </button>
+        <>
+          {section === 'appearance' && (
+            <FooterAction
+              label="Reset"
+              variant="secondary"
+              disabled={!appearance.ready}
+              onClick={resetAppearance}
+            />
+          )}
+          <FooterAction label="Done" onClick={onClose} />
+        </>
       }
     >
       <div className="settings-layout">
@@ -107,7 +131,7 @@ export default function SettingsDialog({
           tabIndex={0}
         >
           <div className="settings-pane-content">
-            <AppearanceSettings settings={appearance} />
+            <AppearanceSettings key={appearanceResetCount} settings={appearance} />
           </div>
         </div>
         <div

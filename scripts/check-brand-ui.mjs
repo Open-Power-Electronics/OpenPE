@@ -442,10 +442,9 @@ async function checkAbout(page, errors) {
     assert.equal(licenseRequests.length, 0, 'Collapsed licenses perform no file requests.');
     const compact = await checkBounds();
     assert.ok(compact.height < 240, 'The collapsed About dialog fits its contents.');
-    await dialog.getByRole('button', { name: 'Maximize dialog', exact: true }).click();
-    assert.equal((await dialog.boundingBox()).width, page.viewportSize().width);
-    await dialog.getByRole('button', { name: 'Restore dialog', exact: true }).click();
-    assert.equal((await checkBounds()).height, compact.height);
+    const header = dialog.locator('.dialog-header');
+    assert.equal(await header.getByRole('button').count(), 1);
+    assert.equal(await header.getByRole('button', { name: 'Close dialog', exact: true }).count(), 1);
     await dialog.screenshot({ path: `test-results/about-${theme}.png` });
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });

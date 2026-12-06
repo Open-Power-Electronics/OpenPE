@@ -179,6 +179,81 @@ test('official model preparation accepts only catalog identity/index and shares 
   assertOneUndoParity(h.core, gui, baseline);
 });
 
+test('component STEP drawing shares validated GUI and Agent assignment, preserving slots, native bytes and undo', async (t) => {
+  const previousWindow = globalThis.window,
+    previousFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.window = previousWindow;
+    globalThis.fetch = previousFetch;
+  });
+  globalThis.window = {
+    openpe: { connection: async () => ({ base: 'http://fixture', token: 'fixture' }) },
+  } as unknown as Window & typeof globalThis;
+  const path = '${KIPRJMOD}/models/' + 'a'.repeat(64) + '.step';
+  const bodies = [
+    { kind: 'box', position: { x: 0, y: 0, z: 1 }, size: { x: 4, y: 3, z: 2 }, rotation: 90 },
+    {
+      kind: 'cylinder',
+      position: { x: 1, y: 0, z: -0.5 },
+      size: { x: 0.5, y: 0.5, z: 3 },
+      bore: 0.25,
+      rotationX: 25,
+      rotationY: -15,
+      rotation: 0,
+    },
+  ];
+  let calls = 0;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(String(url), 'http://fixture/api/component-model/draw');
+    assert.deepEqual(JSON.parse(String(options!.body)), { bodies });
+    calls++;
+    return Response.json({ path });
+  };
+  const project = fixture(),
+    gui = harness(project),
+    agent = harness(project);
+  t.after(gui.dispose);
+  t.after(agent.dispose);
+  const command = 'layout.model.draw';
+  const entry = agent.host.catalog().find((item) => item.id === command)!;
+  assert.equal(entry.available, true);
+  assert.equal(entry.mutation, 'document');
+  assert.equal((entry.inputSchema as any).properties.bodies.maxItems, 64);
+  const before = gui.core.getNativeFiles();
+  const args = { ...modelInput(project), index: 0, bodies };
+  for (const invalid of [
+    { path },
+    { bodies: [] },
+    { bodies: [{ ...bodies[0], kind: 'cylinder' }] },
+    { bodies: [{ ...bodies[1], bore: 0.49 }] },
+    { bodies: [{ ...bodies[0], bore: 1 }] },
+    { index: 2 },
+    { footprintId: uid() },
+  ])
+    await assert.rejects(agent.host.execute(command, { ...args, ...invalid }, { actor: 'agent' }));
+  assert.equal(calls, 0);
+  await gui.host.execute(command, args, { actor: 'human', expectedRevision: '0' });
+  await agent.host.execute(command, args, { actor: 'agent' });
+  assert.equal(calls, 2);
+  assert.deepEqual(agent.core.getSnapshot().project!.pcb!.footprints[0].models, [
+    { ...project.pcb!.footprints[0].models![0], path },
+  ]);
+  assertOneUndoParity(agent.core, gui.core, before);
+  await agent.host.execute(command, { ...modelInput(project), bodies }, { actor: 'agent' });
+  const reopened = projectFromNativeFiles(agent.core.getNativeFiles());
+  assert.equal(reopened.pcb!.footprints[0].models![1].path, path);
+  assert.deepEqual(reopened.pcb!.footprints[0].models![0], project.pcb!.footprints[0].models![0]);
+  const accepted = agent.core.getNativeFiles();
+  globalThis.fetch = async () => Response.json({ path: 'unverified.step' });
+  await assert.rejects(agent.host.execute(command, args), /invalid/);
+  globalThis.fetch = async () => {
+    agent.core.setEditingBlocked('Project closing');
+    return Response.json({ path });
+  };
+  await assert.rejects(agent.host.execute(command, args), /closing/);
+  assert.deepEqual(agent.core.getNativeFiles(), accepted);
+});
+
 test('cancelled, stale, inactive, closing and destination-changed picker results cannot edit', async (t) => {
   for (const outcome of [
     'cancel',
@@ -425,7 +500,10 @@ test('source waveform capability matches GUI parameter-row conversion in native 
 test('host resource command results never expose retained native model bodies to Agents', async (t) => {
   const secret = '* PRIVATE_RESOURCE_BODY_7621\n.subckt model 1 2\nR1 1 2 1\n.ends\n';
   for (const command of ['part.spiceModel.bind', 'part.footprint', 'part.sourceType']) {
-    const initial = command === 'part.sourceType' ? createReferenceExample('reference-lm2598-to220-7-buck') : fixture();
+    const initial =
+      command === 'part.sourceType'
+        ? createReferenceExample('reference-lm2598-to220-7-buck')
+        : fixture();
     const native = projectNativeFiles(initial);
     native.files.push({ name: 'models/private-resource.lib', source: secret });
     const project = projectFromNativeFiles(native);

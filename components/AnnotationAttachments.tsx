@@ -95,7 +95,7 @@ export default function AnnotationAttachments({
                     <MessageSquareText size={13} />
                     {index + 1}.{' '}
                     {annotation.target === 'object'
-                      ? 'Model · '
+                      ? 'Assembly · '
                       : annotation.target === 'layout'
                         ? 'Layout · '
                         : ''}

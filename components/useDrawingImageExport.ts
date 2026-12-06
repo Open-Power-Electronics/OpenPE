@@ -4,7 +4,7 @@ import { emptyCapabilityInput, type CapabilityHost } from '@/api/capabilities';
 /** Bind the mounted drawing's existing native export to its project host. */
 export function useDrawingImageExport(
   host: CapabilityHost | undefined,
-  surface: 'Schematic' | 'Layout' | 'Model',
+  surface: 'Schematic' | 'Layout' | 'Assembly',
   basis: unknown,
   active: boolean,
   setBusy: (busy: boolean) => void,
@@ -55,7 +55,8 @@ export function useDrawingImageExport(
   useEffect(
     () =>
       host?.register({
-        id: `workbench.export${surface}Image`,
+        // The public export command retains its model identifier across view label changes.
+        id: surface === 'Assembly' ? 'workbench.exportModelImage' : `workbench.export${surface}Image`,
         owner: 'host',
         kind: 'command',
         description: `Export the live ${surface} drawing as a PNG through the native destination picker. Open the view first.`,

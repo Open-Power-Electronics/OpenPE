@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Crosshair, FileCode2, FileJson, Plus, RotateCw, ScanLine, Trash2, X } from 'lucide-react';
+import { Crosshair, FileCode2, FileJson, Plus, ScanLine, Trash2, X } from 'lucide-react';
 import type { CapabilityHost } from '../../../api/capabilities';
 import { compileCapabilitySchema } from '../../../api/capability-schema';
 import type { CopperLayer, PCB } from '../../../lib/pcb';
@@ -145,6 +145,7 @@ export default function EmcAnalysisPanel({
   const current = state?.basis === basis ? state : null;
   const result = current?.status === 'complete' ? current.result : null;
   const pending = current?.status === 'pending';
+  const checkLabel = current?.status === 'error' ? 'Retry' : result ? 'Recheck' : 'Check';
   const parsed = useMemo(() => {
     const limits = Object.fromEntries(
       limitFields.map(([key, , unit]) => [
@@ -952,7 +953,7 @@ export default function EmcAnalysisPanel({
             disabled={!result || isComposing}
             onClick={() => exportReport('html')}
           >
-            <FileCode2 size={16} />
+            <FileCode2 size={18} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -962,7 +963,7 @@ export default function EmcAnalysisPanel({
             disabled={!result || isComposing}
             onClick={() => exportReport('json')}
           >
-            <FileJson size={16} />
+            <FileJson size={18} aria-hidden="true" />
           </button>
         </div>
         <span className="emc-check-status" role="status" aria-live="polite">
@@ -970,13 +971,14 @@ export default function EmcAnalysisPanel({
         </span>
         <button
           type="button"
-          className="dialog-button quiet emc-check-button"
+          className="dialog-button quiet dialog-footer-text emc-check-button"
+          aria-label={checkLabel}
+          title={pending ? 'Checking…' : checkLabel}
           disabled={!canCheck}
           aria-busy={pending}
           onClick={() => void check()}
         >
-          <RotateCw size={14} />
-          {current?.status === 'error' ? 'Retry' : result ? 'Recheck' : 'Check'}
+          {checkLabel}
         </button>
       </footer>
     </section>

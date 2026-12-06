@@ -56,6 +56,28 @@ function fixture(text = source()) {
   return { circuit, part, detail, footprint, project };
 }
 
+test('catalog fabrication reference points receive fresh identities and survive native placement', () => {
+  const nativeId = 'c0e8e91c-0092-4c87-9942-5cc68b1a3347';
+  const point = '(point (at 3.81 11.43) (size 1.27) (layer "F.Fab"))';
+  const pointWithId = point.replace('(layer "F.Fab")', `(layer "F.Fab") (uuid "${nativeId}")`);
+  const { footprint, project } = fixture(source(`${point} ${pointWithId}`));
+  const points = footprint.referencePoints!;
+  assert.equal(points.length, 2);
+  assert.equal(new Set([nativeId, ...points.map(({ id }) => id)]).size, 3);
+  for (const { id, ...attributes } of points) {
+    assert.ok(id);
+    assert.deepEqual(attributes, { x: 3.81, y: 11.43, size: 1.27, layer: 'F.Fab' });
+  }
+  const reopened = projectFromNativeFiles(projectNativeFiles(project));
+  assert.deepEqual(reopened.pcb!.footprints[0].referencePoints, points);
+  assert.throws(() => fixture(source(point.replace('F.Fab', 'Invalid'))), /reference point layer/);
+  assert.throws(() => fixture(source(point.replace('1.27', '0'))), /reference point.*must be/);
+  assert.throws(
+    () => fixture(source(point.replace('(at 3.81 11.43)', '(at 3.81 11.43 90)'))),
+    /reference point.*coordinates/,
+  );
+});
+
 test('mask and paste apertures retain native geometry through linked placement, flip and reopen', () => {
   const withApertures = (front: string) =>
     source(

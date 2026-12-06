@@ -195,7 +195,7 @@ function Fixture() {
           </button>
         ))}
         <button onClick={() => setWidth(width === 280 ? 480 : 280)}>Resize</button>
-        <button onClick={() => setVisible(!visible)}>Toggle model</button>
+        <button onClick={() => setVisible(!visible)}>Toggle assembly</button>
       </nav>
       <main style={{ '--inspector-width': `${width}px` }}>
         <section className="column">
@@ -323,7 +323,7 @@ function Fixture() {
           </div>
         </section>
         <section className="column model-column">
-          <header>Model</header>
+          <header>Assembly</header>
           {selectedFootprint ? (
             <div className="model-properties-content">
               <div className="model-properties-body">

@@ -335,10 +335,10 @@ try {
     );
     const controls = globalThis[captureKey];
     const done = controls.find(
-      ({ type, props }) =>
-        type === 'button' && React.Children.toArray(props.children).includes('Done'),
+      ({ type, props }) => type === 'button' && props['aria-label'] === 'Done',
     )?.props;
     assert.ok(done, 'The Rules footer provides Done.');
+    assert.equal(done.title, 'Done');
     return { html, controls, done };
   }
   const { html: ruleSettings, controls: ruleControls } = renderRuleSettings();
@@ -350,9 +350,12 @@ try {
   assert.match(ruleFooter, /^<div class="dialog-footer-toolbar">/);
   assert.match(
     ruleFooter,
-    /class="icon-button dialog-footer-icon"[^>]*aria-label="Reset to default"/,
+    /<button\b[^>]*aria-label="Reset to default"[^>]*>Reset to default<\/button>/,
   );
-  assert.match(ruleFooter, /class="dialog-button primary"[^>]*>Done<\/button>/);
+  assert.match(
+    ruleFooter,
+    /<button\b[^>]*aria-label="Done"[^>]*>Done<\/button>/,
+  );
   const controlText = ({ children }) =>
     React.Children.toArray(children)
       .filter((child) => typeof child === 'string')
@@ -690,8 +693,7 @@ try {
     ({ type, props }) => type === 'button' && props['aria-label'] === 'Reset to default',
   ).props;
   assert.equal(reset.title, 'Reset to default');
-  assert.equal(React.Children.toArray(reset.children)[0].props['aria-hidden'], 'true');
-  assert.match(beforeReset.html, /lucide-rotate-ccw/);
+  assert.equal(controlText(reset), 'Reset to default');
   const resetEditor = beforeReset.controls.find(
     ({ props }) => props.onCompositionStartCapture,
   ).props;

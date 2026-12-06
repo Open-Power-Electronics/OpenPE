@@ -95,8 +95,8 @@ export function pcbActiveLayerPaintOrder(order: BoardLayer[], active: BoardLayer
 
 export function pcbPadBodyLayers(
   board: Pick<PCB, 'layers'>,
-  footprint: Footprint,
-  pad: Pad,
+  footprint: Pick<Footprint, 'side'>,
+  pad: Pick<Pad, 'type' | 'number' | 'layers' | 'removeUnusedLayers' | 'keepEndLayers' | 'zoneLayerConnections'>,
 ): readonly BoardLayer[] {
   if (pad.type === 'np_thru_hole') return ['Edge.Cuts'];
   const aperture = padApertureLayers(pad);
@@ -110,7 +110,9 @@ export function pcbPadBodyLayers(
   );
 }
 
-export function pcbPadSilkscreenDisplayLayers(pad: Pad) {
+export function pcbPadSilkscreenDisplayLayers(
+  pad: Pick<Pad, 'layers' | 'removeUnusedLayers' | 'keepEndLayers' | 'zoneLayerConnections'>,
+) {
   const artwork = padSilkscreenLayers(pad);
   if (!pad.removeUnusedLayers || pad.keepEndLayers) return artwork;
   return artwork.filter((layer) =>

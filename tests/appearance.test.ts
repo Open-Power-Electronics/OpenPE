@@ -20,7 +20,9 @@ import {
 } from '../lib/appearance';
 
 test('appearance persists across service origins without creating or changing project recovery', async () => {
-  assert.equal(defaultAppearance.modelGridSpacing, 5);
+  assert.equal(defaultAppearance.gridSpacing, 0.5);
+  assert.equal(defaultAppearance.layoutGridSpacing, defaultAppearance.gridSpacing);
+  assert.equal(defaultAppearance.modelGridSpacing, defaultAppearance.gridSpacing);
   const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-appearance-'));
   let server = await startServer({ dataDir: dir });
   const request = (body?: unknown, origin?: string) =>

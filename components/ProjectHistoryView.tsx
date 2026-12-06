@@ -15,7 +15,7 @@ import {
 import Select from './Select';
 import Dialog from './Dialog';
 import WorkspaceLoading from './WorkspaceLoading';
-import { GitIcon, ModelIcon, SchematicIcon } from './EditorIcons';
+import { AssemblyIcon, GitIcon, SchematicIcon } from './EditorIcons';
 import ProjectFileComparison from './ProjectFileComparison';
 import {
   compareProjectFiles,
@@ -33,7 +33,7 @@ const ModelComparison = lazy(() => import('./ModelComparison'));
 const previewModes = [
   { id: 'schematic', label: 'Schematic', icon: SchematicIcon },
   { id: 'layout', label: 'Layout', icon: CircuitBoard },
-  { id: 'model', label: 'Model', icon: ModelIcon },
+  { id: 'model', label: 'Assembly', icon: AssemblyIcon },
   { id: 'source', label: 'Source', icon: Code2 },
 ] as const;
 type Display = (typeof previewModes)[number]['id'];

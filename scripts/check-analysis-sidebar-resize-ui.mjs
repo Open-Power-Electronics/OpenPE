@@ -195,12 +195,8 @@ try {
         Math.abs(actual - expected) < 1.5,
         `${name}: ${message} (${actual} vs ${expected}).`,
       );
-    near(
-      panelBox.x - drawingBox.x - drawingBox.width,
-      12,
-      'The drawing and dock retain a 12px gap',
-    );
-    near(handleBox.width, 12, 'The resize target fills the gap');
+    near(panelBox.x - drawingBox.x - drawingBox.width, 8, 'The drawing and dock retain an 8px gap');
+    near(handleBox.width, 8, 'The resize target fills the gap');
     near(
       handleBox.x,
       drawingBox.x + drawingBox.width,
@@ -453,7 +449,7 @@ try {
     handleName: 'Resize layout sidebar width',
     openName: 'Layout Thermal',
     closeName: 'Close Layout Thermal',
-    minimum: 224,
+    minimum: 280,
   });
   const parasitics = layoutSidebar.getByRole('region', { name: 'Layout Parasitics', exact: true });
   const emc = layoutSidebar.getByRole('region', { name: 'EMC Analysis', exact: true });
@@ -476,20 +472,20 @@ try {
   await layoutSidebar.getByRole('complementary', { name: 'Layout properties' }).waitFor();
   assert.equal(await emc.isVisible(), true, 'Inspecting a route retains the active EMC panel.');
   await button('Close EMC Analysis').click();
-  await button('Model').click();
-  const modelSidebar = page.getByRole('complementary', { name: 'Model sidebar', exact: true });
-  const modelHandle = await assertGutter(modelSidebar, 'Resize model properties width', 'Model');
+  await button('Assembly').click();
+  const modelSidebar = page.getByRole('complementary', { name: 'Assembly sidebar', exact: true });
+  const modelHandle = await assertGutter(modelSidebar, 'Resize assembly properties width', 'Assembly');
   const modelWidth = (await modelSidebar.boundingBox()).width;
   await modelHandle.press('ArrowLeft');
   await frame();
   assert.ok(Math.abs((await modelSidebar.boundingBox()).width - modelWidth - 16) < 1.5);
-  await assertGutter(modelSidebar, 'Resize model properties width', 'Resized Model');
+  await assertGutter(modelSidebar, 'Resize assembly properties width', 'Resized Assembly');
   await modelHandle.press('Home');
   await button('Toggle right sidebar').click();
-  assert.equal(await modelSidebar.isVisible(), false, 'Hiding Model removes its dock.');
-  assert.equal(await modelHandle.isVisible(), false, 'Hiding Model removes the gap and grip.');
+  assert.equal(await modelSidebar.isVisible(), false, 'Hiding Assembly removes its dock.');
+  assert.equal(await modelHandle.isVisible(), false, 'Hiding Assembly removes the gap and grip.');
   await button('Toggle right sidebar').click();
-  await assertGutter(modelSidebar, 'Resize model properties width', 'Reopened Model');
+  await assertGutter(modelSidebar, 'Resize assembly properties width', 'Reopened Assembly');
   assert.deepEqual(
     await snapshot(),
     baseline,

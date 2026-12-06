@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { assertFooterActions } from './footer-test-helpers.mjs';
 
 const bundle = await build({
   stdin: {
@@ -96,8 +97,8 @@ try {
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
   const expectNarrowDock = async (selectors) => {
-    // The isolated host has 12 px of padding on each side. The application
-    // uses 224 px as the shared minimum width for the Layout dock.
+    // The isolated host has 12 px of padding on each side. Exercise the panel
+    // at 224 px to cover docks constrained by available drawing space.
     await page.setViewportSize({ width: 248, height: 720 });
     await clearFrames();
     const bounds = await panel.evaluate(
@@ -308,6 +309,11 @@ try {
   assert.equal(await isFocused(), false);
   assert.equal(await stroke.getAttribute('data-active'), 'false');
   await panel.getByText('F.Cu mesh pitch', { exact: true }).waitFor();
+  await assertFooterActions(panel.locator('.layout-parasitics-actions'), [
+    'Clear selection',
+    'Copy SPICE subcircuits',
+    'Import into Schematic',
+  ]);
   await expectEvenFooterGaps();
   await copy.click();
   await page.waitForFunction(() => window.copies.length === 1);

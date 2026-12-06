@@ -858,17 +858,21 @@ export function useModelCadTools({
         </div>
       )}
       {tool !== 'sketch' && (
-        <div className="editor-tool-group" role="group" aria-label="Edit and history">
+        <div
+          className="editor-tool-group editor-history-actions"
+          role="group"
+          aria-label="Edit and history"
+        >
           <div className={`tool-menu${pan || tool === 'move' ? ' active' : ''}`}>
             <Select
-              label="Edit model"
+              label="Edit assembly"
               value={pan ? 'pan' : tool === 'move' ? 'move' : ''}
               icon={<RotateCw size={17} />}
               compact
               iconOnly
               showChevron={false}
               active={active}
-              placeholder={tool === 'move' ? 'Move solid' : 'Edit model'}
+              placeholder={tool === 'move' ? 'Move solid' : 'Edit assembly'}
               options={editActions}
               onChange={(value) => {
                 const action = editActions.find((item) => item.value === value);

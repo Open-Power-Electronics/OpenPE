@@ -1,4 +1,5 @@
-import { createLucideIcon } from 'lucide-react';
+import { Icon, createLucideIcon, type LucideProps } from 'lucide-react';
+import { useId } from 'react';
 export { Cpu as FootprintIcon } from 'lucide-react';
 
 // Adapted from Microsoft VS Code Codicons source-control.svg.
@@ -52,10 +53,71 @@ export const ComponentHighlightIcon = createLucideIcon('ComponentHighlight', [
   ],
 ]);
 
+export const EditProjectIcon = createLucideIcon('EditProject', [
+  ['path', { d: 'M8 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3M3 8h18', key: 'canvas' }],
+  ['path', { d: 'm19 11 3 3-6 6-4 1 1-4Z', key: 'pencil' }],
+]);
+
+export const ImportDrawingIcon = createLucideIcon('ImportDrawing', [
+  ['path', { d: 'M3.5 5h4.2v11H3.5zM10.8 5v3.5M3.5 19h8.1', key: 'library' }],
+  ['circle', { cx: '15.9', cy: '12.2', r: '3.75', key: 'lens' }],
+  ['path', { d: 'm18.6 14.9 3.2 3.2', key: 'handle' }],
+]);
+
+export const SymbolPinIcon = createLucideIcon('SymbolPin', [
+  ['circle', { cx: '4.75', cy: '12', r: '2.75', key: 'connection' }],
+  ['path', { d: 'M7.5 12H20m0-7v14', key: 'lead-and-body' }],
+]);
+
+export function PlaceDrawingIcon({ className = '', ...props }: LucideProps) {
+  const maskId = useId();
+  const arrowOutline = 'M14.4 12.75h4.25v3.6h2.85l-4.98 4.9-4.98-4.9h2.86Z';
+
+  return (
+    <Icon
+      strokeWidth={1.85}
+      {...props}
+      className={`lucide-place-drawing ${className}`}
+      iconNode={[
+        [
+          'path',
+          {
+            d: 'M6 4v15l12.5-7.5Z M2.8 7.7H6M2.8 15.3H6M18.5 11.5h2.6',
+            mask: `url(#${maskId})`,
+            key: 'amplifier',
+          },
+        ],
+        [
+          'path',
+          { d: arrowOutline, fill: 'none', strokeWidth: '1.65', strokeLinejoin: 'miter', key: 'arrow' },
+        ],
+      ]}
+    >
+      <defs key="clearance">
+        <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+          <rect width="24" height="24" fill="white" stroke="none" />
+          <path d={arrowOutline} fill="black" stroke="black" strokeWidth="3.1" />
+        </mask>
+      </defs>
+    </Icon>
+  );
+}
+
+export const PlacementOriginIcon = createLucideIcon('PlacementOrigin', [
+  ['path', { d: 'M4 8V4h4m8 0h4v4m0 8v4h-4m-8 0H4v-4', key: 'brackets' }],
+  ['circle', { cx: '12', cy: '12', r: '2', key: 'origin' }],
+]);
+
 export const ModelIcon = createLucideIcon('Model', [
   ['path', { d: 'M3 8h7v8h5v5H3Z', key: 'profile' }],
   ['path', { d: 'm3 8 6-5h7v8h5v5l-6 5', key: 'extrusion' }],
   ['path', { d: 'm10 8 6-5m-6 13 6-5m-1 5 6-5', key: 'edges' }],
+]);
+
+export const AssemblyIcon = createLucideIcon('Assembly', [
+  ['path', { d: 'm5 5.5 7-3.5 7 3.5L12 9Z', key: 'top' }],
+  ['path', { d: 'M5 5.5v5l7 3.5 7-3.5v-5M12 9v5', key: 'body' }],
+  ['path', { d: 'm6 14-4 2 10 5 10-5-4-2', key: 'board' }],
 ]);
 
 export const ExtrudeIcon = createLucideIcon('Extrude', [

@@ -145,6 +145,7 @@ try {
       onCloseRequested: () => () => {},
       save: async ({ source }) => {
         await window.writeLayoutSave(source);
+        window.layoutSaveCount = (window.layoutSaveCount ?? 0) + 1;
         return { name: 'layout.kicad_pro' };
       },
       historyList: async () => ({ version: '', commits: [], more: false, needsSave: true }),
@@ -268,7 +269,7 @@ try {
   await button('Layout').click();
   await button('Redo').click();
   await canvas.press('Control+s');
-  await page.getByText('Save project', { exact: true }).waitFor();
+  await page.waitForFunction(() => window.layoutSaveCount === 1);
   const savedProject = projectFromNativeFiles(
     projectNativeFiles(parseProject(saved), 'layout.kicad_pro'),
   );

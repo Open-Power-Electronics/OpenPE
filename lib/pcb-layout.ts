@@ -12,6 +12,7 @@ import {
   validatePCBPadTrapezoid,
 } from './pcb-geometry';
 import { footprintModels } from './pcb-models';
+import { pcbBoardLayers } from './pcb-layer-stack';
 import { pcbPadOnLayer } from './pcb-padstack';
 import { pcbViaOpeningDiameter } from './pcb-native-via';
 import { squaredDistance } from './pcb-collision';
@@ -297,7 +298,7 @@ const footprintMarginFields = new Map<string, keyof FootprintMargins>([
 export function readLibraryFootprint(detail: {
   id: string;
   footprint: SExpr;
-}): Pick<Footprint, 'pads' | 'graphics' | 'models'> & FootprintMargins {
+}): Pick<Footprint, 'pads' | 'graphics' | 'models' | 'referencePoints'> & FootprintMargins {
   const root = detail.footprint;
   if (
     !detail.id.includes(':') ||
@@ -311,6 +312,7 @@ export function readLibraryFootprint(detail: {
     fail('Only front-side library footprints can be placed.');
   const pads: Pad[] = [],
     graphics: BoardLine[] = [];
+  const referencePoints: NonNullable<Footprint['referencePoints']> = [];
   const margins: FootprintMargins = {};
   const graphicLayers = [
     'F.SilkS',
@@ -375,6 +377,30 @@ export function readLibraryFootprint(detail: {
       if (val(node) !== 'user') fail('This footprint uses an unsupported text type.');
       graphics.push(sourceFootprintText(node, graphicLayers));
       if (graphics.length > 2000) fail('This footprint exceeds the supported geometry limit.');
+      continue;
+    }
+    if (kind === 'point') {
+      const context = 'The footprint reference point';
+      allowedChildren(node, ['at', 'size', 'layer', 'uuid'], context);
+      if (node.slice(1).some((item) => !Array.isArray(item)))
+        fail('Invalid footprint reference point.');
+      const at = child(node, 'at');
+      const size = child(node, 'size');
+      const layer = child(node, 'layer');
+      const uuid = child(node, 'uuid');
+      tuple(at, 2, 2, context);
+      tuple(size, 1, 1, context);
+      tuple(layer, 1, 1, context);
+      if (uuid) tuple(uuid, 1, 1, context);
+      const layerName = pcbBoardLayers.find((name) => name === val(layer));
+      if (!layerName) fail('Unsupported footprint reference point layer.');
+      referencePoints.push({
+        ...sourcePoint(at, context),
+        id: uid(),
+        size: sourcePositive(size, 1, context, 0.000001),
+        layer: layerName,
+      });
+      if (referencePoints.length > 256) fail('This footprint has too many reference points.');
       continue;
     }
     if (kind === 'pad') {
@@ -750,6 +776,7 @@ export function readLibraryFootprint(detail: {
     pads,
     graphics,
     ...margins,
+    ...(referencePoints.length ? { referencePoints } : {}),
     ...(children(root, 'model').length ? { models: footprintModels(root) } : {}),
   };
 }

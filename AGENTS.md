@@ -14,7 +14,7 @@ Build **OpenPE · Electrical Engineering Studio**, a local desktop workbench wit
 | Document ownership, transactions, revisions and caches | [Core](docs/CORE.md) |
 | Capability IDs, schemas, results, routes and bridge lifecycle | [API](docs/API.md) |
 | Native files, preservation, Source and Save | [Format](docs/FORMAT.md) |
-| PCB/Model geometry and bounded rule coverage | [Layout](docs/LAYOUT.md), [Design rules](docs/DESIGN-RULES.md) |
+| PCB/Assembly geometry and bounded rule coverage | [Layout](docs/LAYOUT.md), [Design rules](docs/DESIGN-RULES.md) |
 | Catalog, pinned resources and reference evidence | [Examples](docs/EXAMPLES.md), [Libraries](docs/LIBRARIES.md), [Datasheets](docs/DATASHEETS.md) |
 | Solver profiles, execution, artifacts and results | [Simulation](docs/SIMULATION.md), [Thermal](docs/THERMAL.md) |
 | EMC review, evidence boundaries and reference case | [EMC Analysis](docs/EMC.md), [EMC Flyback verification](docs/EMC-FLYBACK.md) |
@@ -25,7 +25,7 @@ Keep one owning explanation for each mechanism. Update affected contracts and th
 
 ## Product and current contracts
 
-- Support bounded native KiCad 10 projects with one schematic, manual Layout, Model CAD and documented simulation. [Format](docs/FORMAT.md) owns PCB admission and Save. Never claim general import/model support, complete KiCad ERC/DRC parity, autorouting or production qualification. PE Layout Skill is fixed bundled guidance.
+- Support bounded native KiCad 10 projects with one schematic, manual Layout, CAD in Assembly and documented simulation. [Format](docs/FORMAT.md) owns PCB admission and Save. Never claim general import/model support, complete KiCad ERC/DRC parity, autorouting or production qualification. PE Layout Skill is fixed bundled guidance.
 - Current contracts only: remove retired implementation/tests/docs together. Add no compatibility branches, aliases, migrations, inferred fields or fallback readers. Reject unsupported data and preserve its files without import/rewrite. Stable current protocols and documented KiCad/vendor interoperability remain supported.
 - Use OpenPE / `openpe` for product copy and application-owned identities (`window.openpe`, `openpe:` IPC, `X-OpenPE-Token`, `OPENPE_*`, appearance keys, `ai.openpe.desktop`, native properties and resource IDs). Establish data under `OpenPE` or explicit `OPENPE_DATA_DIR` before setting the native name; no former-brand aliases/directory fallback.
 - Designs are native `.kicad_pro`, `.kicad_sch`, `.kicad_pcb` and supporting files. Never publish private snapshots as designs, create `.openpe.json` or disguise JSON as KiCad. Use plain circuit filenames with separate provenance/licenses.
@@ -53,15 +53,15 @@ Read [Core](docs/CORE.md), [schematic interaction](DESIGN.md#schematic-canvas), 
 - Properties/Agent edits share `preparePartProperties`, preserving hidden fields/pin mappings. Participation persists through `exclude_from_sim`, independently of model binding and Footprint-derived styling (`lib/symbol-role.ts`). Assignment clearing removes the package in the same undo edit, retaining copper.
 - Loaded PCB authority and schematic sync follow [Layout](docs/LAYOUT.md#project-integrity-and-schematic-synchronization): share originating undo, retain unaffected placement/nets/fills/packages and distinguish electrical power-symbol Values from captions. Viewing never refetches packages/refills zones.
 - Checked PCB edits use the same collision checks in preview and commit, including hidden/fixed geometry. GUI footprint Move and drag use the placement and fill rules in [Layout](docs/LAYOUT.md#connected-footprint-drag). Preserve exact route geometry and fixed pads, vias and locked tracks. Automatic refresh applies to already-filled enabled zones on eligible edits. Fill failure rejects the edit and retains accepted copper. Worker previews/masks have no document/connectivity authority. ERC/DRC remain read-only, lazy, plugin-independent and revision/Source/close-gated; incomplete coverage cannot imply clean results.
-- Model parameters/preview/analytical STEP must agree; advanced shapes need exact host-prepared keys through pure Core. Preserve PCB bytes/camera/caches and reject unsupported/retired recipes per [Format](docs/FORMAT.md#document-ownership).
-- Retain hidden Properties drafts and retryable invalid/stale inputs. Only accepted edits change data. IME composition, including 229, cannot apply/discard/save/trigger tools. Unapplied Model drafts block conflicting tools without expanding Core/Agent authority.
+- Assembly CAD parameters/preview/analytical STEP must agree; advanced shapes need exact host-prepared keys through pure Core. Preserve PCB bytes/camera/caches and reject unsupported/retired recipes per [Format](docs/FORMAT.md#document-ownership).
+- Retain hidden Properties drafts and retryable invalid/stale inputs. Only accepted edits change data. IME composition, including 229, cannot apply/discard/save/trigger tools. Unapplied Assembly drafts block conflicting tools without expanding Core/Agent authority.
 
 ## Native files, Source and host access
 
 Read [Format](docs/FORMAT.md) for preservation/Source/Save/export, [Datasheets](docs/DATASHEETS.md) for reviewed references and [Version history](docs/VERSION-HISTORY.md) for private snapshots.
 
 - Preserve unchanged native bytes and metadata; reject unsupported content before editing/writing and preserve unknown files.
-- Source edits actual native text with retained file history/invalid drafts. Apply/Save/leaving Source validate all pending files and commit once. Pending Source blocks conflicting edits, history creation/restoration and Model entry; sidebar visibility remains usable. Recovery stores native drafts separately.
+- Source edits actual native text with retained file history/invalid drafts. Apply/Save/leaving Source validate all pending files and commit once. Pending Source blocks conflicting edits, history creation/restoration and Assembly entry; sidebar visibility remains usable. Recovery stores native drafts separately.
 - Ordinary-file drafts survive navigation/refresh/failed writes and count for Save/close, but remain outside native design/Core/undo/recovery/automatic Agent context. Binary/truncated previews stay read-only except bounded PDF display. Native discovery excludes solver results.
 - Reviewed datasheets stay validated read-only host references shared by Send/scoped queries, not project data. Local PDF edits cannot replace their internal record; never generate project datasheet JSON.
 - Electron keeps grants in memory; dialogs/opaque example keys grant bounded files. Renderer cannot choose arbitrary paths/executables/commands/URLs. Save needs a live grant. Main-frame replacement clears grants; same-document/subframe navigation preserves them.

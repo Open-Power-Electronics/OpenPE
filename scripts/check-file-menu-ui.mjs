@@ -18,6 +18,18 @@ const orderedNativeFiles = (bundle) => ({
 });
 const editOnly = process.argv.includes('--edit');
 
+async function assertFullMenuLabels(menu) {
+  await menu.waitFor();
+  const clipped = await menu
+    .locator('[role="option"] strong')
+    .evaluateAll((labels) =>
+      labels
+        .filter((label) => label.scrollWidth > label.clientWidth + 1)
+        .map((label) => label.textContent),
+    );
+  assert.deepEqual(clipped, [], 'Menu labels fit without truncation.');
+}
+
 async function checkEditMenu(page) {
   const edit = page.getByRole('combobox', { name: 'Edit', exact: true });
   const menu = page.getByRole('listbox', { name: 'Edit', exact: true });
@@ -71,6 +83,11 @@ async function checkEditMenu(page) {
     page,
     () => document.activeElement?.getAttribute('data-testid') === 'schematic-canvas',
   );
+  await canvas.press('Control+c');
+  await edit.click();
+  assert.notEqual(await action('Paste').getAttribute('aria-disabled'), 'true');
+  await edit.press('Escape');
+  assert.equal(await page.getByText('Selection copied.', { exact: true }).count(), 0);
   await canvas.press('Control+x');
   await waitForAsync(
     page,
@@ -80,6 +97,7 @@ async function checkEditMenu(page) {
     initialCount,
   );
   const cutCount = await canvas.locator('[data-selection-id]').count();
+  assert.equal(await page.getByText('Selection cut.', { exact: true }).count(), 0);
   await canvas.press('Control+z');
   await count(initialCount);
   await choose('Redo');
@@ -243,7 +261,7 @@ try {
             provider: 'codex',
             effort: 'low',
             approvalMode: 'review',
-            models: { codex: '', claude: '', deepseek: '', pi: '', cursor: '' },
+            models: { codex: '', claude: '', deepseek: '', pi: '' },
           },
         });
       if (url.pathname === '/api/agent-settings')
@@ -282,6 +300,18 @@ try {
       await page.close();
       continue;
     }
+    const fileOptions = page.getByRole('listbox', { name: 'File', exact: true });
+    const viewport = page.viewportSize();
+    for (const width of [viewport.width, 640]) {
+      await page.setViewportSize({ width, height: viewport.height });
+      await fileMenu.click();
+      await assertFullMenuLabels(fileOptions);
+      const bounds = await fileOptions.boundingBox();
+      assert.ok(bounds.width >= 140 && bounds.x >= 7 && bounds.x + bounds.width <= width - 7);
+      await fileMenu.press('Escape');
+      await fileOptions.waitFor({ state: 'hidden' });
+    }
+    await page.setViewportSize(viewport);
     for (const name of ['Save', 'Save as', 'Export'])
       assert.equal(
         await page.locator('.app-header').getByRole('button', { name, exact: true }).count(),
@@ -290,13 +320,13 @@ try {
     await fileMenuAction(page, 'Save');
     await page.waitForFunction(() => typeof window.fileCalls.finishSave === 'function');
     await fileMenuAction(page, ['Export', 'BOM']);
-    await page
-      .getByRole('status')
+    const headerError = page.locator('.app-header').getByRole('alert');
+    await headerError
       .filter({ hasText: 'A project file operation is already in progress.' })
       .waitFor();
     assert.equal(await page.evaluate(() => window.fileCalls.exports.length), 0);
     await page.evaluate(() => window.fileCalls.finishSave());
-    await page.getByRole('status').filter({ hasText: 'Save project' }).waitFor();
+    await headerError.waitFor({ state: 'hidden' });
     await fileMenuAction(page, 'Save as');
     await page.waitForFunction(() => window.fileCalls.saves.length === 2);
     const saves = await page.evaluate(() => window.fileCalls.saves);
@@ -323,7 +353,7 @@ try {
     await fileMenu.press('ArrowUp');
     await fileMenu.press('ArrowRight');
     const formats = page.getByRole('listbox', { name: 'Export', exact: true });
-    await formats.waitFor();
+    await assertFullMenuLabels(formats);
     assert.deepEqual(await formats.getByRole('option').allTextContents(), [
       'Schematic netlist (XML)',
       'Board outline (DXF)',
@@ -375,7 +405,7 @@ try {
       window.fileCalls.exportOutcome = 'error';
     });
     await fileMenuAction(page, ['Export', 'BOM']);
-    await page.getByRole('status').filter({ hasText: 'Export fixture failed' }).waitFor();
+    await headerError.filter({ hasText: 'Export fixture failed' }).waitFor();
     await page.evaluate(() => {
       window.fileCalls.exportOutcome = 'success';
     });
@@ -397,15 +427,11 @@ try {
     );
     await fillSource(page, '{invalid');
     await fileMenuAction(page, 'Save');
-    await page
-      .getByRole('status')
-      .filter({ hasText: 'Fix the source errors before saving' })
-      .waitFor();
+    await headerError.filter({ hasText: 'Fix the source errors before saving' }).waitFor();
     await fileMenuAction(page, ['Export', 'Schematic netlist (XML)']);
-    await page
-      .getByRole('status')
-      .filter({ hasText: 'Fix the source errors before exporting' })
-      .waitFor();
+    await headerError.filter({ hasText: 'Fix the source errors before exporting' }).waitFor();
+    await page.getByRole('button', { name: 'Dismiss message', exact: true }).click();
+    await headerError.waitFor({ state: 'hidden' });
     assert.equal(await panel.count(), 0, 'Invalid Source cannot open export.');
     assert.equal(await page.evaluate(() => window.fileCalls.saves.length), 2);
     assert.equal(await page.evaluate(() => window.fileCalls.exports.length), 4);

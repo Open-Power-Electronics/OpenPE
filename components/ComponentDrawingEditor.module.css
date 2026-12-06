@@ -1,11 +1,26 @@
-.dialog:global(.surface-dialog) {
+.panel {
+  --drawing-default-dock-width: var(--editor-sidebar-default-width);
+  --drawing-dock-width: min(
+    var(--editor-sidebar-max-width),
+    max(0px, calc(100cqw - var(--editor-drawing-min-width) - var(--editor-properties-gutter))),
+    max(
+      var(--drawing-sidebar-min-width, 0px),
+      var(--drawing-preferred-dock-width, var(--drawing-default-dock-width))
+    )
+  );
   container-type: inline-size;
-}
-.dialog > :global(.dialog-content) {
   display: flex;
-  padding: 0;
-  overflow: hidden;
-  scrollbar-gutter: auto;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.header:global(.editor-mode-bar) {
+  flex: none;
+  min-height: var(--workspace-header-height);
+  padding-inline: 0;
+  border-width: 1px;
+  border-radius: var(--radius) var(--radius) 0 0;
 }
 .editor {
   display: flex;
@@ -16,12 +31,28 @@
 }
 .body {
   display: flex;
+  position: relative;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 12px;
   min-width: 0;
   min-height: 0;
-  padding: var(--dialog-inset);
+}
+.tabFade {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--surface);
+  opacity: 0;
+  animation: tab-fade var(--editor-switch-duration) var(--editor-switch-easing);
+}
+@keyframes tab-fade {
+  from {
+    opacity: 0.28;
+  }
+  to {
+    opacity: 0;
+  }
 }
 .tools,
 .toolGroup {
@@ -30,32 +61,63 @@
   align-items: center;
   gap: 6px;
 }
-.tabs {
-  flex-shrink: 0;
-  align-items: flex-end;
-  min-height: 34px;
-  margin-bottom: 4px;
-  padding: 2px var(--joined-tab-flare-width) 0;
-  border-bottom: 1px solid var(--line-soft);
-  background: var(--panel);
+.tabs[role='tablist'] {
+  align-self: stretch;
+  padding-inline: var(--joined-tab-flare-width);
 }
-.identity {
-  display: grid;
-  flex-shrink: 0;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: end;
-  gap: 8px 12px;
+.tabs[role='tablist']::after {
+  content: none;
+}
+.tabs[role='tablist'] > [role='tab'] {
+  padding-bottom: calc(4px + var(--space-1));
+  transition:
+    color var(--editor-switch-duration) ease,
+    background-color var(--editor-switch-duration) ease;
+}
+.tabs [aria-selected='true']:disabled {
+  opacity: 1;
+}
+@container (max-width: 530px) {
+  .tabs [aria-selected='false'] > span {
+    display: none;
+  }
+  .tabs[role='tablist'] {
+    --joined-tab-flare-width: 10px;
+    gap: var(--space-1);
+  }
+  .tabs[role='tablist'] > [role='tab'] {
+    min-width: 34px;
+    padding-inline: 7px;
+  }
+}
+@container (max-width: 420px) {
+  .tabs [role='tab'] > span {
+    display: none;
+  }
+  .tabs[role='tablist'] {
+    --joined-tab-flare-width: 6px;
+    flex: 0 1 126px;
+    min-width: 0;
+    padding-inline: 0;
+    gap: 0;
+  }
+  .tabs[role='tablist'] > [role='tab'] {
+    min-width: 0;
+    flex: 1;
+    padding-inline: 0;
+  }
 }
 .field {
   display: grid;
-  align-content: start;
-  gap: 5px;
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-small);
+  gap: var(--properties-label-gap);
+  color: var(--text);
+  font-size: var(--font-control);
 }
-.field > input,
-.field > select {
+.field :global(.quantity-input) > :is(input, :global(.select-trigger)) {
+  font-size: var(--font-control);
+}
+.field > input {
   width: 100%;
   min-width: 0;
   height: var(--control-height);
@@ -72,23 +134,62 @@
 .field :global(.quantity-input):has(input[aria-invalid='true']) {
   border-color: var(--error-ink);
 }
-.tools {
-  flex-shrink: 0;
-  gap: 8px;
-  padding: 6px;
-  border: 1px solid var(--line-soft);
+.modeActions:global(.editor-mode-actions) {
+  flex: 0 0 var(--drawing-dock-width);
+  min-width: 0;
+  padding-inline: var(--space-2);
+}
+.drawingName {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  margin-inline-start: var(--space-1);
+  min-width: 0;
+  height: var(--control-height);
+  overflow: hidden;
+  border: 1px solid var(--field-border);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: var(--field-surface);
+  color: var(--muted);
+  font-size: var(--font-control);
+}
+.drawingName:focus-within {
+  outline: 1px solid var(--soft);
+  outline-offset: -1px;
+}
+.drawingName > input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: inherit;
+  outline: 0;
+  background: transparent;
+  padding-inline: var(--space-2);
+  color: var(--text);
+  font: inherit;
+}
+.drawingName > input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.tools {
+  min-width: 0;
+  gap: var(--space-2);
 }
 .toolGroup {
   flex-wrap: nowrap;
-  gap: 3px;
+  flex-shrink: 0;
+  gap: 2px;
 }
-.toolGroup + .toolGroup {
-  padding-left: 8px;
-  border-left: 1px solid var(--line);
+.importGroup {
+  padding-inline-end: var(--space-2);
+  border-inline-end: 1px solid var(--line-soft);
 }
-.tools .toolButton {
+.toolbar > .tools > :global(.editor-history-actions) {
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--line-soft);
+}
+.toolButton {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -96,56 +197,108 @@
   height: 30px;
   flex: 0 0 30px;
   padding: 0;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--radius);
   background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  white-space: nowrap;
+  color: var(--muted);
   cursor: pointer;
 }
-.tools .toolButton svg {
+.toolButton svg {
+  width: 17px;
+  height: 17px;
   flex-shrink: 0;
 }
-.tools .toolButton:hover:not(:disabled) {
+.toolButton:hover:not(:disabled):not([aria-pressed='true']) {
   background: var(--surface-hover);
-}
-.tools .toolButton[aria-pressed='true'] {
-  background: var(--tint);
-  border-color: var(--border-strong);
   color: var(--text-strong);
 }
-.tools .toolButton:disabled {
+.toolButton[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--text-strong);
+}
+.toolButton:disabled {
   opacity: 0.45;
   cursor: default;
 }
-.workspace {
-  display: grid;
-  flex: 1 1 auto;
-  grid-template-columns: minmax(0, 1fr) 240px;
-  gap: 12px;
-  min-width: 0;
-  min-height: 180px;
-}
-.workspace[data-inspector='false'] {
-  grid-template-columns: minmax(0, 1fr);
-}
-.canvasPane {
+.empty {
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-4);
+  font-size: var(--font-control);
+  color: var(--muted);
+  text-align: center;
+}
+.desktopNote {
+  min-width: 0;
+  max-width: 18cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+@property --drawing-dock-progress {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+.workspace {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) calc(
+      (var(--drawing-dock-width) + var(--editor-properties-gutter)) * var(--drawing-dock-progress)
+    );
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
+  transition: --drawing-dock-progress var(--editor-switch-duration) var(--editor-switch-easing);
+}
+.workspace[data-properties-visible='false'] {
+  --drawing-dock-progress: 0;
+}
+.drawingRegion:global(.editor-drawing-region) {
+  container-type: inline-size;
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.toolbarRegion:global(.editor-toolbar) {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: center;
+  padding-inline: 0;
+}
+.toolbarNotice {
+  padding: var(--space-1) var(--space-2) 0;
+}
+.toolbarScroll {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.toolbar {
+  display: flex;
+  min-width: 100%;
+  width: max-content;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2) var(--editor-toolbar-end-inset);
+}
+.toolbar > .tools {
+  flex: none;
+  flex-wrap: nowrap;
 }
 .canvasFrame {
+  container-type: inline-size;
   position: relative;
   display: flex;
   flex: 1 1 auto;
   overflow: hidden;
   min-width: 0;
   min-height: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
   background: var(--canvas);
 }
 .canvas {
@@ -162,34 +315,156 @@
 .canvas:focus-visible {
   outline: none;
 }
-.inspector {
+.inspectorTrack {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
   min-width: 0;
   min-height: 0;
-  padding: 0 0 12px 12px;
+  overflow: clip;
+}
+.inspectorGroup {
+  display: flex;
+  flex: 0 0 calc(var(--drawing-dock-width) + var(--editor-properties-gutter));
+  min-width: 0;
+  min-height: 0;
+}
+.workspace:not([data-shared-properties]) .inspectorGroup {
+  padding-inline-start: var(--editor-properties-gutter);
+}
+.inspector {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: solid var(--line-soft);
+  border-width: 0 1px 1px;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--surface);
+  transition: opacity 140ms ease;
+}
+.workspace[data-properties-visible='false'] .inspector {
+  opacity: 0;
+}
+.inspector
+  :global(.editor-visualization-drawer)
+  > :global(.editor-display-drawer-body)
+  > :global(.model-visibility-list) {
+  min-height: 0;
+  overflow: auto;
+}
+.inspectorContent {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: none;
-  border-left: 1px solid var(--line-soft);
-}
-.inspector::-webkit-scrollbar {
-  display: none;
+  scrollbar-width: thin;
 }
 .inspectorHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
-  flex-shrink: 0;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 30px;
-  padding-bottom: 8px;
+  flex: none;
+  gap: var(--properties-column-gap);
+  padding: var(--properties-inset);
   border-bottom: 1px solid var(--line-soft);
+  background: var(--surface);
+}
+.inspectorHeader > :global(.select-trigger),
+.solidActions > :global(.select-trigger) {
+  flex: 1;
+}
+.inspectorFields {
+  flex: none;
+  padding-inline: var(--space-3);
+}
+.statusBar:global(.status-bar) {
+  position: relative;
+  z-index: 1;
+  gap: var(--space-1);
+  padding: 2px var(--status-control-inset);
+  overflow: visible;
+}
+.statusBar > :global(.status-leading) {
+  overflow: visible;
+}
+.statusActions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+}
+.properties,
+.arrayFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--properties-row-gap) var(--properties-column-gap);
+  padding-block: var(--properties-group-gap);
+  font-size: var(--font-control);
+}
+.inspector .field {
+  grid-template-columns: var(--properties-columns);
+  align-items: center;
+  min-height: var(--control-height);
+  color: var(--muted);
+  font-size: var(--font-small);
+  overflow-wrap: anywhere;
+}
+.solidActions {
+  gap: 2px;
+  grid-column: 1/-1;
+  padding-bottom: var(--space-1);
+}
+.solidActions > :global(.select-trigger) {
+  margin-left: var(--space-2);
+}
+.inspector .error,
+.array {
+  grid-column: 1/-1;
+}
+.array {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--line-soft);
+  font-size: var(--font-control);
+}
+.array > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+.array > summary::-webkit-details-marker {
+  display: none;
+}
+.array > summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-inline: var(--space-1);
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.array[open] > summary::before {
+  transform: rotate(45deg);
+}
+.arrayFields {
+  padding-top: var(--space-1);
+}
+.arrayFields > button {
+  grid-column: 1/-1;
+  margin-top: var(--space-1);
 }
 .placement {
   position: relative;
-  margin-right: auto;
 }
 .placement > summary {
   display: flex;
@@ -220,9 +495,6 @@
   z-index: 2;
   bottom: calc(100% + 8px);
   left: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
   width: min(320px, calc(100cqw - 24px));
   max-height: min(240px, 40dvh);
   padding: 12px;
@@ -242,53 +514,55 @@
   border-radius: 0 var(--radius) var(--radius) 0;
   background: color-mix(in srgb, var(--error) 5%, var(--surface));
   color: var(--error-ink);
-  font-size: 12px;
+  font-size: var(--font-control);
   line-height: 1.5;
 }
 .error p {
   margin: 0 0 6px;
 }
-@container (max-width: 740px) {
-  .identity {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .workspace {
-    grid-template-columns: minmax(0, 1fr) 200px;
-    gap: 8px;
-  }
-  .inspector {
-    padding-left: 8px;
+.notice {
+  position: absolute;
+  inset: auto var(--space-2) var(--space-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  overflow-wrap: anywhere;
+}
+.notice > button {
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .panel:not([data-shared-properties]) {
+    --drawing-default-dock-width: 40cqw;
   }
 }
-@container (max-width: 560px) {
-  .body {
-    overflow: auto;
+@container (max-width: 640px) {
+  .tools {
+    gap: var(--space-1);
   }
-  .workspace {
-    flex-shrink: 0;
+  .importGroup {
+    padding-inline-end: var(--space-1);
+  }
+  .toolbar > .tools > :global(.editor-history-actions) {
+    padding-left: var(--space-1);
+  }
+}
+@container (max-width: 218px) {
+  .inspector .field {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(240px, 1fr) auto;
-    min-height: 400px;
-  }
-  .workspace[data-inspector='false'] {
-    grid-template-rows: minmax(240px, 1fr);
-    min-height: 240px;
-  }
-  .inspector {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-height: 260px;
-    padding: 12px 0;
-    border-left: 0;
-    border-top: 1px solid var(--line-soft);
   }
   .inspectorHeader {
-    grid-column: 1 / -1;
-  }
-  .toolGroup {
     flex-wrap: wrap;
   }
-  .toolGroup + .toolGroup {
-    padding-left: 6px;
+  .inspectorHeader > :global(.select-trigger) {
+    flex-basis: 100%;
+  }
+}
+@container (max-width: 440px) {
+  .toolbar .toolGroup:not(:global(.editor-history-actions)) > .toolButton {
+    flex-basis: 28px;
+    width: 28px;
   }
 }

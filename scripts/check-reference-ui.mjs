@@ -323,7 +323,6 @@ try {
       `${entry.title}: opening preserves native schematic bytes.`,
     );
     await assertNoNativeDirty(entry.title);
-    await button('Dismiss notification').click();
     await button('Layout').click();
     const canvas = page.getByTestId('layout-canvas');
     await canvas.waitFor();

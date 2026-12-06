@@ -68,6 +68,7 @@ test('browser bridge routes bounded previews and plugins through one retryable s
     await api('plugins?provider=codex&refresh=true');
     assert.equal(calls.at(-1)!.path, '/api/browser-preview/plugin/provider-list?provider=codex&refresh=true');
     const beforeDenied = calls.length;
+    await assert.rejects(api('component-model/draw', options), /Electron/);
     for (const route of [
       `library-model?id=${encodeURIComponent(id)}&index=0&path=C:/secret.step`,
       `library-model?id=${encodeURIComponent(id)}`,

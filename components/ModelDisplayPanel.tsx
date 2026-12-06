@@ -54,6 +54,7 @@ export default function ModelDisplayPanel({
   cadColors,
   modelsVisible,
   boardDisplay,
+  maskColor,
   onCadVisibleChange,
   onModelsVisibleChange,
   onBoardDisplayChange,
@@ -78,6 +79,7 @@ export default function ModelDisplayPanel({
   cadColors: readonly number[];
   modelsVisible: boolean;
   boardDisplay: ModelBoardDisplay;
+  maskColor: string;
   onCadVisibleChange: (visible: boolean) => void;
   onModelsVisibleChange: (visible: boolean) => void;
   onBoardDisplayChange: (display: ModelBoardDisplay) => void;
@@ -127,7 +129,7 @@ export default function ModelDisplayPanel({
       ariaLabel: `Show ${label.toLowerCase()}`,
       checked: boardDisplay[key],
       onChange: (visible: boolean) => onBoardDisplayChange({ ...boardDisplay, [key]: visible }),
-      color: `#${color.toString(16).padStart(6, '0')}`,
+      color: key === 'mask' ? maskColor : `#${color.toString(16).padStart(6, '0')}`,
     })),
     {
       label: 'Reference plane',
@@ -150,7 +152,7 @@ export default function ModelDisplayPanel({
           <div
             className="editor-dock-tabs editor-visualization-tabs model-visualization-tabs"
             role="tablist"
-            aria-label="Model visualization"
+            aria-label="Assembly visualization"
           >
             {visualizationTabs.map((name, index) => (
               <button

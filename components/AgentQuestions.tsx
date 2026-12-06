@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronRight } from 'lucide-react';
 import type { AgentQuestion } from '@/lib/chat-stream';
 import { isCommandModifier } from '@/lib/command-modifier';
+import FooterAction from './FooterAction';
 
 export default function AgentQuestions({
   questions,
@@ -224,27 +225,26 @@ export default function AgentQuestions({
               {error}
             </p>
           )}
-          {questions.length > 1 && (
+          {(busy || questions.length > 1) && (
             <span className="agent-questions-progress" role="status">
-              {answered} of {questions.length} answered
+              {busy ? 'Sending…' : `${answered} of ${questions.length} answered`}
             </span>
           )}
-          <button
+          <FooterAction
             ref={submitButton}
             type="submit"
-            className="dialog-button primary"
             disabled={!canSubmit}
+            label={busy ? 'Sending…' : 'Continue'}
+            busy={busy}
             aria-keyshortcuts={canSubmit ? 'Control+Enter Meta+Enter' : undefined}
-            title={canSubmit ? 'Continue (Ctrl+Enter / ⌘Enter)' : undefined}
+            title={busy ? 'Sending…' : canSubmit ? 'Continue (Ctrl+Enter / ⌘Enter)' : 'Continue'}
             onPointerDown={(event) => {
               if (composing.current) event.preventDefault();
             }}
             onClick={(event) => {
               if (composing.current) event.preventDefault();
             }}
-          >
-            {busy ? 'Sending…' : 'Continue'}
-          </button>
+          />
         </div>
       )}
     </form>

@@ -1,10 +1,15 @@
 import type { LucideIcon } from 'lucide-react';
+import type { Ref } from 'react';
 
 export default function RevealButton({
   icon: Icon,
   label,
   onClick,
   active,
+  expanded,
+  disabled,
+  ref,
+  controls,
   className = '',
   iconSize = 16,
 }: {
@@ -12,15 +17,23 @@ export default function RevealButton({
   label: string;
   onClick: () => void;
   active?: boolean;
+  expanded?: boolean;
+  disabled?: boolean;
+  ref?: Ref<HTMLButtonElement>;
+  controls?: string;
   className?: string;
   iconSize?: number;
 }) {
   return (
     <button
+      ref={ref}
       type="button"
       className={`reveal-button${active ? ' active' : ''}${className ? ` ${className}` : ''}`}
       aria-label={label}
       aria-pressed={active}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      disabled={disabled}
       onClick={onClick}
     >
       <Icon size={iconSize} aria-hidden="true" />

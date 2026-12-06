@@ -6,6 +6,7 @@ import path from 'node:path';
 import { mkdtemp } from 'node:fs/promises';
 import { startServer } from '../server/index.mjs';
 import { parseProject as parseHostProject } from '../server/project-format.mjs';
+import { assertFooterActions } from './footer-test-helpers.mjs';
 const root = await mkdtemp(path.resolve('test-results/assignment-preview-'));
 const grant = '00000000-0000-4000-8000-000000000001';
 const server = await startServer({
@@ -46,7 +47,7 @@ window.setOnlinePackage=(libraryId)=>{
   const footprints=project.pcb.footprints.map(f=>f.id===id?{...f,libraryId,models:[{...f.models[0],path}]}:f);
   core.replaceBoard({...project.pcb,footprints},nativeFiles);
 };
-function Fixture(){const snapshot=useSyncExternalStore(core.subscribe,core.getSnapshot);const [view,setView]=useState('Schematic');const project=snapshot.project;return <><nav>{['Schematic','Layout','Model'].map(v=><button key={v} onClick={()=>setView(v)}>{v}</button>)}<button onClick={()=>core.undo()}>Undo</button></nav><div className="layout-properties" data-mode={view}><ComponentProperties key={view} footprint={project.pcb.footprints.find(f=>f.id===id)} schematic={project.schematic} projectSource={snapshot.source} active resetKey snap={v=>v} fileId="00000000-0000-4000-8000-000000000001" getRevision={()=>core.getSnapshot().revision} onFootprint={next=>core.replaceBoard({...project.pcb,footprints:project.pcb.footprints.map(f=>f.id===id?next:f)})} onSavePartProperties={()=>true}/></div></>;}createRoot(document.getElementById('root')).render(<Fixture/>);
+function Fixture(){const snapshot=useSyncExternalStore(core.subscribe,core.getSnapshot);const [view,setView]=useState('Schematic');const project=snapshot.project;return <><nav>{['Schematic','Layout','Assembly'].map(v=><button key={v} onClick={()=>setView(v)}>{v}</button>)}<button onClick={()=>core.undo()}>Undo</button></nav><div className="layout-properties" data-mode={view}><ComponentProperties key={view} footprint={project.pcb.footprints.find(f=>f.id===id)} schematic={project.schematic} projectSource={snapshot.source} active resetKey snap={v=>v} fileId="00000000-0000-4000-8000-000000000001" getRevision={()=>core.getSnapshot().revision} onFootprint={next=>core.replaceBoard({...project.pcb,footprints:project.pcb.footprints.map(f=>f.id===id?next:f)})} onSavePartProperties={()=>true}/></div></>;}createRoot(document.getElementById('root')).render(<Fixture/>);
 `,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -127,7 +128,7 @@ try {
     });
   await browse().waitFor();
   const before = await page.evaluate(() => window.nativePCB());
-  for (const view of ['Schematic', 'Layout', 'Model']) {
+  for (const view of ['Schematic', 'Layout', 'Assembly']) {
     await page.getByRole('button', { name: view, exact: true }).click();
     await browse().waitFor();
     const model = manage(),
@@ -190,10 +191,7 @@ try {
     .getByRole('button', { name: 'Fit model preview', exact: true })
     .waitFor({ timeout: 60000 });
   const footprintLayout = await chooserLayout(footprintDialog);
-  assert.equal(
-    await footprintDialog.locator('.dialog-footer .primary').textContent(),
-    'Assign',
-  );
+  await assertFooterActions(footprintDialog.locator('.dialog-footer'), ['Assign']);
   await page.screenshot({ path: 'test-results/assignment-preview-footprint-3d.png' });
   await footprintDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   assert.equal(
@@ -210,8 +208,7 @@ try {
     footprintLayout,
     'Both choosers align the header, filters, results, details, preview, cards and footer.',
   );
-  assert.equal(await modelChooser.locator('.dialog-footer button').count(), 1);
-  assert.equal(await modelChooser.locator('.dialog-footer .primary').textContent(), 'Update');
+  await assertFooterActions(modelChooser.locator('.dialog-footer'), ['Update']);
   await modelChooser.getByRole('button', { name: 'Footprint', exact: true }).click();
   await modelChooser.locator('.footprint-preview').waitFor();
   await modelChooser.getByRole('button', { name: '3D model', exact: true }).click();
@@ -341,7 +338,7 @@ try {
   assert.equal(await page.evaluate(() => window.historyDepth()), 1);
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
-  for (const view of ['Schematic', 'Layout', 'Model']) {
+  for (const view of ['Schematic', 'Layout', 'Assembly']) {
     await page.getByRole('button', { name: view, exact: true }).click();
     assert.ok((await manage().textContent()).includes(modelHash));
   }

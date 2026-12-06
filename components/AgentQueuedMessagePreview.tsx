@@ -1,6 +1,7 @@
 'use client';
 import type { AgentAnnotation } from '@/lib/agent-annotations';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 import AnnotationAttachments from './AnnotationAttachments';
 
 export default function AgentQueuedMessagePreview({
@@ -20,16 +21,13 @@ export default function AgentQueuedMessagePreview({
       className="agent-queue-preview"
       onClose={onClose}
       footer={
-        <button
-          type="button"
-          className="dialog-button"
+        <FooterAction
+          label="Done"
           onClick={onClose}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventDefault();
           }}
-        >
-          Done
-        </button>
+        />
       }
     >
       {!queued && (

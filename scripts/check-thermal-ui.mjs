@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { tsImport } from 'tsx/esm/api';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
+import { assertFooterActions } from './footer-test-helpers.mjs';
 
 const { createProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { prepareThermalModel } = await tsImport(
@@ -529,6 +530,7 @@ try {
   assert.equal(state.result.hottest.temperatureC, 70);
   assert.ok([0, 1, 2, 3].includes(state.probe.node));
   await page.getByRole('button', { name: 'Export temperature map PNG', exact: true }).waitFor();
+  await assertFooterActions(panel.locator('footer'), ['Export temperature map PNG', 'Run']);
   await page.evaluate(() => window.thermalTest.host.execute('thermal.exportImage', {}, { actor: 'agent' }));
   await page.waitForFunction(() => window.thermalExports.length === 1);
   assert.equal(
