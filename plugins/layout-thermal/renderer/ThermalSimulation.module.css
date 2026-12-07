@@ -1,64 +1,10 @@
-.panel {
+.floatingPanel {
   position: absolute;
   inset: 48px 8px 8px auto;
   width: min(420px, calc(100% - 16px));
   max-height: calc(100% - 56px);
-  display: flex;
-  flex-direction: column;
   z-index: 25;
-  overflow: hidden;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
   box-shadow: var(--shadow-floating);
-}
-.header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 6px 8px 6px 12px;
-  border-bottom: 1px solid var(--line-soft);
-  background: var(--panel);
-  flex-shrink: 0;
-  min-width: 0;
-}
-.panel[data-docked] {
-  position: static;
-  inset: auto;
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  min-height: 0;
-  max-height: none;
-  flex: 1;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  box-shadow: none;
-}
-.header h2 {
-  margin: 0;
-  font-size: var(--font-control);
-  font-weight: 600;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-.status {
-  flex: 1;
-  text-align: right;
-  color: var(--muted);
-  font-size: var(--font-caption);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.body {
-  flex: 1;
-  overflow: auto;
-  min-height: 0;
-  padding: var(--properties-inset);
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
 }
 .body h3 {
   margin: 16px 0 8px;
@@ -68,6 +14,9 @@
   font-weight: 600;
   color: var(--text-strong);
   line-height: 1.4;
+}
+.setupAction {
+  margin-block-end: 12px;
 }
 .fields {
   display: grid;
@@ -119,26 +68,6 @@
 .field > :global(.select-trigger) {
   flex: 0 0 max(160px, var(--properties-value-width));
   min-width: 0;
-}
-.footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  min-height: var(--editor-footer-height);
-  gap: 8px;
-  padding: 2px 12px;
-  border-top: 1px solid var(--line-soft);
-  flex-shrink: 0;
-  background: var(--surface);
-}
-.footer p {
-  flex-basis: 100%;
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: var(--font-small);
-  line-height: 1.5;
 }
 .result {
   padding-bottom: 12px;

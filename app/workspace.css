@@ -459,7 +459,7 @@ button:disabled {
   height: var(--project-action-icon-size);
 }
 .app-header-actions > .header-project-draw {
-  color: var(--interface-green);
+  color: var(--brand-ink);
 }
 .app-header-actions > .header-project-close {
   color: var(--error-ink);
@@ -635,7 +635,7 @@ body[data-workspace-resizing='true'] * {
 .chat-header:has(> .panel-find[data-panel-find='agent']:not([data-closing]))
   > .chat-conversation-search-trigger {
   background: var(--joined-tab-surface);
-  color: var(--interface-green);
+  color: var(--brand-ink);
 }
 
 .panel-find {
@@ -719,8 +719,8 @@ body[data-workspace-resizing='true'] * {
 }
 
 ::highlight(openpe-panel-find-current) {
-  background-color: var(--brand-ink);
-  color: var(--on-accent);
+  background-color: color-mix(in srgb, var(--brand-ink) 60%, var(--surface));
+  color: var(--text-strong);
   text-decoration: underline;
 }
 
@@ -951,7 +951,7 @@ body[data-workspace-resizing='true'] * {
 
 .permission-review,
 .select-option > svg.permission-review {
-  color: var(--status-green);
+  color: var(--brand-ink);
 }
 
 .permission-auto,
@@ -2863,7 +2863,7 @@ body[data-workspace-resizing='true'] * {
 .preview-tabs > button:is(:hover, :focus-visible):where(:not(:disabled)),
 .settings-sidebar > button:is(:hover, :focus-visible):where(:not(:disabled)) {
   background: var(--surface-hover);
-  color: var(--interface-green);
+  color: var(--brand-ink);
 }
 
 .editor-view-switch .reveal-button.active,
@@ -2873,7 +2873,7 @@ body[data-workspace-resizing='true'] * {
   z-index: 1;
   background: var(--joined-tab-surface);
   box-shadow: 0 1px var(--joined-tab-surface);
-  color: var(--interface-green);
+  color: var(--brand-ink);
   font-weight: 600;
 }
 
@@ -2893,6 +2893,7 @@ body[data-workspace-resizing='true'] * {
   border-bottom: 1px solid var(--line-soft);
 }
 .editor-visualization-tabs > .editor-dock-tab,
+.editor-analysis-panel > .editor-dock-tabs > .editor-dock-tab,
 .preview-tabs > button {
   min-width: 0;
   white-space: normal;
@@ -2900,6 +2901,9 @@ body[data-workspace-resizing='true'] * {
 }
 .editor-visualization-tabs > .editor-dock-tab {
   flex: 1 1 0;
+}
+.editor-analysis-panel > .editor-dock-tabs > .editor-dock-tab {
+  flex: 0 1 auto;
 }
 .property-tabs-row {
   display: flex;
@@ -4257,7 +4261,7 @@ body[data-workspace-resizing='true'] * {
   color: var(--error-ink);
 }
 .rule-status[data-complete='true'] .rule-status-errors[data-rule-errors='0'] {
-  color: var(--status-green);
+  color: var(--brand-ink);
 }
 .rule-status:not([data-complete='true']) .rule-status-errors[data-rule-errors='0'] {
   color: var(--muted);
@@ -6115,8 +6119,7 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 }
 .dialog-footer-icon,
 .tool-actions .proposal-apply:not(.dialog-footer-text),
-.analysis-footer-button,
-.layout-parasitics-actions > .copy-action > button {
+.editor-analysis-footer > .copy-action > button {
   display: inline-flex;
   flex-shrink: 0;
   gap: 0;
@@ -6143,6 +6146,15 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   line-height: 1.35;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.dialog-footer-leading-icon {
+  display: inline-flex;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
 }
 
 .connection-item {
@@ -6432,7 +6444,7 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   border-radius: 8px;
   background: linear-gradient(
     to right,
-    color-mix(in srgb, var(--brand-ink) 46%, var(--tint)) var(--effort-progress),
+    var(--brand-ink) var(--effort-progress),
     var(--tint) var(--effort-progress)
   );
 }
@@ -6867,10 +6879,10 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-3);
   margin-bottom: 20px;
   color: var(--text-strong);
-  font-size: calc(24px + var(--font-step));
+  font-size: calc(28px + var(--font-step));
   font-weight: 600;
   letter-spacing: normal;
   line-height: 1;
@@ -6890,7 +6902,7 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
 }
 
 .home-hero h1 > strong {
-  color: color-mix(in srgb, var(--brand-ink) 63%, var(--muted));
+  color: var(--brand-ink);
   font-weight: 750;
 }
 
@@ -7403,7 +7415,7 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   color: var(--muted);
 }
 .library-result-asset[data-status='yes'] {
-  color: var(--interface-green);
+  color: var(--brand-ink);
 }
 .library-detail-attributes {
   display: grid;
@@ -8024,30 +8036,9 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   min-width: 0;
   max-inline-size: max(280px, calc(var(--font-control) * 20));
 }
-.component-rule-clearance + .component-rule-section,
 .component-rule-entry + .component-rule-entry {
   padding-top: var(--properties-group-gap);
   border-top: 1px solid var(--line-soft);
-}
-.component-rule-clearance {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--properties-column-gap);
-  margin: 0;
-  font-size: var(--font-control);
-}
-.component-rule-clearance dd {
-  display: flex;
-  align-items: center;
-  gap: var(--properties-row-gap);
-  margin: 0;
-  font-weight: 600;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.component-rule-clearance .icon-button {
-  flex: none;
 }
 .component-rule-message {
   margin: 0;
@@ -8549,7 +8540,7 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   transform: translateX(12px);
 }
 .simulation-participation[aria-checked='true'] {
-  background: var(--interface-green-fill);
+  background: var(--brand-ink);
 }
 .property-simulation .property-fields {
   gap: var(--properties-row-gap);
@@ -8680,7 +8671,19 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   min-height: 0;
   overflow: hidden;
 }
-.simulation-settings-body {
+.editor-analysis-panel:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.simulation-settings-body,
+.editor-analysis-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -8703,7 +8706,8 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.simulation-settings-footer {
+.simulation-settings-footer,
+.editor-analysis-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -8714,6 +8718,40 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   padding: 2px 12px;
   border-top: 1px solid var(--line-soft);
   background: var(--surface);
+}
+.editor-analysis-footer .dialog-button.quiet:focus-visible:not(:disabled) {
+  background: var(--tint);
+}
+.editor-analysis-footer > .copy-action {
+  display: contents;
+}
+.editor-analysis-status,
+.editor-analysis-footer > .copy-action > [role='status'] {
+  flex: 1 1 5ch;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--font-caption);
+  overflow-wrap: anywhere;
+}
+.editor-analysis-footer > .copy-action > [role='status'] {
+  order: -1;
+}
+.editor-analysis-status:empty,
+.editor-analysis-footer > .copy-action > [role='status']:empty {
+  position: absolute;
+}
+.editor-analysis-footer > .copy-action > button > svg {
+  width: 18px;
+  height: 18px;
+}
+.editor-analysis-footer > .editor-analysis-feedback {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .simulation-components {
   margin-top: 16px;
@@ -8796,11 +8834,6 @@ body:has(.desktop-titlebar) .surface-dialog::backdrop {
   overflow-y: auto;
   line-height: 1.5;
   scrollbar-width: thin;
-}
-.analysis-footer-button > svg,
-.layout-parasitics-actions > .copy-action > button > svg {
-  width: 18px;
-  height: 18px;
 }
 .simulation-fields {
   display: grid;

@@ -330,8 +330,10 @@ test('measurement API validates targets and shares the transient lock and discon
       forProject: (id: string) => {
         assert.equal(id, fileId);
         return {
+          assertDestination: () => assert.fail('Measurement should not inspect a saved result.'),
           read: () => assert.fail('Measurement should not read completed artifacts.'),
           readSettings: () => assert.fail('Measurement should use the current settings.'),
+          readWithWaveform: () => assert.fail('Measurement should not read saved waveforms.'),
           write: () => assert.fail('Measurement should not publish artifacts.'),
         };
       },

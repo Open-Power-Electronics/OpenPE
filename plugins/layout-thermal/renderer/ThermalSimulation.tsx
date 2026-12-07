@@ -11,8 +11,10 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { Crosshair, Download, Eye, Layers2, X } from 'lucide-react';
+import { Crosshair, Download, Eye, Layers2, Play, Square } from 'lucide-react';
+import EditorAnalysisHeader from '@/components/EditorAnalysisHeader';
 import FooterAction from '@/components/FooterAction';
+import PluginLogo from '@/components/PluginLogo';
 import { createCapabilityHost, type CapabilityHost } from '@/api/capabilities';
 import { api } from '@/lib/bridge';
 import { saveDrawingPNG } from '@/lib/drawing-export';
@@ -40,7 +42,7 @@ import {
   thermalSurface,
   type ThermalProbe,
 } from '@/plugins/layout-thermal/domain/thermal-view';
-import { THERMAL_PLUGIN_ID } from '../../catalog.mjs';
+import { SPICE_PLUGIN_ID, THERMAL_PLUGIN_ID } from '../../catalog.mjs';
 import { usesBrowserWorkbenchPlugins, workbenchPluginAvailability } from '@/lib/workbench-plugins';
 import {
   agentThermalContext,
@@ -1124,31 +1126,23 @@ export default function ThermalSimulation({
     : session.error ||
       session.solver?.error ||
       (!project.pcb ? 'This project has no PCB Layout to simulate.' : '');
+  const spiceImportAvailability = canImportSpice();
+  const canStop = session.status === 'running' || importingSpice;
   return (
-    <section className={styles.panel} data-docked={docked || undefined} aria-label="Layout Thermal">
-      <header className={docked ? 'editor-dock-header editor-plugin-header' : styles.header}>
-        <h2>Layout Thermal</h2>
-        <span
-          role="status"
-          className={styles.status}
-          aria-description={result?.diagnostics.join('\n') || undefined}
-        >
-          {statusText}
-        </span>
-        <button
-          className="tool-button"
-          aria-label="Close Layout Thermal"
-          title="Close"
-          onClick={() =>
-            host.catalog().some((item) => item.id === 'thermal.hide')
-              ? execute('thermal.hide')
-              : onClose?.()
-          }
-        >
-          <X size={17} />
-        </button>
-      </header>
-      <div className={styles.body} aria-busy={loadingSaved}>
+    <section
+      className={docked ? 'editor-analysis-panel' : `editor-analysis-panel ${styles.floatingPanel}`}
+      data-docked={docked || undefined}
+      aria-label="Layout Thermal"
+    >
+      <EditorAnalysisHeader
+        title="Layout Thermal"
+        onClose={() =>
+          host.catalog().some((item) => item.id === 'thermal.hide')
+            ? execute('thermal.hide')
+            : onClose?.()
+        }
+      />
+      <div className={`editor-analysis-body ${styles.body}`} aria-busy={loadingSaved}>
         {result && mesh && bounds && (
           <div className={styles.result} style={docked ? { display: 'none' } : undefined}>
             {!docked && resultControls}
@@ -1268,6 +1262,18 @@ export default function ThermalSimulation({
             )}
           </div>
         )}
+        {!browserPlugins && (
+          <div className={styles.setupAction}>
+            <FooterAction
+              label="Import from SPICE"
+              leadingIcon={<PluginLogo id={SPICE_PLUGIN_ID} />}
+              variant="secondary"
+              disabled={spiceImportAvailability !== true}
+              title={spiceImportAvailability === true ? undefined : spiceImportAvailability}
+              onClick={() => execute('thermal.importSpice')}
+            />
+          </div>
+        )}
         <div className={styles.fields}>
           {fields
             .filter(([key]) => key !== 'meshSizeMm')
@@ -1319,50 +1325,55 @@ export default function ThermalSimulation({
           />
         </section>
       </div>
-      <footer className={styles.footer}>
+      <footer
+        className="editor-analysis-footer"
+        onKeyDownCapture={(event) => {
+          if (
+            composing.current ||
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === 229
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
         {error && (
-          <p className="simulation-error" role="alert">
+          <p className="simulation-error editor-analysis-feedback" role="alert">
             {error}
           </p>
         )}
+        <span
+          role="status"
+          className="editor-analysis-status"
+          hidden={loadingSaved}
+          aria-description={result?.diagnostics.join('\n') || undefined}
+        >
+          {statusText}
+        </span>
         {loadingSaved && <SavedResultLoading analysis="thermal" stage={savedResultStage} />}
         {result && !!window.openpe && (
-          <button
-            className="dialog-button quiet analysis-footer-button"
-            aria-label="Export temperature map PNG"
-            title="Export temperature map PNG"
-            onKeyDown={(event) => {
-              if (
-                composing.current ||
-                event.nativeEvent.isComposing ||
-                event.nativeEvent.keyCode === 229
-              ) {
-                event.preventDefault();
-                event.stopPropagation();
-              }
-            }}
-            onClick={() => execute('thermal.exportImage')}
-          >
-            <Download aria-hidden="true" />
-          </button>
-        )}
-        {session.status === 'running' || importingSpice ? (
-          <FooterAction label="Stop" variant="quiet" onClick={() => execute('thermal.cancel')} />
-        ) : (
           <FooterAction
-            label="Run"
+            label="Export temperature map PNG"
+            icon={Download}
             variant="quiet"
-            disabled={
-              sourcePending ||
+            onClick={() => execute('thermal.exportImage')}
+          />
+        )}
+        <FooterAction
+          label={canStop ? 'Stop' : 'Run'}
+          icon={canStop ? Square : Play}
+          variant="quiet"
+          disabled={
+            !canStop &&
+            (sourcePending ||
               !project.pcb ||
               !session.solver?.available ||
               session.status === 'detecting' ||
-              importingSpice ||
-              (heatInput === 'spice' && !spiceAvailable)
-            }
-            onClick={() => execute('thermal.run')}
-          />
-        )}
+              (heatInput === 'spice' && !spiceAvailable))
+          }
+          onClick={() => execute(canStop ? 'thermal.cancel' : 'thermal.run')}
+        />
       </footer>
     </section>
   );

@@ -1,10 +1,12 @@
 'use client';
 
 import { useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Crosshair, FileCode2, FileJson, Plus, ScanLine, Trash2, X } from 'lucide-react';
+import { Crosshair, FileCode2, FileJson, Play, Plus, RotateCcw, ScanLine, Trash2 } from 'lucide-react';
 import type { CapabilityHost } from '../../../api/capabilities';
 import { compileCapabilitySchema } from '../../../api/capability-schema';
 import type { CopperLayer, PCB } from '../../../lib/pcb';
+import EditorAnalysisHeader from '../../../components/EditorAnalysisHeader';
+import FooterAction from '../../../components/FooterAction';
 import QuantityInput from '../../../components/QuantityInput';
 import Select from '../../../components/Select';
 import { readQuantity } from '../../../components/quantity-units';
@@ -379,7 +381,7 @@ export default function EmcAnalysisPanel({
   );
   return (
     <section
-      className="emc-analysis-panel"
+      className="editor-analysis-panel emc-analysis-panel"
       data-docked
       aria-label="EMC Analysis"
       onCompositionStart={() => {
@@ -416,22 +418,14 @@ export default function EmcAnalysisPanel({
         }
       }}
     >
-      <header className="editor-dock-header editor-plugin-header">
-        <h2>EMC Analysis</h2>
-        <button
-          className="tool-button"
-          type="button"
-          aria-label="Close EMC Analysis"
-          title="Close"
-          onClick={() => {
-            if (!composing.current) onClose();
-          }}
-        >
-          <X size={17} />
-        </button>
-      </header>
+      <EditorAnalysisHeader
+        title="EMC Analysis"
+        onClose={() => {
+          if (!composing.current) onClose();
+        }}
+      />
       <div
-        className="emc-tabs"
+        className="editor-dock-tabs"
         role="tablist"
         aria-label="EMC workflow"
         ref={tabList}
@@ -457,6 +451,7 @@ export default function EmcAnalysisPanel({
       >
         {(['setup', 'findings', 'checklist'] as const).map((value) => (
           <button
+            className="editor-dock-tab"
             type="button"
             key={value}
             role="tab"
@@ -471,7 +466,7 @@ export default function EmcAnalysisPanel({
         ))}
       </div>
       <div
-        className="emc-analysis-body"
+        className="editor-analysis-body emc-analysis-body"
         id={panelId + '-panel'}
         role="tabpanel"
         aria-labelledby={panelId + '-tab-' + tab}
@@ -943,43 +938,33 @@ export default function EmcAnalysisPanel({
           </p>
         )}
       </div>
-      <footer className="emc-actions">
-        <div className="emc-report-actions">
-          <button
-            type="button"
-            className="tool-button"
-            title="Export HTML report"
-            aria-label="Export HTML report"
-            disabled={!result || isComposing}
-            onClick={() => exportReport('html')}
-          >
-            <FileCode2 size={18} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="tool-button"
-            title="Export JSON report"
-            aria-label="Export JSON report"
-            disabled={!result || isComposing}
-            onClick={() => exportReport('json')}
-          >
-            <FileJson size={18} aria-hidden="true" />
-          </button>
-        </div>
-        <span className="emc-check-status" role="status" aria-live="polite">
+      <footer className="editor-analysis-footer">
+        <span className="editor-analysis-status" role="status">
           {pending ? 'Checking…' : ''}
         </span>
-        <button
-          type="button"
-          className="dialog-button quiet dialog-footer-text emc-check-button"
-          aria-label={checkLabel}
-          title={pending ? 'Checking…' : checkLabel}
+        <FooterAction
+          label="Export HTML report"
+          icon={FileCode2}
+          variant="quiet"
+          disabled={!result || isComposing}
+          onClick={() => exportReport('html')}
+        />
+        <FooterAction
+          label="Export JSON report"
+          icon={FileJson}
+          variant="quiet"
+          disabled={!result || isComposing}
+          onClick={() => exportReport('json')}
+        />
+        <FooterAction
+          label={checkLabel}
+          icon={checkLabel === 'Check' ? Play : RotateCcw}
+          variant="quiet"
+          busy={pending}
+          busyLabel="Checking…"
           disabled={!canCheck}
-          aria-busy={pending}
           onClick={() => void check()}
-        >
-          {checkLabel}
-        </button>
+        />
       </footer>
     </section>
   );

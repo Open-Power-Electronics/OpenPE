@@ -67,6 +67,11 @@ type Pin = {
   marker: boolean;
   name?: string;
 };
+type IssueContext = {
+  token?: string;
+  components?: readonly { part: Pick<Part, 'ref'>; number?: string }[];
+  nets?: readonly string[];
+};
 
 /** Read-only ERC of one independent schematic. Connectivity is the same physical
  * topology used by native snapshots and PCB synchronization, not a SPICE netlist. */
@@ -94,7 +99,7 @@ export function runSchematicERC(
     message: string,
     ids: string[],
     location?: Point,
-    token = '',
+    { token = '', components = [], nets = [] }: IssueContext = {},
   ) => {
     const override = severities[ruleId];
     if (override === 'ignore') return;
@@ -116,6 +121,17 @@ export function runSchematicERC(
       message: message.slice(0, 2048),
       objectIds,
       ...(location ? { location: { x: location.x, y: location.y } } : {}),
+      ...(components.length || nets.length
+        ? {
+            schematicContext: {
+              components: components.slice(0, 64).map(({ part, number }) => ({
+                reference: part.ref,
+                ...(number ? { pin: number } : {}),
+              })),
+              nets: nets.slice(0, 8),
+            },
+          }
+        : {}),
     });
   };
   let work = 0;
@@ -157,6 +173,7 @@ export function runSchematicERC(
         `${ref} is assigned to unrelated symbols or repeated units. Assign unique component references.`,
         parts.map((part) => part.id),
         parts[0],
+        { components: [{ part: parts[0] }] },
       );
     }
   }
@@ -210,7 +227,7 @@ export function runSchematicERC(
           `${part.ref} pin ${number} has unsupported electrical type ${type || '(missing)'}. Driver and unconnected-pin checks cannot classify it.`,
           [part.id],
           point,
-          number,
+          { token: number, components: [{ part, number }] },
         );
       }
     }
@@ -325,11 +342,29 @@ export function runSchematicERC(
         'No-connect marker is on an electrically connected pin.',
         [marker.id, ...attached.map((pin) => pin.part.id)],
         marker,
+        { components: attached },
       );
     else attached.forEach((pin) => noConnectPins.add(pin.physical));
   }
   groups.forEach((group, index) => {
     const members = netPins[index];
+    const explicitNames = [
+      ...group.labels.map((label) => ({
+        name: circuit.labels[label].text,
+        id: circuit.labels[label].id,
+      })),
+      ...members.flatMap((pin) =>
+        pin.marker && pin.name !== undefined ? [{ name: pin.name, id: pin.part.id }] : [],
+      ),
+    ];
+    // Hidden power pin names are defaults. The topology still joins their
+    // physical aliases, but an explicit net label/power marker owns the name.
+    const named = explicitNames.length
+      ? explicitNames
+      : members.flatMap((pin) =>
+          pin.name === undefined ? [] : [{ name: pin.name, id: pin.part.id }],
+        );
+    const names = [...new Set(named.map((item) => item.name))];
     const physicalPins = new Map<string, Pin[]>();
     for (const pin of members) {
       const declarations = physicalPins.get(pin.physical) ?? [];
@@ -355,7 +390,7 @@ export function runSchematicERC(
         `${pin.part.ref} pin ${pin.number} has inconsistent electrical types across its symbol declarations: ${types.join(', ')}. Its driver and unconnected-pin checks are incomplete.`,
         declarations.map((item) => item.part.id),
         pin.point,
-        pin.number,
+        { token: pin.number, components: [pin], nets: names },
       );
       // Preserve the shared physical network without choosing a declaration's
       // electrical type. A declared NC remains meaningful despite that ambiguity.
@@ -378,7 +413,7 @@ export function runSchematicERC(
           `${pin.part.ref} pin ${pin.number} is declared no-connect but is electrically connected.`,
           [pin.part.id],
           pin.point,
-          pin.number,
+          { token: pin.number, components: [pin], nets: names },
         );
       else if (
         !connected(index) &&
@@ -392,32 +427,16 @@ export function runSchematicERC(
           `${pin.part.ref} pin ${pin.number} (${pin.type}) is unconnected. Wire it or place a no-connect marker.`,
           [pin.part.id],
           pin.point,
-          pin.number,
+          { token: pin.number, components: [pin] },
         );
     }
-    const explicitNames = [
-      ...group.labels.map((label) => ({
-        name: circuit.labels[label].text,
-        id: circuit.labels[label].id,
-      })),
-      ...members.flatMap((pin) =>
-        pin.marker && pin.name !== undefined ? [{ name: pin.name, id: pin.part.id }] : [],
-      ),
-    ];
-    // Hidden power pin names are defaults. The topology still joins their
-    // physical aliases, but an explicit net label/power marker owns the name.
-    const named = explicitNames.length
-      ? explicitNames
-      : members.flatMap((pin) =>
-          pin.name === undefined ? [] : [{ name: pin.name, id: pin.part.id }],
-        );
-    const names = [...new Set(named.map((item) => item.name))];
     if (names.length > 1)
       report(
         'erc.net-name-conflict',
         `One connected network has conflicting names: ${names.slice(0, 8).join(', ')}.`,
         named.map((item) => item.id),
         members[0]?.point ?? circuit.labels[group.labels[0]],
+        { nets: names },
       );
     const byType = new Map<string, Pin[]>();
     for (const pin of unique) {
@@ -434,6 +453,7 @@ export function runSchematicERC(
         `${a.part.ref} pin ${a.number} (${first}) and ${b.part.ref} pin ${b.number} (${second}) share this network.`,
         [a.part.id, b.part.id],
         a.point,
+        { components: [a, b], nets: names },
       );
       break;
     }
@@ -447,6 +467,7 @@ export function runSchematicERC(
         `${unspecified.part.ref} pin ${unspecified.number} has unspecified electrical type and shares a network with ${other.part.ref} pin ${other.number}.`,
         [unspecified.part.id, other.part.id],
         unspecified.point,
+        { components: [unspecified, other], nets: names },
       );
     if (ambiguousTypes || !connected(index)) return;
     const powerInput =
@@ -459,6 +480,7 @@ export function runSchematicERC(
         `${powerInput.part.ref} pin ${powerInput.number}${name} has no power output on its network.`,
         [powerInput.part.id],
         powerInput.point,
+        { components: [powerInput], nets: names },
       );
     } else if (!powerInput && input && !unique.some((pin) => signalDrivers.has(pin.type))) {
       report(
@@ -466,6 +488,7 @@ export function runSchematicERC(
         `${input.part.ref} pin ${input.number} has no signal driver on its network.`,
         [input.part.id],
         input.point,
+        { components: [input], nets: names },
       );
     }
   });
@@ -480,7 +503,7 @@ export function runSchematicERC(
             'Wire endpoint has no pin, label or continuing wire.',
             [wire.id],
             point,
-            String(end),
+            { token: String(end) },
           );
   });
   for (const label of circuit.labels)
@@ -493,6 +516,7 @@ export function runSchematicERC(
         `Net label ${label.text} is not attached to a wire, component pin or another label.`,
         [label.id],
         label,
+        { nets: [label.text] },
       );
   if (result.truncated)
     result.notes.push(

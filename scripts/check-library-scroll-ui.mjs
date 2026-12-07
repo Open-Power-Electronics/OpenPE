@@ -143,7 +143,7 @@ try {
   assert.equal(await library.getAttribute('aria-expanded'), 'false');
   assert.equal(await library.evaluate((element) => element === document.activeElement), true);
   assert.equal(
-    await page.getByText(/numbered pads|linked 3D model|No 3D model assigned/).count(),
+    await page.getByText(/numbered pads|linked 3D model|No model assigned/).count(),
     0,
   );
   await list.evaluate((element) => {

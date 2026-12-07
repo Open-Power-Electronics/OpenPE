@@ -49,9 +49,9 @@ export async function assertFooterActions(footer, actions) {
   const buttons = footer.locator('button:visible');
   assert.equal(await buttons.count(), controls.length, labels);
   const isDialog = await footer.evaluate((element) => element.classList.contains('dialog-footer'));
-  for (const [index, { label, ...options }] of controls.entries()) {
-    const assertAction =
-      isDialog || index === controls.length - 1 ? assertTextAction : assertIconAction;
+  for (const [index, { label, iconOnly, ...options }] of controls.entries()) {
+    const isIcon = iconOnly ?? (!isDialog && index < controls.length - 1);
+    const assertAction = isIcon ? assertIconAction : assertTextAction;
     await assertAction(buttons.nth(index), label, options);
   }
   const frame = await footer.evaluate((element) => {

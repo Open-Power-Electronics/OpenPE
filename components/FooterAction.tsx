@@ -1,5 +1,5 @@
 import { LoaderCircle, type LucideIcon } from 'lucide-react';
-import type { ComponentPropsWithRef } from 'react';
+import type { ComponentPropsWithRef, ReactNode } from 'react';
 
 type FooterActionProps = Omit<
   ComponentPropsWithRef<'button'>,
@@ -7,6 +7,7 @@ type FooterActionProps = Omit<
 > & {
   label: string;
   icon?: LucideIcon;
+  leadingIcon?: ReactNode;
   variant?: 'primary' | 'secondary' | 'quiet';
   busy?: boolean;
   busyLabel?: string;
@@ -15,6 +16,7 @@ type FooterActionProps = Omit<
 export default function FooterAction({
   label,
   icon: Icon,
+  leadingIcon,
   variant = 'primary',
   busy,
   busyLabel,
@@ -31,7 +33,16 @@ export default function FooterAction({
       title={title ?? text}
       aria-busy={busy}
     >
-      {!Icon ? text : busy ? (
+      {!Icon ? (
+        <>
+          {leadingIcon && (
+            <span className="dialog-footer-leading-icon" aria-hidden="true">
+              {leadingIcon}
+            </span>
+          )}
+          {text}
+        </>
+      ) : busy ? (
         <LoaderCircle className="spin" size={18} aria-hidden="true" />
       ) : (
         <Icon size={18} aria-hidden="true" />

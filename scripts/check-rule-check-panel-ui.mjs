@@ -2,34 +2,37 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { tsImport } from 'tsx/esm/api';
 
 // Real docked rule panel, with controlled in-memory reports only.
 // No Electron, project state, service, Agent or solver is started.
-const { workbenchPCBDesignRules: settings } = await tsImport(
-  '../lib/design-rule-checks.ts',
-  import.meta.url,
-);
 const report = {
   kind: 'erc',
   complete: true,
   truncated: false,
-  checkedRules: ['erc.unconnected-pin', 'erc.pin-conflict'],
+  checkedRules: ['erc.pin-unconnected', 'erc.output-conflict'],
   issues: [
     {
       id: 'first',
-      ruleId: 'erc.unconnected-pin',
+      ruleId: 'erc.pin-unconnected',
       severity: 'error',
       message: 'R1 pin 1 is unconnected.',
       objectIds: ['part-r1'],
       location: { x: 25.4, y: 20.32 },
+      schematicContext: { components: [{ reference: 'R1', pin: '1' }], nets: [] },
     },
     {
       id: 'second',
-      ruleId: 'erc.pin-conflict',
+      ruleId: 'erc.output-conflict',
       severity: 'warning',
-      message: 'U1 and U2 have conflicting output pins.',
+      message: 'U1 pin 2 (output) and U2 pin 4 (output) share this network.',
       objectIds: ['part-u1', 'part-u2'],
+      schematicContext: {
+        components: [
+          { reference: 'U1', pin: '2' },
+          { reference: 'U2', pin: '4' },
+        ],
+        nets: ['SW'],
+      },
     },
   ],
   notes: ['Checks use the active schematic.'],
@@ -42,23 +45,24 @@ const bundle = await build({
       function Fixture(){
         const [open,setOpen]=useState(false),[state,setState]=useState({kind:'erc',report:null,...window.fixture});
         const opener=useRef(null);
-        const retainedDRCQuickLimits=useRef([]);
         window.updateRulePanel=changes=>setState(current=>({...current,...changes}));
-        return <main className="editor" style={{height:'100%',margin:0,flexDirection:'row'}}>
+        return <div className="workspace" style={{height:'100%'}}>
+          <aside className="chat-panel" aria-label="Agent" style={{width:'18vw'}}><textarea aria-label="Agent message"/></aside>
+          <main className="editor" style={{height:'100%',margin:0,flexDirection:'row'}}>
           <div className="editor-drawing-region">
-          <div style={{flex:1}}>
+          <div className="schematic-canvas-area">
             <button ref={opener} onClick={()=>setOpen(true)}>Open checks</button>
             <button onClick={()=>window.editorActions++}>Editor action</button>
           </div>
-          {open&&<RuleCheckPanel {...state} retainedDRCQuickLimits={retainedDRCQuickLimits}
-            onDRCSettingsChange={config=>setState(current=>({...current,drcSettings:config,stale:!!current.report}))}
-            onRun={config=>window.checkRuns.push(config??null)}
+          {open&&<RuleCheckPanel {...state}
+            onRun={(...args)=>{if(args.length)throw Error("A report must not supply rule edits");window.checkRuns.push(null)}}
             onSelectIssue={issue=>window.locatedIssues.push(issue.id)}
+            onSelectModelCheckIssue={issue=>window.locatedIssues.push(issue.footprintId)}
             onClose={()=>{window.closedPanels++;setOpen(false);opener.current.focus()}}/>}
           <div className="status-bar"><span className="rule-status">Editor status</span></div>
           </div>
           <aside aria-label="Properties" style={{width:"24%",flex:"none"}}>Properties</aside>
-        </main>;
+        </main></div>;
       }
       createRoot(document.getElementById('root')).render(<Fixture/>);`,
     resolveDir: process.cwd(),
@@ -76,7 +80,10 @@ const browser = await chromium.launch({
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
 });
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 850 },
+    deviceScaleFactor: 2,
+  });
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -105,6 +112,46 @@ try {
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }, changes);
   const button = (name) => page.getByRole('button', { name, exact: true });
+  const countText = /^(?:\d+|—) (?:errors?|warnings?)$/;
+  const enterFullScreen = async (panel) => {
+    await button('Full screen').press('Enter');
+    assert.deepEqual(
+      await panel.boundingBox(),
+      await page.locator('.schematic-canvas-area').boundingBox(),
+    );
+    assert.equal(await panel.evaluate((element) => element.matches(':popover-open')), true);
+    assert.equal(await panel.evaluate((element) => getComputedStyle(element).borderRadius), '0px');
+    assert.equal(
+      await panel
+        .getByRole('heading', { level: 2 })
+        .locator('..')
+        .evaluate((element) => getComputedStyle(element).borderRadius),
+      '0px',
+    );
+    assert.equal(await page.getByRole('complementary', { name: 'Properties' }).isVisible(), true);
+    assert.equal(await page.locator('.status-bar').isVisible(), true);
+    assert.equal(await panel.getByRole('separator', { name: 'Resize Rule panel' }).count(), 0);
+    assert.equal(
+      await button('Exit full screen').evaluate((element) => document.activeElement === element),
+      true,
+    );
+  };
+  const assertGroupMarkers = async (panel, name, icon) => {
+    const heading = panel.getByRole('heading', { name, exact: true });
+    assert.equal(await heading.locator(`svg.${icon}`).count(), 1);
+    const items = panel.getByRole('list', { name, exact: true }).getByRole('button');
+    assert.equal(await items.locator('svg').count(), 0);
+    assert.equal(
+      await items.locator(':scope > [aria-hidden=true]').evaluateAll((markers) =>
+        markers.every((marker) => {
+          const { width, height } = marker.getBoundingClientRect();
+          return width === 4 && height === 4;
+        }),
+      ),
+      true,
+    );
+    assert.equal(await items.locator(':scope > [aria-hidden=true]').count(), await items.count());
+  };
   const assertFitsCleanResult = async (panel) => {
     const status = await panel.getByText('No violations', { exact: true }).boundingBox();
     const bounds = await panel.boundingBox();
@@ -195,14 +242,44 @@ try {
   );
   assert.equal(await erc.getByRole('heading', { name: 'ERC', exact: true }).count(), 1);
   assert.equal(await erc.getByRole('tab').count(), 0);
+  await assertRunIMEBlocked(button('Full screen'));
+  await enterFullScreen(erc);
+  const agentMessage = page.getByRole('textbox', { name: 'Agent message' });
+  await agentMessage.fill('Continue in Agent');
+  assert.equal(await agentMessage.inputValue(), 'Continue in Agent');
+  const exitFullScreen = button('Exit full screen');
+  await exitFullScreen.focus();
+  await page
+    .locator('.editor-drawing-region button', { hasText: 'Editor action' })
+    .evaluate((element) => element.focus());
+  await exitFullScreen.dispatchEvent('compositionstart');
+  await exitFullScreen.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+  assert.equal(
+    await exitFullScreen.evaluate((element) => document.activeElement === element),
+    true,
+  );
+  await exitFullScreen.dispatchEvent('compositionend');
+  assert.equal(
+    await erc.getByRole('region', { name: 'ERC report' }).evaluate((element) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        keyCode: 229,
+        bubbles: true,
+        cancelable: true,
+      });
+      return element.dispatchEvent(event);
+    }),
+    false,
+  );
+  await exitFullScreen.press('Escape');
+  assert.deepEqual(await erc.boundingBox(), initialERC);
   await assertRunIMEBlocked(button('Run ERC'));
   await button('Run ERC').click();
   assert.deepEqual(await page.evaluate(() => window.checkRuns), [null]);
 
   await update({ report });
   await assertRunIMEBlocked(button('Recheck ERC'));
-  assert.equal(await erc.getByText('1 error', { exact: true }).isVisible(), true);
-  assert.equal(await erc.getByText('1 warning', { exact: true }).isVisible(), true);
+  assert.equal(await erc.getByText(countText).count(), 0);
   const issueRow = button(`Locate issue: ${report.issues[0].message}`);
   const issueList = erc.getByRole('list', { name: 'ERC issues', exact: true });
   const firstItem = issueList.locator(':scope > li').first();
@@ -220,41 +297,47 @@ try {
     Math.abs(rowBox.x - itemBox.x) <= 1 && Math.abs(rowBox.width - itemBox.width) <= 1,
     'The locate action spans the complete issue row.',
   );
-  assert.ok(rowBox.height <= 34, 'Short issues fit on one line.');
-  const longMessage = `${report.issues[0].message} ${'LONG_REFERENCE_'.repeat(60)} Pin 1 needs a connection.`;
-  await update({ report: { ...report, issues: [{ ...report.issues[0], message: longMessage }] } });
-  const longRow = button(`Locate issue: ${longMessage}`);
-  assert.equal(await longRow.getByText(longMessage, { exact: true }).textContent(), longMessage);
-  assert.equal((await longRow.boundingBox()).height, rowBox.height);
-  const longText = longRow.getByText(longMessage, { exact: true });
-  assert.equal(await longText.getAttribute('title'), null);
-  const ercBody = erc.getByRole('region', { name: 'ERC report' });
-  await ercBody.focus();
-  await ercBody.press('ArrowRight');
-  await page.waitForFunction(() => document.activeElement?.scrollLeft > 0);
-  assert.equal(
-    await longText.evaluate((message) => {
-      const body = message.closest('[data-rule-body]');
-      body.scrollLeft = body.scrollWidth;
-      const range = document.createRange();
-      range.selectNodeContents(message);
-      const textBounds = range.getBoundingClientRect();
-      return textBounds.right <= body.getBoundingClientRect().left + body.clientWidth;
-    }),
-    true,
-    'ERC horizontal scrolling reaches the end of the full message.',
+  const heading = await issueRow.getByText('Unconnected pin', { exact: true }).boundingBox();
+  const context = await issueRow.getByText('R1 pin 1', { exact: true }).boundingBox();
+  assert.ok(
+    context.y >= heading.y + heading.height,
+    'ERC shows the affected pin below the rule name.',
   );
+  assert.ok(context.x > heading.x, 'Finding details are indented from the rule title.');
+  assert.equal(await issueRow.getByText(report.issues[0].message, { exact: true }).count(), 0);
+  const conflict = button(`Locate issue: ${report.issues[1].message}`);
+  assert.equal(
+    await conflict.getByText('U1 pin 2 · U2 pin 4 · SW', { exact: true }).isVisible(),
+    true,
+  );
+  const longNet = 'LONG_NET_'.repeat(60);
+  const issueWithLongNet = {
+    ...report.issues[1],
+    schematicContext: { ...report.issues[1].schematicContext, nets: [longNet] },
+  };
+  await update({ report: { ...report, issues: [issueWithLongNet] } });
+  const longText = conflict.getByText(`U1 pin 2 · U2 pin 4 · ${longNet}`, { exact: true });
+  const ercBody = erc.getByRole('region', { name: 'ERC report' });
+  await assertWrappedIssue(ercBody, longText);
   const powerMessage = '#PWR010 pin 1 on GND2 has no power output on its network.';
   await update({
     report: {
       ...report,
-      issues: [{ ...report.issues[0], ruleId: 'erc.power-undriven', message: powerMessage }],
+      issues: [
+        {
+          ...report.issues[0],
+          ruleId: 'erc.power-undriven',
+          message: powerMessage,
+          schematicContext: { components: [{ reference: '#PWR010', pin: '1' }], nets: ['GND2'] },
+        },
+      ],
     },
   });
   const power = button(`Locate issue: ${powerMessage}`);
-  assert.equal(await power.getByText(powerMessage, { exact: true }).textContent(), powerMessage);
+  assert.equal(await power.getByText('#PWR010 pin 1 · GND2', { exact: true }).isVisible(), true);
   await page.setViewportSize({ width: 520, height: 850 });
-  assert.equal((await power.boundingBox()).height, rowBox.height);
+  assert.equal(await power.getByText('Undriven power input', { exact: true }).isVisible(), true);
+  assert.equal(await ercBody.evaluate((body) => body.scrollWidth <= body.clientWidth), true);
   await page.setViewportSize({ width: 1280, height: 850 });
   await update({ report });
   assert.equal(
@@ -317,7 +400,90 @@ try {
   assert.equal(await erc.locator('details').count(), 0);
   assert.equal(await erc.getByText(report.notes[0], { exact: true }).count(), 0);
   await mkdir('test-results', { recursive: true });
-  await page.screenshot({ path: 'test-results/rule-check-panel-erc.png' });
+  const powerIssue = {
+    ...report.issues[0],
+    id: 'power',
+    ruleId: 'erc.power-undriven',
+    message: 'U1 pin 3 on +5V has no power output on its network.',
+    schematicContext: { components: [{ reference: 'U1', pin: '3' }], nets: ['+5V'] },
+  };
+  const wireIssue = {
+    id: 'wire',
+    ruleId: 'erc.wire-dangling',
+    severity: 'warning',
+    message: 'Wire endpoint has no pin, label or continuing wire.',
+    objectIds: ['wire-1'],
+    location: { x: 10, y: 20 },
+  };
+  await update({
+    report: {
+      ...report,
+      issues: [report.issues[0], powerIssue, report.issues[1], wireIssue],
+    },
+  });
+  assert.equal(await button(`Locate issue: ${wireIssue.message}`).innerText(), 'Dangling wire');
+  const secondUnconnected = {
+    ...report.issues[0],
+    id: 'second-unconnected',
+    message: 'R2 pin 2 is unconnected.',
+    schematicContext: { components: [{ reference: 'R2', pin: '2' }], nets: [] },
+    objectIds: ['part-r2'],
+  };
+  await update({
+    report: {
+      ...report,
+      issues: [
+        report.issues[0],
+        powerIssue,
+        secondUnconnected,
+        wireIssue,
+        { ...wireIssue, id: 'wire-other-end', location: { x: 12.5, y: 20 } },
+      ],
+    },
+  });
+  const unconnectedGroup = issueList.getByRole('list', { name: 'Unconnected pin', exact: true });
+  const unconnectedRows = unconnectedGroup.getByRole('button');
+  await assertGroupMarkers(erc, 'Unconnected pin', 'lucide-circle-alert');
+  assert.equal(await issueList.getByText('Unconnected pin', { exact: true }).count(), 1);
+  assert.deepEqual(await unconnectedRows.allInnerTexts(), ['R1 pin 1', 'R2 pin 2']);
+  const groupHeading = await issueList
+    .getByRole('heading', { name: 'Unconnected pin', exact: true })
+    .boundingBox();
+  const groupRows = await unconnectedGroup.boundingBox();
+  const powerRow = await button(`Locate issue: ${powerIssue.message}`).boundingBox();
+  assert.ok(
+    powerRow.y - (groupRows.y + groupRows.height) >= 6,
+    'Compact categories retain a gap around the separator.',
+  );
+  const [firstRow, secondRow] = await Promise.all([
+    unconnectedRows.nth(0).boundingBox(),
+    unconnectedRows.nth(1).boundingBox(),
+  ]);
+  assert.ok(firstRow.x > groupHeading.x, 'Grouped findings sit inside the title inset.');
+  assert.ok(secondRow.y >= firstRow.y + firstRow.height);
+  assert.ok(secondRow.y - firstRow.y <= 26, 'Single-line grouped findings stay compact.');
+  await enterFullScreen(erc);
+  await unconnectedRows.nth(1).press('Enter');
+  assert.equal(await erc.evaluate((element) => element.matches(':popover-open')), false);
+  await unconnectedRows.nth(0).click();
+  assert.deepEqual(await page.evaluate(() => window.locatedIssues.slice(-2)), [
+    'second-unconnected',
+    'first',
+  ]);
+  const wireGroup = issueList.getByRole('list', { name: 'Dangling wire', exact: true });
+  await assertGroupMarkers(erc, 'Dangling wire', 'lucide-triangle-alert');
+  assert.deepEqual(await wireGroup.getByRole('button').allInnerTexts(), [
+    '(10.00, 20.00) mm',
+    '(12.50, 20.00) mm',
+  ]);
+  const screenshotGrip = erc.getByRole('separator', { name: 'Resize Rule panel' });
+  for (let step = 0; step < 10; step++) await screenshotGrip.press('ArrowUp');
+  await page.mouse.move(0, 0);
+  await close.focus();
+  await erc.screenshot({ path: 'test-results/rule-check-panel-erc.png', animations: 'disabled' });
+  await screenshotGrip.press('Home');
+  await close.focus();
+  await update({ report });
 
   await update({ stale: true });
   assert.equal(await erc.getByText(/Outdated|Design or limits changed/).count(), 0);
@@ -366,7 +532,7 @@ try {
   });
   assert.equal(await erc.getByText(/Incomplete checks/).count(), 0);
   assert.equal(await erc.getByText('Partial report', { exact: true }).isVisible(), true);
-  assert.equal(await erc.locator('[data-count-state="neutral"]').count(), 2);
+  assert.equal(await erc.getByText(countText).count(), 0);
   assert.equal(await erc.getByText('No violations').count(), 0);
   await update({ report: { ...clean, truncated: true } });
   assert.equal(await erc.getByText('Issue list truncated.', { exact: true }).isVisible(), true);
@@ -384,7 +550,7 @@ try {
   assert.equal(await close.evaluate((element) => document.activeElement === element), true);
   assert.equal(await erc.getByText('No violations', { exact: true }).isVisible(), true);
   assert.equal(await erc.locator('svg.lucide-circle-check').count(), 1);
-  assert.equal(await erc.locator('[data-count-state]').count(), 0);
+  assert.equal(await erc.getByText(countText).count(), 0);
   await update({ busy: true });
   assert.ok(Math.abs((await erc.boundingBox()).height - 256) <= 1);
   assert.equal(
@@ -422,46 +588,14 @@ try {
   await button('Open checks').click();
   const drc = page.getByRole('dialog', { name: 'Rule', exact: true });
   assert.equal(await drc.getByRole('tab').count(), 0);
-  assert.equal(await drc.getByRole('spinbutton').count(), 5);
+  assert.equal(await drc.getByRole('spinbutton').count(), 0);
+  assert.equal(await drc.getByRole('combobox').count(), 0);
+  assert.equal(await button('DRC settings').count(), 0);
   assert.equal(await drc.getByRole('switch').count(), 0);
   assert.equal(await drc.getByRole('combobox', { name: /severity/ }).count(), 0);
   assert.equal(await drc.getByText('No violations').isVisible(), true);
-  const clearance = drc.getByRole('spinbutton', {
-    name: 'Minimum copper clearance (board-wide) (mm)',
-    exact: true,
-  });
-  await clearance.waitFor();
-  const thresholds = drc.getByRole('group', { name: 'DRC thresholds', exact: true });
-  const assertDrcColumns = async (columns, fontSize = '14px') => {
-    assert.deepEqual(
-      await thresholds.locator(':scope > div').evaluate((grid) => ({
-        columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
-        overflow: grid.scrollWidth - grid.clientWidth,
-      })),
-      { columns, overflow: 0 },
-    );
-    assert.ok(
-      await drc
-        .getByRole('region', { name: 'DRC report', exact: true })
-        .locator('label, input, .quantity-input button, [role="status"]')
-        .evaluateAll(
-          (elements, expected) =>
-            elements.every((element) => getComputedStyle(element).fontSize === expected),
-          fontSize,
-        ),
-      'DRC report text and controls use the interface text size.',
-    );
-  };
-  await assertDrcColumns(3);
   await assertFitsCleanResult(drc);
   assert.ok(Math.abs((await drc.boundingBox()).width - 384) <= 1);
-  await page.setViewportSize({ width: 520, height: 850 });
-  await assertDrcColumns(3);
-  await assertFitsCleanResult(drc);
-  await page.locator('html').evaluate((element) => element.style.setProperty('--font-step', '6px'));
-  await assertDrcColumns(3, '20px');
-  await page.locator('html').evaluate((element) => element.style.removeProperty('--font-step'));
-  await page.setViewportSize({ width: 1280, height: 850 });
   assert.deepEqual(
     await page.evaluate(() => window.checkRuns),
     [null, null],
@@ -469,74 +603,90 @@ try {
   );
   assert.equal(await drc.getByRole('heading', { name: 'DRC', exact: true }).count(), 1);
   await update({ kind: 'model' });
-  assert.equal(await button('Run ASSEMBLY').count(), 0);
-  await drc.getByText('Preview not loaded.', { exact: true }).waitFor();
+  await drc.getByRole('heading', { name: 'ARC', exact: true }).waitFor();
+  assert.equal(await button('Run ARC').isDisabled(), true);
+  await drc.getByText('Not checked', { exact: true }).waitFor();
   const runsBeforeModel = await page.evaluate(() => window.checkRuns.length);
   await update({
     modelReport: {
       board: {},
       state: 'loading',
+      complete: false,
       issues: [],
-      message: '',
       canLocate: false,
+      canRecheck: false,
     },
   });
-  await drc.getByText('Loading models…', { exact: true }).waitFor();
-  assert.equal(await drc.getByText('No assembly issues.', { exact: true }).count(), 0);
+  await drc.getByText('Checking ARC…', { exact: true }).waitFor();
+  assert.equal(await drc.getByText('No violations', { exact: true }).count(), 0);
   const modelError = 'Assembly preview failed. '.repeat(30).trim();
   await update({
     modelReport: {
       board: {},
       state: 'error',
-      issues: [{ message: modelError, severity: 'error' }],
-      message: modelError,
+      complete: false,
+      issues: [{ code: 'board-preview', message: modelError, severity: 'error' }],
       canLocate: false,
+      canRecheck: true,
     },
   });
-  const modelBody = drc.getByRole('region', { name: 'Assembly report' });
+  const modelBody = drc.getByRole('region', { name: 'ARC report' });
   const modelText = modelBody.getByText(modelError, { exact: true });
-  assert.equal(
-    await modelText.evaluate((element) => getComputedStyle(element).whiteSpace),
-    'nowrap',
-  );
-  await modelBody.focus();
-  await modelBody.press('ArrowRight');
-  await page.waitForFunction(() => document.activeElement?.scrollLeft > 0);
-  assert.equal(
-    await modelText.evaluate((message) => {
-      const body = message.closest('[data-rule-body]');
-      body.scrollLeft = body.scrollWidth;
-      return message.getBoundingClientRect().right <= body.getBoundingClientRect().right;
-    }),
-    true,
-    'Assembly horizontal scrolling still reaches the end of the message.',
-  );
+  await assertWrappedIssue(modelBody, modelText);
+  assert.equal(await drc.getByText('Check failed', { exact: true }).isVisible(), true);
+  assert.equal(await button('Recheck ARC').isEnabled(), true);
   await update({
     modelReport: {
       board: {},
       state: 'ready',
+      complete: true,
       issues: [],
-      message: '',
       canLocate: true,
+      canRecheck: true,
     },
   });
-  await drc.getByText('No assembly issues.', { exact: true }).waitFor();
+  await drc.getByText('No violations', { exact: true }).waitFor();
+  await assertFitsCleanResult(drc);
   assert.equal(await page.evaluate(() => window.checkRuns.length), runsBeforeModel);
-  await update({ kind: 'drc' });
-  const quickLimits = [
-    'clearance',
-    'minTrackWidth',
-    'copperToEdge',
-    'minThroughHole',
-    'minViaDiameter',
+  const missingModelSubjects = [
+    'MH1',
+    'MH4',
+    'MountingHole:MountingHole_3.2mm_M3_Pad_Via',
+    'MH2',
+    'MH3',
   ];
-  assert.deepEqual(
-    await drc.getByRole('spinbutton').evaluateAll((inputs) => inputs.map((input) => input.value)),
-    quickLimits.map((key) => settings[key].toFixed(2)),
-  );
-  assert.equal(await clearance.inputValue(), settings.clearance.toFixed(2));
-  await clearance.fill('0.154321');
+  await update({
+    modelReport: {
+      board: {},
+      state: 'ready',
+      complete: true,
+      canLocate: true,
+      canRecheck: true,
+      issues: missingModelSubjects.map((subject, index) => ({
+        code: 'model-unassigned',
+        message: `${subject}: No model assigned`,
+        footprintId: `footprint-${index}`,
+        subject,
+        severity: 'warning',
+      })),
+    },
+  });
+  const missingModels = modelBody.getByRole('list', { name: 'No model assigned', exact: true });
+  assert.equal(await modelBody.getByText(countText).count(), 0);
+  await assertGroupMarkers(drc, 'No model assigned', 'lucide-triangle-alert');
+  assert.deepEqual(await missingModels.getByRole('button').allInnerTexts(), missingModelSubjects);
+  assert.equal(await modelBody.evaluate((body) => body.scrollWidth <= body.clientWidth), true);
+  await enterFullScreen(drc);
+  await missingModels.getByRole('button').nth(1).press('Space');
+  assert.equal(await drc.evaluate((element) => element.matches(':popover-open')), false);
+  assert.equal(await page.evaluate(() => window.locatedIssues.at(-1)), 'footprint-1');
+  await page.mouse.move(0, 0);
+  await close.focus();
+  await drc.screenshot({ path: 'test-results/rule-check-panel-arc.png', animations: 'disabled' });
+  await update({ kind: 'drc' });
+  const runsBeforeRecheck = await page.evaluate(() => window.checkRuns.length);
   await button('Recheck DRC').click();
+  assert.equal(await page.evaluate(() => window.checkRuns.length), runsBeforeRecheck + 1);
   const refreshIcon = button('Recheck DRC').locator('svg');
   const fastRefresh = await refreshIcon.evaluate((icon) =>
     icon.getAnimations().map((animation) => {
@@ -549,64 +699,10 @@ try {
     [{ duration: 450, iterations: 1 }],
     'A fast recheck shows one turn without entering busy state.',
   );
-  await update({});
-  assert.equal(await clearance.inputValue(), '0.15');
-  assert.equal(
-    await page.evaluate(() => window.checkRuns.at(-1).clearance),
-    0.154321,
-    'Two-decimal display retains the complete checking threshold.',
-  );
-  for (const invalid of ['', '-0.001', '1000.1']) {
-    await clearance.focus();
-    await update({});
-    await clearance.fill(invalid);
-    await drc.getByRole('spinbutton', { name: 'Minimum track width (mm)', exact: true }).focus();
-    assert.equal(await clearance.inputValue(), invalid, 'Blur retains invalid drafts literally.');
-    assert.equal(await clearance.getAttribute('aria-invalid'), 'true');
-    assert.equal(await button('Recheck DRC').isDisabled(), true);
-    assert.equal(
-      await drc.getByText('No violations').count(),
-      0,
-      'Invalid limits cannot retain a clean conclusion from earlier settings.',
-    );
-    assert.equal(await drc.getByRole('alert').innerText(), 'Enter each limit from 0 to 1000 mm.');
-  }
-  await clearance.fill('0.35');
-  await button('Recheck DRC').click();
-  assert.deepEqual(
-    await page.evaluate(() => window.checkRuns.at(-1)),
-    { ...settings, clearance: 0.35 },
-    'Run receives the complete validated drafts, including the field that just blurred.',
-  );
-  const detailedSettings = {
-    ...settings,
-    clearance: 0.4,
-    minAnnularRing: 0.12,
-    minTextHeight: 1.2,
-    severities: { 'pcb.silk-text-height': 'warning' },
-  };
-  await update({ drcSettings: detailedSettings, stale: false });
-  await page.waitForFunction(
-    () =>
-      document.querySelector('input[aria-label="Minimum copper clearance (board-wide) (mm)"]')
-        .value === '0.40',
-  );
-  assert.equal(await button('Load KiCad limits').count(), 0);
-  const via = drc.getByRole('spinbutton', {
-    name: 'Minimum through-hole diameter (mm)',
-    exact: true,
-  });
-  await via.fill('0.45');
-  await button('Recheck DRC').click();
-  assert.deepEqual(await page.evaluate(() => window.checkRuns.at(-1)), {
-    ...detailedSettings,
-    minThroughHole: 0.45,
-  });
   await update({ busy: true });
-  assert.equal(await clearance.isDisabled(), true);
+  assert.equal(await button('Recheck DRC').isDisabled(), true);
   await update({ busy: false, stale: false, report: { ...report, kind: 'drc' } });
   await page.setViewportSize({ width: 400, height: 540 });
-  await assertDrcColumns(3);
   const resize = drc.getByRole('separator', { name: 'Resize Rule panel' });
   assert.equal(await resize.locator('span').isVisible(), false);
   await page.waitForFunction(() => {
@@ -655,62 +751,114 @@ try {
     drc.getByRole('region', { name: 'DRC report' }),
     drc.getByText(geometryWarning, { exact: true }),
   );
-  await update({ report: { ...clean, kind: 'drc' } });
-  await button('Close Rule').focus();
-  await page.screenshot({ path: 'test-results/rule-check-panel-drc.png' });
   await page.setViewportSize({ width: 1280, height: 850 });
-  const addSetting = drc.getByRole('combobox', { name: 'Add DRC setting', exact: true });
-  const addMenu = page.getByRole('listbox', { name: 'Add DRC setting', exact: true });
-  const annular = drc.getByRole('spinbutton', { name: 'Minimum annular ring (mm)', exact: true });
-  const runsBeforeAdding = await page.evaluate(() => window.checkRuns.length);
-  await addSetting.focus();
-  await addSetting.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
-  assert.equal(await addMenu.count(), 0);
-  await addSetting.press('Enter');
-  await addMenu.waitFor();
-  assert.equal(await addMenu.getByRole('option').count(), 4);
+  const shortMessage =
+    'Zone touches R5 pad 1 on a shared copper layer with different or unassigned nets.';
+  const clearanceMessage = 'Track to R6 pad 2 clearance is 0.12 mm; requires 0.25 mm.';
+  const otherClearance = 'Track to R5 pad 1 clearance is 0.08 mm; requires 0.25 mm.';
+  await update({
+    report: {
+      ...clean,
+      kind: 'drc',
+      issues: [
+        {
+          id: 'short',
+          ruleId: 'pcb.short',
+          severity: 'error',
+          message: shortMessage,
+          objectIds: ['zone', 'r5-pad'],
+        },
+        {
+          id: 'clearance',
+          ruleId: 'pcb.clearance',
+          severity: 'error',
+          message: clearanceMessage,
+          objectIds: ['track', 'r6-pad'],
+        },
+        {
+          id: 'width',
+          ruleId: 'pcb.track-width',
+          severity: 'warning',
+          message: 'Track width 0.10 mm is below 0.20 mm.',
+          objectIds: ['track'],
+        },
+        {
+          id: 'second-clearance',
+          ruleId: 'pcb.clearance',
+          severity: 'error',
+          message: otherClearance,
+          objectIds: ['track', 'r5-pad'],
+        },
+      ],
+    },
+    drcSource: {
+      schematic: { parts: [] },
+      pcb: {
+        id: 'board',
+        layers: ['F.Cu', 'B.Cu'],
+        nets: [
+          { id: 'gnd', name: 'GND' },
+          { id: 'sw', name: 'SW' },
+          { id: 'vin', name: 'VIN' },
+        ],
+        zones: [{ id: 'zone', netId: 'gnd', layer: 'F.Cu' }],
+        tracks: [{ id: 'track', netId: 'vin', layer: 'F.Cu' }],
+        vias: [],
+        graphics: [],
+        footprints: [
+          {
+            id: 'r5',
+            reference: 'R5',
+            side: 'front',
+            pads: [{ id: 'r5-pad', number: '1', type: 'smd', layers: ['F.Cu'], netId: 'sw' }],
+            graphics: [],
+          },
+          {
+            id: 'r6',
+            reference: 'R6',
+            side: 'front',
+            pads: [{ id: 'r6-pad', number: '2', type: 'smd', layers: ['F.Cu'], netId: 'gnd' }],
+            graphics: [],
+          },
+        ],
+      },
+    },
+  });
+  const short = button(`Locate issue: ${shortMessage}`);
+  assert.equal(await short.getByText('Copper short', { exact: true }).count(), 1);
   assert.equal(
-    await addMenu.evaluate(
-      (menu) =>
-        menu.scrollHeight <= menu.clientHeight &&
-        Array.from(menu.querySelectorAll('strong')).every(
-          (label) => label.scrollWidth <= label.clientWidth,
-        ),
-    ),
-    true,
-    'The Add menu shows all options and their full names at the standard viewport size.',
+    await short.getByText('GND / SW · F.Cu · Zone / R5 pad 1', { exact: true }).count(),
+    1,
   );
-  assert.equal(await addMenu.getByRole('option', { name: 'Track width', exact: true }).count(), 0);
-  await addSetting.press('Escape');
-  await addMenu.waitFor({ state: 'detached' });
-  assert.equal(await drc.isVisible(), true);
-  await addSetting.press('Enter');
-  await addSetting.press('a');
-  await addSetting.press('Enter');
-  await annular.waitFor();
-  assert.equal(await annular.evaluate((input) => input === document.activeElement), true);
-  await addSetting.click();
-  await addMenu.waitFor();
-  assert.equal(await addMenu.getByRole('option', { name: 'Annular ring', exact: true }).count(), 0);
-  await addMenu.getByRole('option', { name: 'Hole to hole', exact: true }).click();
-  assert.equal(await drc.getByRole('spinbutton').count(), 7);
-  assert.equal(await page.evaluate(() => window.checkRuns.length), runsBeforeAdding);
-  await annular.fill('0.08');
-  await button('Recheck DRC').click();
-  assert.equal(await page.evaluate(() => window.checkRuns.at(-1).minAnnularRing), 0.08);
+  assert.equal(await short.getByText(shortMessage, { exact: true }).count(), 0);
+  const clearance = button(`Locate issue: ${clearanceMessage}`);
+  assert.equal(await clearance.getByText('0.12 mm · min 0.25 mm', { exact: true }).count(), 1);
+  const clearances = drc.getByRole('list', { name: 'Copper clearance', exact: true });
+  assert.equal(await drc.getByText(countText).count(), 0);
+  assert.equal(await drc.getByText('Copper clearance', { exact: true }).count(), 1);
+  assert.equal(await clearances.getByRole('button').count(), 2);
+  assert.equal(await clearances.getByText('0.08 mm · min 0.25 mm', { exact: true }).count(), 1);
+  await assertGroupMarkers(drc, 'Copper clearance', 'lucide-circle-alert');
+  for (let step = 0; step < 10; step++) await resize.press('ArrowUp');
+  const beforeFullScreen = await drc.boundingBox();
+  await enterFullScreen(drc);
+  await button('Exit full screen').click();
+  assert.deepEqual(await drc.boundingBox(), beforeFullScreen);
+  await page.mouse.move(0, 0);
+  await button('Close Rule').focus();
+  await drc.screenshot({ path: 'test-results/rule-check-panel-drc.png', animations: 'disabled' });
+  assert.equal(await drc.getByRole('spinbutton').count(), 0);
+  await enterFullScreen(drc);
   await button('Close Rule').click();
   await drc.waitFor({ state: 'detached' });
-  await button('Open checks').click();
-  await annular.waitFor();
-  assert.equal(await annular.inputValue(), '0.08');
-  assert.equal(await drc.getByRole('spinbutton').count(), 7);
-  await addSetting.focus();
-  await page.keyboard.press('Escape');
-  await drc.waitFor({ state: 'detached' });
-  assert.equal(await page.evaluate(() => window.closedPanels), 3);
+  assert.equal(
+    await button('Open checks').evaluate((element) => document.activeElement === element),
+    true,
+  );
+  assert.equal(await page.evaluate(() => window.closedPanels), 2);
   assert.deepEqual(errors, []);
   console.log(
-    'Rule panel: single-line ERC rows with horizontal scrolling, wrapped DRC rows, whole-row locating with pointer/keyboard/IME guards, report states, limit drafts, focus and lower-left popup passed.',
+    'Rule panel: category icons, finding bullets, fullscreen and restore for ERC, DRC and ARC, independent locating, pointer/keyboard/IME guards and popup placement passed.',
   );
 } finally {
   await browser.close();

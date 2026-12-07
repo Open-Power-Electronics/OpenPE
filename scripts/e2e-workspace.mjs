@@ -393,7 +393,7 @@ try {
   await fillSource(page, (await readSource(page)) + '\n');
   await select('A');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
-  const confirmation = page.getByRole('dialog', { name: 'Save changes?', exact: true });
+  const confirmation = page.getByRole('dialog', { name: 'Save changes', exact: true });
   await confirmation.getByRole('button', { name: 'Save', exact: true }).click();
   await confirmation.getByRole('alert').filter({ hasText: 'Fix the source errors' }).waitFor();
   await confirmation.getByRole('button', { name: 'Close dialog', exact: true }).click();

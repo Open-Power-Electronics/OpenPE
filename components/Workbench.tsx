@@ -172,13 +172,14 @@ import type { LayoutAnalysisTerminal } from './LayoutEditor';
 const LayoutEditor = lazy(() => import('./LayoutEditor'));
 import type { PCB3DViewState } from './PCBModelPreview';
 import {
+  applyAssemblyRuleSeverities,
   modelCheckObservation,
   type ModelCheckIssue,
   type ModelCheckFocus,
   type ModelCheckReport,
 } from './model-checks';
 import type { RuleCheckKind } from './RuleCheckPanel';
-import type { RuleSettingsDraft } from './RuleSettings';
+import type { RuleSettingsDraft, RuleTab } from './RuleSettings';
 const PCBModelPreview = lazy(() => import('./PCBModelPreview'));
 import { type PCB, type Footprint } from '@/lib/pcb';
 import { findPCBGraphic } from '@/lib/pcb-layout';
@@ -252,12 +253,26 @@ import type { AgentSimulationContext } from '@/context/agent-simulation-context'
 import {
   LAYOUT_PARASITICS_PLUGIN_ID,
   EMC_PLUGIN_ID,
+  POWER_INTEGRITY_PLUGIN_ID,
   SPICE_PLUGIN_ID,
   THERMAL_PLUGIN_ID,
 } from '../plugins/catalog.mjs';
 import { useWorkbenchPlugins, registerWorkbenchPluginCapabilities } from '@/lib/workbench-plugins';
 import { registerLayoutParasiticsCapability } from '../plugins/layout-parasitics/renderer/capabilities';
 import { registerEmcCapabilities } from '../plugins/emc-analysis/renderer/capabilities';
+import {
+  registerPowerIntegrityCapability,
+  type PowerIntegrityResponse,
+} from '../plugins/power-integrity/renderer/capabilities';
+import type {
+  PowerIntegrityInput,
+  PowerIntegrityResult,
+} from '../plugins/power-integrity/domain/dc';
+import type {
+  SpiceImportCatalog,
+  SpiceImportedInputs,
+  SpiceImportSelection,
+} from '../plugins/power-integrity/domain/spice-import';
 import { schematicPolylines, schematicTextBoxes, schematicTexts } from '@/lib/schematic-text';
 import { displayPartValue, onlineFootprintLibrary, partFields, partFootprint } from '@/lib/library';
 import { preparePartGeometry, preparePartProperties } from '@/lib/part-properties';
@@ -279,8 +294,8 @@ import { isCloseSnapshotUnsaved, type CloseChoice, type CloseSnapshot } from '@/
 import type { DocumentController, DocumentUpdate } from './DesktopWorkspace';
 import {
   pcbDesignRuleLimitKeys,
+  type AssemblyRuleSeverities,
   type PCBDesignRuleConfig,
-  type PCBDesignRuleLimit,
   type RuleCheckFocus,
   type RuleCheckIssue,
   type RuleCheckResult,
@@ -301,6 +316,9 @@ const LayoutParasiticsPanel = lazy(
 type ParasiticsMode = 'net' | 'terminal';
 const noParasiticsTerminals: readonly LayoutAnalysisTerminal[] = [];
 const EmcAnalysisPanel = lazy(() => import('../plugins/emc-analysis/renderer/EmcAnalysisPanel'));
+const PowerIntegrityPanel = lazy(
+  () => import('../plugins/power-integrity/renderer/PowerIntegrityPanel'),
+);
 const RuleCheckPanel = lazy(() => import('./RuleCheckPanel'));
 const RuleSettings = lazy(() => import('./RuleSettings'));
 const LibraryChooser = lazy(() => import('./LibraryChooser'));
@@ -639,10 +657,18 @@ export default function Workbench({
   const emcAvailable = !!workbenchPlugins.catalog?.plugins.some(
     (plugin) => plugin.id === EMC_PLUGIN_ID && plugin.installed && plugin.enabled,
   );
-  const [layoutAnalysis, setLayoutAnalysis] = useState<'thermal' | 'parasitics' | 'emc' | null>(
-    null,
+  const powerIntegrityAvailable = !!workbenchPlugins.catalog?.plugins.some(
+    (plugin) => plugin.id === POWER_INTEGRITY_PLUGIN_ID && plugin.installed && plugin.enabled,
   );
+  const [layoutAnalysis, setLayoutAnalysis] = useState<
+    'thermal' | 'parasitics' | 'emc' | 'power-integrity' | null
+  >(null);
   const emcButton = useRef<HTMLButtonElement>(null);
+  const powerIntegrityButton = useRef<HTMLButtonElement>(null);
+  const [powerIntegrityOpened, setPowerIntegrityOpened] = useState(false);
+  const powerIntegrityRun = useRef<(PowerIntegrityResponse & { board: PCB }) | null>(null);
+  const [powerIntegrityOverlay, setPowerIntegrityOverlay] = useState(powerIntegrityRun.current);
+  const cancelPowerIntegrityRun = useRef<(() => void) | null>(null);
   const emcLocateRef = useRef<((objectId: string) => boolean) | null>(null);
   const [emcSelectedNetId, setEmcSelectedNetId] = useState<string>();
   const thermalEnabled = layoutAnalysis === 'thermal';
@@ -787,6 +813,24 @@ export default function Workbench({
   useEffect(() => {
     if (!canShowEmc) setLayoutAnalysis((current) => (current === 'emc' ? null : current));
   }, [canShowEmc]);
+  const canShowPowerIntegrity =
+    active &&
+    screen === 'workspace' &&
+    view === 'layout' &&
+    powerIntegrityAvailable &&
+    sourceDraft === null &&
+    !coreSnapshot.editingBlocked &&
+    Boolean(project?.pcb);
+  useEffect(() => {
+    if (!canShowPowerIntegrity)
+      setLayoutAnalysis((current) => (current === 'power-integrity' ? null : current));
+    if (!active) cancelPowerIntegrityRun.current?.();
+    if (!powerIntegrityAvailable) {
+      setPowerIntegrityOpened(false);
+      powerIntegrityRun.current = null;
+      setPowerIntegrityOverlay(null);
+    }
+  }, [active, canShowPowerIntegrity, powerIntegrityAvailable]);
   // Source stays mounted after first use, retaining its text history across views.
   const [sourceOpened, setSourceOpened] = useState(sourceDraft !== null);
   const [gitOpened, setGitOpened] = useState(false);
@@ -869,6 +913,23 @@ export default function Workbench({
   const parasiticsVisible = canShowParasitics && layoutAnalysis === 'parasitics';
   const parasiticsPicking = parasiticsVisible && rightSidebarVisible;
   const emcVisible = canShowEmc && layoutAnalysis === 'emc';
+  const powerIntegrityVisible =
+    canShowPowerIntegrity && layoutAnalysis === 'power-integrity' && rightSidebarVisible;
+  const powerIntegrityResult =
+    powerIntegrityVisible &&
+    powerIntegrityOverlay?.board === project?.pcb &&
+    powerIntegrityOverlay?.revision === coreSnapshot.revision
+      ? powerIntegrityOverlay.result
+      : undefined;
+  const publishPowerIntegrityOverlay = useCallback((result: PowerIntegrityResult | null) => {
+    const solved = powerIntegrityRun.current;
+    setPowerIntegrityOverlay(solved?.result === result ? solved : null);
+  }, []);
+  useEffect(() => {
+    const solved = powerIntegrityRun.current;
+    if (solved && (solved.board !== project?.pcb || solved.revision !== coreSnapshot.revision))
+      powerIntegrityRun.current = null;
+  }, [project?.pcb, coreSnapshot.revision]);
   const [parasiticsMode, setParasiticsMode] = useState<ParasiticsMode>('net');
   const [parasiticsNet, setParasiticsNet] = useState<{ boardId: string; netId: string }>();
   const [parasiticsTerminalPick, setParasiticsTerminalPick] = useState<{
@@ -899,25 +960,19 @@ export default function Workbench({
   const rulesOpen = openRuleView === view ? ruleKind : null;
   const rulePanelId = useId();
   const ruleStatusButton = useRef<HTMLButtonElement>(null);
-  const ruleSettingsTrigger = useRef<HTMLButtonElement>(null);
   const ruleSettingsOpen = modal === 'rules';
-  const [ruleSettingsTab, setRuleSettingsTab] = useState<'schematic' | 'layout'>('schematic');
-  const componentClearanceOpener = useRef<HTMLButtonElement | null>(null);
+  const [ruleSettingsTab, setRuleSettingsTab] = useState<RuleTab>('schematic');
   const ruleOpenRefresh = useRef<EditorView | null>(null);
-  const [ruleDRCDraftPending, setRuleDRCDraftPending] = useState(false);
   const rulePanelVisible =
     rulesOpen !== null && active && screen === 'workspace' && !modal && !confirmation;
   const [modelCheckReport, setModelCheckReport] = useState<ModelCheckReport | null>(null);
   const [modelCheckFocus, setModelCheckFocus] = useState<ModelCheckFocus | null>(null);
+  const modelCheckRecheck = useRef<(() => boolean) | null>(null);
   const onModelChecksChange = useEditorAction((report: ModelCheckReport) => {
     const current = core.getSnapshot().project;
     if (report.board === current?.pcb && report.schematic === current?.schematic)
       setModelCheckReport(report);
   });
-  const currentModelCheckReport =
-    modelCheckReport?.board === project?.pcb && modelCheckReport?.schematic === project?.schematic
-      ? modelCheckReport
-      : null;
   const [ruleReports, setRuleReports] = useState<Record<'erc' | 'drc', StoredRuleReport | null>>({
     erc: null,
     drc: null,
@@ -930,10 +985,37 @@ export default function Workbench({
     erc: null,
     drc: null,
   });
-  const [ruleSeverities, setRuleSeverities] = useState<RuleSeveritySettings>({ erc: {}, drc: {} });
-  const { erc: ercSeverities, drc: drcSeverities } = ruleSeverities;
+  const [ruleSeverities, setRuleSeverities] = useState<RuleSeveritySettings>({
+    erc: {},
+    drc: {},
+    arc: {},
+  });
+  const { erc: ercSeverities, drc: drcSeverities, arc: arcSeverities } = ruleSeverities;
   const appliedRuleSeverities = useRef(ruleSeverities);
   const readRuleSeverities = useCallback(() => appliedRuleSeverities.current, []);
+  const currentModelCheckReport = useMemo(
+    () =>
+      modelCheckReport &&
+      modelCheckReport.board === project?.pcb &&
+      modelCheckReport.schematic === project.schematic
+        ? applyAssemblyRuleSeverities(modelCheckReport, arcSeverities)
+        : null,
+    [modelCheckReport, project?.pcb, project?.schematic, arcSeverities],
+  );
+  const recheckAssemblyRules = useEditorAction(() => {
+    const snapshot = core.getSnapshot();
+    if (
+      !rulePanelVisible ||
+      rulesOpen !== 'model' ||
+      !currentModelCheckReport?.canRecheck ||
+      snapshot.sourceDraft !== null ||
+      snapshot.editingBlocked ||
+      currentModelCheckReport.board !== snapshot.project?.pcb ||
+      currentModelCheckReport.schematic !== snapshot.project.schematic
+    )
+      return;
+    if (modelCheckRecheck.current?.()) setModelCheckFocus(null);
+  });
   const nativeFiles = project?.nativeFiles;
   const fillRules = useMemo(() => pcbFillRuleContext({ nativeFiles }), [nativeFiles]);
   const drcSettings = useMemo(
@@ -945,7 +1027,7 @@ export default function Workbench({
     [nativeFiles],
   );
   const ruleSettingsDraft = useRef<RuleSettingsDraft | null>(null);
-  const openRuleSettings = useEditorAction((fromReport = false, opener?: HTMLButtonElement) => {
+  const openRuleSettings = useEditorAction(() => {
     const snapshot = core.getSnapshot();
     if (
       !active ||
@@ -957,23 +1039,9 @@ export default function Workbench({
       confirmation
     )
       return;
-    // The report closes when a dialog opens, so return focus to the persistent entry.
-    if (fromReport) ruleSettingsTrigger.current?.focus({ preventScroll: true });
-    componentClearanceOpener.current = opener ?? null;
-    setRuleSettingsTab(opener || view === 'layout' || view === '3d' ? 'layout' : 'schematic');
+    setRuleSettingsTab(view === '3d' ? 'assembly' : view === 'layout' ? 'layout' : 'schematic');
     setModal('rules');
   });
-  const openComponentClearanceSettings = useCallback(
-    (opener: HTMLButtonElement) => openRuleSettings(false, opener),
-    [openRuleSettings],
-  );
-  useLayoutEffect(() => {
-    if (ruleSettingsOpen) return;
-    const opener = componentClearanceOpener.current;
-    componentClearanceOpener.current = null;
-    if (opener?.isConnected && !opener.disabled && active && screen === 'workspace')
-      opener.focus({ preventScroll: true });
-  }, [ruleSettingsOpen, active, screen]);
   const ruleSettingsAvailability = useEditorAction((write: boolean) => {
     const snapshot = core.getSnapshot();
     if (snapshot.editingBlocked) return snapshot.editingBlocked;
@@ -991,12 +1059,12 @@ export default function Workbench({
     const next = {
       erc: changes.erc ?? current.erc,
       drc: changes.drc ?? current.drc,
+      arc: changes.arc ?? current.arc,
     };
     appliedRuleSeverities.current = next;
     setRuleSeverities(next);
     return next;
   }, []);
-  const retainedDRCQuickLimits = useRef<readonly PCBDesignRuleLimit[]>([]);
   const ruleBases = useMemo(
     () => ({
       erc: JSON.stringify([coreSnapshot.revision, doc?.id, ercSeverities]),
@@ -1004,8 +1072,13 @@ export default function Workbench({
     }),
     [coreSnapshot.revision, doc?.id, ercSeverities, project?.pcb?.id, drcSettings],
   );
-  const applyBasicDRCSettings = useEditorAction(
-    (settings: PCBDesignRuleConfig, componentBounds?: ComponentRuleBounds) => {
+  const applyRuleSettings = useEditorAction(
+    (
+      erc: SchematicRuleSeverities,
+      drc: PCBDesignRuleConfig,
+      bounds: ComponentRuleBounds,
+      arc: AssemblyRuleSeverities,
+    ) => {
       const snapshot = core.getSnapshot();
       if (
         !active ||
@@ -1017,47 +1090,23 @@ export default function Workbench({
         return false;
       const thresholds = Object.fromEntries(
         pcbDesignRuleLimitKeys
-          .filter((key) => settings[key] !== drcSettings[key])
-          .map((key) => [key, settings[key]]),
+          .filter((key) => drc[key] !== drcSettings[key])
+          .map((key) => [key, drc[key]]),
       );
-      const boundsChanged =
-        componentBounds &&
-        componentClearance(componentBounds) !== componentClearance(componentRuleBounds);
-      if (!Object.keys(thresholds).length && !boundsChanged) return true;
-      try {
-        core.execute('layout.drc.settings', {
-          boardId: snapshot.project.pcb?.id,
-          thresholds,
-          ...(boundsChanged ? { componentRuleBounds: componentBounds } : {}),
-        });
-      } catch (error) {
-        reportError((error as Error).message);
-        return false;
+      const boundsChanged = componentClearance(bounds) !== componentClearance(componentRuleBounds);
+      if (Object.keys(thresholds).length || boundsChanged) {
+        try {
+          core.execute('layout.drc.settings', {
+            boardId: snapshot.project.pcb?.id,
+            thresholds,
+            ...(boundsChanged ? { componentRuleBounds: bounds } : {}),
+          });
+        } catch (error) {
+          reportError((error as Error).message);
+          return false;
+        }
       }
-      const retained = ruleSettingsDraft.current;
-      if (retained && !retained.resetToDefault) {
-        const limits = { ...retained.limits };
-        for (const key of pcbDesignRuleLimitKeys)
-          if (Number(limits[key]) === drcSettings[key] && limits[key].trim())
-            limits[key] = String(settings[key]);
-        ruleSettingsDraft.current = { ...retained, limits };
-      }
-      return true;
-    },
-  );
-  const applyRuleSettings = useEditorAction(
-    (erc: SchematicRuleSeverities, drc: PCBDesignRuleConfig, bounds: ComponentRuleBounds) => {
-      const snapshot = core.getSnapshot();
-      if (
-        !active ||
-        screen !== 'workspace' ||
-        !snapshot.project ||
-        snapshot.sourceDraft !== null ||
-        snapshot.editingBlocked
-      )
-        return false;
-      if (!applyBasicDRCSettings(drc, bounds)) return false;
-      configureRuleSeverities({ erc, drc: drc.severities });
+      configureRuleSeverities({ erc, drc: drc.severities, arc });
       return true;
     },
   );
@@ -1202,22 +1251,14 @@ export default function Workbench({
     ruleWork.current = null;
     setRuleBusy(null);
     ruleOpenRefresh.current = ruleKind === 'model' ? null : view;
-    setRuleDRCDraftPending(false);
     setOpenRuleView(view);
     setRuleFocus(null);
   });
-  async function runRuleChecks(
-    kind: 'erc' | 'drc',
-    settings?: PCBDesignRuleConfig,
-    automatic = false,
-  ) {
-    const before = core.getSnapshot();
-    if (!ruleLifetime.current.active || ruleLifetime.current.screen !== 'workspace') return;
-    if (!before.project || !doc || ruleWork.current) return;
-    if (before.sourceDraft !== null || before.editingBlocked) return;
-    if (kind === 'drc' && settings && !applyBasicDRCSettings(settings)) return;
+  async function runRuleChecks(kind: 'erc' | 'drc', automatic = false) {
     const snapshot = core.getSnapshot();
-    if (!snapshot.project) return;
+    if (!ruleLifetime.current.active || ruleLifetime.current.screen !== 'workspace') return;
+    if (!snapshot.project || !doc || ruleWork.current) return;
+    if (snapshot.sourceDraft !== null || snapshot.editingBlocked) return;
     const severities = readRuleSeverities();
     const config = {
       ...projectPCBDesignRules(snapshot.project.nativeFiles),
@@ -1280,12 +1321,8 @@ export default function Workbench({
   }
   const requestRuleCheck = useEditorAction((kind: 'erc' | 'drc', queuedView: EditorView) => {
     if (view !== queuedView || modal || confirmation) return;
-    if (
-      kind === 'drc' &&
-      (layoutSyncStatus.pending || layoutSyncStatus.error || (rulesOpen && ruleDRCDraftPending))
-    )
-      return;
-    void runRuleChecks(kind, undefined, true);
+    if (kind === 'drc' && (layoutSyncStatus.pending || layoutSyncStatus.error)) return;
+    void runRuleChecks(kind, true);
   });
   async function locateRuleIssue(issue: RuleCheckIssue) {
     if (
@@ -1345,6 +1382,7 @@ export default function Workbench({
       !report ||
       report.state !== 'ready' ||
       !report.canLocate ||
+      appliedRuleSeverities.current.arc !== arcSeverities ||
       !issue.footprintId ||
       !report.issues.includes(issue) ||
       snapshot.sourceDraft !== null ||
@@ -1363,6 +1401,7 @@ export default function Workbench({
       !ruleLifetime.current.active ||
       ruleLifetime.current.screen !== 'workspace' ||
       ruleLifetime.current.view !== '3d' ||
+      appliedRuleSeverities.current.arc !== arcSeverities ||
       latest.project?.pcb !== report.board ||
       latest.project.schematic !== report.schematic
     )
@@ -1388,7 +1427,7 @@ export default function Workbench({
     if (current.pcb?.id !== boardId) throw new Error('This PCB layout is no longer in the project.');
     const report =
       modelCheckReport?.board === current.pcb && modelCheckReport.schematic === current.schematic
-        ? modelCheckReport
+        ? applyAssemblyRuleSeverities(modelCheckReport, readRuleSeverities().arc)
         : null;
     return modelCheckObservation(boardId, report);
   });
@@ -1717,6 +1756,13 @@ export default function Workbench({
       core.getSnapshot,
       () => originRef.current.active,
     );
+    const powerIntegrity = registerPowerIntegrityCapability(
+      capabilityHost,
+      core,
+      () => originRef.current.active,
+      () => originRef.current.fileId,
+    );
+    cancelPowerIntegrityRun.current = powerIntegrity.cancel;
     const disposeProviderPlugins = registerProviderPluginCapabilities(capabilityHost);
     const disposeLibraries = registerLibraryCapabilities(capabilityHost, core, {
       available: () => resourcePorts.current.available?.() ?? false,
@@ -1753,6 +1799,8 @@ export default function Workbench({
       disposeGuidance();
       disposeParasitics();
       disposeEmc();
+      cancelPowerIntegrityRun.current = null;
+      powerIntegrity.dispose();
       disposePlugins();
       disposeModelChecks();
       disposeRules();
@@ -4127,6 +4175,60 @@ export default function Workbench({
     showRightSidebar();
     setLayoutAnalysis('emc');
   });
+  const closePowerIntegrity = useCallback(() => {
+    setLayoutAnalysis((current) => (current === 'power-integrity' ? null : current));
+    powerIntegrityButton.current?.focus({ preventScroll: true });
+  }, []);
+  const openPowerIntegrity = useEditorAction(() => {
+    if (schematicComposing.current || editComposing.current || !canShowPowerIntegrity) return;
+    if (layoutAnalysis === 'power-integrity' && rightSidebarVisible) {
+      closePowerIntegrity();
+      return;
+    }
+    setPowerIntegrityOpened(true);
+    showRightSidebar();
+    setLayoutAnalysis('power-integrity');
+  });
+  const runPowerIntegrity = useEditorAction(
+    async (input: PowerIntegrityInput, signal: AbortSignal) => {
+      const { project: current, revision } = core.getSnapshot();
+      const board = current?.pcb;
+      if (!powerIntegrityVisible || !board)
+        throw new Error('Open Power Integrity in Layout first.');
+      const response = (await capabilityHost.query(
+        'powerIntegrity.solveDc',
+        { ...input, boardId: board.id, includeField: true },
+        { actor: 'human', signal, expectedRevision: String(revision) },
+      )) as PowerIntegrityResponse;
+      signal.throwIfAborted();
+      powerIntegrityRun.current = { ...response, board };
+      return response.result;
+    },
+  );
+  const requestPowerIntegritySpice = useEditorAction(
+    (selection: SpiceImportSelection | undefined, signal: AbortSignal) => {
+      if (!powerIntegrityVisible) throw new Error('Open Power Integrity in Layout first.');
+      return capabilityHost.query(
+        'powerIntegrity.spiceInputs',
+        selection ? { selection } : {},
+        { actor: 'human', signal, expectedRevision: String(core.getSnapshot().revision) },
+      );
+    },
+  );
+  const powerIntegritySpice = useMemo(
+    () => ({
+      available: !spiceAvailable
+        ? 'Install and enable SPICE Simulation before importing its results.'
+        : !fileId
+          ? 'Save this project before importing SPICE results.'
+          : (true as const),
+      read: (signal: AbortSignal) =>
+        requestPowerIntegritySpice(undefined, signal) as Promise<SpiceImportCatalog>,
+      import: (selection: SpiceImportSelection, signal: AbortSignal) =>
+        requestPowerIntegritySpice(selection, signal) as Promise<SpiceImportedInputs>,
+    }),
+    [fileId, requestPowerIntegritySpice, spiceAvailable],
+  );
   const rightSidebarAction = useMemo(
     () => (
       <SidebarToggle
@@ -4255,7 +4357,7 @@ export default function Workbench({
   );
   const layoutPluginActions = useMemo(
     () =>
-      thermalAvailable || parasiticsAvailable || emcAvailable ? (
+      thermalAvailable || parasiticsAvailable || emcAvailable || powerIntegrityAvailable ? (
         <>
           {thermalAvailable && (
             <ToolButton
@@ -4316,6 +4418,33 @@ export default function Workbench({
               <PluginLogo id={EMC_PLUGIN_ID} />
             </ToolButton>
           )}
+          {powerIntegrityAvailable && (
+            <ToolButton
+              label="Power Integrity"
+              active={layoutAnalysis === 'power-integrity' && canShowPowerIntegrity}
+              buttonRef={powerIntegrityButton}
+              disabled={!canShowPowerIntegrity}
+              onKeyDown={(event) => {
+                if (
+                  editComposing.current ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }
+              }}
+              onPointerDown={(event) => {
+                if (editComposing.current) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }
+              }}
+              onClick={openPowerIntegrity}
+            >
+              <PluginLogo id={POWER_INTEGRITY_PLUGIN_ID} />
+            </ToolButton>
+          )}
         </>
       ) : null,
     [
@@ -4327,11 +4456,15 @@ export default function Workbench({
       emcAvailable,
       emcVisible,
       canShowEmc,
+      powerIntegrityAvailable,
+      canShowPowerIntegrity,
+      layoutAnalysis,
       sourcePending,
       project?.pcb,
       openThermal,
       openParasitics,
       openEmc,
+      openPowerIntegrity,
     ],
   );
   const ruleStatus = useMemo(() => {
@@ -4357,7 +4490,7 @@ export default function Workbench({
           state={state}
           report={
             report && report.state !== 'loading'
-              ? { issues: report.issues, complete: report.state === 'ready' }
+              ? report
               : null
           }
           expanded={rulePanelVisible}
@@ -4438,7 +4571,6 @@ export default function Workbench({
     const kind = ruleKind;
     if (kind === 'drc' && (!project.pcb || layoutSyncStatus.pending || layoutSyncStatus.error))
       return;
-    if (rulesOpen === 'drc' && ruleDRCDraftPending) return;
     const stored = ruleReports[kind];
     const opening = rulesOpen === kind && ruleOpenRefresh.current === view;
     if (!opening) {
@@ -4492,7 +4624,6 @@ export default function Workbench({
     modal,
     confirmation,
     rulesOpen,
-    ruleDRCDraftPending,
     ruleBusy,
     ruleReports,
     ruleErrors,
@@ -4767,7 +4898,6 @@ export default function Workbench({
           <GitIcon size={17} aria-hidden="true" />
         </ToolButton>
         <ToolButton
-          buttonRef={ruleSettingsTrigger}
           label="Rules"
           opensDialog
           active={ruleSettingsOpen}
@@ -5331,13 +5461,9 @@ export default function Workbench({
         sourcePending={sourcePending}
         blockedReason={coreSnapshot.editingBlocked ?? ''}
         drcSource={rulesOpen === 'drc' ? project : undefined}
-        drcSettings={drcSettings}
-        retainedDRCQuickLimits={retainedDRCQuickLimits}
-        onDRCDraftChange={setRuleDRCDraftPending}
-        onDRCSettingsChange={applyBasicDRCSettings}
-        onOpenSettings={rulesOpen === 'model' ? undefined : () => openRuleSettings(true)}
-        onRun={(settings) => {
-          if (rulesOpen !== 'model') void runRuleChecks(rulesOpen, settings);
+        onRun={() => {
+          if (rulesOpen === 'model') recheckAssemblyRules();
+          else void runRuleChecks(rulesOpen);
         }}
         onSelectIssue={locateRuleIssue}
         modelReport={currentModelCheckReport}
@@ -5805,9 +5931,6 @@ export default function Workbench({
                                     <PartProperties
                                       circuit={doc}
                                       active={propertiesActive}
-                                      onEditProjectClearance={
-                                        project?.pcb ? openComponentClearanceSettings : undefined
-                                      }
                                       onPickRuleTarget={
                                         canPickRuleTarget ? startRuleTargetPick : undefined
                                       }
@@ -6085,7 +6208,6 @@ export default function Workbench({
                         fileId={fileId}
                         projectSource={source}
                         getRevision={getPropertiesRevision}
-                        onEditProjectClearance={openComponentClearanceSettings}
                         onPickRuleTarget={
                           view === 'layout' && canPickRuleTarget ? startRuleTargetPick : undefined
                         }
@@ -6111,6 +6233,7 @@ export default function Workbench({
                         analysisReadout={thermalReadout}
                         analysisPanel={layoutAnalysisPanelMount}
                         analysisPanelMode={layoutAnalysis}
+                        powerIntegrityResult={powerIntegrityResult}
                         analysisLocateRef={thermalLocateRef}
                         analysisObjectLocateRef={emcLocateRef}
                         onAnalysisProbe={
@@ -6118,7 +6241,13 @@ export default function Workbench({
                             ? currentThermalPresentation.probeAt
                             : undefined
                         }
-                        analysisComposing={parasiticsPicking ? parasiticsComposing : undefined}
+                        analysisComposing={
+                          powerIntegrityVisible
+                            ? editComposing
+                            : parasiticsPicking
+                              ? parasiticsComposing
+                              : undefined
+                        }
                         analysisNetId={parasiticsNetId}
                         analysisNetSelectionRef={layoutParasiticsSelection}
                         onAnalysisNetSelection={
@@ -6147,6 +6276,21 @@ export default function Workbench({
                       createPortal(
                         <>
                           {thermalPanel}
+                          {powerIntegrityOpened && powerIntegrityAvailable && project.pcb && (
+                            <Suspense fallback={null}>
+                              <PowerIntegrityPanel
+                                key={project.pcb.id}
+                                board={project.pcb}
+                                schematic={project.schematic}
+                                revision={coreSnapshot.revision}
+                                visible={powerIntegrityVisible}
+                                onClose={closePowerIntegrity}
+                                onRun={runPowerIntegrity}
+                                onResult={publishPowerIntegrityOverlay}
+                                spiceImport={powerIntegritySpice}
+                              />
+                            </Suspense>
+                          )}
                           {emcVisible && project.pcb && (
                             <Suspense fallback={null}>
                               <EmcAnalysisPanel
@@ -6283,7 +6427,6 @@ export default function Workbench({
                             fileId={fileId}
                             projectSource={source}
                             getRevision={getPropertiesRevision}
-                            onEditProjectClearance={openComponentClearanceSettings}
                             onPickRuleTarget={
                               view === '3d' && canPickRuleTarget ? startRuleTargetPick : undefined
                             }
@@ -6313,6 +6456,7 @@ export default function Workbench({
                             sourcePending={sourcePending || Boolean(coreSnapshot.editingBlocked)}
                             onModelChecksChange={onModelChecksChange}
                             modelCheckFocus={modelCheckFocus}
+                            modelCheckRecheck={modelCheckRecheck}
                           />
                         </Suspense>
                       ) : (
@@ -6710,6 +6854,7 @@ export default function Workbench({
             <RuleSettings
               erc={ercSeverities}
               drc={drcSettings}
+              arc={arcSeverities}
               componentBounds={componentRuleBounds}
               retainedDraft={ruleSettingsDraft}
               initialTab={ruleSettingsTab}

@@ -770,7 +770,7 @@ try {
       await page.mouse.move(0, 0);
       const returnStyle = await draw.evaluate(async (element) => {
         const probe = document.createElement('span');
-        probe.style.color = 'var(--interface-green)';
+        probe.style.color = 'var(--brand-ink)';
         element.append(probe);
         const green = getComputedStyle(probe).color;
         probe.remove();
@@ -2654,7 +2654,7 @@ try {
   await button('Assembly').click();
   await ready();
   await button('Rule').click();
-  await page.getByRole('heading', { name: 'Assembly checks', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'ARC', exact: true }).waitFor();
   await page.getByText('J1: Fixture model unavailable. Retry.', { exact: true }).waitFor();
   await button('Close Rule').click();
   const failedRequests = requests.models;

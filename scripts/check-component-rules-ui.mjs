@@ -42,8 +42,6 @@ const bundle = await build({
       window.setComponentClearance = (clearanceMm) => host.execute('layout.drc.settings', {
         boardId: pcb.id, thresholds: {}, componentRuleBounds: {clearanceMm},
       }, {actor:'agent'});
-      window.clearanceEdits = 0;
-      const editProjectClearance = () => window.clearanceEdits++;
       window.ruleSaveRequests = [];
       const requestRuleSave = (saveAs) => window.ruleSaveRequests.push(saveAs);
       let pendingPick;
@@ -76,7 +74,7 @@ const bundle = await build({
         const [mode,setMode] = useState('Schematic');
         const {pcb,schematic} = snapshot.project;
         const props = {active: snapshot.sourceDraft === null && !snapshot.editingBlocked,
-          capabilityHost: host, getRevision, onEditProjectClearance: editProjectClearance,
+          capabilityHost: host, getRevision,
           onPickRuleTarget: startRuleTargetPick, onRequestSave: requestRuleSave};
         const padOwner = pcb.footprints.find(({id}) => id === padOwnerId);
         return <><nav>{['Schematic','Layout','Assembly','Pad'].map((view) =>
@@ -134,15 +132,12 @@ try {
   const button = (name) => panel.getByRole('button', { name, exact: true });
   await general.press('ArrowRight');
   assert.equal(await rule.getAttribute('aria-selected'), 'true');
-  await panel.getByText('Project clearance', { exact: true }).waitFor();
-  await panel.getByText('0 mm', { exact: true }).waitFor();
-  assert.equal(await panel.locator('dt').count(), 1);
-  const editClearance = button('Edit project clearance');
-  await editClearance.press('Enter');
-  assert.equal(await page.evaluate(() => window.clearanceEdits), 1);
+  await button('Add target').waitFor();
+  assert.equal(await panel.getByText('Project clearance', { exact: true }).count(), 0);
+  assert.equal(await button('Edit project clearance').count(), 0);
   await page.evaluate(() => window.setComponentClearance(2.5));
-  await panel.getByText('2.5 mm', { exact: true }).waitFor();
-  const componentTargets = (await page.evaluate(() => window.currentRules())).targets;
+  const { bounds, targets: componentTargets } = await page.evaluate(() => window.currentRules());
+  assert.equal(bounds.clearanceMm, 2.5);
   const [first, second] = componentTargets.filter(({ kind }) => kind !== 'pad');
   const undoDepth = () => page.evaluate(() => window.undoDepth());
   const nativeRuleSource = () => page.evaluate(() => window.nativeRuleSource());
@@ -590,11 +585,9 @@ try {
     keyCode: 229,
     isComposing: true,
   });
-  await editClearance.dispatchEvent('click');
   await keepAway(first).dispatchEvent('click');
   await minimumMetric.dispatchEvent('click');
   assert.equal(await minimumMetric.getAttribute('data-rule-metric'), 'euclidean');
-  assert.equal(await page.evaluate(() => window.clearanceEdits), 1);
   assert.deepEqual(await page.evaluate(() => window.ruleSaveRequests), []);
   assert.equal(await undoDepth(), originalDepth + 3);
   await minimum.dispatchEvent('compositionend');
@@ -635,7 +628,6 @@ try {
     assert.equal(await targetSelect(1).isDisabled(), true);
     assert.equal(await minimum.isDisabled(), true);
     assert.equal(await minimumMetric.isDisabled(), true);
-    assert.equal(await editClearance.isDisabled(), true);
     assert.deepEqual(await page.evaluate(() => window.rulePickTargets()), []);
     await page.evaluate((key) => window[key](false), guard);
     await waitForAsync(page, () => {

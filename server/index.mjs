@@ -49,6 +49,10 @@ import {
 } from '../plugins/spice-simulation/host/spice.mjs';
 import { registerThermal } from '../plugins/layout-thermal/host/thermal.mjs';
 import {
+  powerIntegritySpiceInputsRoute,
+  registerPowerIntegritySpice,
+} from '../plugins/power-integrity/host/spice-import.mjs';
+import {
   detectThermal,
   runThermalSimulation,
 } from '../plugins/layout-thermal/host/thermal-runtime.mjs';
@@ -235,6 +239,7 @@ export async function startServer({
       '/api/thermal/run',
       '/api/thermal/result',
       '/api/thermal/spice-sources',
+      powerIntegritySpiceInputsRoute,
       '/api/component-model',
     ],
     projectRequest,
@@ -303,6 +308,10 @@ export async function startServer({
       : undefined,
     simulationRoot,
   );
+  const closePowerIntegritySpice = registerPowerIntegritySpice(app, {
+    plugins: workbenchPlugins,
+    prepareWaveform: simulations.prepareCompletedWaveform,
+  });
   app.get('/api/libraries/:kind', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!['symbols', 'footprints'].includes(req.params.kind))
@@ -838,6 +847,7 @@ export async function startServer({
       plugins.close();
       unsubscribePcbDesign();
       pcbDesign.close();
+      closePowerIntegritySpice();
       simulations.close();
       thermal.close();
       modelCadPreviews.close();

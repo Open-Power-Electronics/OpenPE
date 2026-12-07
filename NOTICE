@@ -13,6 +13,11 @@ Created by:
 
 Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+Power Integrity adapts the copper-loss share calculation from Firedance's
+kicad-irdrop, licensed under the Apache License, Version 2.0. OpenPE groups its
+own modeled branch losses by copper layer or via and ranks their shares of the
+total. Upstream: https://github.com/firedanceio/kicad-irdrop/blob/f1dc4b63ee128876d9d0b257dada8aa996031322/src/kicad_irdrop/solver.py
+
 The Layout renderer includes QR Code Generator for JavaScript.
 Copyright (c) 2009 Kazuhiko Arase.
 It also includes bwip-js, Copyright (c) 2011-2026 Mark Warren.

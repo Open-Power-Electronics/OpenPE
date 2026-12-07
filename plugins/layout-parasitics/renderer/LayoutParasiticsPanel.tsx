@@ -7,7 +7,8 @@ import {
   type MouseEvent,
   type RefObject,
 } from 'react';
-import { Eraser, LoaderCircle, RotateCcw, X } from 'lucide-react';
+import { Eraser, FileInput, LoaderCircle, RotateCcw } from 'lucide-react';
+import EditorAnalysisHeader from '@/components/EditorAnalysisHeader';
 import FooterAction from '@/components/FooterAction';
 import type { CapabilityHost } from '@/api/capabilities';
 import type { Circuit } from '@/lib/circuit';
@@ -272,7 +273,7 @@ export default function LayoutParasiticsPanel({
 
   return (
     <section
-      className="layout-parasitics-panel"
+      className="editor-analysis-panel"
       data-docked
       aria-label="Layout Parasitics"
       onCompositionStart={() => {
@@ -296,19 +297,7 @@ export default function LayoutParasiticsPanel({
         }
       }}
     >
-      <header className="editor-dock-header editor-plugin-header">
-        <h2>Layout Parasitics</h2>
-        <button
-          type="button"
-          className="tool-button"
-          aria-label="Close Layout Parasitics"
-          title="Close"
-          disabled={importing}
-          onClick={onClose}
-        >
-          <X size={17} />
-        </button>
-      </header>
+      <EditorAnalysisHeader title="Layout Parasitics" onClose={onClose} closeDisabled={importing} />
       <div
         className="editor-dock-tabs"
         role="tablist"
@@ -348,7 +337,7 @@ export default function LayoutParasiticsPanel({
         ))}
       </div>
       <div
-        className="layout-parasitics-body"
+        className="editor-analysis-body layout-parasitics-body"
         id={`${panelId}-pane`}
         role="tabpanel"
         aria-labelledby={`${panelId}-${mode}-tab`}
@@ -471,45 +460,40 @@ export default function LayoutParasiticsPanel({
           </section>
         )}
       </div>
-      <footer className="layout-parasitics-actions">
-        {current?.status === 'error' && (
-          <button
-            type="button"
-            className="dialog-button quiet analysis-footer-button"
-            aria-label="Retry analysis"
-            title="Retry analysis"
-            disabled={importing}
-            onClick={() => {
-              if (!composing.current && !importingRequest.current) setRetry((value) => value + 1);
-            }}
-          >
-            <RotateCcw aria-hidden="true" />
-          </button>
-        )}
-        <button
-          type="button"
-          className="dialog-button quiet analysis-footer-button"
-          aria-label="Clear selection"
-          title="Clear selection"
+      <footer className="editor-analysis-footer">
+        <FooterAction
+          label="Clear selection"
+          icon={Eraser}
+          variant="quiet"
           disabled={!(mode === 'net' ? netId : startId) || importing}
           onClick={() => {
             if (!composing.current && !importingRequest.current) onClearSelection();
           }}
-        >
-          <Eraser aria-hidden="true" />
-        </button>
+        />
         <CopyButton
           text={importing ? '' : (network?.spice ?? measurement?.spice ?? '')}
           label="Copy SPICE subcircuits"
         />
         <FooterAction
           label="Import into Schematic"
+          icon={FileInput}
           variant="quiet"
           busy={importing}
           busyLabel="Importing…"
           disabled={!importAnalysis || importing}
           onClick={() => void importSchematic()}
         />
+        {current?.status === 'error' && (
+          <FooterAction
+            label="Retry analysis"
+            icon={RotateCcw}
+            variant="quiet"
+            disabled={importing}
+            onClick={() => {
+              if (!composing.current && !importingRequest.current) setRetry((value) => value + 1);
+            }}
+          />
+        )}
       </footer>
     </section>
   );

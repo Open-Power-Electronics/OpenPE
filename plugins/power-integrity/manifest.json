@@ -1,0 +1,17 @@
+{
+  "id": "power-integrity@openpe",
+  "name": "Power Integrity",
+  "description": "Analyze DC voltage drop on a PCB supply and its return path.",
+  "detail": "Choose an ideal source and constant-current loads. Inspect load voltage, copper losses and modeled track and via currents on the board.",
+  "version": "1.0.0",
+  "author": "OpenPE",
+  "category": "PCB design",
+  "capabilities": ["DC voltage drop", "Supply and return paths", "Copper loss breakdown", "SPICE operating-point import"],
+  "apiVersion": 1,
+  "runtime": "builtin",
+  "permissions": [],
+  "contributes": {
+    "capabilities": ["powerIntegrity.solveDc", "powerIntegrity.spiceInputs"]
+  },
+  "projectDirectory": "power-integrity"
+}

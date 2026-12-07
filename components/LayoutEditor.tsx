@@ -207,6 +207,12 @@ import type {
 import EditorStatusBar from './EditorStatusBar';
 import { padLabel, viaLabel } from '../plugins/layout-parasitics/domain/terminal-labels';
 import ThermalComponentOutlines from '../plugins/layout-thermal/renderer/ThermalComponentOutlines';
+import PowerIntegrityOverlay from '../plugins/power-integrity/renderer/PowerIntegrityOverlay';
+import {
+  PowerIntegrityFieldOverlay,
+  usePowerIntegrityFieldView,
+} from '../plugins/power-integrity/renderer/PowerIntegrityFieldView';
+import type { PowerIntegrityResult } from '../plugins/power-integrity/domain/dc';
 import CanvasCoordinates, { createCanvasCoordinates } from './CanvasCoordinates';
 import {
   createLayoutCamera,
@@ -392,7 +398,6 @@ type Props = {
   projectSource?: string;
   fillRules?: PCBFillRuleContext;
   getRevision?: () => number;
-  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
   onPickRuleTarget?: StartComponentRuleTargetPick;
   ruleTargetPicker?: ComponentRuleTargetPicker;
   spiceAvailable?: boolean;
@@ -426,6 +431,7 @@ type Props = {
     terminal?: LayoutAnalysisTerminal;
   }) => void;
   analysisImportBlockRef?: RefObject<(() => string | undefined) | null>;
+  powerIntegrityResult?: PowerIntegrityResult;
   undoAction?: ReactNode;
   grid?: boolean;
   gridSpacing?: number;
@@ -477,7 +483,6 @@ function LayoutEditor({
   projectSource,
   fillRules,
   getRevision,
-  onEditProjectClearance,
   onPickRuleTarget,
   ruleTargetPicker,
   spiceAvailable,
@@ -508,6 +513,7 @@ function LayoutEditor({
   analysisTerminals,
   onAnalysisTerminalSelection,
   analysisImportBlockRef,
+  powerIntegrityResult,
   undoAction,
   grid = true,
   gridSpacing = defaultLayoutGridSpacing,
@@ -884,6 +890,8 @@ function LayoutEditor({
     preview: PCB;
     mode: 'pointer' | 'move';
   } | null>(null);
+  const pointerTrackDrag =
+    drag?.mode === 'pointer' && connectedPCBDragKind(drag.ids) === 'track';
   const [outlineResize, setOutlineResize] = useState<{
     basis: PCB;
     rectangle: PCBRectangle;
@@ -1550,6 +1558,16 @@ function LayoutEditor({
         : physicalLayerOrder,
     [physicalLayerOrder, focusedLayer],
   );
+  const powerIntegrityField = usePowerIntegrityFieldView(
+    pcb,
+    powerIntegrityResult?.field,
+    copperLayers,
+    paintLayerOrder,
+    activeLayer,
+    hiddenNets,
+    layers.copper,
+  );
+  const setPowerIntegrityProbe = powerIntegrityField.setProbePosition;
   useEffect(() => {
     const copperLayer = copperLayers.includes(layer) ? layer : copperLayers[0];
     if (copperLayer !== layer) setLayer(copperLayer);
@@ -2267,6 +2285,7 @@ function LayoutEditor({
     if (id !== null && svg.current?.hasPointerCapture(id)) svg.current.releasePointerCapture(id);
   }
   function cancelGesture() {
+    setPowerIntegrityProbe(null);
     flushLayoutCamera(svg.current);
     expandedSelection.current = null;
     releasePointer();
@@ -3578,6 +3597,7 @@ function LayoutEditor({
   }
   function start(e: React.PointerEvent<SVGSVGElement>) {
     if (!active || hasOpenOverlay() || ![0, 1, 2].includes(e.button)) return;
+    setPowerIntegrityProbe(null);
     if (e.button === 0 && analysisComposing?.current) {
       e.preventDefault();
       return;
@@ -3778,7 +3798,11 @@ function LayoutEditor({
       selection.some(
         (selected) => selected.kind === item.selection?.kind && selected.id === item.selection.id,
       );
-    const pickedForDrag = mode === 'replace' ? choices?.find(selectedForDrag) : undefined;
+    const pickedForDrag =
+      mode === 'replace'
+        ? (choices?.find(selectedForDrag) ??
+          (candidate && selectedForDrag(candidate) ? candidate : undefined))
+        : undefined;
     if (pickedForDrag) candidate = pickedForDrag;
     const footprintId =
       mode === 'replace' && footprintPressCanDrag(leftButtonDrag)
@@ -3804,15 +3828,8 @@ function LayoutEditor({
       const ids = selection.some((item) => item.kind === 'footprint' && item.id === footprintId)
         ? selection
         : [object];
-      setDrag({
-        start: p,
-        current: p,
-        ids,
-        basis: pcb,
-        preview: pcb,
-        mode: 'pointer',
-        pickup: canvasPoint(e, false),
-      });
+      if (!ids.some((item) => pcbLockObject(pcb, item)?.locked))
+        setDrag({ start: p, current: p, ids, basis: pcb, preview: pcb, mode: 'pointer' });
       return;
     }
     if (
@@ -3873,6 +3890,7 @@ function LayoutEditor({
     if (!active) return;
     pointerPosition.current = { clientX: e.clientX, clientY: e.clientY };
     if (pan.current && pointer.current === e.pointerId) {
+      setPowerIntegrityProbe(null);
       const origin = pan.current;
       const before = camera.getSnapshot();
       // Include any navigation queued since the displayed frame, then rebase
@@ -3901,13 +3919,15 @@ function LayoutEditor({
     lastCanvasPoint.current = raw;
     const p = drawing
       ? outlinePoint(e)
-      : (tool === 'route' ||
-            trackDrag ||
-            (drag?.mode === 'pointer' && connectedPCBDragKind(drag.ids))) &&
-          isCommandModifier(e)
+      : (tool === 'route' || trackDrag || pointerTrackDrag) && isCommandModifier(e)
         ? routeFreePoint(raw)
         : { x: snap(raw.x), y: snap(raw.y) };
     const overlayOpen = hasOpenOverlay();
+    setPowerIntegrityProbe(
+      powerIntegrityProbeReady && !overlayOpen && e.pointerType === 'mouse' && e.buttons === 0
+        ? raw
+        : null,
+    );
     if (tool === 'measure') {
       const point = measurementPoint(e);
       updateCursor(point, false);
@@ -3988,28 +4008,30 @@ function LayoutEditor({
       (drag.current.x !== p.x || drag.current.y !== p.y)
     ) {
       if (drag.mode === 'pointer' && !pointerMoved.current) return;
-      const kind = drag.mode === 'pointer' ? connectedPCBDragKind(drag.ids) : null;
-      if (kind) {
+      if (pointerTrackDrag) {
         const endpointTolerance = (view.width / size.width) * 6;
-        const pickup =
-          kind === 'track' ? trackDragPickup(drag.ids, drag.pickup ?? drag.start) : drag.start;
-        const ids = drag.ids;
-        const start = pickup;
+        const pickup = trackDragPickup(drag.ids, drag.pickup ?? drag.start);
         setTrackDrag({
           mode: mouseDragTracks,
           pointer: true,
-          start,
+          start: pickup,
           current: p,
           pickup,
           endpointTolerance,
-          ids,
+          ids: drag.ids,
           basis: drag.basis,
         });
         setDrag(null);
-        if (kind === 'footprint') setSelection(ids);
-        else setInspector(false);
+        setInspector(false);
         setError('');
-      } else setDrag({ ...drag, current: p });
+      } else {
+        if (drag.mode === 'pointer' && drag.current === drag.start) {
+          setSelection(drag.ids);
+          setInspectedPadId('');
+          setError('');
+        }
+        setDrag({ ...drag, current: p });
+      }
     }
   }
   function inspectAnalysisComponent(point: Point) {
@@ -4170,8 +4192,14 @@ function LayoutEditor({
         isCommandModifier(e) ? routeFreePoint(canvasPoint(e, false)) : canvasPoint(e),
       );
     if (drag?.mode === 'pointer') {
-      if (!moved || connectedPCBDragKind(drag.ids)) setDrag(null);
-      else finishMove(canvasPoint(e));
+      if (!moved || pointerTrackDrag) setDrag(null);
+      else {
+        if (drag.basis === latestBoard.current) {
+          setSelection(drag.ids);
+          setInspectedPadId('');
+        }
+        finishMove(canvasPoint(e));
+      }
     }
     if (marquee && marquee.basis === latestBoard.current) {
       const end = canvasPoint(e, false);
@@ -5717,6 +5745,45 @@ function LayoutEditor({
         trackDrag.start.x !== trackDrag.current.x ||
         trackDrag.start.y !== trackDrag.current.y)),
   );
+  const showPowerIntegrity =
+    powerIntegrityResult &&
+    !drag &&
+    !trackDrag &&
+    !outlineResize &&
+    !route &&
+    !placement &&
+    !outline &&
+    !outlinePoints.length &&
+    !viaTarget &&
+    !suggestion;
+  const powerIntegrityFieldDrawing = powerIntegrityField.drawing;
+  const powerIntegrityProbeReady = Boolean(
+    active &&
+    visible &&
+    showPowerIntegrity &&
+    powerIntegrityFieldDrawing &&
+    tool === 'select' &&
+    !toolSettings &&
+    !pickingRuleTarget &&
+    !analysisPicking &&
+    !analysisProbing &&
+    !gesture &&
+    !marquee,
+  );
+  useLayoutEffect(() => {
+    if (!powerIntegrityProbeReady) {
+      setPowerIntegrityProbe(null);
+      return;
+    }
+    const clear = () => setPowerIntegrityProbe(null);
+    const unsubscribe = camera.subscribe(clear);
+    window.addEventListener('blur', clear);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('blur', clear);
+      clear();
+    };
+  }, [camera, powerIntegrityProbeReady, setPowerIntegrityProbe]);
   const propertiesActions = !inspectedPad && selection.length > 0 && (
     <>
       {selectedZone && copperPour(selectedZone) && (
@@ -5909,6 +5976,7 @@ function LayoutEditor({
                   (under !== viewport && !(under && svg.current?.contains(under)))
                 ) {
                   pointerPosition.current = null;
+                  setPowerIntegrityProbe(null);
                   if (pickingRuleTarget) updateRuleTargetCursor('');
                   if (tool === 'measure') measurement.move(null);
                 }
@@ -6029,6 +6097,24 @@ function LayoutEditor({
                   ))}
                 {footprintMotionDrawing}
               </g>
+              {showPowerIntegrity &&
+                (powerIntegrityFieldDrawing ? (
+                  <PowerIntegrityFieldOverlay
+                    drawing={powerIntegrityFieldDrawing}
+                    dimmed={
+                      inactiveLayerMode === 'Dim' && powerIntegrityFieldDrawing.layer !== activeLayer
+                    }
+                  />
+                ) : powerIntegrityField.showConductors && layers.copper ? (
+                  <PowerIntegrityOverlay
+                    board={pcb}
+                    conductors={powerIntegrityResult.conductors}
+                    paintLayerOrder={paintLayerOrder}
+                    hiddenNets={hiddenNets}
+                    dimInactive={inactiveLayerMode === 'Dim'}
+                    activeLayer={activeLayer}
+                  />
+                ) : null)}
               {suggestion && (
                 <g
                   data-layout-placement-suggestion
@@ -6444,6 +6530,10 @@ function LayoutEditor({
               />
             </svg>
             {analysisReadout}
+            {showPowerIntegrity &&
+              !toolSettings &&
+              tool !== 'annotate' &&
+              powerIntegrityField.legend}
             <LayoutCameraRender camera={camera}>
               {(view) => (
                 <CanvasAnnotations
@@ -6960,7 +7050,6 @@ function LayoutEditor({
                         fileId={fileId}
                         projectSource={projectSource}
                         getRevision={getRevision}
-                        onEditProjectClearance={onEditProjectClearance}
                         onPickRuleTarget={canPickRuleTarget ? onPickRuleTarget : undefined}
                         spiceAvailable={spiceAvailable}
                         onSavePartProperties={onSavePartProperties}

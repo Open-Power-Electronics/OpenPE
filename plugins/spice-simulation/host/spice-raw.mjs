@@ -72,6 +72,12 @@ async function readExactly(handle, bytes, position, signal) {
   }
 }
 
+function sameNativeFile(before, after) {
+  return ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs', 'nlink'].every(
+    (name) => before[name] === after[name],
+  );
+}
+
 /** Read every completed native row before display transforms.
  * UIC may start after zero; no initial sample is fabricated. Memory is bounded by one chunk.
  * @param {string} file
@@ -79,6 +85,7 @@ async function readExactly(handle, bytes, position, signal) {
  * @param {(values: number[]) => void} receive
  * @param {AbortSignal} [signal]
  * @param {number|null} [requiredStart] First required time. Null delegates coverage to the caller.
+ * @param {import('node:fs').Stats} [expectedFile] Identity from the completed project record.
  */
 export async function readNativeSpiceRows(
   file,
@@ -86,15 +93,18 @@ export async function readNativeSpiceRows(
   receive,
   signal,
   requiredStart = deck.stop * 0.8,
+  expectedFile,
 ) {
   signal?.throwIfAborted();
   const initial = await lstat(file);
   if (!initial.isFile() || initial.isSymbolicLink())
     throw new Error('Invalid native waveform file.');
+  if (expectedFile && (initial.nlink !== 1 || !sameNativeFile(expectedFile, initial)))
+    throw new Error('The saved native waveform file changed before opening.');
   const handle = await open(file, 'r');
   try {
     const info = await handle.stat();
-    if (!info.isFile() || info.dev !== initial.dev || info.ino !== initial.ino)
+    if (!info.isFile() || !sameNativeFile(initial, info))
       throw new Error('The native waveform file changed while opening.');
     const prefix = Buffer.alloc(Math.min(info.size, 65536));
     await readExactly(handle, prefix, 0, signal);
@@ -145,9 +155,8 @@ export async function readNativeSpiceRows(
     if (
       !current.isFile() ||
       current.isSymbolicLink() ||
-      ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs'].some(
-        (name) => info[name] !== final[name] || info[name] !== current[name],
-      )
+      !sameNativeFile(info, final) ||
+      !sameNativeFile(info, current)
     )
       throw new Error('The native waveform file changed while reading.');
     signal?.throwIfAborted();

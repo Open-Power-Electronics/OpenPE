@@ -27,6 +27,7 @@ import {
 import type { CenteredPCBTrackAnchor } from '../../../lib/pcb-track-anchors';
 
 const meshCellLimit = 1536;
+const requestedMeshCellLimit = 3072;
 const meshVertexLimit = 120_000;
 const meshWorkLimit = 8_000_000;
 const limitMessage = 'The selected net exceeds the Layout Parasitics copper mesh limit.';
@@ -233,11 +234,16 @@ export function prepareCopperSheets(
   anchors: CenteredPCBTrackAnchor[],
   zones: ReturnType<typeof copperSheetZones>,
   meshedLayers: ReadonlySet<CopperLayer>,
+  meshPitchMm?: number,
 ) {
   let work = 0;
+  const workLimitMessage =
+    meshPitchMm === undefined
+      ? limitMessage
+      : 'Copper meshing exceeds its work limit. Increase the mesh pitch or choose smaller nets.';
   const spend = (amount = 1) => {
     work += amount;
-    if (work > meshWorkLimit) throw new Error(limitMessage);
+    if (work > meshWorkLimit) throw new Error(workLimitMessage);
   };
   const sheets: Sheet[] = [];
   if (meshedLayers.size) {
@@ -352,15 +358,20 @@ export function prepareCopperSheets(
     }
   }
 
-  let nominal = grid(1);
+  let nominal = grid(meshPitchMm ?? 1);
   const parts = sheets.flatMap((sheet) => sheet.parts);
   const cellCount = (pitch: number) =>
     parts.reduce((total, part) => {
       const { rows, cols } = gridFor(part, pitch);
       return total + rows * cols;
     }, 0);
-  if (cellCount(Infinity) > meshCellLimit) throw new Error(limitMessage);
-  while (cellCount(nominal) > meshCellLimit) nominal *= 2;
+  if (meshPitchMm === undefined) {
+    if (cellCount(Infinity) > meshCellLimit) throw new Error(limitMessage);
+    while (cellCount(nominal) > meshCellLimit) nominal *= 2;
+  } else if (cellCount(nominal) > requestedMeshCellLimit)
+    throw new Error(
+      `The requested copper mesh exceeds ${requestedMeshCellLimit} grid cells per net. Increase the mesh pitch or choose smaller nets.`,
+    );
   const layers: CopperMeshLayer[] = sheets.map(({ layer, zoneIds, trackIds }) => ({
     layer,
     zoneIds,
@@ -374,6 +385,7 @@ export function prepareCopperSheets(
       landNode,
       connect,
       markJunction,
+      recordCell,
     }: {
       addNode: () => number;
       landNode: (layer: CopperLayer, anchor: CenteredPCBTrackAnchor) => number;
@@ -383,8 +395,10 @@ export function prepareCopperSheets(
         to: number,
         lengthMm: number,
         widthMm: number,
+        kind: 'face' | 'land',
       ) => void;
       markJunction: (layer: CopperLayer, node: number, point: Point) => void;
+      recordCell?: (layer: CopperLayer, node: number, polygon: Polygon) => void;
     }) {
       for (const sheet of sheets) {
         const fragmentByJunction = new Map<JunctionPoint, number | null>();
@@ -417,6 +431,7 @@ export function prepareCopperSheets(
                 const fragment = indexedPolygon(polygon);
                 spend(fragment.vertices);
                 const node = addNode();
+                recordCell?.(sheet.layer, node, polygon);
                 const faces = cellFaces(polygon, left, top, right, bottom);
                 if (sheet.junctionIndex)
                   queryBoundsIndex(
@@ -440,11 +455,11 @@ export function prepareCopperSheets(
                   );
                 for (const neighbor of current[col - 1] ?? []) {
                   const width = sharedWidth(faces[0], neighbor.faces[1], spend);
-                  if (width > 0) connect(sheet.layer, neighbor.node, node, step, width);
+                  if (width > 0) connect(sheet.layer, neighbor.node, node, step, width, 'face');
                 }
                 for (const neighbor of above[col] ?? []) {
                   const width = sharedWidth(faces[2], neighbor.faces[3], spend);
-                  if (width > 0) connect(sheet.layer, neighbor.node, node, step, width);
+                  if (width > 0) connect(sheet.layer, neighbor.node, node, step, width, 'face');
                 }
                 queryBoundsIndex(
                   sheet.landIndex,
@@ -466,6 +481,7 @@ export function prepareCopperSheets(
                       node,
                       Math.max(step / 4, distance),
                       Math.sqrt(area),
+                      'land',
                     );
                   },
                   spend,

@@ -152,7 +152,7 @@ async function closeCurrentProject(page) {
     .getAttribute('aria-label')
     .then((label) => /Unsaved changes/.test(label ?? ''));
   await fileMenuAction(page, 'Close project');
-  const dialog = page.getByRole('dialog', { name: 'Save changes?', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Save changes', exact: true });
   if (unsaved) await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await page.waitForFunction(
     ({ selector, expected }) => document.querySelectorAll(selector).length === expected,
@@ -1112,7 +1112,7 @@ async function checkDialogs(page) {
   await editedValue.press('Enter');
   await page.locator(projectDirtyDot).waitFor();
   await fileMenuAction(page, 'Close project');
-  await page.getByRole('dialog', { name: 'Save changes?', exact: true }).waitFor();
+  await page.getByRole('dialog', { name: 'Save changes', exact: true }).waitFor();
   await capture('test-results/dialog-replace-compact.png');
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'Save cancelled' }).waitFor();
@@ -2353,7 +2353,7 @@ try {
     const requestClose = () =>
       application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
     await requestClose();
-    await page.getByRole('dialog', { name: 'Save changes?', exact: true }).waitFor();
+    await page.getByRole('dialog', { name: 'Save changes', exact: true }).waitFor();
     await capture('test-results/dialog-close.png');
     await page.getByRole('dialog').getByRole('button', { name: 'Close dialog', exact: true }).click();
     // Cancelling app.quit also keeps the local service alive.

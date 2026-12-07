@@ -7,7 +7,7 @@ import {
   segmentDistance,
   squaredDistance,
 } from '../../../lib/pcb-collision';
-import { intersectPolygons, polygonArea } from '../../../lib/pcb-polygons';
+import { intersectPolygons, polygonArea, type Polygon } from '../../../lib/pcb-polygons';
 import {
   preparePCBTrackAnchors,
   type CenteredPCBTrackAnchor,
@@ -31,6 +31,11 @@ export type ParasiticsGeometry = {
   frequencyHz?: number;
 };
 
+export type CopperGraphOptions = {
+  includeFieldGeometry?: boolean;
+  meshPitchMm?: number;
+};
+
 type Track = PCB['tracks'][number];
 type CopperSource = { id: string; kind: 'track' | 'via' } | { id: null; kind: 'zone' };
 type Edge = CopperSource & {
@@ -44,12 +49,29 @@ type Edge = CopperSource & {
 };
 export type CopperGraph = Edge[][];
 export type CopperJunction = Point & { layer: CopperLayer };
+type CopperFieldBranch = {
+  from: number;
+  to: number;
+  resistanceOhm: number;
+  areaMm2: number;
+};
+export type CopperFieldGeometry = {
+  cells: { layer: CopperLayer; node: number; polygon: Polygon }[];
+  faces: CopperFieldBranch[];
+  tracks: (CopperFieldBranch & {
+    layer: CopperLayer;
+    start: Point;
+    end: Point;
+    widthMm: number;
+  })[];
+};
 type TrackContact = { t: number; point: Point; anchor: CenteredPCBTrackAnchor };
 const coordinateTolerance = 0.000001; // Millimetres.
 const maxAnchors = 256;
 const maxTracks = 512;
 const maxNodes = 4096;
 const maxEdges = 8192;
+const maxFieldVerticesPerNet = 60_000;
 const maxSeriesInductanceWork = 2_000_000;
 const limitMessage = 'The selected net exceeds the Layout Parasitics analysis limit.';
 function pointsMatch(a: Point, b: Point) {
@@ -344,6 +366,7 @@ export function prepareCopperGraph(
   board: PCB,
   netId: string,
   { copperThicknessMm, viaPlatingMm, frequencyHz }: Required<ParasiticsGeometry>,
+  { includeFieldGeometry = false, meshPitchMm }: CopperGraphOptions = {},
 ) {
   requireSupportedPCBCopper(board, 'PCB parasitics analysis');
   for (const { graphics } of [board, ...board.footprints])
@@ -358,15 +381,31 @@ export function prepareCopperGraph(
   const zones = copperSheetZones(board, netId);
   const meshedLayers = new Set(zones.map(({ layer }) => layer as CopperLayer));
   const { contacts, erased, spend } = checkContacts(tracks, anchors, meshedLayers);
-  const sheets = prepareCopperSheets(board, netId, tracks, anchors, zones, meshedLayers);
+  const sheets = prepareCopperSheets(
+    board,
+    netId,
+    tracks,
+    anchors,
+    zones,
+    meshedLayers,
+    meshPitchMm,
+  );
   const centerlineTracks = tracks.filter(({ layer }) => !meshedLayers.has(layer));
+  let fieldGeometry: CopperFieldGeometry | undefined = includeFieldGeometry
+    ? { cells: [], faces: [], tracks: [] }
+    : undefined;
+  let fieldVertexCount = 0;
 
   const graph: CopperGraph = [];
   const nodesByLayer = new Map<CopperLayer, { point: Point; node: number }[]>(
     board.layers.map((layer) => [layer, []]),
   );
+  const graphLimitMessage =
+    meshPitchMm === undefined
+      ? limitMessage
+      : 'The copper mesh exceeds the analysis graph limit. Increase the mesh pitch or choose smaller nets.';
   const addNode = () => {
-    if (graph.length === maxNodes) throw new Error(limitMessage);
+    if (graph.length === maxNodes) throw new Error(graphLimitMessage);
     return graph.push([]) - 1;
   };
   const nodeAt = (layer: CopperLayer, point: Point, anchorNode?: number) => {
@@ -401,7 +440,7 @@ export function prepareCopperGraph(
     const dcResistance = (copperResistivityOhmMm * length) / area;
     if (from === to || !Number.isFinite(dcResistance) || dcResistance <= 0)
       throw new Error('A copper segment has unusable dimensions.');
-    if (++edgeCount > maxEdges) throw new Error(limitMessage);
+    if (++edgeCount > maxEdges) throw new Error(graphLimitMessage);
     const dcInductanceNh = segmentSelfPartialInductanceNh(length, radius);
     if (dcInductanceNh === null)
       throw new Error('A copper branch exceeds the Layout Parasitics inductance range.');
@@ -447,6 +486,7 @@ export function prepareCopperGraph(
       reverseEdges.set(forward, reverse);
       reverseEdges.set(reverse, forward);
     }
+    return forward.resistance;
   };
   const planarEdge = (
     layer: CopperLayer,
@@ -539,7 +579,7 @@ export function prepareCopperGraph(
       const to = nodeAt(layer, end);
       // An ideal pad or annulus already connects both ends of this track.
       if (from === to && !pointsMatch(start, end)) continue;
-      planarEdge(
+      const resistanceOhm = planarEdge(
         layer,
         from,
         to,
@@ -548,6 +588,16 @@ export function prepareCopperGraph(
         { id, kind: 'track' },
         { start: onLayer(start, layer), end: onLayer(end, layer) },
       );
+      fieldGeometry?.tracks.push({
+        layer,
+        from,
+        to,
+        start,
+        end,
+        widthMm: width,
+        resistanceOhm,
+        areaMm2: width * copperThicknessMm,
+      });
     }
   }
   const anchorNodeIds = new Set(
@@ -566,8 +616,25 @@ export function prepareCopperGraph(
   sheets.append({
     addNode,
     landNode: (layer, anchor) => anchorNodes.get(anchor.id)!.get(layer)!,
-    connect: (layer, from, to, length, width) =>
-      planarEdge(layer, from, to, length, width, { id: null, kind: 'zone' }),
+    connect: (layer, from, to, length, width, kind) => {
+      const resistanceOhm = planarEdge(layer, from, to, length, width, { id: null, kind: 'zone' });
+      if (kind === 'face')
+        fieldGeometry?.faces.push({ from, to, resistanceOhm, areaMm2: width * copperThicknessMm });
+    },
+    recordCell: includeFieldGeometry
+      ? (layer, node, polygon) => {
+          if (!fieldGeometry) return;
+          fieldVertexCount += polygon.holes.reduce(
+            (count, hole) => count + hole.length,
+            polygon.outer.length,
+          );
+          if (fieldVertexCount > maxFieldVerticesPerNet) {
+            fieldGeometry = undefined;
+            return;
+          }
+          fieldGeometry.cells.push({ layer, node, polygon });
+        }
+      : undefined,
     markJunction: (layer, node, point) => {
       if (new Set(graph[node].map(({ to }) => to)).size >= 3)
         junctions.set(node, { ...point, layer });
@@ -577,5 +644,12 @@ export function prepareCopperGraph(
     if (!graph[node].length)
       throw new Error('A copper mesh fragment is too small to form a modeled branch.');
   applySeriesInductance(graph, reverseEdges, terminals, frequencyHz);
-  return { graph, padNodes, anchorNodes, junctions, meshLayers: sheets.layers };
+  return {
+    graph,
+    padNodes,
+    anchorNodes,
+    junctions,
+    meshLayers: sheets.layers,
+    ...(includeFieldGeometry && { fieldGeometry: fieldGeometry ?? null }),
+  };
 }

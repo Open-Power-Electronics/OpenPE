@@ -19,11 +19,13 @@ import { PropertyActionRow } from './PropertyTabs';
 import { NumberField } from './LayoutPropertyFields';
 import SolderMaskColorField from './SolderMaskColorField';
 import { modelReferenceKey } from '@/lib/example-model-paths';
+import { assemblyRuleDefinitions } from '@/lib/design-rule-checks';
 import {
   memo,
   cloneElement,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -276,7 +278,6 @@ function PCBModelPreview({
   projectTitle,
   projectSource,
   getRevision,
-  onEditProjectClearance,
   onPickRuleTarget,
   ruleTargetPicker,
   spiceAvailable,
@@ -300,6 +301,7 @@ function PCBModelPreview({
   onToggleSidebar,
   onModelChecksChange,
   modelCheckFocus,
+  modelCheckRecheck,
   getComponentActions,
   componentFocus,
 }: {
@@ -308,7 +310,6 @@ function PCBModelPreview({
   projectTitle?: string;
   projectSource?: string;
   getRevision?: () => number;
-  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
   onPickRuleTarget?: StartComponentRuleTargetPick;
   ruleTargetPicker?: ComponentRuleTargetPicker;
   spiceAvailable?: boolean;
@@ -345,6 +346,7 @@ function PCBModelPreview({
   onToggleSidebar?: () => void;
   onModelChecksChange?: (report: ModelCheckReport) => void;
   modelCheckFocus?: ModelCheckFocus | null;
+  modelCheckRecheck?: RefObject<(() => boolean) | null>;
   getComponentActions?: (id: string) => CanvasMenuAction[];
   componentFocus?: ModelComponentFocus | null;
 }) {
@@ -1135,6 +1137,7 @@ function PCBModelPreview({
         issues.push({
           code: 'surface-preview-budget',
           message: `${layer}: some surface detail exceeds the Assembly preview budget.`,
+          subject: layer,
           severity: 'warning',
         });
       };
@@ -1368,6 +1371,7 @@ function PCBModelPreview({
           issues.push({
             code: 'mask-preview',
             message: `${maskLayer}: ${(error as Error).message}`,
+            subject: maskLayer,
             severity: 'warning',
           });
         }
@@ -1375,6 +1379,7 @@ function PCBModelPreview({
           issues.push({
             code: 'solder-mask-artwork',
             message: `${side === 'front' ? 'Front' : 'Back'} solder mask text and dimensions are not shown in 3D. Check the native export in KiCad.`,
+            subject: maskLayer,
             severity: 'warning',
           });
         if (
@@ -2684,11 +2689,13 @@ function PCBModelPreview({
             });
           }
           if (!assigned.length) {
+            const [label, severity] = assemblyRuleDefinitions['model-unassigned'];
             issues.push({
               code: 'model-unassigned',
-              message: `${name}: No 3D model`,
+              message: `${name}: ${label}`,
+              subject: name,
               footprintId: f.id,
-              severity: 'warning',
+              severity,
             });
             continue;
           }
@@ -2702,6 +2709,7 @@ function PCBModelPreview({
               issues.push({
                 code: 'model-unavailable',
                 message: `${name}: 3D model unavailable`,
+                subject: name,
                 footprintId: f.id,
                 severity: 'warning',
               });
@@ -2764,6 +2772,7 @@ function PCBModelPreview({
             issues.push({
               code: 'model-load',
               message: `${name}: ${(e as Error).message}`,
+              subject: name,
               footprintId: f.id,
               severity: 'error',
             });
@@ -3107,6 +3116,27 @@ function PCBModelPreview({
     modelsVisible,
     modelsSelectable,
   ]);
+  const canRecheckModels =
+    active &&
+    !readOnly &&
+    !sourcePending &&
+    !cad.selectionBlocked &&
+    !cad.tool &&
+    !measuring &&
+    !annotating &&
+    (failed || !!(ready && !status));
+  useImperativeHandle(
+    modelCheckRecheck,
+    () => () => {
+      if (!canRecheckModels) return false;
+      completedCheckBasis.current = null;
+      setFailed(false);
+      setStatus('Loading 3D board…');
+      setRetry((current) => current + 1);
+      return true;
+    },
+    [canRecheckModels],
+  );
   useEffect(() => {
     const complete =
       completedCheckBasis.current?.board === board &&
@@ -3117,8 +3147,9 @@ function PCBModelPreview({
       schematic,
       issues: modelCheckIssues,
       state: failed ? 'error' : complete ? 'ready' : 'loading',
-      message: status,
+      complete: !failed && complete,
       canLocate: !issueNavigationBlocked && complete,
+      canRecheck: canRecheckModels,
     });
   }, [
     onModelChecksChange,
@@ -3128,9 +3159,7 @@ function PCBModelPreview({
     failed,
     status,
     issueNavigationBlocked,
-    sourcePending,
-    cad.selectionBlocked,
-    cad.tool,
+    canRecheckModels,
   ]);
   const lastCheckFocus = useRef<ModelCheckFocus | null>(null);
   useEffect(() => {
@@ -3954,7 +3983,6 @@ function PCBModelPreview({
                           fileId={fileId}
                           projectSource={projectSource}
                           getRevision={getRevision}
-                          onEditProjectClearance={onEditProjectClearance}
                           onPickRuleTarget={canPickRuleTarget ? onPickRuleTarget : undefined}
                           spiceAvailable={spiceAvailable}
                           onRequestSave={onRequestSave}

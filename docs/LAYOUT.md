@@ -680,14 +680,15 @@ share checks. With a closed board outline, standalone and route-transition via c
 
 ### Connected footprint drag
 
-Drag a footprint with the pointer in Select mode, press D with footprints
-selected, or choose **Drag** in the canvas menu. In the default
-left-button mode, pressing on the footprint body, a pad, silkscreen or courtyard
-and moving more than four screen pixels drags that footprint. A stationary
-ambiguous click still opens Choose layout object. Selection-only mode does not
-press-drag. M translates the selected objects independently. A footprint-only
-drag moves the group and carries attached native track ends by their pad offsets
-on the connected copper layers. A track with both ends on moved pads translates
+In the default left-button mode, pressing on the footprint body, a pad,
+silkscreen or courtyard and moving more than four screen pixels starts **Move**.
+Like M and the canvas-menu **Move** action, it translates the selected objects
+independently and leaves unselected tracks fixed. A stationary ambiguous click
+still opens Choose layout object. Selection-only mode does not move on press.
+
+Press D with footprints selected or choose **Drag** in the canvas menu to carry
+attached native track ends by their pad offsets on the connected copper layers.
+A track with both ends on moved pads translates
 with them. The original track keeps its ID, layer, width and net, and new elbows
 receive fresh IDs. Unselected footprints, vias, locked tracks and remote
 endpoints stay fixed. Existing routed contacts must remain connected.
@@ -1231,9 +1232,9 @@ reads current board/captions/CAD/Source/revision guards. Unrelated schematic
 poses retain geometry. Solid pose/name changes retain meshes; changed shape,
 holes or appearance replace only affected resources. Commit/preview groups own
 separate resources. Replacement/close aborts obsolete work and disposes WebGL
-resources. Missing models show warnings without blocking the board or offering a
-retry action. Editable preview diagnostics appear in Rule and the footer
-Error/Warning summary. Read-only history retains a lower-right expandable
+resources. Missing models leave the board usable. The [Assembly Rule Check](DESIGN-RULES.md#assembly-checks)
+shows model and preview findings in Rule and the footer Error/Warning summary.
+Read-only history retains a lower-right expandable
 Error/Warning summary with a height-bounded scrollable list inside the drawing bounds. The lower-left 3D ruler shows native
 X/Y/Z axes with rounded strokes and one circular labelled endpoint per axis,
 following camera orientation and scaling around a fixed overlay origin.
@@ -1689,6 +1690,84 @@ check this capacity before offering import. A successful import creates one
 whole-project undo entry. Completed results remain available for SPICE copy.
 [Capability contract](API.md#layout-parasitics-capabilities)
 
+## Power Integrity
+
+In Layout, open **Power Integrity** from the Plugins toolbar. Select the supply
+and return pads of one ideal source on two distinct assigned nets. Enter its
+voltage and add up to 16 constant-current loads. Each load connects one pad on
+the supply net to one pad on the return net. An optional minimum voltage applies
+to the difference between those two pads at that load. Run reports the load
+voltages, drops, modeled currents and copper loss. Settings and completed GUI
+results remain in the project editor session. Board or revision changes
+invalidate results.
+
+With SPICE Simulation enabled, **Import from SPICE** reads the latest matching
+completed transient from the saved project. Choose the positive voltage trace
+and its reference trace or SPICE ground. Choose a current trace and direction
+for each load to update. The editable time interval starts at the final 20%
+of the saved run. Loading values fills the editable source voltage and selected
+load currents. Confirm the source and load pads separately in the dock.
+
+The import uses a time-weighted average of the full-resolution saved samples
+with linear interpolation at interval boundaries. It checks four equal
+subintervals. Each selected signal's subinterval means must span at most 1% of
+the magnitude of its overall mean, with a floor of 1 mV for voltage or 1 µA
+for current. Samples must cover the interval without a gap larger than one
+subinterval. The source voltage is the difference of the chosen traces. Load
+currents keep their recorded sign unless reversed. The averages must fit the
+DC input bounds. This check compares average drift across the interval and allows
+switching ripple.
+
+The DC solver reuses the [copper graph](#copper-rl-networks) and its uniform
+copper thickness, plating, layer-spacing and ideal-pad assumptions. It solves
+the source-connected part of each net with a sparse conductance matrix,
+Jacobi-preconditioned conjugate gradients and a recomputed Kirchhoff current
+residual. Enabled zones on the selected nets require accepted saved fills.
+Unsupported copper, disconnected load pads and exceeded numerical or geometry
+bounds stop the solve with an error. The model covers copper resistance at
+20 °C and includes both rail drops. It does not model regulator dynamics, package
+resistance, decoupling, AC impedance, or thermal feedback.
+
+Set **Mesh pitch** in the Copper model group to choose the nominal size of the
+copper sheet mesh used by the solve. **Auto** starts at 1.00 mm and coarsens when
+needed within the shared mesh budget. An explicit pitch accepts 0.10–10.00 mm,
+rounded to the 0.0001 mm clipping grid. Small regions can use a finer local
+pitch. An explicit pitch is subject to the DC graph and work limits and a
+preflight limit of 3,072 candidate tiles per net. An exceeded mesh budget
+prompts for a larger pitch. The panel reports the largest
+nominal mesh pitch used. Changing the setting requires a new Run. Analytic
+track-only results have no sheet pitch.
+
+After Run, the Layout field control shows a copper map for one visible layer.
+**Voltage drop / rise** measures the supply drop from its source pad and the
+return rise from its return pad. The values share the displayed voltage scale.
+**Current density** shows the in-plane current in A/mm². The sheet map colors
+the clipped copper fragments of the solver mesh, preserving gaps and drill
+holes. A fragment's voltage deviation comes from its solved node. Its current
+density is the largest current magnitude through a connected physical sheet
+face divided by that face's copper cross section. This planar quantity covers
+sheet faces between cells. Analytic trace segments use their
+solved end voltages and their current divided by trace width and copper
+thickness. The color map represents this 2D DC sheet and trace model at its
+solved resolution. **Conductor current** shows track and via current markers.
+If the field geometry exceeds its display limit, the panel still shows the
+DC results and conductor markers.
+
+Each mapped track or via reports its greatest modeled branch current magnitude
+and the sum of its branch losses. Tracks absorbed into a sheet mesh contribute
+to that layer's loss and have no individual current marker. Loss shares rank up
+to 12 layer or via groups against the total modeled copper loss. That ranking
+adapts the Apache-2.0 calculation in [Firedance kicad-irdrop](https://github.com/firedanceio/kicad-irdrop/blob/f1dc4b63ee128876d9d0b257dada8aa996031322/src/kicad_irdrop/solver.py),
+using only OpenPE's own PCB graph and TypeScript runtime. See the [third-party notice](../public/licenses/power-integrity.txt).
+
+`tests/power-integrity.test.ts` checks analytical voltage drops, parallel paths,
+via and sheet losses, disconnected loads, loss ranking and scoped request
+cancellation. `tests/power-integrity-field.test.ts` checks the analytical trace
+field, sheet face cross sections and drilled or disconnected geometry.
+`tests/power-integrity-spice-steady.test.ts` checks the native waveform averages,
+input bounds and stability gates.
+[API](API.md#power-integrity-capability) defines the shared queries.
+
 ## Examples and verification
 
 [Examples](EXAMPLES.md) lists the native projects and pinned resources.
@@ -1828,9 +1907,9 @@ LMR12010. It does not launch Electron and does not replace the acceptance plan
 above. Painted pointer frames, dropped frames, input-to-paint duration, React
 commit time and release-to-commit time are
 [benchmark-footprint-drag-frames.mjs](../scripts/benchmark-footprint-drag-frames.mjs).
-It fits the board, then presses a screen point taken from the rendered footprint
-bounds, in the default left-button mode. It uses an isolated data directory and
-does not replace the acceptance plan above.
+It fits the board, selects a rendered footprint, and starts connected Drag with
+D. It uses an isolated data directory and does not replace the acceptance plan
+above.
 
 DOM markers, second RAF and callback cadence are separate renderer measurements,
 not physical-device latency or GPU/display presentation. The bundled Chromium's

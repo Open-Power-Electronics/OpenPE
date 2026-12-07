@@ -273,7 +273,7 @@ export function appearanceSizes(settings: Appearance) {
 export function profileColors(profile: VisualProfile, mode: 'light' | 'dark') {
   const dark = mode === 'dark';
   const palettes = {
-    openpe: dark ? ['#202020', '#f0f0f0', '#87ea5c'] : ['#ffffff', '#202020', '#007106'],
+    openpe: dark ? ['#202020', '#f0f0f0', '#87ea5c'] : ['#ffffff', '#202020', '#87ea5c'],
     graphite: dark ? ['#191c21', '#e4e8ef', '#8aadeb'] : ['#f4f6fa', '#273244', '#3865a0'],
     paper: dark ? ['#25221e', '#ebe5d8', '#b8c78d'] : ['#faf7ef', '#343328', '#5d742d'],
   };
@@ -371,7 +371,7 @@ export function appearanceVariables(
       '--accent-strong': fg,
       '--on-accent': bg,
       '--brand': accent,
-      '--brand-ink': accent,
+      ...(profile.preset !== 'openpe' ? { '--brand-ink': accent } : {}),
       '--brand-soft': mix(bg, accent, 0.12),
       '--brand-surface': mix(bg, accent, 0.08),
     });

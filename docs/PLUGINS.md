@@ -18,6 +18,7 @@ Each built-in plugin has an independent root:
 | `plugins/pe-layout-skill/`   | Guidance capability, verified upstream resources and service |
 | `plugins/layout-parasitics/` | Pure copper network analysis, SPICE serialization and panel query |
 | `plugins/emc-analysis/` | Pure PCB review/check geometry, manual review/report contracts and panel queries |
+| `plugins/power-integrity/` | DC nodal solve, renderer Worker, dock, board overlay and saved SPICE input adapter |
 
 Each root owns `manifest.json` and its `domain/`, `renderer/`, `host/`,
 `electron/` or `resources/` directories as needed. Core native simulation fields,
@@ -44,6 +45,7 @@ named by its built-in manifest's `projectDirectory`:
 | PE Layout Skill   | `pe-layout-skill/` when project-owned data is needed; currently none   |
 | Layout Parasitics | Session-local R/L results and copyable SPICE subcircuits. An explicit import adds an editable R/L block to the project schematic. |
 | EMC Analysis | No project data; intent, review, checklist and exceptions stay in the panel session; explicit report downloads are separate artifacts |
+| Power Integrity | Session-local setup and DC results |
 
 The shared `plugins/runtime/project-data.mjs` maps plugin identities to these
 names. Local plugin identities use `name@publisher` to avoid publisher collisions;
@@ -69,7 +71,7 @@ In desktop Plugins, choose **Install plugin from file**, select an
 native confirmation. Installation copies the reviewed package into app data at
 `plugins/<id>/package.json`. Disable/uninstall cancels active workers. Uninstall
 removes that package; reinstall requires the original file. Replacement requires
-uninstall and a fresh permission approval. Browser development exposes the five
+uninstall and a fresh permission approval. Browser development exposes the six
 built-in features; local installation/execution requires desktop.
 
 A version-1 package is UTF-8 JSON with `format: "openpe-plugin"`, `version: 1`,
@@ -109,6 +111,7 @@ uses a native picker, never a renderer-supplied path/source or Agent tool.
 | [PE Layout Skill](#pe-layout-skill)              | `ai-pcb-layout@openpe`     | Plugin details and scoped Agent guidance                       | Verified bundled workflow and references                                           |
 | [Layout Parasitics](LAYOUT.md#layout-parasitics) | `layout-parasitics@openpe` | Layout Plugins toolbar group                                   | Copper R/L extraction, two-terminal measurement and native schematic import |
 | [EMC Analysis](EMC.md) | `emc-analysis@openpe` | Layout Plugins toolbar group | Explicit intent, geometric findings, locating, manual review/exceptions and HTML/JSON reports |
+| [Power Integrity](LAYOUT.md#power-integrity) | `power-integrity@openpe` | Layout Plugins toolbar group | DC load voltage and drop, copper loss shares and per-layer voltage and current density maps |
 
 Toolbar groups appear when an installed and enabled plugin contributes an
 action. Use the shared [toolbar order and spacing](../DESIGN.md#toolbars-and-tool-settings).
@@ -155,31 +158,14 @@ loading, warnings and recoverable errors.
 
 ## Analysis docks and footers
 
-SPICE settings, Layout Thermal and Layout Parasitics keep their headers and
-footers fixed around a scrolling settings body. Their panels share the right
-sidebar with the [editor disclosures](../DESIGN.md#properties-visualization-and-selection).
+The four Layout panels follow the [shared analysis dock](../DESIGN.md#analysis-dock).
+SPICE settings also keeps its header and footer fixed around a scrolling
+body in the Schematic sidebar.
 
-EMC Analysis keeps its header and Check/Recheck/Retry footer fixed. Setup,
-Findings and Checklist share the scrolling body. Setup declares native intent
-and user budgets; findings group/filter with evidence, remediation and locating;
-manual decisions and justified exceptions stay bound to the current report.
-Opening can seed the single net named by current track/via selections.
-
-Use Properties surfaces, 10 px exposed corners and 8/12 px body insets for
-SPICE and Thermal. Settings rows have 4 px gaps and 64% value columns with a
-112 px minimum. Action footers have a surface background, soft top divider,
-2/12 px insets and a shared 35 px minimum height that grows with interface
-text. Each footer sits directly above the editor disclosures. Wrapping feedback
-can expand the footer.
-
-Footer actions use the [shared dialog footer treatment](../DESIGN.md#dialogs-and-native-actions).
-Keep resting backgrounds transparent and retain hover and keyboard-focus
-feedback. Use Play for Run, Square for Stop and a circular arrow for Reset.
-Parasitics automatically extracts the selected net or measures a selected
-terminal pair in the shared results presentation. Both tabs offer Clear
-selection, Copy SPICE subcircuits and Import into Schematic, with Retry analysis
-after an analysis error.
-[Layout Parasitics interaction](../DESIGN.md#layout-parasitics)
+SPICE and Thermal settings rows use 4 px gaps and 64% value columns with a
+112 px minimum. Power Integrity and Layout Thermal place **Import from SPICE**
+before the first setting. It uses the outlined secondary button with the
+bundled SPICE Simulation mark.
 
 ## Shared capability interface
 
@@ -197,6 +183,8 @@ See [Agent tools](API.md#agent-tools) for provider transports.
 | `emc.inspectLayout` | Read-only selected-net routing evidence against a user segment-length budget; no regulatory assessment |
 | `emc.reviewLayout` | Read-only intent-driven geometric review with explicit evidence, confidence, remediation and per-check coverage; no regulatory assessment |
 | `emc.exportReport` | [Current PCB review with explicit checklist evidence and exceptions, downloaded as HTML or JSON](EMC.md#manual-review-exceptions-and-reports) |
+| `powerIntegrity.solveDc` | [DC supply and return solve on the accepted PCB](API.md#power-integrity-capability) |
+| `powerIntegrity.spiceInputs` | [Steady-state input values from a matching completed SPICE run](API.md#power-integrity-capability) |
 | `simulation.*`                       | [SPICE settings, runs, probes and waveforms](SIMULATION.md#shared-simulation-capabilities)                                           |
 | `thermal.*`                          | [Layout Thermal settings, runs, probes and images](THERMAL.md#interface)                                                             |
 
@@ -218,7 +206,7 @@ entries remain in Marketplace.
 
 `plugins/catalog.mjs` validates the built-in manifests. Installed local packages
 extend the catalog without rebuilding OpenPE.
-In `dev:web`, all five bundled plugins start installed and enabled. The
+In `dev:web`, all six bundled plugins start installed and enabled. The
 development host keeps Marketplace changes in process memory and resets them
 on restart. Layout Parasitics uses the renderer, PE Layout Skill serves bundled
 guidance, and the solver plugins use the bundled runtimes. SPICE and manual
@@ -226,16 +214,13 @@ thermal runs keep results in the current renderer session. Codex and Claude
 Code plugin management uses the same provider adapters and OpenPE receipts as
 desktop. Native project result operations require the desktop host.
 
-`server/workbench-plugins.mjs` atomically persists flags in
-`workbench-plugins-v1.json`, separate from projects, recovery and provider
-receipts. Saved state must include each built-in catalog entry
-exactly once with explicit installation and enabled flags. Missing files
-initialize the bundled defaults. Partial, obsolete or malformed files are
-preserved and fail closed.
-
-The current catalog requires an explicit `emc-analysis@openpe` row as well as the
-other four entries. A settings file missing it prevents catalog access and plugin
-execution; it is preserved without adding inferred flags or resetting choices.
+`server/workbench-plugins.mjs` atomically persists installation and enabled flags
+in application data. `workbench-plugins-v1.json` owns SPICE Simulation, Layout
+Thermal, PE Layout Skill, Layout Parasitics and EMC Analysis.
+`workbench-power-integrity-v1.json` owns Power Integrity. Each record requires
+exactly one explicit row per assigned plugin. Each missing file initializes its
+own bundled defaults. A partial, obsolete or malformed file is preserved and
+blocks catalog access and capability gates that depend on that record.
 
 | Action              | Effect                                                                                                                      |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -257,6 +242,11 @@ its dock and cancels scoped extraction. [Copper R/L networks](LAYOUT.md#copper-r
 Disabling or uninstalling EMC Analysis closes its dock and cancels its scoped
 queries. It has no project files or solver resources to remove.
 [EMC Analysis](EMC.md) owns measurements, evidence limits and reference licensing.
+
+Disabling or uninstalling Power Integrity closes its dock, discards the session
+result and cancels its Worker and SPICE import. Disabling SPICE Simulation
+cancels the import. [Power Integrity](LAYOUT.md#power-integrity) owns the
+electrical model and bounds.
 
 ### PE Layout Skill
 

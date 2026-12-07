@@ -32,7 +32,7 @@ async function assertHeaderProjectActions(page) {
       svg.parentElement.getAnimations().map((animation) => animation.finished),
     );
     const probe = document.createElement('span');
-    probe.style.color = 'var(--interface-green)';
+    probe.style.color = 'var(--brand-ink)';
     svg.parentElement.append(probe);
     const interfaceGreen = getComputedStyle(probe).color;
     probe.remove();

@@ -1,4 +1,4 @@
-import { Pencil, Plus, Route, Trash2 } from 'lucide-react';
+import { Plus, Route, Trash2 } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -57,7 +57,6 @@ type InlineRule = Omit<ComponentRule, 'targetKind'> & {
 };
 type RuleTarget = ComponentRuleState['targets'][number] | PadPlacementRuleState['targets'][number];
 type RuleState = Omit<ComponentRuleState, 'bounds' | 'rules' | 'targets'> & {
-  bounds?: ComponentRuleState['bounds'];
   rules: InlineRule[];
   targets: RuleTarget[];
 };
@@ -169,7 +168,6 @@ export default function ComponentRules({
   active,
   locked,
   getRevision,
-  onEditProjectClearance,
   onPickTarget,
   onRequestSave,
 }: (
@@ -180,7 +178,6 @@ export default function ComponentRules({
   active: boolean;
   locked: boolean;
   getRevision?: () => number;
-  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
   onPickTarget?: StartComponentRuleTargetPick;
   onRequestSave?: (saveAs: boolean) => void;
 }) {
@@ -582,27 +579,6 @@ export default function ComponentRules({
         }
       }}
     >
-      {result?.bounds && (
-        <dl className="component-rule-clearance">
-          <dt>Project clearance</dt>
-          <dd>
-            <span>{result.bounds.clearanceMm ?? 0} mm</span>
-            {onEditProjectClearance && (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Edit project clearance"
-                title="Edit project clearance"
-                aria-haspopup="dialog"
-                disabled={!active || locked}
-                onClick={(event) => onEditProjectClearance(event.currentTarget)}
-              >
-                <Pencil size={15} aria-hidden="true" />
-              </button>
-            )}
-          </dd>
-        </dl>
-      )}
       {!result && !readError && (
         <p className="component-rule-message" role="status">
           Loading rules…

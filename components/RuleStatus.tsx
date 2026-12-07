@@ -2,6 +2,7 @@
 
 import { useRef, type KeyboardEvent, type Ref } from 'react';
 import { Circle, CircleCheck, CircleX, AlertTriangle } from 'lucide-react';
+import { assemblyCheckCode } from './model-checks';
 
 export default function RuleStatus({
   kind,
@@ -41,7 +42,7 @@ export default function RuleStatus({
     ready: incomplete ? 'Partial report' : '',
   }[state];
   const description = [
-    kind === 'model' ? 'ASSEMBLY' : kind.toUpperCase(),
+    kind === 'model' ? assemblyCheckCode : kind.toUpperCase(),
     current ? `${errors} errors, ${warnings} warnings` : '',
     label,
   ]

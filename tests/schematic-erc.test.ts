@@ -59,10 +59,18 @@ test('incidental crossings remain separate while explicit junctions expose outpu
   wire(circuit, 0, -10, 0, 10);
   assert.equal(issues(circuit, 'erc.output-conflict').length, 0);
   circuit.junctions.push({ id: 'junction', x: 0, y: 0 });
+  circuit.labels.push({ id: 'sw', text: 'SW', x: 10, y: 0 });
   const result = issues(circuit, 'erc.output-conflict');
   assert.equal(result.length, 1);
   assert.equal(result[0].severity, 'error');
   assert.deepEqual(result[0].objectIds, [a.id, b.id]);
+  assert.deepEqual(result[0].schematicContext, {
+    components: [
+      { reference: a.ref, pin: '1' },
+      { reference: b.ref, pin: '1' },
+    ],
+    nets: ['SW'],
+  });
 });
 
 test('labels join disconnected geometry and simulation-excluded physical pins still drive nets', () => {
@@ -256,7 +264,13 @@ test('unconnected resistor, connector and unspecified pins error unless marked n
     [connector.id, resistor.id, unspecified.id].sort(),
   );
   assert.ok(unconnected.every((issue) => issue.severity === 'error'));
-  assert.ok(unconnected.some((issue) => issue.message.includes('R1 pin 2 (passive)')));
+  const resistorIssue = unconnected.find((issue) => issue.objectIds.includes(resistor.id));
+  assert.ok(resistorIssue);
+  assert.match(resistorIssue.message, /R1 pin 2 \(passive\)/);
+  assert.deepEqual(resistorIssue.schematicContext, {
+    components: [{ reference: 'R1', pin: '2' }],
+    nets: [],
+  });
   circuit.noConnects = [
     { id: 'resistor-nc', x: 5.08, y: 0 },
     { id: 'connector-nc', x: 20, y: 0 },
@@ -294,6 +308,10 @@ test('passive pins satisfy signal drive but power nets require a power output', 
   assert.equal(undriven.length, 1);
   assert.equal(undriven[0].severity, 'error');
   assert.deepEqual(undriven[0].objectIds, [power.id]);
+  assert.deepEqual(undriven[0].schematicContext, {
+    components: [{ reference: '#PWR1', pin: '1' }],
+    nets: ['VIN'],
+  });
   assert.equal(issues(circuit, 'erc.input-undriven').length, 0);
   part(circuit, 'power_out', 0, 0);
   assert.deepEqual(issues(circuit, 'erc.power-undriven'), []);
@@ -356,6 +374,7 @@ test('dangling endpoints and zero-length wires use object identities and precise
   wire(circuit, 30, 0, 30, 0);
   const dangling = issues(circuit, 'erc.wire-dangling');
   assert.equal(dangling.length, 2);
+  assert.ok(dangling.every((issue) => issue.schematicContext === undefined));
   assert.deepEqual(
     dangling.map((issue) => issue.location),
     [

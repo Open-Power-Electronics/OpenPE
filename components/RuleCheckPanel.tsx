@@ -8,59 +8,41 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type RefObject,
+  type ReactNode,
 } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
-  Circle,
   CircleCheck,
-  Plus,
+  Maximize2,
+  Minimize2,
   RefreshCw,
-  Settings,
   X,
 } from 'lucide-react';
-import { AssemblyIcon } from './EditorIcons';
-import type { ModelCheckIssue, ModelCheckReport } from './model-checks';
 import {
-  pcbDesignRuleLimitKeys,
-  pcbDesignRuleLimitChecks,
-  pcbDesignRuleLimits,
-  workbenchPCBDesignRules,
-  type PCBDesignRuleConfig,
-  type PCBDesignRuleLimit,
+  assemblyCheckCode,
+  assemblyCheckName,
+  modelCheckLabels,
+  type ModelCheckIssue,
+  type ModelCheckReport,
+} from './model-checks';
+import {
+  schematicRuleDefinitions,
   type RuleCheckIssue,
   type RuleCheckResult,
+  type SchematicRuleId,
 } from '@/lib/design-rule-checks';
 import type { BoardLine, BoardZone } from '@/lib/pcb';
 import { padCopperLayers } from '@/lib/pcb-connectivity';
 import type { Project } from '@/lib/project';
 import BottomPanelResize from './BottomPanelResize';
-import {
-  RuleValue,
-  parseRuleLimitDrafts,
-  ruleLimitCaptions,
-  ruleLimitDrafts,
-  validRuleLimitDraft,
-} from './RuleLimits';
-import Select from './Select';
 import styles from './RuleCheckPanel.module.css';
 
-const quickLimits = [
-  ['clearance', 'Min. clearance'],
-  ['minTrackWidth', 'Track width'],
-  ['copperToEdge', 'Board edge'],
-  ['minThroughHole', 'Through-hole'],
-  ['minViaDiameter', 'Via diameter'],
-] as const;
-const extraQuickLimits = [
-  'minAnnularRing',
-  'copperToHole',
-  'holeToHole',
-  'minSilkClearance',
-] as const satisfies readonly PCBDesignRuleLimit[];
-
 function ruleLabel(id: string) {
+  if (Object.hasOwn(schematicRuleDefinitions, id))
+    return schematicRuleDefinitions[id as SchematicRuleId][0];
+  if (id === 'pcb.short') return 'Copper short';
+  if (id === 'pcb.clearance') return 'Copper clearance';
   const label = id.replace(/^(erc|drc|pcb)[.:/_-]/i, '').replace(/[._-]+/g, ' ');
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
@@ -129,11 +111,8 @@ const drcDetailReplacements: Partial<Record<string, readonly [RegExp, string]>> 
     'Clearance to a $1 is ',
   ],
   'pcb.pad-drill': [/^.*? (?=drill [\d.]+ mm is below )/s, ''],
+  'pcb.track-width': [/^Track width (?=[\d.]+ mm is below )/, ''],
   'pcb.annular-ring': [/^.*? has (?=-?[\d.]+ mm minimum annular ring; requires )/s, ''],
-  'pcb.short': [
-    /^.+ on a shared copper layer with different or unassigned nets\.$/s,
-    'Contact on a shared copper layer with different or unassigned nets.',
-  ],
   'pcb.unassigned-copper': [
     /^.*? is within ([\d.]+ mm) of .+?, but at least one copper object has no assigned net\./s,
     'Separation is $1. At least one copper object has no assigned net.',
@@ -147,6 +126,15 @@ const drcDetailReplacements: Partial<Record<string, readonly [RegExp, string]>> 
 };
 
 function drcIssueDetail(issue: RuleCheckIssue, labels: readonly DRCObjectLabel[]) {
+  if (
+    issue.ruleId === 'pcb.short' &&
+    labels.every(({ net }) => !!net) &&
+    new Set(labels.map(({ net }) => net)).size > 1 &&
+    /^.+ touches .+ on a shared copper layer with different or unassigned nets\.$/s.test(
+      issue.message,
+    )
+  )
+    return '';
   if (issue.ruleId === 'pcb.unrouted') {
     return issue.message.replace(/^Net (.+) has disconnected pad groups\.$/s, (message, net) =>
       labels.some((label) => label.net === net) ? 'Pad groups are disconnected.' : message,
@@ -185,46 +173,121 @@ function drcIssuePresentation(issue: RuleCheckIssue, labels: ReadonlyMap<string,
     objects.length && objects.length === issue.objectIds.length
       ? drcIssueDetail(issue, visible)
       : issue.message;
-  return { tags, detail };
+  const minimum =
+    /^(-?[\d.]+ mm)(?:(?: minimum annular ring)?; requires | is below )([\d.]+ mm)\.$/.exec(detail);
+  const context = drcTagKinds
+    .map((kind) =>
+      tags
+        .filter((tag) => tag.kind === kind)
+        .map(({ text }) => text)
+        .join(' / '),
+    )
+    .filter(Boolean)
+    .join(' · ');
+  return {
+    tags,
+    context,
+    measurement: minimum ? `${minimum[1]} · min ${minimum[2]}` : '',
+    detail: minimum ? '' : detail,
+  };
 }
 
-function RuleSummary({
+function RuleIssueContents({
+  name,
+  severity,
+  ruleId,
+  measurement,
+  detail,
+  context,
+}: {
+  name?: string;
+  severity: RuleCheckIssue['severity'];
+  ruleId: string;
+  measurement?: string;
+  detail?: string;
+  context?: string;
+}) {
+  const SeverityIcon = severity === 'error' ? AlertCircle : AlertTriangle;
+  const value = measurement && <span className={styles.measurement}>{measurement}</span>;
+  return (
+    <>
+      {name ? (
+        <SeverityIcon className={styles.issueIcon} size={15} aria-hidden="true" />
+      ) : (
+        <span className={styles.issueBullet} aria-hidden="true" />
+      )}
+      <span className={name ? styles.issueContents : styles.issueLine}>
+        {name && (
+          <span className={styles.issueHeading}>
+            <span className={styles.ruleName} aria-description={ruleId}>
+              {name}
+            </span>
+            {value}
+          </span>
+        )}
+        {detail && <span className={styles.message}>{detail}</span>}
+        {context && (
+          <span className={styles.issueContext} aria-hidden="true">
+            {context}
+          </span>
+        )}
+        {!name && value}
+      </span>
+    </>
+  );
+}
+
+function RuleIssueList<T extends Pick<RuleCheckIssue, 'severity'>>({
   label,
   issues,
-  complete,
-  partial = false,
-  cleanMessage,
+  ruleId,
+  ruleName,
+  issueKey,
+  renderIssue,
 }: {
   label: string;
-  issues?: readonly Pick<RuleCheckIssue, 'severity'>[];
-  complete: boolean;
-  partial?: boolean;
-  cleanMessage: string;
+  issues: readonly T[];
+  ruleId: (issue: T) => string;
+  ruleName: (issue: T) => string;
+  issueKey?: (issue: T) => string;
+  renderIssue: (issue: T, name: string, groupIndex?: number) => ReactNode;
 }) {
-  if (complete && issues?.length === 0)
-    return (
-      <p className={`${styles.empty} ${styles.clearResult}`} role="status">
-        <CircleCheck size={16} aria-hidden="true" />
-        {cleanMessage}
-      </p>
-    );
-
-  const errors = issues?.filter((issue) => issue.severity === 'error').length;
-  const warnings = issues?.filter((issue) => issue.severity === 'warning').length;
-  const clearErrors = complete && errors === 0;
-  const ErrorIcon = errors ? AlertCircle : clearErrors ? CircleCheck : Circle;
+  const id = useId();
+  const groups = new Map<string, T[]>();
+  for (const issue of issues) {
+    const key = ruleId(issue);
+    const group = groups.get(key);
+    if (group) group.push(issue);
+    else groups.set(key, [issue]);
+  }
   return (
-    <div className={styles.summary} aria-label={label}>
-      <span data-count-state={errors ? 'error' : clearErrors ? 'clear' : 'neutral'}>
-        <ErrorIcon size={15} aria-hidden="true" />
-        {errors ?? '—'} {errors === 1 ? 'error' : 'errors'}
-      </span>
-      <span data-count-state={warnings ? 'warning' : 'neutral'}>
-        <AlertTriangle size={15} aria-hidden="true" />
-        {warnings ?? '—'} {warnings === 1 ? 'warning' : 'warnings'}
-      </span>
-      {partial && <span>Partial report</span>}
-    </div>
+    <ul className={styles.issues} aria-label={label}>
+      {[...groups].map(([key, group]) => {
+        const name = ruleName(group[0]);
+        if (group.length === 1) return <li key={key}>{renderIssue(group[0], name)}</li>;
+        const headingId = `${id}-${key}`;
+        const hasError = group.some((issue) => issue.severity === 'error');
+        const SeverityIcon = hasError ? AlertCircle : AlertTriangle;
+        return (
+          <li key={key} className={styles.issueGroup}>
+            <h3
+              id={headingId}
+              className={styles.issueGroupHeading}
+              data-severity={hasError ? 'error' : 'warning'}
+              aria-description={`${hasError ? 'Error' : 'Warning'} · ${key}`}
+            >
+              <SeverityIcon className={styles.issueIcon} size={15} aria-hidden="true" />
+              {name}
+            </h3>
+            <ul className={styles.issues} aria-labelledby={headingId}>
+              {group.map((issue, index) => (
+                <li key={issueKey?.(issue) ?? index}>{renderIssue(issue, name, index)}</li>
+              ))}
+            </ul>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -240,12 +303,7 @@ type RuleCheckPanelProps = {
   sourcePending?: boolean;
   blockedReason?: string;
   drcSource?: DRCSource | null;
-  drcSettings?: PCBDesignRuleConfig;
-  retainedDRCQuickLimits?: RefObject<readonly PCBDesignRuleLimit[]>;
-  onDRCDraftChange?: (pending: boolean) => void;
-  onDRCSettingsChange?: (settings: PCBDesignRuleConfig) => void;
-  onOpenSettings?: () => void;
-  onRun: (settings?: PCBDesignRuleConfig) => void;
+  onRun: () => void;
   onSelectIssue: (issue: RuleCheckIssue) => void;
   modelReport?: ModelCheckReport | null;
   onSelectModelCheckIssue?: (issue: ModelCheckIssue) => void;
@@ -263,11 +321,6 @@ export default function RuleCheckPanel({
   sourcePending = false,
   blockedReason = '',
   drcSource,
-  drcSettings = workbenchPCBDesignRules,
-  retainedDRCQuickLimits,
-  onDRCDraftChange,
-  onDRCSettingsChange,
-  onOpenSettings,
   onRun,
   onSelectIssue,
   modelReport,
@@ -275,47 +328,26 @@ export default function RuleCheckPanel({
   onClose,
 }: RuleCheckPanelProps) {
   const anchor = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDialogElement>(null);
   const runButton = useRef<HTMLButtonElement>(null);
+  const fullscreenButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const composing = useRef(false);
   const restoreRunFocus = useRef(false);
-  const focusQuickLimit = useRef<PCBDesignRuleLimit | null>(null);
-  const limitId = useId();
   const [refreshCount, setRefreshCount] = useState(0);
-  const [addedQuickLimits, setAddedQuickLimits] = useState<readonly PCBDesignRuleLimit[]>(
-    () => retainedDRCQuickLimits?.current ?? [],
-  );
-  const availableQuickLimits = extraQuickLimits.filter((key) => !addedQuickLimits.includes(key));
-  useLayoutEffect(() => {
-    const key = focusQuickLimit.current;
-    if (!key) return;
-    focusQuickLimit.current = null;
-    const input = document.getElementById(`${limitId}-${key}`);
-    if (input instanceof HTMLInputElement && !input.matches(':disabled'))
-      input.focus({ preventScroll: true });
-    else closeButton.current?.focus({ preventScroll: true });
-  }, [addedQuickLimits, limitId]);
+  const [fullscreen, setFullscreen] = useState(false);
+  const isModel = kind === 'model';
+  const checking = isModel ? modelReport?.state === 'loading' : busy;
   useEffect(() => {
     closeButton.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
-    if (busy || !restoreRunFocus.current) return;
+    if (checking || !restoreRunFocus.current) return;
     restoreRunFocus.current = false;
     if (document.activeElement !== document.body) return;
     const run = runButton.current;
     (run && !run.disabled ? run : closeButton.current)?.focus({ preventScroll: true });
-  }, [busy]);
-  const [drafts, setDrafts] = useState(() => ruleLimitDrafts(drcSettings));
-  useEffect(() => setDrafts(ruleLimitDrafts(drcSettings)), [drcSettings]);
-  const thresholds = kind === 'drc' ? parseRuleLimitDrafts(drafts) : null;
-  const limits = thresholds && { ...drcSettings, ...thresholds };
-  const limitsLocked = busy || sourcePending || !!blockedReason;
-  const limitsChanged =
-    kind === 'drc' &&
-    (!limits || pcbDesignRuleLimitKeys.some((key) => limits[key] !== drcSettings[key]));
-  useEffect(() => {
-    onDRCDraftChange?.(!!limitsChanged);
-  }, [limitsChanged, onDRCDraftChange]);
+  }, [checking]);
   const currentReport = report?.kind === kind ? report : null;
   const objectLabels = useMemo(
     () =>
@@ -324,42 +356,49 @@ export default function RuleCheckPanel({
         : null,
     [kind, stale, drcSource, currentReport],
   );
-  const code = kind.toUpperCase();
-  const hasIssues =
-    kind === 'model' ? !!modelReport?.issues.length : !!currentReport?.issues.length;
-  const incomplete = currentReport && (!currentReport.complete || currentReport.truncated);
-  const outdated = stale || !!limitsChanged;
-  const canRun = !busy && !sourcePending && !blockedReason && (kind === 'erc' || !!limits);
-  const canLocate = !busy && !sourcePending && !blockedReason && !outdated;
-  const showProgress = busy && !quietRefresh;
-  const countsCurrent = !outdated && !sourcePending && !blockedReason && !error && !showProgress;
-  const displayedIssues = countsCurrent ? currentReport?.issues : undefined;
-  const fitContent = kind !== 'model' && !incomplete && displayedIssues?.length === 0;
+  const code = isModel ? assemblyCheckCode : kind.toUpperCase();
+  const current = isModel ? modelReport : currentReport;
+  const hasIssues = !!current?.issues.length;
+  const incomplete = current && (!current.complete || currentReport?.truncated);
+  const canRun =
+    !checking && !sourcePending && !blockedReason && (!isModel || !!modelReport?.canRecheck);
+  const canLocate = !checking && !sourcePending && !blockedReason && !stale;
+  const showProgress = checking && !quietRefresh;
+  const reportCurrent = !stale && !sourcePending && !blockedReason && !error && !showProgress;
+  const clean = reportCurrent && !!current && !incomplete && !hasIssues;
+  const partial = reportCurrent && incomplete && (!isModel || modelReport?.state === 'ready');
+  const fitContent = !fullscreen && clean;
   useLayoutEffect(() => {
     if (fitContent && anchor.current?.querySelector('.bottom-panel-resize:focus')) {
       closeButton.current?.focus({ preventScroll: true });
     }
   }, [fitContent]);
-  const runLabel = `${currentReport ? 'Recheck' : 'Run'} ${code}`;
+  const runLabel = `${current ? 'Recheck' : 'Run'} ${code}`;
+  const fullscreenLabel = fullscreen ? 'Exit full screen' : 'Full screen';
+  const FullscreenIcon = fullscreen ? Minimize2 : Maximize2;
+  function restoreDockedReport() {
+    if (!fullscreen) return;
+    panel.current?.hidePopover();
+    setFullscreen(false);
+  }
+  function dismissReport() {
+    restoreDockedReport();
+    onClose();
+  }
   function blockComposingActivation(event: KeyboardEvent<HTMLElement>) {
     if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
       event.preventDefault();
       event.stopPropagation();
     }
   }
-  function run() {
-    if (composing.current || kind === 'model' || !canRun) return;
-    if (kind === 'drc' && limits) {
-      onRun(limits);
-    } else onRun();
-  }
   return (
     <div className={styles.anchor} ref={anchor}>
-      <section
+      <dialog
+        ref={panel}
         id={panelId}
-        role="dialog"
+        popover="manual"
         aria-label="Rule"
-        className={kind === 'model' ? styles.panel : `${styles.panel} ${styles[kind]}`}
+        className={kind === 'drc' ? `${styles.panel} ${styles.drc}` : styles.panel}
         data-fit-content={fitContent || undefined}
         onCompositionStartCapture={() => {
           composing.current = true;
@@ -374,65 +413,70 @@ export default function RuleCheckPanel({
             composing.current ||
             event.nativeEvent.isComposing ||
             event.nativeEvent.keyCode === 229
-          )
+          ) {
+            if (fullscreen) event.preventDefault();
             return;
+          }
           event.preventDefault();
-          onClose();
+          if (fullscreen) restoreDockedReport();
+          else dismissReport();
         }}
       >
         <BottomPanelResize
           target={anchor}
-          visible={!fitContent}
+          visible={!fullscreen && !fitContent}
           label="Resize Rule panel"
-          initialMaxHeight={kind === 'model' ? 300 : 240}
+          initialMaxHeight={240}
         />
         <div className={styles.header}>
-          <h2 className={styles.title}>
-            {kind === 'model' && <AssemblyIcon size={16} aria-hidden="true" />}
-            {kind === 'model' ? 'Assembly checks' : code}
+          <h2 className={styles.title} title={isModel ? assemblyCheckName : undefined}>
+            {code}
           </h2>
           <div className={styles.actions}>
-            {kind !== 'model' && onOpenSettings && (
-              <button
-                type="button"
-                className="tool-button"
-                aria-label={`${code} settings`}
-                title={`${code} settings`}
-                onClick={() => {
-                  if (!composing.current) onOpenSettings();
-                }}
-                onKeyDown={blockComposingActivation}
-                onKeyUp={blockComposingActivation}
-              >
-                <Settings size={16} aria-hidden="true" />
-              </button>
-            )}
-            {kind !== 'model' && (
-              <button
-                ref={runButton}
-                type="button"
-                className="tool-button"
-                aria-label={runLabel}
-                title={runLabel}
-                onClick={() => {
-                  if (composing.current || !canRun) return;
-                  setRefreshCount((count) => count + 1);
-                  restoreRunFocus.current = document.activeElement === runButton.current;
-                  run();
-                }}
-                disabled={!canRun}
-                onKeyDown={blockComposingActivation}
-                onKeyUp={blockComposingActivation}
-              >
-                <RefreshCw
-                  key={refreshCount}
-                  size={15}
-                  className={showProgress || refreshCount ? `spin ${styles.refresh}` : undefined}
-                  data-busy={showProgress}
-                  aria-hidden="true"
-                />
-              </button>
-            )}
+            <button
+              ref={runButton}
+              type="button"
+              className="tool-button"
+              aria-label={runLabel}
+              title={runLabel}
+              onClick={() => {
+                if (composing.current || !canRun) return;
+                setRefreshCount((count) => count + 1);
+                restoreRunFocus.current = document.activeElement === runButton.current;
+                onRun();
+              }}
+              disabled={!canRun}
+              onKeyDown={blockComposingActivation}
+              onKeyUp={blockComposingActivation}
+            >
+              <RefreshCw
+                key={refreshCount}
+                size={15}
+                className={showProgress || refreshCount ? `spin ${styles.refresh}` : undefined}
+                data-busy={showProgress}
+                aria-hidden="true"
+              />
+            </button>
+            <button
+              ref={fullscreenButton}
+              type="button"
+              className="tool-button"
+              aria-label={fullscreenLabel}
+              title={fullscreenLabel}
+              onClick={() => {
+                if (composing.current || !panel.current) return;
+                if (fullscreen) restoreDockedReport();
+                else {
+                  panel.current.showPopover();
+                  setFullscreen(true);
+                }
+                fullscreenButton.current?.focus({ preventScroll: true });
+              }}
+              onKeyDown={blockComposingActivation}
+              onKeyUp={blockComposingActivation}
+            >
+              <FullscreenIcon size={15} aria-hidden="true" />
+            </button>
             <button
               ref={closeButton}
               type="button"
@@ -440,7 +484,7 @@ export default function RuleCheckPanel({
               aria-label="Close Rule"
               title="Close Rule"
               onClick={() => {
-                if (!composing.current) onClose();
+                if (!composing.current) dismissReport();
               }}
               onKeyDown={blockComposingActivation}
               onKeyUp={blockComposingActivation}
@@ -453,135 +497,89 @@ export default function RuleCheckPanel({
           className={styles.body}
           data-rule-body
           role="region"
-          aria-label={kind === 'model' ? 'Assembly report' : `${code} report`}
+          aria-label={`${code} report`}
           tabIndex={hasIssues ? 0 : undefined}
         >
-          {kind !== 'model' && (
-            <div className={styles.runStatus} role="status">
-              {showProgress ? `Checking ${code}…` : currentReport ? '' : 'Not checked'}
-            </div>
-          )}
-          {kind === 'drc' && (
-            <fieldset
-              className={styles.quickLimits}
-              aria-label="DRC thresholds"
-              disabled={limitsLocked}
-            >
-              <div className={styles.limitGrid}>
-                {[
-                  ...quickLimits,
-                  ...addedQuickLimits.map((key) => [key, ruleLimitCaptions[key]] as const),
-                ].map(([key, caption]) => {
-                  const [, , , label] = pcbDesignRuleLimits[key];
-                  return (
-                    <RuleValue
-                      key={key}
-                      id={`${limitId}-${key}`}
-                      label={label}
-                      caption={caption}
-                      value={drafts[key]}
-                      enabled={pcbDesignRuleLimitChecks(key).some(
-                        (rule) => drcSettings.severities[rule] !== 'ignore',
-                      )}
-                      valid={validRuleLimitDraft(drafts[key])}
-                      onChange={(value) => setDrafts((current) => ({ ...current, [key]: value }))}
-                      onCommit={() => {
-                        if (!composing.current && limits && limitsChanged && !limitsLocked)
-                          onDRCSettingsChange?.(limits);
-                      }}
-                    />
-                  );
-                })}
-                <div
-                  className={styles.addQuickLimit}
-                  onKeyDownCapture={blockComposingActivation}
-                  onKeyUpCapture={blockComposingActivation}
-                >
-                  <Select
-                    label="Add DRC setting"
-                    placeholder="Add"
-                    value=""
-                    icon={<Plus size={15} aria-hidden="true" />}
-                    showChevron={false}
-                    popupClassName={styles.addQuickLimitMenu}
-                    popupMatchWidth="content"
-                    onClosedEscape={onClose}
-                    disabled={limitsLocked || !availableQuickLimits.length}
-                    options={availableQuickLimits.map((key) => ({
-                      value: key,
-                      label: ruleLimitCaptions[key],
-                    }))}
-                    onChange={(value) => {
-                      if (composing.current) return;
-                      const key = availableQuickLimits.find((option) => option === value);
-                      if (!key) return;
-                      const next = [...addedQuickLimits, key];
-                      focusQuickLimit.current = key;
-                      if (retainedDRCQuickLimits) retainedDRCQuickLimits.current = next;
-                      setAddedQuickLimits(next);
-                    }}
-                  />
-                </div>
-              </div>
-            </fieldset>
-          )}
-          {kind === 'drc' && !limits && (
-            <p className={styles.settingsError} role="alert">
-              Enter each limit from 0 to 1000 mm.
+          <div className={styles.runStatus} role="status">
+            {showProgress ? `Checking ${code}…` : !current ? 'Not checked' : ''}
+          </div>
+          {clean && (
+            <p className={styles.clearResult} role="status">
+              <CircleCheck size={16} aria-hidden="true" />
+              No violations
             </p>
           )}
-          {kind === 'model' && (
+          {partial && (
+            <p className={styles.statusMessage} role="status">
+              Partial report
+            </p>
+          )}
+          {isModel && modelReport && !checking && (
             <>
-              {!modelReport ? (
-                <p className={styles.empty}>Preview not loaded.</p>
-              ) : modelReport.state === 'loading' ? (
-                <p className={styles.statusMessage} role="status">
-                  Loading models…
+              {modelReport.state === 'error' && (
+                <p className={styles.error} role="alert">
+                  Check failed
                 </p>
-              ) : (
-                <>
-                  <RuleSummary
-                    label="Assembly summary"
-                    issues={countsCurrent ? modelReport.issues : undefined}
-                    complete={modelReport.state === 'ready'}
-                    cleanMessage="No assembly issues."
-                  />
-                  {modelReport.issues.length > 0 && (
-                    <ul className={styles.issues} aria-label="Assembly issues">
-                      {modelReport.issues.map((issue, index) => (
-                        <li key={index}>
-                          {issue.footprintId ? (
-                            <button
-                              type="button"
-                              className={styles.issue}
-                              data-severity={issue.severity}
-                              aria-label={`Locate ${issue.message}`}
-                              aria-description={issue.severity === 'error' ? 'Error' : 'Warning'}
-                              disabled={
-                                !canLocate || !modelReport.canLocate || !onSelectModelCheckIssue
-                              }
-                              onClick={() => {
-                                if (!composing.current) onSelectModelCheckIssue?.(issue);
-                              }}
-                              onKeyDown={blockComposingActivation}
-                              onKeyUp={blockComposingActivation}
-                            >
-                              <span className={styles.message} title={issue.message}>
-                                {issue.message}
-                              </span>
-                            </button>
-                          ) : (
-                            <div className={styles.issue} data-severity={issue.severity}>
-                              <span className={styles.message} title={issue.message}>
-                                {issue.message}
-                              </span>
-                            </div>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </>
+              )}
+              {hasIssues && (
+                <RuleIssueList
+                  label={`${code} issues`}
+                  issues={modelReport.issues}
+                  ruleId={(issue) => issue.code}
+                  ruleName={(issue) => modelCheckLabels[issue.code]}
+                  renderIssue={(issue, name, groupIndex) => {
+                    const description = `${issue.severity === 'error' ? 'Error' : 'Warning'} · ${name}`;
+                    const detail =
+                      issue.code === 'board-preview' ||
+                      issue.code === 'cad-geometry' ||
+                      issue.code === 'copper-preview'
+                        ? issue.message
+                        : undefined;
+                    const contents = (
+                      <RuleIssueContents
+                        name={groupIndex === undefined ? name : undefined}
+                        severity={issue.severity}
+                        ruleId={issue.code}
+                        detail={detail}
+                        context={
+                          issue.subject ??
+                          (groupIndex !== undefined && !detail
+                            ? `Finding ${groupIndex + 1}`
+                            : undefined)
+                        }
+                      />
+                    );
+                    return issue.footprintId ? (
+                      <button
+                        type="button"
+                        className={styles.issue}
+                        data-severity={issue.severity}
+                        aria-label={`Locate ${issue.message}`}
+                        aria-description={description}
+                        disabled={!canLocate || !modelReport.canLocate || !onSelectModelCheckIssue}
+                        onClick={() => {
+                          if (composing.current) return;
+                          restoreDockedReport();
+                          onSelectModelCheckIssue?.(issue);
+                        }}
+                        onKeyDown={blockComposingActivation}
+                        onKeyUp={blockComposingActivation}
+                      >
+                        {contents}
+                      </button>
+                    ) : (
+                      <div
+                        className={styles.issue}
+                        data-severity={issue.severity}
+                        role="group"
+                        aria-label={issue.message}
+                        aria-description={description}
+                      >
+                        {contents}
+                      </div>
+                    );
+                  }}
+                />
               )}
             </>
           )}
@@ -602,88 +600,91 @@ export default function RuleCheckPanel({
           )}
           {currentReport && (
             <>
-              <RuleSummary
-                label={`${code} summary`}
-                issues={displayedIssues}
-                complete={!incomplete}
-                partial={countsCurrent && !!incomplete}
-                cleanMessage="No violations"
-              />
               {currentReport.truncated && (
                 <p className={styles.statusMessage} role="status">
                   Issue list truncated.
                 </p>
               )}
               {!!currentReport.issues.length && (
-                <ul className={styles.issues} aria-label={`${code} issues`}>
-                  {currentReport.issues.map((issue) => {
-                    const name = ruleLabel(issue.ruleId);
+                <RuleIssueList
+                  label={`${code} issues`}
+                  issues={currentReport.issues}
+                  ruleId={(issue) => issue.ruleId}
+                  ruleName={(issue) => ruleLabel(issue.ruleId)}
+                  issueKey={(issue) => issue.id}
+                  renderIssue={(issue, name, groupIndex) => {
                     const presentation = objectLabels && drcIssuePresentation(issue, objectLabels);
+                    const detail = kind === 'drc' ? (presentation?.detail ?? issue.message) : '';
+                    const schematic = kind === 'erc' ? issue.schematicContext : undefined;
+                    const context = schematic
+                      ? [
+                          ...new Set([
+                            ...schematic.components.map(({ reference, pin }) =>
+                              pin ? `${reference} pin ${pin}` : reference,
+                            ),
+                            ...schematic.nets,
+                          ]),
+                        ].join(' · ')
+                      : presentation?.context;
+                    const fallback =
+                      groupIndex !== undefined && !context && !detail && !presentation?.measurement
+                        ? issue.location
+                          ? `(${issue.location.x.toFixed(2)}, ${issue.location.y.toFixed(2)}) mm`
+                          : `Finding ${groupIndex + 1}`
+                        : undefined;
                     return (
-                      <li key={issue.id}>
-                        <button
-                          type="button"
-                          className={styles.issue}
-                          data-severity={issue.severity}
-                          aria-label={`Locate issue: ${issue.message}`}
-                          aria-description={[
-                            issue.severity === 'error' ? 'Error' : 'Warning',
-                            name,
-                            ...(presentation?.tags.map(({ kind, text }) =>
-                              kind === 'object'
-                                ? text
-                                : `${kind === 'net' ? 'Net' : 'Layer'} ${text}`,
-                            ) ?? []),
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                          disabled={!canLocate || (!issue.objectIds.length && !issue.location)}
-                          onClick={() => {
-                            if (!composing.current) onSelectIssue(issue);
-                          }}
-                          onKeyDown={(event) => {
-                            if (
-                              (event.key === 'Enter' || event.key === ' ') &&
-                              (composing.current ||
-                                event.nativeEvent.isComposing ||
-                                event.nativeEvent.keyCode === 229)
-                            ) {
-                              event.preventDefault();
-                              event.stopPropagation();
-                            }
-                          }}
-                        >
-                          <span className={styles.issueHeading}>
-                            <span className={styles.ruleName} aria-description={issue.ruleId}>
-                              {name}
-                            </span>
-                            {!!presentation?.tags.length && (
-                              <span className={styles.issueTags} aria-hidden="true">
-                                {presentation.tags.map(({ kind, text }) => (
-                                  <span
-                                    className={styles.issueTag}
-                                    data-kind={kind}
-                                    key={`${kind}:${text}`}
-                                  >
-                                    {text}
-                                  </span>
-                                ))}
-                              </span>
-                            )}
-                          </span>{' '}
-                          <span className={styles.message}>
-                            {presentation?.detail ?? issue.message}
-                          </span>
-                        </button>
-                      </li>
+                      <button
+                        type="button"
+                        className={styles.issue}
+                        data-severity={issue.severity}
+                        aria-label={`Locate issue: ${issue.message}`}
+                        aria-description={[
+                          issue.severity === 'error' ? 'Error' : 'Warning',
+                          name,
+                          fallback,
+                          ...(presentation?.tags.map(({ kind, text }) =>
+                            kind === 'object'
+                              ? text
+                              : `${kind === 'net' ? 'Net' : 'Layer'} ${text}`,
+                          ) ?? []),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                        disabled={!canLocate || (!issue.objectIds.length && !issue.location)}
+                        onClick={() => {
+                          if (composing.current) return;
+                          restoreDockedReport();
+                          onSelectIssue(issue);
+                        }}
+                        onKeyDown={(event) => {
+                          if (
+                            (event.key === 'Enter' || event.key === ' ') &&
+                            (composing.current ||
+                              event.nativeEvent.isComposing ||
+                              event.nativeEvent.keyCode === 229)
+                          ) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                          }
+                        }}
+                      >
+                        <RuleIssueContents
+                          name={groupIndex === undefined ? name : undefined}
+                          severity={issue.severity}
+                          ruleId={issue.ruleId}
+                          measurement={presentation?.measurement}
+                          detail={detail}
+                          context={context || fallback}
+                        />
+                      </button>
                     );
-                  })}
-                </ul>
+                  }}
+                />
               )}
             </>
           )}
         </div>
-      </section>
+      </dialog>
     </div>
   );
 }

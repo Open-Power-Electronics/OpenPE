@@ -13,6 +13,7 @@ const sources = [
   ['ngspice', 'ngspice', '/licenses/ngspice.txt'],
   ['quickjs', 'QuickJS plugin runtime', '/licenses/quickjs.txt'],
   ['thermal', 'Layout Thermal tools', '/licenses/thermal.txt'],
+  ['power-integrity', 'Power Integrity source attribution', '/licenses/power-integrity.txt'],
   ['ai-pcb-layout', 'PE Layout Skill', '/licenses/ai-pcb-layout.txt'],
   ['occt-import-js', 'STEP parser', '/licenses/occt-import-js.txt'],
   ['pdf-reader', 'PDF reader', '/licenses/pdf-reader.txt'],

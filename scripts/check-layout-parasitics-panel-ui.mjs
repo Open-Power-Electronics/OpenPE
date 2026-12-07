@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { assertFooterActions } from './footer-test-helpers.mjs';
+import { assertFooterActions, assertIconAction } from './footer-test-helpers.mjs';
 
 const bundle = await build({
   stdin: {
@@ -295,7 +295,7 @@ try {
     '.layout-parasitics-settings',
     '.layout-parasitics-connections',
     '.layout-parasitics-branch-values',
-    '.layout-parasitics-actions',
+    '.editor-analysis-footer',
   ]);
   await page.mouse.move(1, 1);
   await copper.focus();
@@ -309,10 +309,10 @@ try {
   assert.equal(await isFocused(), false);
   assert.equal(await stroke.getAttribute('data-active'), 'false');
   await panel.getByText('F.Cu mesh pitch', { exact: true }).waitFor();
-  await assertFooterActions(panel.locator('.layout-parasitics-actions'), [
+  await assertFooterActions(panel.locator('footer'), [
     'Clear selection',
     'Copy SPICE subcircuits',
-    'Import into Schematic',
+    { label: 'Import into Schematic', iconOnly: true },
   ]);
   await expectEvenFooterGaps();
   await copy.click();
@@ -355,6 +355,7 @@ try {
   });
   assert.deepEqual(importRequest, { id: 'parasitics.importSchematic', args: input, revision: '2' });
   assert.equal(await importButton.isDisabled(), true);
+  await assertIconAction(importButton, 'Import into Schematic', { title: 'Importing…' });
   await importButton.dispatchEvent('click');
   assert.equal(await page.evaluate(() => window.imports.length), 1);
   await page.evaluate(() => window.imports[0].reject(new Error('Fixture import rejected.')));
@@ -398,6 +399,7 @@ try {
   await panel.getByRole('alert').filter({ hasText: 'Fixture extraction limit.' }).waitFor();
   assert.equal(await copy.isDisabled(), true);
 
+  await assertIconAction(retry, 'Retry analysis');
   await retry.click();
   await expectRequest(5, updated, '2');
   await calculating.waitFor();
@@ -499,7 +501,7 @@ try {
     '.layout-parasitics-settings',
     '[aria-label="Results"]',
     '.layout-parasitics-branch-values',
-    '.layout-parasitics-actions',
+    '.editor-analysis-footer',
   ]);
 
   await frequencyUnit.click();

@@ -204,7 +204,7 @@ async function installFrameProbes(page, canvas) {
   });
 }
 
-async function gesture(page, target, steps, stepX, stepY) {
+async function gesture(page, canvas, target, steps, stepX, stepY) {
   await page.evaluate(() => {
     window.__openpeLayoutCommits = [];
     window.__openpePaint = [];
@@ -215,11 +215,11 @@ async function gesture(page, target, steps, stepX, stepY) {
     window.__openpeGesture = false;
   });
   await page.mouse.move(target.x, target.y);
-  const downAt = await page.evaluate(() => {
+  const startAt = await page.evaluate(() => {
     window.__openpeGesture = true;
     return performance.now();
   });
-  await page.mouse.down();
+  await canvas.press('d');
   for (let step = 1; step <= steps; step += 1) {
     await page.mouse.move(target.x + step * stepX, target.y + step * stepY);
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
@@ -233,23 +233,23 @@ async function gesture(page, target, steps, stepX, stepY) {
   }
   const blocked = attached ? await preview.getAttribute('data-track-drag-blocked') : null;
   const constrained = attached ? await preview.getAttribute('data-track-drag-constrained') : null;
-  await page.mouse.up();
+  await page.mouse.click(target.x + steps * stepX, target.y + steps * stepY);
   await settle(page);
   const finished = await page.evaluate(() => performance.now());
   const sample = await page.evaluate(
-    ({ downAt, finished }) => {
+    ({ startAt, finished }) => {
       window.__openpeGesture = false;
       const frames = window.__openpeFrames
-        .filter((frame) => frame.at >= downAt && frame.at <= finished)
+        .filter((frame) => frame.at >= startAt && frame.at <= finished)
         .map((frame) => frame.dt);
       const commits = (window.__openpeLayoutCommits ?? []).filter(
-        (entry) => entry.at >= downAt && entry.at <= finished + 80,
+        (entry) => entry.at >= startAt && entry.at <= finished + 80,
       );
       const input = (window.__openpeInput ?? []).filter(
-        (entry) => entry.start >= downAt && entry.start <= finished,
+        (entry) => entry.start >= startAt && entry.start <= finished,
       );
       const tasks = (window.__openpeLongTasks ?? []).filter(
-        (entry) => entry.start >= downAt && entry.start <= finished,
+        (entry) => entry.start >= startAt && entry.start <= finished,
       );
       const release = performance.getEntriesByName('openpe-footprint-release').at(-1);
       const committed = performance.getEntriesByName('openpe-footprint-committed').at(-1);
@@ -268,7 +268,7 @@ async function gesture(page, target, steps, stepX, stepY) {
           release && committed ? committed.startTime - release.startTime : null,
       };
     },
-    { downAt, finished },
+    { startAt, finished },
   );
   return { attached, blocked, constrained, sample };
 }
@@ -319,7 +319,7 @@ async function measureBoard(page, label, key) {
   let free;
   let push;
   try {
-    warmup = await gesture(page, target, 8, 6, 3);
+    warmup = await gesture(page, canvas, target, 8, 6, 3);
     assert.equal(warmup.attached, true, `${label} warmup drag attached to ${target.id}.`);
     assert.equal(warmup.blocked, 'false', `${label} warmup drag stayed attached.`);
     assert.ok(
@@ -327,10 +327,10 @@ async function measureBoard(page, label, key) {
       `${label} layout commit marks were recorded during the drag.`,
     );
     await undoDrag(page);
-    free = await gesture(page, target, 6, 4, 2);
+    free = await gesture(page, canvas, target, 6, 4, 2);
     if (free.attached) assert.equal(free.blocked, 'false', `${label} free drag stayed attached.`);
     await undoDrag(page);
-    push = await gesture(page, target, 14, 12, 6);
+    push = await gesture(page, canvas, target, 14, 12, 6);
     assert.equal(push.attached, true, `${label} push drag attached to ${target.id}.`);
     assert.equal(push.blocked, 'false', `${label} push drag stayed attached.`);
     await undoDrag(page);

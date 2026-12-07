@@ -127,8 +127,8 @@ export default function Home({
                 <div className="home-brand">
                   <img
                     src="/brand/openpe-mark.svg"
-                    width="36"
-                    height="36"
+                    width="48"
+                    height="48"
                     alt=""
                     draggable={false}
                   />

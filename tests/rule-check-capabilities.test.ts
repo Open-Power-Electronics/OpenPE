@@ -18,7 +18,11 @@ import {
   registerModelCheckCapabilities,
   registerWorkbenchRuleCapabilities,
 } from '../lib/workbench-rule-capabilities';
-import { modelCheckObservation, type ModelCheckReport } from '../components/model-checks';
+import {
+  applyAssemblyRuleSeverities,
+  modelCheckObservation,
+  type ModelCheckReport,
+} from '../components/model-checks';
 
 function fixture() {
   const circuit = emptyCircuit();
@@ -42,7 +46,7 @@ test('mounted Rule settings are shared by human and Agent checks without changin
   const before = core.getSnapshot();
   const native = core.getNativeFiles();
   const host = createCapabilityHost({ revision: () => String(core.getSnapshot().revision) });
-  let severities: RuleSeveritySettings = { erc: {}, drc: {} };
+  let severities: RuleSeveritySettings = { erc: {}, drc: {}, arc: {} };
   let retainedDraft = false;
   const disposeCore = registerProjectCapabilities(host, core, { ruleSeverities: () => severities });
   const disposeSettings = registerWorkbenchRuleCapabilities(host, {
@@ -62,6 +66,7 @@ test('mounted Rule settings are shared by human and Agent checks without changin
     const configured = {
       erc: { 'erc.wire-dangling': 'error' },
       drc: { 'pcb.track-width': 'ignore' },
+      arc: { 'model-unassigned': 'error' },
     };
     assert.deepEqual(
       await host.execute('workbench.rules.configure', configured, { actor: 'agent' }),
@@ -93,13 +98,17 @@ test('mounted Rule settings are shared by human and Agent checks without changin
     );
     await host.execute('workbench.rules.configure', { erc: {} });
     await pending;
-    assert.deepEqual(await host.query('workbench.rules.get'), { erc: {}, drc: configured.drc });
+    assert.deepEqual(await host.query('workbench.rules.get'), { ...configured, erc: {} });
     assert.equal(core.getSnapshot(), before);
     assert.deepEqual(core.getNativeFiles(), native);
 
     await assert.rejects(host.execute('workbench.rules.configure', {}), /Invalid input/);
     await assert.rejects(
       host.execute('workbench.rules.configure', { drc: { 'erc.wire-dangling': 'ignore' } }),
+      /Invalid input/,
+    );
+    await assert.rejects(
+      host.execute('workbench.rules.configure', { arc: { 'model-load': 'ignore' } }),
       /Invalid input/,
     );
     retainedDraft = true;
@@ -130,8 +139,9 @@ test('Model checks expose bounded codes and current footprint targets without pr
       severity: 'error',
     })),
     state: 'ready',
-    message: 'Private preview status',
+    complete: true,
     canLocate: true,
+    canRecheck: true,
   };
   const host = createCapabilityHost();
   let current: ModelCheckReport | null = null;
@@ -158,6 +168,7 @@ test('Model checks expose bounded codes and current footprint targets without pr
     assert.deepEqual(await query(), {
       boardId,
       state: 'unopened',
+      complete: false,
       errorCount: null,
       warningCount: null,
       truncated: false,
@@ -179,6 +190,26 @@ test('Model checks expose bounded codes and current footprint targets without pr
       host.query('workbench.rules.model', { boardId: uid() }),
       /no longer current/,
     );
+    const mixed: ModelCheckReport = {
+      ...report,
+      issues: [
+        { code: 'model-unassigned', message: 'MH1: No model', severity: 'warning' },
+        report.issues[0],
+      ],
+    };
+    current = applyAssemblyRuleSeverities(mixed, { 'model-unassigned': 'error' });
+    const promoted = (await query()) as ReturnType<typeof modelCheckObservation>;
+    assert.equal(promoted.errorCount, 2);
+    current = applyAssemblyRuleSeverities(mixed, { 'model-unassigned': 'ignore' });
+    const ignored = (await query()) as ReturnType<typeof modelCheckObservation>;
+    assert.equal(ignored.errorCount, 1);
+    assert.equal(ignored.warningCount, 0);
+    assert.equal(ignored.complete, false);
+    assert.deepEqual(
+      ignored.issues.map(({ code }) => code),
+      ['model-load'],
+    );
+    assert.equal(mixed.issues[0].severity, 'warning');
   } finally {
     unregister();
     host.dispose();
@@ -908,7 +939,10 @@ test('pad placement rules preserve exact native pad and footprint targets for GU
       /distances for a pad placement pair conflict/,
     );
     assert.deepEqual(agent.getNativeFiles(), saved);
-    assert.throws(() => gui.execute('pad.rules', savedInput, { expectedRevision }), /project changed/);
+    assert.throws(
+      () => gui.execute('pad.rules', savedInput, { expectedRevision }),
+      /project changed/,
+    );
 
     agent.setNativeEntryName('Renamed.kicad_pro');
     const reopened = new ProjectCore(projectFromNativeFiles(agent.getNativeFiles()));

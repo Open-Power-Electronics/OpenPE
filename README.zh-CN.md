@@ -53,11 +53,11 @@ OpenPE 内置 OpenCASCADE、ngspice、Gmsh 和 Elmer。不连接 Agent 也可以
 ## 功能
 
 - **KiCad 10 原生文件。**在 Source 中编辑 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb`，保存包含配套资源的可移植工程。保存会逐字节保留未修改的原生文件。
-- **本地检查和制造文件。**无需安装 KiCad，即可运行只读 ERC 和 DRC，或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
+- **本地检查和制造文件。**无需安装 KiCad，即可运行只读 ERC、DRC 和装配规则检查（ARC），或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
 - **一个工程，四个视图。**Schematic、Layout、Assembly 和 Source 共用同一个原生工程。已应用的设计修改共用同一条撤销历史。
 - **绘制元器件。**在 Draw component 中，用 Symbol 绘制原理图符号，用 Footprint 绘制焊盘和封装图形，用 Model 绘制元器件的 STEP 模型。在 Assembly 中查看整板装配。
 - **本地 Agent。**与你已在使用的 Agent 讨论当前工程，并请求它修改设计。
-- **内置分析。**仿真、板温、寄生参数和 EMC 评审以插件形式运行在同一个工程上。
+- **内置分析。**仿真、板温、寄生参数、直流电源完整性和 EMC 评审以插件形式运行在同一个工程上。
 - **默认本地。**管理相互独立的工程与对话，恢复设计草稿，比较本地 Git 历史。
 
 ## Agent
@@ -81,6 +81,7 @@ OpenPE 连接你单独安装的 Agent 运行时。受支持的运行时使用相
 | [Layout Thermal](docs/THERMAL.md) | 用 Gmsh 和 Elmer 估算 PCB 稳态温度 | 是板温而非结温；不含气流模型 |
 | [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | 查看铜网络、测量两端参数，生成 SPICE 子电路或在工程原理图中添加可编辑的 R/L 区块 | 焊盘视为理想导体，电感采用支路自部分电感 |
 | [EMC Analysis](docs/EMC.md) | 检查 PCB 几何中的 EMC 风险并记录报告 | 属于设计评审，不给出辐射或合规结论 |
+| [Power Integrity](docs/LAYOUT.md#power-integrity) | 计算电源和回流路径的直流压降，显示负载电压、铜损以及各层的电压和电流密度分布图 | 一个理想电源和最多 16 个恒流负载 |
 | PE Layout Skill | 为 Agent 提供电力电子 PCB 设计指导 | 仅为指导；不是自动布线器 |
 
 你也可以安装本地 JavaScript 插件，插件需声明输入，并可选择申请工程读取权限。详见 [plugin SDK](docs/PLUGINS.md#plugin-packages-and-sdk)。

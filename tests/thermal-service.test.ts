@@ -13,8 +13,9 @@ import {
   type ThermalResult,
 } from '../plugins/layout-thermal/domain/thermal';
 import { startServer } from '../server/index.mjs';
-import { createWorkbenchPlugins, bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
+import { createWorkbenchPlugins } from '../server/workbench-plugins.mjs';
 import {
+  bundledPluginSettings,
   SPICE_PLUGIN_ID as spicePluginId,
   THERMAL_PLUGIN_ID as thermalPluginId,
 } from '../plugins/catalog.mjs';
@@ -101,7 +102,7 @@ test('current complete lifecycle preserves independent SPICE and Layout Thermal 
   try {
     const bytes = JSON.stringify({
       version: 1,
-      plugins: bundledWorkbenchCatalog().plugins.map(({ id }: { id: string }) => ({
+      plugins: bundledPluginSettings[0].plugins.map(({ id }) => ({
         id,
         installed: true,
         enabled: id !== spicePluginId,
@@ -125,7 +126,7 @@ test('current complete lifecycle preserves independent SPICE and Layout Thermal 
     const saved = JSON.parse(await readFile(filename, 'utf8'));
     assert.deepEqual(
       saved.plugins.map((plugin: { id: string }) => plugin.id),
-      catalog.plugins.map((plugin: { id: string }) => plugin.id),
+      bundledPluginSettings[0].plugins.map(({ id }) => id),
     );
     assert.equal(saved.plugins.find((p: { id: string }) => p.id === spicePluginId).enabled, false);
     await writeFile(

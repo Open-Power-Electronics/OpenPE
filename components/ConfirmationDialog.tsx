@@ -51,7 +51,7 @@ export default function ConfirmationDialog({
   return (
     <Dialog
       compact
-      title={action?.title ?? 'Save changes?'}
+      title={action?.title ?? 'Save changes'}
       icon={<Icon size={20} />}
       busy={busy}
       onClose={onCancel}
@@ -60,14 +60,14 @@ export default function ConfirmationDialog({
       }
     >
       <div className="dialog-document">
-        <FileText size={20} />
+        {action && <FileText size={20} />}
         <span>
           <strong>{documentTitle}</strong>
         </span>
       </div>
       {kind === 'discard-source' && <p>This discards pending edits in all native Source files.</p>}
       {kind === 'discard-file' && <p>Discard removes unsaved edits to this file.</p>}
-      {!action && <p>Save or discard your unsaved changes before closing.</p>}
+      {!action && <p>Save or discard before closing.</p>}
       {error && (
         <p className="dialog-error" role="alert">
           {error}

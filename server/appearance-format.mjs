@@ -5879,6 +5879,25 @@ var manifest_default5 = {
   projectDirectory: "emc-analysis"
 };
 
+// plugins/power-integrity/manifest.json
+var manifest_default6 = {
+  id: "power-integrity@openpe",
+  name: "Power Integrity",
+  description: "Analyze DC voltage drop on a PCB supply and its return path.",
+  detail: "Choose an ideal source and constant-current loads. Inspect load voltage, copper losses and modeled track and via currents on the board.",
+  version: "1.0.0",
+  author: "OpenPE",
+  category: "PCB design",
+  capabilities: ["DC voltage drop", "Supply and return paths", "Copper loss breakdown", "SPICE operating-point import"],
+  apiVersion: 1,
+  runtime: "builtin",
+  permissions: [],
+  contributes: {
+    capabilities: ["powerIntegrity.solveDc", "powerIntegrity.spiceInputs"]
+  },
+  projectDirectory: "power-integrity"
+};
+
 // plugins/runtime/manifest.mjs
 var record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var text = (value, max = 200) => typeof value === "string" && value.length > 0 && value.length <= max && !value.includes("\0");
@@ -5953,12 +5972,19 @@ function createPluginCatalog(manifests) {
 }
 
 // plugins/catalog.mjs
-var bundledPlugins = createPluginCatalog([manifest_default, manifest_default2, manifest_default3, manifest_default4, manifest_default5]);
+var bundledPluginSettings = [
+  { filename: "workbench-plugins-v1.json", plugins: [manifest_default, manifest_default2, manifest_default3, manifest_default4, manifest_default5] },
+  { filename: "workbench-power-integrity-v1.json", plugins: [manifest_default6] }
+];
+var bundledPlugins = createPluginCatalog(
+  bundledPluginSettings.flatMap(({ plugins }) => plugins)
+);
 var SPICE_PLUGIN_ID = manifest_default.id;
 var THERMAL_PLUGIN_ID = manifest_default2.id;
 var PCB_DESIGN_PLUGIN_ID = manifest_default3.id;
 var LAYOUT_PARASITICS_PLUGIN_ID = manifest_default4.id;
 var EMC_PLUGIN_ID = manifest_default5.id;
+var POWER_INTEGRITY_PLUGIN_ID = manifest_default6.id;
 
 // plugins/runtime/project-data.mjs
 function pluginProjectDirectory(id) {
@@ -6053,6 +6079,10 @@ var schematicRuleDefinitions = {
   "erc.no-connect-connected": ["Connected no-connect marker", "error"]
 };
 var schematicRuleIds = Object.keys(schematicRuleDefinitions);
+var assemblyRuleDefinitions = {
+  "model-unassigned": ["No 3D model assigned", "warning"]
+};
+var assemblyRuleIds = Object.keys(assemblyRuleDefinitions);
 var pcbDesignRuleLimitKeys = Object.keys(pcbDesignRuleLimits);
 var pcbDesignRuleScopeKeys = Object.keys(pcbDesignRuleScopes);
 var defaultPCBDesignRules = {
@@ -11938,7 +11968,7 @@ function appearanceSizes(settings) {
 function profileColors(profile, mode) {
   const dark = mode === "dark";
   const palettes = {
-    openpe: dark ? ["#202020", "#f0f0f0", "#87ea5c"] : ["#ffffff", "#202020", "#007106"],
+    openpe: dark ? ["#202020", "#f0f0f0", "#87ea5c"] : ["#ffffff", "#202020", "#87ea5c"],
     graphite: dark ? ["#191c21", "#e4e8ef", "#8aadeb"] : ["#f4f6fa", "#273244", "#3865a0"],
     paper: dark ? ["#25221e", "#ebe5d8", "#b8c78d"] : ["#faf7ef", "#343328", "#5d742d"]
   };
@@ -12016,7 +12046,7 @@ function appearanceVariables(settings, mode) {
       "--accent-strong": fg,
       "--on-accent": bg,
       "--brand": accent,
-      "--brand-ink": accent,
+      ...profile.preset !== "openpe" ? { "--brand-ink": accent } : {},
       "--brand-soft": mix(bg, accent, 0.12),
       "--brand-surface": mix(bg, accent, 0.08)
     });

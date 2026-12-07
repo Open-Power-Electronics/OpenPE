@@ -9,6 +9,7 @@ import { parseProject, serializeProject } from '../server/project-format.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 
 import { waitForAsync } from './async-browser-test-helpers.mjs';
+import { assertFooterActions } from './footer-test-helpers.mjs';
 
 // Real workspace and analysis docks with isolated services; no Electron,
 // user files, providers, native grants or solver execution.
@@ -453,6 +454,7 @@ try {
   });
   const parasitics = layoutSidebar.getByRole('region', { name: 'Layout Parasitics', exact: true });
   const emc = layoutSidebar.getByRole('region', { name: 'EMC Analysis', exact: true });
+  const power = layoutSidebar.getByRole('region', { name: 'Power Integrity', exact: true });
   await button('Layout Parasitics').click();
   await parasitics.waitFor();
   await assertTitleHeight(layoutSidebar, parasitics, 'Layout Parasitics');
@@ -471,7 +473,18 @@ try {
   await page.mouse.dblclick(at.x, at.y);
   await layoutSidebar.getByRole('complementary', { name: 'Layout properties' }).waitFor();
   assert.equal(await emc.isVisible(), true, 'Inspecting a route retains the active EMC panel.');
-  await button('Close EMC Analysis').click();
+  await button('Power Integrity').click();
+  await power.waitFor();
+  await emc.waitFor({ state: 'hidden' });
+  await assertTitleHeight(layoutSidebar, power, 'Power Integrity');
+  await assertFooterActions(power.locator('footer'), [{ label: 'Run', iconOnly: true }]);
+  assert.equal(await power.getByRole('button', { name: 'Run', exact: true }).isDisabled(), true);
+  await button('Close Power Integrity').click();
+  await power.waitFor({ state: 'hidden' });
+  assert.ok(
+    await button('Power Integrity').evaluate((element) => document.activeElement === element),
+    'Closing Power Integrity restores focus to its toolbar action.',
+  );
   await button('Assembly').click();
   const modelSidebar = page.getByRole('complementary', { name: 'Assembly sidebar', exact: true });
   const modelHandle = await assertGutter(modelSidebar, 'Resize assembly properties width', 'Assembly');

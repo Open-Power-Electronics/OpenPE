@@ -389,7 +389,7 @@ try {
   const newSource = await readSource(page);
   await fillSource(page, '{unfinished');
   await fileMenuAction(page, 'Close project');
-  const closeDialog = page.getByRole('dialog', { name: 'Save changes?', exact: true });
+  const closeDialog = page.getByRole('dialog', { name: 'Save changes', exact: true });
   await closeDialog.getByRole('button', { name: 'Save', exact: true }).click();
   await closeDialog.getByRole('alert').filter({ hasText: 'Fix the source errors' }).waitFor();
   await closeDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();

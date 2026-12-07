@@ -186,7 +186,7 @@ try {
           assert.ok(detail, `${footprint.libraryId}: missing checked footprint detail`);
           const assigned = footprint.models ?? detail.models;
           const name = footprint.reference || footprint.libraryId;
-          if (!assigned.length) expectedNotices.push(`${name}: No 3D model`);
+          if (!assigned.length) expectedNotices.push(`${name}: No model assigned`);
           for (const model of assigned) {
             if (model.hidden) continue;
             const index = detail.models.findIndex(

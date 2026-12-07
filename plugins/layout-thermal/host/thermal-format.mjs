@@ -6689,6 +6689,10 @@ var schematicRuleDefinitions = {
   "erc.no-connect-connected": ["Connected no-connect marker", "error"]
 };
 var schematicRuleIds = Object.keys(schematicRuleDefinitions);
+var assemblyRuleDefinitions = {
+  "model-unassigned": ["No 3D model assigned", "warning"]
+};
+var assemblyRuleIds = Object.keys(assemblyRuleDefinitions);
 var pcbDesignRuleLimitKeys = Object.keys(pcbDesignRuleLimits);
 var pcbDesignRuleScopeKeys = Object.keys(pcbDesignRuleScopes);
 var defaultPCBDesignRules = {

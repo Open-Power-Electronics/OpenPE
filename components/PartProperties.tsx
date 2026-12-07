@@ -162,7 +162,6 @@ function PartProperties({
   fileId,
   projectSource,
   getRevision,
-  onEditProjectClearance,
   onPickRuleTarget,
   onDraftPendingChange,
 }: {
@@ -178,7 +177,6 @@ function PartProperties({
   fileId?: string;
   projectSource?: string;
   getRevision?: () => number;
-  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
   onPickRuleTarget?: StartComponentRuleTargetPick;
   onDraftPendingChange?: (pending: boolean) => void;
   onRequestSave?: (saveAs: boolean) => void;
@@ -1077,7 +1075,6 @@ function PartProperties({
                 locked={locked}
                 host={capabilityHost}
                 getRevision={getRevision}
-                onEditProjectClearance={onEditProjectClearance}
                 onPickTarget={onPickRuleTarget}
                 onRequestSave={onRequestSave}
               />
@@ -1160,7 +1157,6 @@ export default memo(
     previous.fileId === next.fileId &&
     previous.projectSource === next.projectSource &&
     previous.getRevision === next.getRevision &&
-    previous.onEditProjectClearance === next.onEditProjectClearance &&
     previous.onPickRuleTarget === next.onPickRuleTarget &&
     previous.capabilityHost === next.capabilityHost &&
     previous.part.id === next.part.id &&

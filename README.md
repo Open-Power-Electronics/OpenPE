@@ -51,11 +51,11 @@ OpenPE bundles OpenCASCADE, ngspice, Gmsh and Elmer. Manual editing and supporte
 ## Features
 
 - **Native KiCad 10 files.** Edit `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` in Source and save a portable project with its supporting assets. Save retains the bytes of unchanged native files.
-- **Local checks and fabrication files.** Run read-only ERC and DRC and export supported Gerber X2, Excellon and board-outline DXF files without installing KiCad. See the [design rules](docs/DESIGN-RULES.md) and [export coverage](docs/FORMAT.md#manufacturing-export).
+- **Local checks and fabrication files.** Run read-only ERC, DRC and Assembly Rule Check (ARC) and export supported Gerber X2, Excellon and board-outline DXF files without installing KiCad. See the [design rules](docs/DESIGN-RULES.md) and [export coverage](docs/FORMAT.md#manufacturing-export).
 - **One project, four views.** Schematic, Layout, Assembly and Source share one native project. Applied design edits share one undo history.
 - **Draw component.** Use Symbol for the schematic symbol, Footprint for pads and artwork, and Model for the component’s STEP geometry. Inspect the populated board in Assembly.
 - **Local Agents.** Discuss the open project and request edits from an Agent you already run.
-- **Built-in analysis.** Simulation, board temperature, parasitics and EMC review run as plugins on the same project.
+- **Built-in analysis.** Simulation, board temperature, parasitics, DC power integrity and EMC review run as plugins on the same project.
 - **Local by default.** Manage independent projects and conversations, recover design drafts and compare local Git history.
 
 ## Agents
@@ -79,6 +79,7 @@ OpenPE connects to Agent runtimes you install separately. Supported runtimes sha
 | [Layout Thermal](docs/THERMAL.md) | Estimates steady PCB temperature with Gmsh and Elmer | Board temperature, not junction temperature; no airflow model |
 | [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | Inspects copper networks, measures between terminals and produces SPICE subcircuits or adds an editable R/L block to the project schematic | Ideal pads and branch self partial inductance |
 | [EMC Analysis](docs/EMC.md) | Reviews PCB geometry for EMC risks and records reports | A design review, not an emission or compliance verdict |
+| [Power Integrity](docs/LAYOUT.md#power-integrity) | Solves DC voltage drop on the supply and return paths and shows load voltages, copper loss and per-layer voltage and current density maps | One ideal source and up to 16 constant-current loads |
 | PE Layout Skill | Gives Agents power-electronics PCB design guidance | Guidance only; not an autorouter |
 
 You can also install a local JavaScript plugin with declared inputs and optional project read access. See the [plugin SDK](docs/PLUGINS.md#plugin-packages-and-sdk).

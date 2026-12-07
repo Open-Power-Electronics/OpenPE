@@ -1,0 +1,88 @@
+.body {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+}
+
+.body h4 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: var(--font-control);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.load,
+.loadResult {
+  border-top: 1px solid var(--line-soft);
+  padding-block-start: 8px;
+}
+
+.loadResult {
+  display: grid;
+  gap: var(--properties-row-gap);
+  min-width: 0;
+}
+
+.readout {
+  margin: 0;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--field-surface);
+  font-size: var(--font-control);
+}
+
+.readout > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--properties-column-gap);
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+}
+
+.readout > div + div {
+  border-top: 1px solid var(--line-soft);
+}
+
+.readout dt,
+.note {
+  color: var(--muted);
+}
+
+.readout dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-strong);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.note,
+.warning {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-control);
+  line-height: 1.4;
+}
+
+.warning {
+  color: var(--error);
+}
+
+.importForm {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.importRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.importLoad {
+  border-top: 1px solid var(--line-soft);
+  padding-block-start: var(--space-3);
+}

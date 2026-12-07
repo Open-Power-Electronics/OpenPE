@@ -50,14 +50,8 @@
   --shadow-floating: 0 8px 28px rgb(32 32 32 / 9%), 0 2px 6px rgb(32 32 32 / 4%);
   --brand: #87ea5c;
   --brand-soft: #ebffde;
-  --brand-ink: #007106;
+  --brand-ink: color-mix(in srgb, var(--brand) 46%, #353535);
   --brand-surface: #f2fff2;
-  --interface-green: color-mix(in srgb, var(--brand-ink) 35%, var(--muted));
-  --interface-green-fill: color-mix(in srgb, var(--brand-ink) 45%, var(--soft));
-  --status-green: light-dark(
-    color-mix(in srgb, var(--brand-ink) 55%, var(--text)),
-    color-mix(in srgb, var(--brand-ink) 70%, var(--surface))
-  );
   --send-ground: #00ff08;
   --send-ink: #202020;
   --selection-shadow: rgb(102 179 255 / 80%);
@@ -163,7 +157,6 @@
   --shadow-panel: 0 1px 2px rgb(0 0 0 / 16%), 0 4px 12px rgb(0 0 0 / 10%);
   --shadow-floating: 0 8px 28px rgb(0 0 0 / 30%), 0 2px 6px rgb(0 0 0 / 18%);
   --brand-soft: #243421;
-  --brand-ink: #87ea5c;
   --brand-surface: #253222;
   --error-ink: #ff9696;
   --overlay: rgb(0 0 0 / 55%);

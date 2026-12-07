@@ -1,5 +1,6 @@
 import { emptyCapabilityInput, type CapabilityHost } from '../api/capabilities';
 import {
+  assemblyRuleIds,
   pcbDesignRuleIds,
   ruleSeveritySchema,
   schematicRuleIds,
@@ -17,7 +18,7 @@ export function registerWorkbenchRuleCapabilities(host: CapabilityHost, ports: R
     id: 'workbench.rules.get',
     owner: 'host',
     kind: 'query',
-    description: 'Read the applied ERC and DRC severity overrides for this mounted project.',
+    description: 'Read the applied ERC, DRC and ARC severity overrides for this mounted project.',
     inputSchema: emptyCapabilityInput,
     available: () => ports.available(false),
     handler: () => ports.get(),
@@ -29,12 +30,13 @@ export function registerWorkbenchRuleCapabilities(host: CapabilityHost, ports: R
     mutation: 'session',
     review: 'optional',
     description:
-      'Set the applied ERC or DRC severity overrides used by the Rule UI and subsequent checks. Each supplied map replaces that kind’s overrides, and an empty map restores defaults.',
+      'Set the applied ERC, DRC or ARC severity overrides used by the Rule UI and subsequent checks. Each supplied map replaces that kind’s overrides, and an empty map restores defaults.',
     inputSchema: {
       type: 'object',
       properties: {
         erc: ruleSeveritySchema(schematicRuleIds),
         drc: ruleSeveritySchema(pcbDesignRuleIds),
+        arc: ruleSeveritySchema(assemblyRuleIds),
       },
       minProperties: 1,
       additionalProperties: false,
@@ -67,7 +69,7 @@ export function registerModelCheckCapabilities(
     owner: 'host',
     kind: 'query',
     description:
-      'Read the current Assembly preview diagnostic codes and counts without opening a preview.',
+      'Read current Assembly Rule Check (ARC) codes and counts with the applied project severities, without opening a preview.',
     inputSchema: {
       type: 'object',
       properties: { boardId: identity },
@@ -94,7 +96,9 @@ export function registerModelCheckCapabilities(
     handler: async ({ boardId, footprintId }, { signal }) => {
       signal.throwIfAborted();
       if (!(await ports.locate(boardId, footprintId, signal)))
-        throw new Error('Open Assembly and choose a current, selectable footprint from its checks.');
+        throw new Error(
+          'Open Assembly and choose a current, selectable footprint from its checks.',
+        );
       return { boardId, footprintId };
     },
   });

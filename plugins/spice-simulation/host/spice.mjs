@@ -547,10 +547,11 @@ export function registerSpice(
     }
     return { project, config, deck, projectModels, projectResults };
   }
-  async function loadCompleted(prepared, signal) {
+  async function loadCompleted(prepared, signal, consumeWaveform = undefined) {
     let { config, deck } = prepared;
     let files = prepared.projectResults;
     if (!files) return { result: null };
+    let savedKey, waveform;
     if (config === undefined) {
       const saved = await files.readSettings(signal);
       signal.throwIfAborted();
@@ -561,19 +562,37 @@ export function registerSpice(
       } catch {
         return { result: null };
       }
+      savedKey = saved.key;
+    }
+    if (savedKey || consumeWaveform) {
       const original = files;
       files = {
         ...original,
-        read(key, current, requestSignal, identity) {
-          if (key !== saved.key) return null;
-          return original.read(key, current, requestSignal, identity);
+        async read(key, current, requestSignal, identity) {
+          if (savedKey && key !== savedKey) return null;
+          if (!consumeWaveform) return original.read(key, current, requestSignal, identity);
+          const completed = await original.readWithWaveform(
+            key,
+            current,
+            requestSignal,
+            identity,
+            (nativeRecord) => consumeWaveform(current, nativeRecord, requestSignal),
+          );
+          if (!completed) return null;
+          waveform = completed.waveform;
+          return completed.result;
         },
       };
     }
     const result = await resultLoader(deck, signal, prepared.projectModels.store, files);
     signal.throwIfAborted();
     await plugins?.require('spice-simulation@openpe');
-    return { result: result ? validatedSimulationResult(result, deck) : null, config, deck };
+    return {
+      result: result ? validatedSimulationResult(result, deck) : null,
+      config,
+      deck,
+      ...(waveform !== undefined && { waveform }),
+    };
   }
   app.post('/api/simulation/result', async (req, res) => {
     const control = new AbortController();
@@ -914,6 +933,24 @@ export function registerSpice(
     }
   });
   return {
+    /** Prepare a PCB project's current, granted completed-waveform read. */
+    prepareCompletedWaveform(body) {
+      let prepared;
+      try {
+        prepared = prepareRequest(body, 'load');
+      } catch {
+        throw new Error('Send valid current project source and a saved project file ID.');
+      }
+      if (!prepared.project.pcb) throw new Error('Open a PCB to import SPICE inputs.');
+      if (!prepared.projectResults) throw new Error('Save the project to import SPICE inputs.');
+      return {
+        async read(signal, consume) {
+          const { result, waveform } = await loadCompleted(prepared, signal, consume);
+          return result ? (waveform ?? null) : null;
+        },
+        assertDestination: () => prepared.projectResults.assertDestination(),
+      };
+    },
     /** Shared read-only completed-result port. It never launches a solver or downloads. */
     async readCompleted(body, signal) {
       await plugins?.require('spice-simulation@openpe');

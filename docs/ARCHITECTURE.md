@@ -4,7 +4,7 @@
 
 The separate [architecture vision](../assets/vision.drawio) retains the original Page-2 concept and an adapted future direction. Its dashed goals do not define current capabilities; [assets/README.md](../assets/README.md) explains the two sheets.
 
-OpenPE is an Electron desktop application with a Next.js/React renderer and authenticated loopback Express service. Packaged Express runs in Electron's main process. SPICE Simulation, Layout Thermal, PE Layout Skill, Layout Parasitics and EMC Analysis are bundled in the application with independent lifecycle gates. Each feature owns its directory under `plugins/`; installed local JavaScript packages extend the shared catalog through the bounded QuickJS runtime.
+OpenPE is an Electron desktop application with a Next.js/React renderer and authenticated loopback Express service. Packaged Express runs in Electron's main process. SPICE Simulation, Layout Thermal, PE Layout Skill, Layout Parasitics, EMC Analysis and Power Integrity are bundled in the application with independent lifecycle gates. Each feature owns its directory under `plugins/`; installed local JavaScript packages extend the shared catalog through the bounded QuickJS runtime.
 
 [Core](CORE.md) owns transactions; [API](API.md) owns executable schemas/transports; [Format](FORMAT.md) owns native content; [Design](../DESIGN.md) owns visual interaction. [Development](DEVELOPMENT.md) covers setup and [AGENTS](../AGENTS.md) defines engineering/check requirements. The [documentation index](README.md) routes feature workflows to their owning contracts.
 
@@ -24,8 +24,12 @@ flowchart TB
     API --> Plugin[Plugin: SPICE / Layout Thermal / PCB guidance]
     API --> Parasitics[Plugin: Layout Parasitics]
     API --> EMC[Plugin: EMC Analysis · intent / geometric review / reports]
+    API --> PI[Plugin: Power Integrity · DC solve Worker]
+    PI -->|Accepted PCB read| Core
+    PI -->|Read-only copper graph| Parasitics
     API --> Ports[Host adapters: files / Git / libraries / CAD preparation]
     Plugin --> Ports
+    PI -->|Read completed SPICE inputs| Ports
     Parasitics -->|Read PCB / append R/L block| Core
     Ports --> Host[Electron / authenticated service]
     GUI -->|CAD preview HTTP| Host
@@ -196,7 +200,7 @@ owns capture and native output bounds.
 
 Authenticated `/api/model-cad/preview` passes one validated object to `server/model-cad-kernel.mjs`. Fixed bundled Gmsh/OpenCASCADE construction produces analytical STEP, then the bundled STEP parser returns bounded local meshes. `server/enclosure-step.mjs` reuses the same construction for native STEP export, preserving independent bodies. Retired enclosure extensions are rejected. Preview cancellation/failure stays retryable. Meshes and preparation receipts stay outside native design and recovery. This host geometry service runs independently of simulation plugins. Explicit treatments resolve semantic base-edge bounds to exactly one current OCC curve. Ambiguous or missing edges fail. [Model CAD limits](LAYOUT.md#model-cad)
 
-ERC/DRC are pure, lazy Core queries. Workbench owns severity overrides, threshold drafts, quick-field selection, reports and locate markers. Workbench and Agent use the same Core commands for native board minima and placement rules. Properties reads eligible component and pad targets through Core. DRC reads accepted rules from the current native project and checks numerical gaps involving pads through the Pad distance rule. The PCB domain builds the routed-distance graph from accepted native copper when a DRC run needs routed measurements. Send captures bounded pad-owned rules for Agent guidance. Scoped Core queries expose rules from either owner. This path is independent of simulation lifecycle. [Design rules](DESIGN-RULES.md) defines supported coverage and partial-report semantics.
+ERC/DRC are pure, lazy Core queries. Workbench owns severity overrides, the project Rules draft, reports and locate markers. Workbench and Agent use the same Core commands for native board minima and placement rules. Properties reads eligible component and pad targets through Core. DRC reads accepted rules from the current native project and checks numerical gaps involving pads through the Pad distance rule. The PCB domain builds the routed-distance graph from accepted native copper when a DRC run needs routed measurements. Send captures bounded pad-owned rules for Agent guidance. Scoped Core queries expose rules from either owner. This path is independent of simulation lifecycle. [Design rules](DESIGN-RULES.md) defines supported coverage and partial-report semantics.
 
 Assembly's optional Render mode remains entirely within the GUI.
 `components/model-studio-renderer.ts` owns a progressive WebGL path
@@ -244,6 +248,21 @@ The plugin prepares the
 R/L block and its adjacent placement on the project schematic. Workbench passes
 the prepared project into one ProjectCore transaction. Browser development uses the renderer capabilities and bundled catalog.
 [Layout](LAYOUT.md#copper-rl-networks) owns the model and its limits.
+
+Power Integrity registers read-only DC and SPICE input queries on the same
+per-project host.
+The renderer adapter validates the current PCB and sends only the board and
+typed solve input to an owned Worker. The Worker reuses the pure Layout
+Parasitics copper graph without depending on its enabled state. The adapter
+checks the originating revision, PCB identity and gates before returning the
+result. The SPICE input host adapter uses the SPICE plugin's completed-run
+lookup and verifies the saved waveform under the current project grant. Only
+catalog labels, opaque identifiers and the requested averages reach the
+renderer. Workbench owns the dock session and requests the optional field data
+from the DC Worker. Layout colors the returned clipped copper mesh and analytic
+trace segments with the current visibility filters.
+[Power Integrity](LAYOUT.md#power-integrity)
+defines the model and [API](API.md#power-integrity-capability) defines the queries.
 
 EMC Analysis owns accepted-board measurements, intent-driven check geometry and
 strict report/manual-review contracts under
@@ -308,7 +327,7 @@ prepare current fills and validate geometry plus contours in one Core transactio
 
 Workbench prepares accepted project data at open and adds current observations at Send. The service reuses the project parsed during request validation when `context/agent-prompt-context.ts` projects the context for the selected provider. Prompt assembly checks its character bound before starting a provider process. The projection never becomes Core input. [Core](CORE.md#agent-transport-and-review) owns preparation and [API](API.md#chat-requests-and-sse) owns provider context fields and scoped query access.
 
-Workbench provides both adapters with its applied ERC and DRC severities and scoped Assembly preview diagnostics. Core receives the effective severity map as ordinary rule-query input. The renderer retains the preview report and exposes fixed diagnostic codes through the per-project capability host. [API](API.md#rule-check-queries)
+Workbench owns applied ERC, DRC and ARC severities for GUI and Agent. Core receives the effective ERC or DRC map as rule-query input. The renderer retains Assembly preview observations and applies ARC severities before displaying the report or exposing diagnostic codes through the per-project capability host. [API](API.md#rule-check-queries)
 
 The selected CLI can return bounded conversation-title metadata in the ordinary reply for an unnamed session. Chat filters it from presentation/provider history and ConversationSession adopts it only after successful origin-bound completion without replacing a manual name. The same provider turn and existing recovery name field are reused, without another process or capability.
 
@@ -449,7 +468,7 @@ keyboard/IME-safe Pin/Unpin and removal from the list.
 | Workspace recovery                    | App data `openpe-workspace-v2.json`; no host destinations/grants/plugin results                                                                                                                       |
 | Recent native locations and pins      | App data `recent-projects.json` and `recent-pins.json`; bounded host-only path indexes, separate from recovery and live grants                                                                        |
 | Appearance and Layout preferences     | App data `appearance-v1.json` and `layout-preferences-v1.json`; independent settings                                                                                                                  |
-| Workbench lifecycle                   | App data `workbench-plugins-v1.json`                                                                                                                                                                  |
+| Workbench lifecycle                   | App data `workbench-plugins-v1.json` and `workbench-power-integrity-v1.json`                                                                                                                            |
 | Provider origin receipts              | App data `plugin-installations-v1.json`                                                                                                                                                               |
 | Original Home projects                | `examples/<stem>/` and `examples/project/<stem>/`, packaged as `examples-native/` and `project-native/` under the [example asset rules](EXAMPLES.md#original-project-directories-and-portable-assets) |
 | Destination-bound project history     | App data `project-history-v1/<normalized-destination-sha256>.git`; outside every project directory                                                                                                    |

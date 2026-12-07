@@ -202,12 +202,12 @@ try {
     else if (output.path.endsWith('.js')) await page.addScriptTag({ content: output.text });
   await page.evaluate(() => window.ready);
   const panel = page.getByRole('region', { name: 'EMC Analysis', exact: true });
-  const check = panel.locator('.emc-check-button');
+  const check = panel.getByRole('button', { name: /^(Check|Recheck|Retry)$/ });
   const checkActions = (label) =>
-    assertFooterActions(panel.locator('.emc-actions'), [
+    assertFooterActions(panel.locator('footer'), [
       'Export HTML report',
       'Export JSON report',
-      label,
+      { label, iconOnly: true },
     ]);
   const close = panel.getByRole('button', { name: 'Close EMC Analysis', exact: true });
   const frames = () =>
@@ -283,6 +283,8 @@ try {
   await page.screenshot({ path: 'test-results/emc-panel/review-setup.png' });
   await check.click();
   await waitRequests(1);
+  assert.equal(await check.getAttribute('aria-busy'), 'true');
+  assert.equal(await check.locator('.lucide-loader-circle').count(), 1);
   await check.click({ force: true });
   assert.equal(await requests(), 1);
   assert.deepEqual(

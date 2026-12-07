@@ -29,7 +29,6 @@ export type ComponentPropertiesProps = {
   fileId?: string;
   projectSource?: string;
   getRevision?: () => number;
-  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
   onPickRuleTarget?: StartComponentRuleTargetPick;
   geometryEditable?: boolean;
   spiceAvailable?: boolean;
@@ -59,7 +58,6 @@ export default function ComponentProperties({
   fileId,
   projectSource,
   getRevision,
-  onEditProjectClearance,
   onPickRuleTarget,
   geometryEditable = true,
   spiceAvailable = false,
@@ -136,7 +134,6 @@ export default function ComponentProperties({
             fileId={fileId}
             projectSource={projectSource}
             getRevision={getRevision}
-            onEditProjectClearance={onEditProjectClearance}
             onPickRuleTarget={onPickRuleTarget}
             spiceAvailable={spiceAvailable}
             tabAction={tabAction}

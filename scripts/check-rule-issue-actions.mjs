@@ -52,7 +52,7 @@ const result = await build({
           contents: `const runtime=require(${JSON.stringify(require.resolve('react/jsx-runtime'))});
              exports.Fragment=runtime.Fragment;
              for(const name of ['jsx','jsxs']) exports[name]=(type,props,key)=>{
-               if(typeof type==='string'||props.label==='Add DRC setting') globalThis[${JSON.stringify(captureKey)}].push({type,props});
+               if(typeof type==='string') globalThis[${JSON.stringify(captureKey)}].push({type,props});
                return runtime[name](type,props,key);
              };`,
         }));
@@ -74,11 +74,12 @@ const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const issue = {
   id: 'pin',
-  ruleId: 'erc.unconnected-pin',
+  ruleId: 'erc.pin-unconnected',
   severity: 'error',
   message: 'R1 pin <1> & net is unconnected.',
   objectIds: ['r1'],
   location: { x: 25.4, y: 20.32 },
+  schematicContext: { components: [{ reference: 'R1', pin: '<1>' }], nets: [] },
 };
 const report = {
   kind: 'erc',
@@ -107,7 +108,7 @@ function render(overrides = {}) {
     ({ type, props }) => type === 'button' && props['aria-label']?.startsWith('Locate issue: '),
   );
   const panel = records.find(
-    ({ type, props }) => type === 'section' && props['aria-label'] === 'Rule',
+    ({ type, props }) => type === 'dialog' && props['aria-label'] === 'Rule',
   )?.props;
   return { html, rows, panel, records };
 }
@@ -131,8 +132,8 @@ function key(key, nativeEvent = {}) {
 
 try {
   const { html, rows, panel } = render();
-  assert.doesNotMatch(html, /<dialog\b|aria-modal=/);
-  assert.match(html, /<section\b[^>]*aria-label="Rule"/);
+  assert.doesNotMatch(html, /<dialog\b[^>]*\bopen\b|aria-modal=/);
+  assert.match(html, /<dialog\b[^>]*aria-label="Rule"/);
   assert.equal(rows.length, 1, 'Each issue exposes one locate action.');
   const action = rows[0].props;
   assert.equal(action.type, 'button');
@@ -149,7 +150,8 @@ try {
     1,
     'No separate or nested locate action remains.',
   );
-  assert.doesNotMatch(rowHtml, /<svg|<input|<a\b|lucide-locate-fixed/);
+  assert.doesNotMatch(rowHtml, /<input|<a\b|lucide-locate-fixed/);
+  assert.match(rowHtml, /<svg[^>]*lucide-circle-alert[^>]*aria-hidden="true"/);
   assert.match(
     rowHtml,
     /R1 pin &lt;1&gt; &amp; net is unconnected\./,
@@ -166,19 +168,19 @@ try {
   );
   assert.match(clearResult, /lucide-circle-check/);
   assert.match(clearResult, /No violations<\/p>/);
-  assert.doesNotMatch(clearResult, /data-count-state=|lucide-(?:circle|triangle)-alert/);
+  const countText = />(?:\d+|—) (?:errors?|warnings?)</;
+  assert.doesNotMatch(clearResult, /lucide-(?:circle|triangle)-alert/);
+  assert.doesNotMatch(clearResult, countText);
   const partialResult = render({ report: { ...noFindings, truncated: true } }).html;
   assert.match(partialResult, /Partial report/);
-  assert.match(partialResult, /0 errors/);
-  assert.match(partialResult, /data-count-state="neutral"><svg[^>]*lucide-triangle-alert/);
+  assert.doesNotMatch(partialResult, countText);
   assert.doesNotMatch(partialResult, /data-fit-content|lucide-circle-check|No violations/);
   const pendingResult = render({ report: noFindings, stale: true }).html;
-  assert.match(pendingResult, /— errors/);
-  assert.doesNotMatch(pendingResult, /data-fit-content|lucide-circle-check|No violations|0 errors/);
+  assert.doesNotMatch(pendingResult, countText);
+  assert.doesNotMatch(pendingResult, /data-fit-content|lucide-circle-check|No violations/);
   const warningReport = { ...report, issues: [{ ...issue, severity: 'warning' }] };
   const warningResult = render({ report: warningReport }).html;
-  assert.match(warningResult, /data-count-state="clear"/);
-  assert.match(warningResult, /data-count-state="warning"/);
+  assert.doesNotMatch(warningResult, countText);
   assert.match(warningResult, /lucide-triangle-alert/);
   assert.doesNotMatch(warningResult, /data-fit-content|No violations/);
   const footer = (state, result) =>
@@ -203,55 +205,10 @@ try {
   const staleFooter = footer('stale', noFindings);
   assert.match(staleFooter, /data-rule-errors="unknown"/);
   assert.match(staleFooter, /data-rule-warnings="unknown"[^>]*><svg[^>]*lucide-triangle-alert/);
-  let settingsOpened = 0;
-  const drc = render({
-    kind: 'drc',
-    onOpenSettings: () => settingsOpened++,
-  });
+  const drc = render({ kind: 'drc' });
   assert.match(drc.html, /<h2\b[^>]*>DRC<\/h2>/);
-  assert.doesNotMatch(drc.html, /severity"|role="(?:switch|tab|tabpanel|tablist)"/);
-  assert.deepEqual(
-    drc.records
-      .filter(({ type, props }) => type === 'input' && props.type === 'number')
-      .map(({ props }) => props['aria-label']),
-    [
-      'Minimum copper clearance (board-wide) (mm)',
-      'Minimum track width (mm)',
-      'Copper to board edge (mm)',
-      'Minimum through-hole diameter (mm)',
-      'Minimum via diameter (mm)',
-    ],
-  );
-  assert.match(drc.html, /aria-label="Minimum via diameter \(mm\)"[^>]*value="0\.20"/);
-  assert.match(drc.html, /role="combobox" aria-label="Add DRC setting"/);
-  const retainedDRCQuickLimits = { current: [] };
-  const renderQuickLimits = () => render({ kind: 'drc', retainedDRCQuickLimits });
-  const getAddSetting = ({ records }) =>
-    records.find(({ props }) => props.label === 'Add DRC setting').props;
-  const initialQuickLimits = renderQuickLimits();
-  const addSetting = getAddSetting(initialQuickLimits);
-  assert.equal(addSetting.popupClassName, 'addQuickLimitMenu');
-  assert.deepEqual(
-    addSetting.options.map(({ value }) => value),
-    ['minAnnularRing', 'copperToHole', 'holeToHole', 'minSilkClearance'],
-  );
-  initialQuickLimits.panel.onCompositionStartCapture();
-  addSetting.onChange('minAnnularRing');
-  assert.deepEqual(retainedDRCQuickLimits.current, []);
-  initialQuickLimits.panel.onCompositionEndCapture();
-  addSetting.onChange('minTrackWidth');
-  assert.deepEqual(retainedDRCQuickLimits.current, []);
-  addSetting.onChange('minAnnularRing');
-  assert.deepEqual(retainedDRCQuickLimits.current, ['minAnnularRing']);
-  const reopenedQuickLimits = renderQuickLimits();
-  assert.match(
-    reopenedQuickLimits.html,
-    /aria-label="Minimum annular ring \(mm\)"[^>]*value="0\.05"/,
-  );
-  const reopenedAddSetting = getAddSetting(reopenedQuickLimits);
-  assert.ok(!reopenedAddSetting.options.some(({ value }) => value === 'minAnnularRing'));
-  reopenedAddSetting.onChange('holeToHole');
-  assert.deepEqual(retainedDRCQuickLimits.current, ['minAnnularRing', 'holeToHole']);
+  assert.doesNotMatch(drc.html, /<input\b|DRC settings|Add DRC setting|role="(?:switch|combobox|tab|tabpanel|tablist)"/);
+  assert.match(drc.html, /aria-label="Run DRC"/);
   const clearanceIssue = {
     ...issue,
     ruleId: 'pcb.clearance',
@@ -291,40 +248,24 @@ try {
   assert.equal(clearanceRow['aria-label'], `Locate issue: ${clearanceIssue.message}`);
   assert.equal(
     clearanceRow['aria-description'],
-    'Error · Clearance · Net GND · Net VOUT · Layer F.Cu · Zone · J1 pad 1',
+    'Error · Copper clearance · Net GND · Net VOUT · Layer F.Cu · Zone · J1 pad 1',
   );
   const clearanceHtml = render(drcWithObjects).html;
-  assert.deepEqual(
-    [...clearanceHtml.matchAll(/data-kind="(net|layer|object)">([^<]+)<\/span>/g)].map(
-      ([, kind, text]) => [kind, text],
-    ),
-    [
-      ['net', 'GND'],
-      ['net', 'VOUT'],
-      ['layer', 'F.Cu'],
-      ['object', 'Zone'],
-      ['object', 'J1 pad 1'],
-    ],
+  assert.match(
+    clearanceHtml,
+    /class="issueContext" aria-hidden="true">GND \/ VOUT · F\.Cu · Zone \/ J1 pad 1<\/span>/,
   );
-  assert.match(clearanceHtml, /class="message">0\.24 mm; requires 0\.25 mm\.<\/span>/);
+  assert.match(clearanceHtml, /class="measurement">0\.24 mm · min 0\.25 mm<\/span>/);
   const staleClearance = render({ ...drcWithObjects, stale: true }).html;
-  assert.doesNotMatch(staleClearance, /class="issueTag"/);
+  assert.doesNotMatch(staleClearance, /class="issueContext"/);
   assert.ok(staleClearance.includes(`class="message">${clearanceIssue.message}</span>`));
-  const openSettings = drc.records.find(
-    ({ props }) => props['aria-label'] === 'DRC settings',
-  ).props;
-  openSettings.onClick();
-  drc.panel.onCompositionStartCapture();
-  openSettings.onClick();
-  assert.equal(settingsOpened, 1);
-  drc.panel.onCompositionEndCapture();
-
   function renderRuleSettings(overrides = {}) {
     globalThis[captureKey] = [];
     const html = renderToStaticMarkup(
       React.createElement(RuleSettings, {
         erc: {},
         drc: workbenchPCBDesignRules,
+        arc: {},
         componentBounds: {},
         retainedDraft: { current: null },
         blockedReason: '',
@@ -370,7 +311,7 @@ try {
     const panels = controls
       .filter(({ props }) => props.role === 'tabpanel')
       .map(({ props }) => props);
-    assert.deepEqual(tabs.map(controlText), ['Schematic', 'Layout']);
+    assert.deepEqual(tabs.map(controlText), ['Schematic', 'Layout', 'Assembly']);
     assert.equal(panels.length, tabs.length);
     for (const tab of tabs) {
       const selected = controlText(tab) === selection;
@@ -384,6 +325,7 @@ try {
   }
   assertRuleTabs(ruleControls, 'Schematic');
   assertRuleTabs(renderRuleSettings({ initialTab: 'layout' }).controls, 'Layout');
+  assertRuleTabs(renderRuleSettings({ initialTab: 'assembly' }).controls, 'Assembly');
   const ruleHeadings = ruleControls
     .filter(({ type, props }) => (type === 'h2' || type === 'h3') && props.id)
     .map(({ props }) => props);
@@ -399,11 +341,11 @@ try {
         ruleHeadingNames.get(id),
       ),
     ),
-    [columnHeadings, columnHeadings],
+    [columnHeadings, columnHeadings, ['Severity levels']],
   );
   assert.match(renderedPanels[0], /No settings available\./);
   assert.doesNotMatch(renderedPanels[0], /<input\b[^>]*\btype="number"/);
-  assert.equal([...ruleSettings.matchAll(/<svg\b[^>]*\blucide-list-checks\b[^>]*>/g)].length, 2);
+  assert.equal([...ruleSettings.matchAll(/<svg\b[^>]*\blucide-list-checks\b[^>]*>/g)].length, 3);
   assert.equal(
     [...ruleSettings.matchAll(/<svg\b[^>]*\blucide-numerical-limits\b[^>]*>/g)].length,
     2,
@@ -476,6 +418,7 @@ try {
       [],
       ['Copper connectivity', 'Outline & keepouts', 'Footprint courtyards', 'Component placement'],
       ['Component placement', 'Copper & tracks', 'Holes & vias', 'Board edge', 'Silkscreen'],
+      ['3D models'],
     ],
   );
   const componentSeverity = /aria-label="Component clearance severity"/g;
@@ -501,7 +444,8 @@ try {
     );
   };
   const currentSeverities = severityStates(ruleControls);
-  assert.equal(currentSeverities.size, 34);
+  assert.equal(currentSeverities.get('No model assigned severity'), 'Warning');
+  assert.equal(currentSeverities.size, 35);
   assertSeverityOrder(currentSeverities, [
     'Dangling label',
     'Connected no-connect marker',
@@ -573,6 +517,7 @@ try {
       retainedDraft: {
         current: {
           erc: { 'erc.pin-unconnected': 'ignore', 'erc.output-conflict': 'warning' },
+          arc: { 'model-unassigned': 'error' },
           limits: ruleLimitDrafts(workbenchPCBDesignRules),
           severities: {
             'pcb.short': 'warning',
@@ -593,6 +538,7 @@ try {
     'Unconnected pin',
   ]);
   assertSeverityOrder(draftSeverities, ['Unrouted connections', 'Copper shorts']);
+  assert.equal(draftSeverities.get('No model assigned severity'), 'Error');
   assertSeverityOrder(draftSeverities, [
     'Hole to hole',
     'Minimum via diameter',
@@ -602,6 +548,7 @@ try {
   ]);
   const draft = {
     erc: { 'erc.wire-dangling': 'warning' },
+    arc: { 'model-unassigned': 'error' },
     limits: ruleLimitDrafts(workbenchPCBDesignRules),
     severities: {},
   };
@@ -610,8 +557,8 @@ try {
   const onClose = () => {
     closed++;
   };
-  const onApply = (erc, drc) => {
-    applied.push({ erc, drc });
+  const onApply = (erc, drc, _bounds, arc) => {
+    applied.push({ erc, drc, arc });
     return true;
   };
   const invalid = renderRuleSettings({
@@ -655,7 +602,7 @@ try {
   valid.done.onClick();
   assert.equal(closed, 1);
   assert.equal(retained.current, null);
-  assert.deepEqual(applied, [{ erc: draft.erc, drc: workbenchPCBDesignRules }]);
+  assert.deepEqual(applied, [{ erc: draft.erc, drc: workbenchPCBDesignRules, arc: draft.arc }]);
 
   assert.doesNotMatch(ruleSettings, /Net classes|Conditional rules|Saved zones/);
   assert.equal(applied.at(-1).drc.useKiCadClearance, true);
@@ -678,6 +625,7 @@ try {
   };
   const customizedRules = {
     erc: draft.erc,
+    arc: draft.arc,
     drc: {
       ...workbenchPCBDesignRules,
       clearance: 0.4,
@@ -693,7 +641,6 @@ try {
     ({ type, props }) => type === 'button' && props['aria-label'] === 'Reset to default',
   ).props;
   assert.equal(reset.title, 'Reset to default');
-  assert.equal(controlText(reset), 'Reset to default');
   const resetEditor = beforeReset.controls.find(
     ({ props }) => props.onCompositionStartCapture,
   ).props;
@@ -722,6 +669,7 @@ try {
   );
   retainedReset.current = {
     erc: {},
+    arc: {},
     limits: ruleLimitDrafts(workbenchPCBDesignRules),
     componentClearance: '0',
     severities: {},
@@ -734,23 +682,24 @@ try {
   const reopenedReset = renderRuleSettings(customizedRules);
   reopenedReset.done.onClick();
   assert.equal(closed, 2);
-  assert.deepEqual(applied.at(-1), { erc: {}, drc: workbenchPCBDesignRules });
+  assert.deepEqual(applied.at(-1), { erc: {}, drc: workbenchPCBDesignRules, arc: {} });
   assert.equal(retainedReset.current, null);
 
   const severityCases = [
-    { issue, expectedRule: 'Unconnected pin', expectedDescription: 'Error · Unconnected pin' },
+    { issue, expectedDescription: 'Error · Unconnected pin', expectedContext: 'R1 pin <1>' },
     {
       issue: {
         ...issue,
         severity: 'warning',
         ruleId: 'erc.input-undriven',
         message: 'U1 input has no declared driver.',
+        schematicContext: { components: [{ reference: 'U1', pin: '3' }], nets: ['IN & SENSE'] },
       },
-      expectedRule: 'Input undriven',
-      expectedDescription: 'Warning · Input undriven',
+      expectedDescription: 'Warning · Undriven input',
+      expectedContext: 'U1 pin 3 · IN & SENSE',
     },
   ];
-  for (const { issue: currentIssue, expectedRule, expectedDescription } of severityCases) {
+  for (const { issue: currentIssue, expectedDescription, expectedContext } of severityCases) {
     const rendered = render({ report: { ...report, issues: [currentIssue] } });
     const row = rendered.rows[0].props;
     assert.equal(
@@ -768,7 +717,13 @@ try {
       .replace(/<[^>]*>/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    assert.ok(visibleText.includes(expectedRule), 'The rule name remains visible.');
+    assert.equal(
+      visibleText,
+      `${expectedDescription.split(' · ')[1]} ${renderToStaticMarkup(
+        React.createElement(React.Fragment, null, expectedContext),
+      )}`,
+      'ERC shows the rule name and affected component, pin and net names.',
+    );
     assert.doesNotMatch(
       visibleText,
       /\b(?:Error|Warning)\b/,

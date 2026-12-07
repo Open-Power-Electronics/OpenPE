@@ -397,11 +397,13 @@ export const pcbLayerColor = (layer: string, pour = false): string => {
               ? 'var(--pcb-silk-front)'
               : layer === 'B.SilkS'
                 ? 'var(--pcb-silk-back)'
-                : layer.endsWith('CrtYd')
-                  ? 'var(--pcb-courtyard)'
-                  : layer.endsWith('Mask')
-                    ? 'var(--pcb-mask)'
-                    : layer.endsWith('Paste')
-                      ? 'var(--pcb-paste)'
-                      : 'var(--pcb-fab)';
+                : layer === 'F.CrtYd'
+                  ? 'var(--pcb-courtyard-front)'
+                  : layer === 'B.CrtYd'
+                    ? 'var(--pcb-courtyard-back)'
+                    : layer.endsWith('Mask')
+                      ? 'var(--pcb-mask)'
+                      : layer.endsWith('Paste')
+                        ? 'var(--pcb-paste)'
+                        : 'var(--pcb-fab)';
 };

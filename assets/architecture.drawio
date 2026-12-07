@@ -59,7 +59,10 @@
                     <mxGeometry height="60" width="240" x="330" y="60" as="geometry"/>
                 </mxCell>
                 <mxCell id="emc" parent="plugins" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="EMC Analysis · PCB review / findings / reports" vertex="1">
-                    <mxGeometry height="50" width="550" x="20" y="130" as="geometry"/>
+                    <mxGeometry height="50" width="260" x="20" y="130" as="geometry"/>
+                </mxCell>
+                <mxCell id="power-integrity" parent="plugins" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="Power Integrity · DC fields&#xa;Verified SPICE input lookup" vertex="1">
+                    <mxGeometry height="50" width="260" x="310" y="130" as="geometry"/>
                 </mxCell>
                 <mxCell id="guidance" parent="plugins" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="PE Layout Skill · Guidance" vertex="1">
                     <mxGeometry height="50" width="260" x="310" y="190" as="geometry"/>

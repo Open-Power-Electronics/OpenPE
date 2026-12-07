@@ -17,7 +17,8 @@
   --pcb-silk-front: #806515;
   --pcb-silk-back: #994c87;
   --pcb-fab: #5f656c;
-  --pcb-courtyard: #bc329f;
+  --pcb-courtyard-front: #bc329f;
+  --pcb-courtyard-back: #17766f;
   --pcb-outline: #494949;
   --pcb-airwire: #344b56;
   --pcb-airwire-halo: #ffffff;
@@ -50,7 +51,8 @@
   --pcb-silk-front: #f2e9a4;
   --pcb-silk-back: #e7b1d8;
   --pcb-fab: #b5bbc0;
-  --pcb-courtyard: #e547cd;
+  --pcb-courtyard-front: #e547cd;
+  --pcb-courtyard-back: #56c8bc;
   --pcb-airwire: #d2e4ec;
   --pcb-airwire-halo: #18222d;
   --pcb-route-blocked: #ff7c86;
@@ -1231,28 +1233,10 @@
   stroke-width: 1.5px;
 }
 
-.layout-parasitics-panel {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
 .layout-parasitics-body {
   display: grid;
-  flex: 1;
   align-content: start;
-  gap: 12px;
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--properties-inset);
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  gap: var(--space-3);
 }
 
 .layout-parasitics-body > .layout-property-section {
@@ -1265,18 +1249,6 @@
 
 .layout-parasitics-settings .quantity-input {
   margin-top: auto;
-}
-
-.layout-parasitics-actions {
-  display: flex;
-  flex-wrap: wrap;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  min-height: var(--editor-footer-height);
-  padding: 2px 12px;
-  border-top: 1px solid var(--line-soft);
 }
 
 .layout-parasitics-readout {
@@ -1310,15 +1282,6 @@
   color: var(--text-strong);
   text-align: right;
   font-variant-numeric: tabular-nums;
-}
-
-.layout-parasitics-actions > .copy-action {
-  display: contents;
-}
-
-.layout-parasitics-actions > .copy-action > [role='status'] {
-  order: -1;
-  margin-inline-end: auto;
 }
 
 .layout-parasitics-import-limit {
@@ -1356,7 +1319,7 @@
 }
 
 .layout-parasitics-topology path[data-active='true'] {
-  stroke: var(--interface-green);
+  stroke: var(--brand-ink);
   stroke-width: 2;
 }
 

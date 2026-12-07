@@ -7,9 +7,9 @@ Choose a workflow below. Each feature contract owns its detailed behaviour and l
 | --- | --- |
 | Install, develop, check or package | [Setup and development](DEVELOPMENT.md) |
 | Use the workspace and its controls | [Design](../DESIGN.md) |
-| Edit PCB layout or CAD in Assembly | [Layout and Assembly](LAYOUT.md) · [ERC/DRC](DESIGN-RULES.md) |
+| Edit PCB layout or CAD in Assembly | [Layout and Assembly](LAYOUT.md) · [ERC, DRC and ARC](DESIGN-RULES.md) |
 | Save, export or inspect native files | [KiCad 10 native format](FORMAT.md) · [Version history](VERSION-HISTORY.md) |
-| Run electrical, thermal or EMC analysis | [SPICE](SIMULATION.md) · [Layout Thermal](THERMAL.md) · [PCB parasitics](LAYOUT.md#layout-parasitics) · [EMC Analysis](EMC.md) |
+| Run electrical, thermal or EMC analysis | [SPICE](SIMULATION.md) · [Layout Thermal](THERMAL.md) · [PCB parasitics](LAYOUT.md#layout-parasitics) · [Power Integrity](LAYOUT.md#power-integrity) · [EMC Analysis](EMC.md) |
 | Explore reference designs and resources | [Examples](EXAMPLES.md) · [EMC Flyback](EMC-FLYBACK.md) · [Datasheets](DATASHEETS.md) · [Libraries and licenses](LIBRARIES.md) |
 | Configure bundled features or provider plugins | [Plugins](PLUGINS.md) |
 | Understand or extend the implementation | [Architecture](ARCHITECTURE.md) · [Diagram](../assets/architecture.drawio) · [Core](CORE.md) · [API](API.md) |

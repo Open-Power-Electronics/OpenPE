@@ -186,7 +186,7 @@ try {
   assert.equal(compactSettings.columns, 1);
   assert.ok(compactSettings.overflow <= 1);
   assert.equal(compactSettings.iconDisplay, 'none');
-  const confirmation = page.getByRole('dialog', { name: 'Save changes?', exact: true });
+  const confirmation = page.getByRole('dialog', { name: 'Save changes', exact: true });
   const footer = confirmation.locator('.dialog-footer');
   const buttonSizes = () =>
     footer.locator('button').evaluateAll((buttons) =>
@@ -202,6 +202,9 @@ try {
     await page.setViewportSize({ width, height: 760 });
     await page.evaluate((kind) => window.show(`confirm-${kind}`), kind);
     await confirmation.waitFor();
+    const document = confirmation.locator('.dialog-document');
+    assert.equal(await document.innerText(), 'Fixture');
+    assert.equal(await document.locator('svg').count(), 0);
     await assertFooterActions(footer, ['Discard', 'Save']);
     const idleSizes = await buttonSizes();
     assert.deepEqual(idleSizes[0], idleSizes[1]);

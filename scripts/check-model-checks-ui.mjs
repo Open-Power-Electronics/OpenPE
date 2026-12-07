@@ -110,7 +110,7 @@ const solid = { ...newModelCadObject(board, 'box'), name: 'Heat spreader' };
 const modelCad = { version: 1, objects: [solid] };
 const bundle = await build({
   stdin: {
-    contents: `import React,{useState,useRef}from'react';import{createRoot}from'react-dom/client';
+    contents: `import React,{useState,useRef,useCallback}from'react';import{createRoot}from'react-dom/client';
 import Preview from'./components/PCBModelPreview';import RulePanel from'./components/RuleCheckPanel';import RuleStatus from'./components/RuleStatus';
 import Find from'./components/PanelFindController';
 function Harness(){const[active,setActive]=useState(true),[readOnly,setReadOnly]=useState(false);
@@ -118,17 +118,19 @@ const workspace=useRef(null),find=useRef(null);const[modelCad,setModelCad]=useSt
 const[sidebarVisible,setSidebarVisible]=useState(false),view=useRef(null),sequence=useRef(0);
 const[report,setReport]=useState(null),[open,setOpen]=useState(false);
 const[focus,setFocus]=useState(null),[sourcePending,setSourcePending]=useState(false);
+const recheck=useRef(null);
+const updateReport=useCallback(next=>{(window.modelCheckStates??=[]).push(next.state);setReport(next)},[]);
 window.modelCheckHarness={setActive,setReadOnly,view,setSourcePending,setModelCad};window.modelCheckReport=report;
 return <div ref={workspace}><div className="editor" style={{height:'100vh'}}><div style={{position:'absolute',zIndex:20,right:12,top:12}}><RuleStatus kind="model"
-report={report?{issues:report.issues,complete:report.state==='ready'}:null}
+report={report}
 state={!report?'unchecked':report.state==='loading'?'checking':report.state==='error'?'failed':'ready'}
 expanded={open} disabled={false} onToggle={()=>setOpen(value=>!value)}/></div>
 <div className="file-editor-surface"><Preview board={window.fixture} schematic={window.schematicFixture} active={active} readOnly={readOnly} sourcePending={sourcePending} modelCad={modelCad}
-onModelChecksChange={setReport} modelCheckFocus={focus}
+onModelChecksChange={updateReport} modelCheckFocus={focus} modelCheckRecheck={recheck}
 viewState={view} sidebarVisible={sidebarVisible} onShowSidebar={()=>setSidebarVisible(true)}
 rulePanel={open&&<RulePanel kind="model" report={null} sourcePending={sourcePending}
 modelReport={report?{...report,canLocate:report.canLocate&&active}:null} onSelectModelCheckIssue={issue=>{setFocus({request:++sequence.current,board:window.fixture,footprintId:issue.footprintId});setOpen(false)}}
-onRun={()=>{throw Error('Assembly checks must not run ERC/DRC')}} onSelectIssue={()=>{}} onClose={()=>setOpen(false)}/>}/>
+onRun={()=>recheck.current?.()} onSelectIssue={()=>{}} onClose={()=>setOpen(false)}/>}/>
 </div></div><Find workspace={workspace} control={find} active={active&&!readOnly} scopeKey="model"/></div>}
 createRoot(document.getElementById('root')).render(<Harness/>);`,
     loader: 'tsx',
@@ -216,16 +218,14 @@ try {
   assert.equal(await ruleStatus.locator('.rule-status-count').count(), 2);
   assert.equal(await ruleStatus.locator('[data-rule-errors]').textContent(), '1');
   assert.equal(await ruleStatus.locator('[data-rule-warnings]').textContent(), '2');
-  assert.equal(await ruleStatus.getAttribute('aria-description'), 'ASSEMBLY. 1 errors, 2 warnings');
+  assert.equal(await ruleStatus.getAttribute('aria-description'), 'ARC. 1 errors, 2 warnings');
   assert.equal(await page.locator('.pcb-model-issues').count(), 0);
   const panel = page.getByRole('dialog', { name: 'Rule', exact: true });
-  const buttons = panel
-    .getByRole('list', { name: 'Assembly issues', exact: true })
-    .getByRole('button');
+  const buttons = panel.getByRole('list', { name: 'ARC issues', exact: true }).getByRole('button');
   const open = async () => {
     await page.getByRole('button', { name: 'Rule', exact: true }).click();
     await panel.waitFor();
-    await panel.getByRole('heading', { name: 'Assembly checks', exact: true }).waitFor();
+    await panel.getByRole('heading', { name: 'ARC', exact: true }).waitFor();
     assert.equal(await panel.getByRole('tab').count(), 0);
   };
   const inspect = () =>
@@ -239,24 +239,18 @@ try {
       };
     });
   const assertWarningStyle = async () => {
-    // Rows use gray; positive summary/footer warning counts use the warning color.
     await page.waitForFunction(() => {
-      const element = document.querySelector('section[aria-label="Rule"]');
+      const element = document.querySelector('dialog[aria-label="Rule"]');
       const probe = document.createElement('span');
-      probe.style.color = 'var(--muted)';
       element.append(probe);
-      const gray = getComputedStyle(probe).color;
       probe.style.color = 'var(--rule-warning-ink)';
       const warningColor = getComputedStyle(probe).color;
       probe.remove();
       const warning = element.querySelector('[data-severity="warning"]');
-      const summary = element.querySelector('[aria-label="Assembly summary"]');
       const footerWarning = document.querySelector('[data-rule-warnings]');
       return (
-        summary.children.length === 2 &&
-        getComputedStyle(summary.lastElementChild).color === warningColor &&
-        getComputedStyle(warning).color === gray &&
-        getComputedStyle(warning).borderInlineStartColor === gray &&
+        getComputedStyle(warning.querySelector('svg')).color === warningColor &&
+        getComputedStyle(warning).borderInlineStartWidth === '0px' &&
         getComputedStyle(footerWarning).color === warningColor
       );
     });
@@ -346,16 +340,36 @@ try {
   await query.press('Escape');
   await page.getByRole('tab', { name: 'Views', exact: true }).click();
   await open();
-  assert.equal(await panel.getByLabel('Assembly summary').textContent(), '1 error2 warnings');
+  assert.equal(await panel.getByText(/^(?:\d+|—) (?:errors?|warnings?)$/).count(), 0);
   await assertWarningStyle();
-  assert.deepEqual(await buttons.allTextContents(), [
-    'MH1: No 3D model',
-    'J1: 3D model unavailable',
-    'U1: Model parse failed.',
+  assert.deepEqual(await buttons.allInnerTexts(), [
+    'No model assigned\nMH1',
+    '3D model unavailable\nJ1',
+    '3D model failed to load\nU1',
   ]);
   assert.equal(await buttons.nth(0).getAttribute('data-severity'), 'warning');
-  assert.equal(await buttons.nth(0).getAttribute('aria-description'), 'Warning');
+  assert.equal(
+    await buttons.nth(0).getAttribute('aria-description'),
+    'Warning · No model assigned',
+  );
   assert.equal(await buttons.nth(2).getAttribute('data-severity'), 'error');
+  const recheck = panel.getByRole('button', { name: 'Recheck ARC', exact: true });
+  const { quaternion: rotationBeforeRecheck, ...beforeRecheck } = await inspect();
+  const published = await page.evaluate(() => window.modelCheckStates.length);
+  await recheck.press('Enter');
+  await page.waitForFunction((start) => {
+    const states = window.modelCheckStates.slice(start);
+    return states.includes('loading') && states.at(-1) === 'ready';
+  }, published);
+  const { quaternion: rotationAfterRecheck, ...afterRecheck } = await inspect();
+  assert.deepEqual(
+    afterRecheck,
+    beforeRecheck,
+    'Recheck retains the camera target, zoom and selection.',
+  );
+  rotationBeforeRecheck.forEach((value, index) =>
+    assert.ok(Math.abs(value - rotationAfterRecheck[index]) < 1e-8),
+  );
   await buttons.first().click();
   await panel.waitFor({ state: 'detached' });
   await page.waitForFunction(() => window.inspectModelChecks().selection[0] === 'hole');
@@ -421,7 +435,7 @@ try {
       parseFloat(getComputedStyle(element).getPropertyValue('--status-control-inset')),
     );
   assert.ok(Math.abs(layout.x - drawing.x - inset - 1) <= 1);
-  assert.ok(layout.width <= 480 && layout.width <= drawing.width - 2 * inset);
+  assert.ok(layout.width <= 384 && layout.width <= drawing.width - 2 * inset);
   assert.ok(layout.x + layout.width <= sidebar.x);
   await page.screenshot({ path: 'test-results/model-checks-ui/checks.png' });
   await page.evaluate(() => {

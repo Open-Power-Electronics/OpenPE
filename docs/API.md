@@ -818,9 +818,9 @@ type PadPlacementRuleState = {
 
 `schematic.erc` and `layout.drc` are Core-owned queries with mutation `false`, review `none` and no abstraction level. The Schematic and Layout controls invoke the same capability handlers available to Agent `openpe_query`; both checks are independent of SPICE Simulation and Layout Thermal. Both schemas reject extra keys. `schematicId` and `boardId` are required current project identities, each 1–200 characters. ERC targets the project schematic. DRC targets its current PCB.
 
-`workbench.rules.get` reads the applied `{erc,drc}` severity maps for the
-mounted project. `workbench.rules.configure` accepts `{erc?,drc?}`, requires at
-least one map and returns both applied maps. A supplied map replaces that kind's
+`workbench.rules.get` reads the applied `{erc,drc,arc}` severity maps for the
+mounted project. `workbench.rules.configure` accepts `{erc?,drc?,arc?}`, requires at
+least one map and returns all applied maps. A supplied map replaces that kind's
 overrides, including `{}` to restore built-in severities. Discovery enumerates
 the rule IDs and the `error`, `warning` and `ignore` values. This host command
 changes session state with optional review. An active originating workspace and
@@ -913,6 +913,10 @@ type RuleCheckIssue = {
   message: string;
   objectIds: string[];
   location?: Point;
+  schematicContext?: {
+    components: { reference: string; pin?: string }[];
+    nets: string[];
+  };
 };
 
 type RuleCheckResult = {
@@ -931,6 +935,9 @@ absent from the effective map use built-in severities. Ignored rules are omitted
 from `checkedRules` and their findings are suppressed, with `complete:false`.
 Checks using the applied map reject if it changes while the check is running.
 
+ERC findings with identified components, pins or net names include
+`schematicContext` with up to 64 component entries and eight net names.
+
 DRC settings are optional per-call overrides. Each supplied threshold is finite and within 0–1,000 mm. Supply at least one distinct supported scope when overriding `scopes`. A selected subset makes coverage partial. The result returns the full settings in canonical scope order. `useZoneClearance` enables saved-zone limits and `useKiCadClearance` enables the supported net-class and conditional limits. When clearance is in scope, `clearanceSources` lists `zones`, `netClasses`, `rules` and coverage `notes`. Each source has a `key`, `label` and original `clearance`. Rule rows also return their `condition`. Supply up to 512 distinct source keys in `clearanceOverrides` to replace limits. Set `enabled:false` to skip an individual source. Only keys present in the current source list affect the check. Omitted fields use the saved board minima and [Layout DRC defaults](DESIGN-RULES.md#layout-drc), which also define source precedence and coverage. Query overrides affect only that check. Use `layout.drc.settings` to commit board minima. Issue IDs identify findings within the computed report. Rule IDs identify the rule, and object IDs refer to the checked document's objects. A location, when present, uses millimetres. Rerun after the returned string `revision` or applied rule settings change.
 
 The two engines load by asynchronous import on demand. Core captures the immutable project and revision, then checks the cancellation signal, editing/close barrier, project identity, revision and pending Source again after loading, before running the synchronous bounded checks. Pending Source, a closing project, a missing target, cancellation or a superseded revision rejects the query instead of returning a report for older content. The host also aborts active requests on suspension, unregistration and disposal. These queries do not use a caller's `expectedRevision` as a command precondition; the returned revision identifies the checked state. CPU geometry work is bounded rather than interruptible mid-loop.
@@ -938,9 +945,11 @@ The two engines load by asynchronous import on demand. Core captures the immutab
 Checks neither apply Source nor commit an edit, advance Core revision, create undo, change selection or modify native files. Results and settings stay outside canonical project content, Source, recovery and Git history; the human adapter retains report/presentation state separately and marks old reports stale. Standard capability lifecycle events can be emitted, but a successful check emits no Core document-change event.
 
 `workbench.rules.model` takes `{boardId}` and reads the exact current Assembly
-preview's `{boardId,state,errorCount,warningCount,truncated,issues}`. State is
+Rule Check (ARC) report `{boardId,state,complete,errorCount,warningCount,truncated,issues}`. State is
 `unopened`, `loading`, `ready` or `error`. Counts are `null` before a result is
-available. Up to 256 issue rows contain a fixed diagnostic `code`, `severity`
+available. The applied `arc` map accepts `model-unassigned` and uses Warning by
+default. `complete` is false before the preview is ready, on preview failure and
+when the rule is ignored. Up to 256 issue rows contain a fixed diagnostic `code`, `severity`
 and an optional `footprintId`. Renderer messages, parser output, model contents
 and native paths stay outside this result. This observation never opens Assembly.
 `workbench.rules.locateModel` takes `{boardId,footprintId}` from a current ready
@@ -1433,6 +1442,60 @@ native rectangle UUID. `bounds` is `{x,y,width,height}` in millimetres.
 revision after the successful import.
 [Schematic import](LAYOUT.md#importing-a-copper-network-into-schematic)
 
+## Power Integrity capability
+
+`powerIntegrity.solveDc` is a read-only query from `power-integrity@openpe`.
+It accepts `{boardId,sourceSupplyPadId,sourceReturnPadId,sourceVoltageV,loads,copperThicknessMm?,viaPlatingMm?,meshPitchMm?,includeField?}`.
+Each of the 1–16 loads supplies `{supplyPadId,returnPadId,currentA,minimumVoltageV?}`.
+Source voltage and load current are 0.000001–10,000 V or A. An optional minimum
+load voltage is 0–10,000 V. Copper thickness and via plating use the Layout
+Parasitics bounds and defaults, with both dimensions expressed in mm.
+`meshPitchMm` is an optional requested copper sheet pitch from 0.10 to
+10.00 mm. Omit it for Auto. Inspect Layout for board and pad IDs.
+
+The result is `{boardId,revision,result}`. `result` contains `sourceVoltageV`,
+`totalCurrentA`, `copperLossW`, effective `copperThicknessMm` and `viaPlatingMm`,
+`meshPitchMm` (largest nominal pitch or `null`), and `unmappedTrackCount`.
+`loads` preserves input order and adds `supplyVoltageV`, `returnVoltageV`,
+`voltageV`, `dropV` and `meetsMinimum` when a minimum was supplied. `conductors`
+contains `{id,kind,currentA,lossW}` for mapped native tracks and vias.
+`lossBreakdown` ranks up to 12 `{kind,id,lossW,share}` records with layer or via
+IDs and a fractional share of modeled copper losses. [Model and bounds](LAYOUT.md#power-integrity)
+
+With `includeField:true`, `result.field` is `{cells,tracks}`. Each cell has
+`{layer,netId,rings,deviationV,currentDensityAmm2}`, with outer and hole rings
+in PCB millimetres. `currentDensityAmm2` is `null` when the cell has no physical
+sheet face. Each analytic track segment has
+`{layer,netId,start,end,widthMm,startDeviationV,endDeviationV,currentDensityAmm2}`.
+Field values use the same solved DC system as the load results. Only copper
+connected to the source pads is included. Each selected net can retain up to
+60,000 ring vertices for display. If either net exceeds that limit, the solver
+returns the DC summary with `fieldUnavailable:"geometry-limit"`.
+
+The requesting project must be active with an accepted PCB, active plugin and
+no pending Source or close gate. One Worker runs per project at a time.
+Disable, uninstallation, deactivation, close, cancellation and accepted project
+changes terminate work or reject stale results. A GUI request also cancels when
+its dock hides. The DC result stays in the requesting session.
+
+`powerIntegrity.spiceInputs` is a read-only query from the same plugin. An
+empty object returns `{resultId,startS,endS,voltages,currents}` for the latest
+matching completed transient. Each voltage and current choice has
+`{vector,label}`. The interval is in seconds.
+
+To load values, pass `{selection:{resultId,startS,endS,positive,negative,loads}}`.
+`positive` and `negative` are voltage vectors from the catalog. Use `null`
+for SPICE ground. Each of the 1–16 loads has `{index,vector,reverse}`, where
+`index` is the zero-based load row and `vector` is a current choice. Both
+indexes and current vectors must be unique. The result is
+`{sourceVoltageV,loads:[{index,currentA}]}`. The calculation uses the saved
+native samples and [stability bounds](LAYOUT.md#power-integrity).
+
+The import shares the DC query's project and revision gates and requires SPICE
+Simulation and a live saved-project grant. Its catalog identifies the matching
+result and its native waveform. A changed result requires a fresh catalog. Both
+steps are load-only and leave project data and undo history intact.
+
 ## Agent tools
 
 Agent identities are shared by the renderer, recovery and generated service catalog from [`lib/agent-providers.ts`](../lib/agent-providers.ts). Local detection always returns all four entries; missing executables do not remove supported identities from Settings or the picker.
@@ -1540,6 +1603,7 @@ The registered method/path pairs are listed below. Inputs listed in braces are J
 | `GET /api/thermal/status`                              | No parameters                                                                                                                                                                | Verified bundled Gmsh/Elmer availability and versions; service-owned thermal plugin gate precedes detection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `POST /api/thermal/run`                                | `{source,config:ThermalConfig,fileId?:string}`                                                                                                                               | `{result:ThermalResult}`; one active run, disconnect cancels. Desktop requires a saved grant and publishes complete artifacts before success.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `POST /api/thermal/spice-sources`                      | `{source,fileId:string}`                                                                                                                                                     | `{heatSources,spiceSource,losses,assumptions}` from the latest matching saved SPICE settings and verified full-resolution native power summary over the final 20%. Requires both plugins; load-only, no solve/download. Watt sources use stable footprint IDs; `losses` supplies reference, W and compiler method.                                                                                                                                                                                                                                                          |
+| `POST /api/power-integrity/spice-inputs` | `{source,fileId:string,selection?}` | Catalog or requested values from the matching saved waveform. Requires the accepted PCB, both plugins and a live saved-project grant. [Query contract](#power-integrity-capability) |
 | `POST /api/thermal/result`                             | `{source,fileId:string,config?:ThermalConfig}`                                                                                                                               | `{result:ThermalResult,config:ThermalConfig}` or `{result:null}`; load-only latest lookup matching complete PCB input, artifact hashes and verified runtime.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `GET /api/simulation/status`                           | None                                                                                                                                                                         | `{available:true,version}` or `{available:false,error}`; plugin installed/enabled gate precedes detection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `POST /api/simulation/ti-model-search`                 | `{fileId:string,partNumber:string}`                                                                                                                                          | `{partNumber,models}` from a live TI product lookup. Requires a live desktop grant and enabled SPICE.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |

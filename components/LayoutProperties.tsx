@@ -55,7 +55,6 @@ type Props = {
   fileId?: string;
   projectSource?: string;
   getRevision?: () => number;
-  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
   onPickRuleTarget?: StartComponentRuleTargetPick;
   board: PCB;
   schematic: Circuit;
@@ -139,7 +138,6 @@ export default function LayoutProperties({
   fileId,
   projectSource,
   getRevision,
-  onEditProjectClearance,
   onPickRuleTarget,
 }: Props) {
   const field = { active, resetKey };
@@ -578,7 +576,6 @@ export default function LayoutProperties({
                 fileId={fileId}
                 projectSource={projectSource}
                 getRevision={getRevision}
-                onEditProjectClearance={onEditProjectClearance}
                 onPickRuleTarget={onPickRuleTarget}
                 spiceAvailable={spiceAvailable}
               />
