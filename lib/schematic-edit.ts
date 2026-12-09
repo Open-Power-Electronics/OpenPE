@@ -9,6 +9,12 @@ import {
   uid,
   fmt,
 } from './circuit';
+import {
+  schematicInterfaceAnchors,
+  schematicSheetBlocks,
+  schematicSheetNamePosition,
+  schematicSheetPorts,
+} from './schematic-hierarchy';
 import { child, children, num, parseSExpr, val, quote, type SExpr } from './sexpr';
 import { symbolAnnotation, unitGraphics } from './library';
 import {
@@ -20,7 +26,9 @@ import {
   type SchematicNoteStrokeType,
 } from './schematic-text';
 import { samePoint, onWire, wireRoute } from './wiring';
+import { routeSchematicSheetPinLead, type SheetPinRoute } from './schematic-sheet-pin-route';
 import { removePartConnections } from './schematic-delete';
+import { SchematicConnectionConflict } from './schematic-connectivity';
 import { documentPinKey, projectNetGroups } from './project-net-groups';
 import { fromProjectDocument, toProjectDocument } from './project-document';
 
@@ -58,10 +66,14 @@ function gestureSourceGeometry(source: Circuit, immutableSource: boolean): Gestu
     }
   return {
     partPins,
-    pins: [...partPins.values()].flat(),
+    pins: [...[...partPins.values()].flat(), ...schematicInterfaceAnchors(source)],
     wireEnds,
     endpoints: new Set(wireEnds.map(connectionPointKey)),
-    branches: new Set([...source.junctions, ...source.labels].map(connectionPointKey)),
+    branches: new Set(
+      [...source.junctions, ...source.labels, ...schematicInterfaceAnchors(source)].map(
+        connectionPointKey,
+      ),
+    ),
     incident,
   };
 }
@@ -75,7 +87,8 @@ function connectionNetIdentities(
   const wireNets = new Map<string, number>(),
     pinNets = new Map<string, number>(),
     pointNets = new Map<string, number>();
-  projectNetGroups(source).forEach((group, index) => {
+  const interfacePins = schematicInterfaceAnchors(source);
+  projectNetGroups(source, interfacePins.length > 0).forEach((group, index) => {
     for (const wire of group.wires) wireNets.set(source.wires[wire].id, index);
     for (const pin of group.pins) pinNets.set(pin, index);
   });
@@ -93,35 +106,67 @@ function connectionNetIdentities(
       pointNets.set(connectionPointKey(point), net);
     });
   }
+  for (const pin of interfacePins) {
+    const net = pinNets.get(pin.id);
+    if (net !== undefined) pointNets.set(connectionPointKey(pin), net);
+  }
   const result: ConnectionNetIdentities = Object.freeze({ wireNets, pointNets });
   if (immutableSource) connectionNetCache.set(source, result);
   return result;
 }
 
 export type SelectableField = 'Reference' | 'Value' | 'Sim.Params';
-export const fieldId = (id: string, field: SelectableField) => `field/${id}/${field}`;
-export function selectedField(id: string | null) {
-  const match = id?.match(/^field\/([^/]+)\/(Reference|Value|Sim\.Params)$/);
-  return match ? { id: match[1], field: match[2] as SelectableField } : null;
+export const fieldId = (id: string, field: SelectableField | 'Sheetname') => `field/${id}/${field}`;
+type SelectedField =
+  | { id: string; field: SelectableField }
+  | { id: string; field: 'Sheetname' };
+export function selectedField(id: string | null): SelectedField | null {
+  const match = id?.match(/^field\/([^/]+)\/(Reference|Value|Sim\.Params|Sheetname)$/);
+  if (!match) return null;
+  const [, owner, field] = match;
+  return field === 'Sheetname' ? { id: owner, field } : { id: owner, field: field as SelectableField };
 }
 export function objectPosition(d: Circuit, id: string): Point | null {
   const field = selectedField(id);
   if (field) {
+    if (field.field === 'Sheetname') {
+      const sheet = schematicSheetBlocks(d).find(({ id }) => id === field.id);
+      return sheet ? { ...schematicSheetNamePosition(sheet) } : null;
+    }
     const p = d.parts.find((p) => p.id === field.id);
     return p ? symbolAnnotation(p, d.libraries[p.libId], field.field) : null;
   }
-  return (
-    [
+  const object = [
       ...d.parts,
       ...d.labels,
       ...d.junctions,
       ...(d.noConnects || []),
       ...schematicTexts(d.original),
-    ].find((p) => p.id === id) || null
-  );
+      ...schematicSheetPorts(d),
+  ].find((p) => p.id === id);
+  if (object) return object;
+  const block = schematicSheetBlocks(d).find((sheet) => sheet.id === id);
+  return block ? { x: block.x + block.width / 2, y: block.y + block.height / 2 } : null;
 }
 function setFieldPosition(d: Circuit, id: string, position: Point) {
   const field = selectedField(id)!;
+  if (field.field === 'Sheetname') {
+    const sheet = children(d.original ?? [], 'sheet').find(
+      (node) => val(child(node, 'uuid')) === field.id,
+    )!;
+    const property = children(sheet, 'property').find(
+      (node) => val(node).toLowerCase() === 'sheetname',
+    )!;
+    const at = child(property, 'at');
+    if (at) {
+      at[1] = fmt(position.x);
+      at[2] = fmt(position.y);
+    } else property.push(['at', fmt(position.x), fmt(position.y), '0']);
+    const autoplaced = child(sheet, 'fields_autoplaced');
+    if (autoplaced) sheet.splice(sheet.indexOf(autoplaced), 1);
+    schematicSheetBlocks(d);
+    return;
+  }
   const p = d.parts.find((p) => p.id === field.id)!;
   // Materialize just this instance, preserving imported effects and other fields.
   const raw = children(parseSExpr(serializeCircuit(d)), 'symbol').find(
@@ -140,11 +185,15 @@ function setFieldPosition(d: Circuit, id: string, position: Point) {
 function selectionPoseCopy(source: Circuit, ids: readonly string[]): Circuit {
   const selected = new Set(ids);
   const owners = new Set(ids.map((id) => selectedField(id)?.id).filter(Boolean));
-  const original = source.original?.map((node) =>
-    Array.isArray(node) && node[0] === 'text' && selected.has(val(child(node, 'uuid')))
+  const original = source.original?.map((node) => {
+    if (!Array.isArray(node) ||
+      (node[0] !== 'text' && node[0] !== 'sheet' && node[0] !== 'hierarchical_label'))
+      return node;
+    const id = val(child(node, 'uuid'));
+    return selected.has(id) || (node[0] === 'sheet' && selected.has(fieldId(id, 'Sheetname')))
       ? structuredClone(node)
-      : node,
-  );
+      : node;
+  });
   return {
     ...source,
     parts: source.parts.map((part) =>
@@ -162,6 +211,49 @@ function selectionPoseCopy(source: Circuit, ids: readonly string[]): Circuit {
       : {}),
     ...(original?.some((node, index) => node !== source.original![index]) ? { original } : {}),
   };
+}
+
+/** Keep the sheet and its native attachment geometry in one pose. */
+function poseSheetBlocks(
+  d: Circuit,
+  selected: ReadonlySet<string>,
+  pose: (p: Point) => Point,
+  operation?: 'rotate' | 'rotateReverse' | 'mirrorX' | 'mirrorY',
+) {
+  const blocks = children(d.original ?? [], 'sheet').filter((node) =>
+    selected.has(val(child(node, 'uuid'))),
+  );
+  if (!blocks.length) return;
+  const updateAt = (at: SExpr) => {
+    const point = pose({ x: num(at), y: num(at, 2) });
+    at[1] = fmt(point.x);
+    at[2] = fmt(point.y);
+  };
+  for (const node of blocks) {
+    const at = child(node, 'at')!;
+    const size = child(node, 'size')!;
+    const a = pose({ x: num(at), y: num(at, 2) });
+    const b = pose({ x: num(at) + num(size), y: num(at, 2) + num(size, 2) });
+    at[1] = fmt(Math.min(a.x, b.x));
+    at[2] = fmt(Math.min(a.y, b.y));
+    if (operation === 'rotate' || operation === 'rotateReverse')
+      [size[1], size[2]] = [size[2], size[1]];
+    for (const property of children(node, 'property')) {
+      const propertyAt = child(property, 'at');
+      if (propertyAt) updateAt(propertyAt);
+    }
+    for (const pin of children(node, 'pin')) {
+      const pinAt = child(pin, 'at')!;
+      updateAt(pinAt);
+      const angle = num(pinAt, 3);
+      const rotated = operation === 'rotate' ? angle + 90
+        : operation === 'rotateReverse' ? angle - 90
+        : operation === 'mirrorX' ? -angle
+        : operation === 'mirrorY' ? 180 - angle : angle;
+      pinAt[3] = String((rotated + 360) % 360);
+    }
+  }
+  schematicSheetBlocks(d);
 }
 export function moveSelection(
   source: Circuit,
@@ -184,9 +276,13 @@ export function moveSelection(
       w.a = translate(w.a);
       w.b = translate(w.b);
     }
-  for (const text of children(d.original || [], 'text'))
-    if (selected.has(val(child(text, 'uuid')))) {
-      const at = child(text, 'at')!,
+  if (delta.x || delta.y) poseSheetBlocks(d, selected, translate);
+  for (const record of [
+    ...children(d.original || [], 'text'),
+    ...children(d.original || [], 'hierarchical_label'),
+  ])
+    if (selected.has(val(child(record, 'uuid')))) {
+      const at = child(record, 'at')!,
         p = translate({ x: Number(at[1]), y: Number(at[2]) });
       at[1] = fmt(p.x);
       at[2] = fmt(p.y);
@@ -194,7 +290,11 @@ export function moveSelection(
   for (const id of ids) {
     const field = selectedField(id),
       position = objectPosition(source, id);
-    if (field && position && !selected.has(field.id)) setFieldPosition(d, id, translate(position));
+    if (
+      field && position && !selected.has(field.id) &&
+      (field.field !== 'Sheetname' || delta.x || delta.y)
+    )
+      setFieldPosition(d, id, translate(position));
   }
   return connected && (delta.x || delta.y)
     ? rerouteSelectionConnections(source, d, ids, immutablePose)
@@ -211,6 +311,8 @@ export function rerouteSelectionConnections(
   posed: Circuit,
   ids: readonly string[],
   immutableSource = false,
+  simplify = true,
+  sheetPinRoute?: SheetPinRoute,
 ): Circuit {
   const d = immutableSource
       ? {
@@ -266,6 +368,24 @@ export function rerouteSelectionConnections(
     if (pins.length !== nextPins.length) throw new Error('A moving component changed its pins.');
     pins.forEach((pin, index) => add(pin, nextPins[index]));
   }
+  const blocks = schematicSheetBlocks(source);
+  const ports = schematicSheetPorts(source);
+  const posedInterfaces = schematicInterfaceAnchors(d);
+  const posedInterfaceById = new Map(posedInterfaces.map((pin) => [pin.id, pin]));
+  for (const block of blocks) {
+    for (const pin of block.pins) {
+      if (!selected.has(block.id) && !selected.has(pin.id)) continue;
+      const target = posedInterfaceById.get(pin.id);
+      if (!target) throw new Error('A moving sheet changed its pins.');
+      add(pin, target);
+    }
+  }
+  for (const port of ports) {
+    if (!selected.has(port.id)) continue;
+    const target = posedInterfaceById.get(port.id);
+    if (!target) throw new Error('A moving sheet port no longer exists.');
+    add(port, target);
+  }
   for (const wire of selectedWires) {
     const next = posedWires.get(wire.id);
     if (!next) throw new Error('A moving wire no longer exists.');
@@ -286,7 +406,8 @@ export function rerouteSelectionConnections(
     const next = posedMarkers.get(marker.id);
     if (next) add(marker, next);
   }
-  if (!moving.some((p) => !samePoint(p, targets.get(key(p))!))) return d;
+  const sheetPinChangesEdge = sheetPinRoute && sheetPinRoute.from.angle !== sheetPinRoute.to.angle;
+  if (!sheetPinChangesEdge && !moving.some((p) => !samePoint(p, targets.get(key(p))!))) return d;
   const incident = geometry.incident;
   const pins = new Set(geometry.pins.map(key));
   const flexible = new Map<string, boolean>();
@@ -358,7 +479,8 @@ export function rerouteSelectionConnections(
   };
   // Slide free bends, subdivisions and branch contacts before adding elbows.
   // A branch can slide only along its existing straight trunk; pins stay fixed.
-  const queue = [...targets.keys()];
+  // Keep the existing bends and branch contacts when replacing a single sheet pin's lead.
+  const queue = sheetPinRoute ? [] : [...targets.keys()];
   for (let i = 0; i < queue.length; i++) {
     const k = queue[i];
     const target = targets.get(k)!;
@@ -379,13 +501,19 @@ export function rerouteSelectionConnections(
   const moved = (p: Point) => targets.get(key(p)) || p;
   const movedOnWire = (p: Point, wire: Wire) =>
     slidingBranches.get(key(p))?.has(wire.id) ? p : moved(p);
-  const fixedAnchors = [
-    ...geometry.wireEnds,
-    ...source.junctions,
+  const interfaceAnchors = schematicInterfaceAnchors(source);
+  const stationaryPins = [
     ...source.parts
       .filter((part) => !selected.has(part.id))
       .flatMap((part) => geometry.partPins.get(part.id)!),
-  ].filter((point) => !targets.has(key(point)));
+    ...blocks.filter(({ id }) => !selected.has(id)).flatMap(({ pins }) =>
+      pins.filter(({ id }) => !selected.has(id)),
+    ),
+    ...ports.filter(({ id }) => !selected.has(id)),
+  ];
+  const fixedAnchors = [...geometry.wireEnds, ...source.junctions, ...stationaryPins].filter(
+    (point) => !targets.has(key(point)),
+  );
   const { wireNets, pointNets } = connectionNetIdentities(
     source,
     immutableSource,
@@ -399,6 +527,7 @@ export function rerouteSelectionConnections(
       after = next === part ? before : posedPinsFor(part);
     return before.map((from, index) => ({ from, to: after[index] }));
   });
+  pinTargets.push(...interfaceAnchors.map((pin) => ({ from: pin, to: posedInterfaceById.get(pin.id)! })));
   // Coincident pin tips are a native connection. A routed lead may meet the
   // other pin's net at this new contact while still avoiding it elsewhere.
   const pinContacts = new Map<string, Set<number>>();
@@ -409,6 +538,8 @@ export function rerouteSelectionConnections(
     if (net !== undefined) pinContacts.get(key(to))?.add(net);
   }
   const sourceNet = (wire: Wire) => wireNets.get(wire.id) ?? pointNets.get(key(wire.a));
+  // Split points can be full junction or pin records. A wire endpoint owns only coordinates.
+  const wireEndpoint = ({ x, y }: Point): Point => ({ x, y });
   const routeWithoutNewJoins = (points: Point[], wire: Wire) => {
     const net = sourceNet(wire);
     const allowedContacts = new Map<string, Set<number>>();
@@ -461,6 +592,16 @@ export function rerouteSelectionConnections(
           )
         );
       });
+    if (sheetPinRoute && attached(sheetPinRoute.from, wire)) {
+      const start = points[0];
+      const end = points.at(-1)!;
+      const reversed = !samePoint(start, sheetPinRoute.to);
+      if (!reversed || samePoint(end, sheetPinRoute.to)) {
+        const route = routeSchematicSheetPinLead(sheetPinRoute, reversed ? start : end, clear);
+        if (!route) throw new Error('The pin has no clear wire route outside the sheet frame.');
+        return reversed ? route.reverse() : route;
+      }
+    }
     if (clear(points)) return points;
     const a = points[0],
       b = points.at(-1)!,
@@ -484,7 +625,7 @@ export function rerouteSelectionConnections(
     }
     const route = candidates.find(clear);
     if (!route)
-      throw new Error(
+      throw new SchematicConnectionConflict(
         'Connected movement would join another net. Move the selection farther from nearby connections.',
       );
     return route.filter((point, index) => !index || !samePoint(point, route[index - 1]));
@@ -494,6 +635,7 @@ export function rerouteSelectionConnections(
     const routed: Wire[] = [];
     segments.set(w.id, routed);
     const connectionMoved =
+      (sheetPinChangesEdge && attached(sheetPinRoute.from, w)) ||
       !samePoint(movedOnWire(w.a, w), w.a) ||
       !samePoint(movedOnWire(w.b, w), w.b) ||
       moving.some((point) => attached(point, w) && !samePoint(movedOnWire(point, w), point));
@@ -527,10 +669,18 @@ export function rerouteSelectionConnections(
           : !aMoved && bMoved
             ? wireRoute(b, a, w.a.x === w.b.x).reverse()
             : wireRoute(a, b, w.a.x === w.b.x);
-      if (!selected.has(w.id) && (aMoved || bMoved)) points = routeWithoutNewJoins(points, w);
+      const pinReoriented = sheetPinChangesEdge &&
+        (samePoint(splits[i - 1], sheetPinRoute.from) || samePoint(splits[i], sheetPinRoute.from));
+      if (!selected.has(w.id) && (aMoved || bMoved || pinReoriented))
+        points = routeWithoutNewJoins(points, w);
       for (let j = 1; j < points.length; j++) {
         if (samePoint(points[j - 1], points[j])) continue;
-        const segment = { ...w, id: first ? w.id : uid(), a: points[j - 1], b: points[j] };
+        const segment = {
+          ...w,
+          id: first ? w.id : uid(),
+          a: wireEndpoint(points[j - 1]),
+          b: wireEndpoint(points[j]),
+        };
         if (!first && w.raw) {
           segment.raw = structuredClone(w.raw);
           child(segment.raw, 'uuid')![1] = quote(segment.id);
@@ -543,19 +693,22 @@ export function rerouteSelectionConnections(
     }
   }
   // A stationary pin is an anchor; retain its old connection with an orthogonal stub.
-  for (const p of source.parts.filter((p) => !selected.has(p.id)))
-    for (const pin of geometry.partPins.get(p.id)!) {
-      if (!samePoint(pin, moved(pin))) {
-        const wire = source.wires.find((w) => attached(pin, w)) || { id: '', a: pin, b: pin };
-        const route = routeWithoutNewJoins(wireRoute(pin, moved(pin)), wire);
-        for (let i = 1; i < route.length; i++) {
-          const segment = { id: uid(), a: route[i - 1], b: route[i] };
-          d.wires.push(segment);
-          const net = sourceNet(wire);
-          if (net !== undefined) routedNets.set(segment.id, net);
-        }
+  for (const pin of stationaryPins) {
+    if (!samePoint(pin, moved(pin))) {
+      const wire = source.wires.find((w) => attached(pin, w)) || { id: '', a: pin, b: pin };
+      const route = routeWithoutNewJoins(wireRoute(pin, moved(pin)), wire);
+      for (let i = 1; i < route.length; i++) {
+        const segment = {
+          id: uid(),
+          a: wireEndpoint(route[i - 1]),
+          b: wireEndpoint(route[i]),
+        };
+        d.wires.push(segment);
+        const net = sourceNet(wire);
+        if (net !== undefined) routedNets.set(segment.id, net);
       }
     }
+  }
   for (const p of [...d.labels, ...d.junctions, ...(d.noConnects || [])]) {
     if (!selected.has(p.id)) Object.assign(p, moved(p));
   }
@@ -603,17 +756,20 @@ export function rerouteSelectionConnections(
       d.junctions.push({ id: uid(), ...pin });
   }
   const stationaryTrunks = new Set([...slidingBranches.values()].flatMap((ids) => [...ids]));
-  const result = simplifyWiresWithPins(d, [...ids], immutableSource, [
-    ...d.parts.flatMap((part, index) =>
-      source.parts[index] === part && source.libraries[part.libId] === d.libraries[part.libId]
-        ? geometry.partPins.get(part.id)!
-        : posedPinsFor(part),
-    ),
-    // Relocating a contact does not replace the trunk's existing UUIDs.
-    ...source.wires
-      .filter((wire) => stationaryTrunks.has(wire.id))
-      .flatMap((wire) => [wire.a, wire.b]),
-  ]);
+  const result = simplify
+    ? simplifyWiresWithPins(d, [...ids], immutableSource, [
+        ...d.parts.flatMap((part, index) =>
+          source.parts[index] === part && source.libraries[part.libId] === d.libraries[part.libId]
+            ? geometry.partPins.get(part.id)!
+            : posedPinsFor(part),
+        ),
+        ...posedInterfaces,
+        // Relocating a contact does not replace the trunk's existing UUIDs.
+        ...source.wires
+          .filter((wire) => stationaryTrunks.has(wire.id))
+          .flatMap((wire) => [wire.a, wire.b]),
+      ])
+    : d;
   if (immutableSource) {
     // Cache only a complete successful pose. Invalid proposals remain retryable
     // without certifying partially prepared source geometry.
@@ -654,6 +810,8 @@ export function moveText(source: Circuit, id: string, target: Point) {
     y: snap(target.y) - origin.y,
   });
 }
+export const defaultSchematicLabelText = 'NET';
+
 /** Placement and Properties share these preparations with Core commands. */
 export function saveLabel(
   source: Circuit,
@@ -668,7 +826,7 @@ export function saveLabel(
   const existing = changes.id ? source.labels.find((label) => label.id === changes.id) : undefined;
   if (changes.id && !existing) throw new Error('This net label no longer exists.');
   if (!existing && !changes.position) throw new Error('A new net label needs a position.');
-  const text = changes.text ?? existing?.text ?? 'NET';
+  const text = changes.text ?? existing?.text ?? defaultSchematicLabelText;
   if (!text.trim() || text.length > 4096)
     throw new Error('Enter a net name between 1 and 4096 characters.');
   const position = changes.position
@@ -905,10 +1063,16 @@ export function removeSelection(source: Circuit, ids: string[]) {
   d.labels = d.labels.filter((p) => !selected.has(p.id));
   d.junctions = d.junctions.filter((p) => !selected.has(p.id));
   if (d.noConnects) d.noConnects = d.noConnects.filter((p) => !selected.has(p.id));
-  if (d.original)
+  if (d.original) {
     d.original = d.original.filter(
-      (n) => !Array.isArray(n) || n[0] !== 'text' || !selected.has(val(child(n, 'uuid'))),
+      (n) => !Array.isArray(n) || !['text', 'sheet'].includes(String(n[0])) || !selected.has(val(child(n, 'uuid'))),
     );
+    for (const block of children(d.original, 'sheet')) {
+      for (const pin of children(block, 'pin')) {
+        if (selected.has(val(child(pin, 'uuid')))) block.splice(block.indexOf(pin), 1);
+      }
+    }
+  }
   return d;
 }
 function freshRaw(raw: SExpr | undefined) {
@@ -977,6 +1141,7 @@ export function pasteSchematicSelection(
   snapshot: Circuit,
   ids: readonly string[],
   delta: Point = { x: 10.16, y: 10.16 },
+  reservedReferences: string[] = [],
 ): { circuit: Circuit; selection: string[] } {
   if (snapshot.id !== current.id) throw new Error('Copy a selection from this document first.');
   const selection = ids.filter((id) => !selectedField(id));
@@ -1016,7 +1181,7 @@ export function pasteSchematicSelection(
     source,
     selection,
     delta,
-    current.parts.map((part) => part.ref),
+    [...current.parts.map((part) => part.ref), ...reservedReferences],
   );
   if (!result.selection.length) return { circuit: current, selection: [] };
   const copies = new Set(result.selection),
@@ -1098,10 +1263,15 @@ export function transformSelection(
     w.a = transform(w.a);
     w.b = transform(w.b);
   }
+  poseSheetBlocks(d, selected, transform, operation);
   for (const id of ids) {
     const f = selectedField(id),
       p = objectPosition(source, id);
-    if (f && p && !selected.has(f.id)) setFieldPosition(d, id, transform(p));
+    if (f && p && !selected.has(f.id)) {
+      const target = transform(p);
+      if (f.field !== 'Sheetname' || target.x !== p.x || target.y !== p.y)
+        setFieldPosition(d, id, target);
+    }
   }
   for (const text of children(d.original || [], 'text'))
     if (selected.has(val(child(text, 'uuid')))) {
@@ -1135,12 +1305,10 @@ function wireEndpointIndex(wires: readonly Wire[]) {
   };
 }
 export function simplifyWires(source: Circuit, retainedIds: string[] = [], immutablePose = false) {
-  return simplifyWiresWithPins(
-    source,
-    retainedIds,
-    immutablePose,
-    source.parts.flatMap((part) => pinPositions(part, source.libraries[part.libId])),
-  );
+  return simplifyWiresWithPins(source, retainedIds, immutablePose, [
+    ...source.parts.flatMap((part) => pinPositions(part, source.libraries[part.libId])),
+    ...schematicInterfaceAnchors(source),
+  ]);
 }
 function simplifyWiresWithPins(
   source: Circuit,

@@ -16,6 +16,8 @@ Advanced Model CAD uses a pure admission gate. `previewModelCadCommand()` return
 
 Dirty state compares native bytes at the current destination to the open/save baseline plus pending Source and ordinary-file drafts. Import metadata is not the dirty baseline. The private snapshot is for queries/IPC/recovery, while `source.files` supplies actual native Source. Public queries omit private backing snapshots, host filesystem destinations and grants; legitimate native model paths and portable relative references remain design data.
 
+Workbench records the accepted open/save snapshot in Core for Revert project to last save. The operation restores this exact owned snapshot, including saved native bytes and fills, and clears native Source drafts in one publication. The accepted design before the revert remains available as one undo step. Only the current baseline is retained outside bounded undo history. A dirty project can recover its recorded baseline without restoring a destination or grant. Recovery without an accepted baseline must be saved before the action is available. The operation performs no native writes and exposes no Agent capability.
+
 ### Immutable data and bounded caches
 
 Core detaches caller inputs and shares unchanged internally owned subtrees. Caller-supplied freezing establishes no ownership. New preparation results are detached and validated before publication; canvas previews can submit complete private schematic/PCB candidates through this same owner. Undo/redo reuse accepted snapshots and canonical Source.
@@ -66,9 +68,65 @@ Reviewed datasheets are host references outside Core native files, drafts, undo 
 
 Commands identify the schematic sheet or PCB explicitly. Replacement validates the complete canonical project, and native access uses [host grants](FORMAT.md#native-access-and-writes).
 
-Layout Parasitics import prepares a dashed block of native schematic artwork,
-virtual parts and connectivity in the pure plugin domain. Its command commits the complete project through ProjectCore
-in one validated transaction. [Capability contract](API.md#layout-parasitics-capabilities)
+The schematic hierarchy is derived from the accepted KiCad file set. The root
+keeps the existing canonical projection and each child is projected from its
+own native file. Core creates the parent block and child file together and
+commits child drawing edits through the same revision, validation and undo
+path. Workbench owns the current sheet, path, hierarchy navigation and retained
+cameras. [Native hierarchy](FORMAT.md#schematic-hierarchy) owns file admission.
+
+A sheet block edits through the same schematic pose and deletion commands as a
+component. Move, rotate and mirror update the frame, properties and parent pin
+positions together. Moving the sheet name uses the shared text pose and
+updates its parent `Sheetname` position in one undo edit. Connected drag of
+the block reroutes attached parent wires. The
+resize gesture and sheet resize command share `lib/schematic-sheet-resize.ts`.
+The opposite edges stay fixed. Pins on a moving edge follow that edge, with
+their other coordinate retained unless they lie on both moving edges. The
+minimum size leaves 1.905 mm between a moving edge and the centre of a
+stationary pin in its path. An existing smaller clearance is retained
+when the edge reaches its limit.
+Outward pointer motion stays on the near side of a stationary contact on a
+straight attached lead.
+Resize reuses connected rerouting, preserves existing wire segments and
+checks the parent net partition before accepting the exact preview. When a
+pointer request reaches a size or connection limit, the gesture searches
+nearby grid sizes with the same exact validation. Release accepts only the
+displayed candidate for the current cursor request. The
+pin move gesture and command share the same edge projection, routing and net
+partition check. The replacement lead leaves the new edge outward and routes
+outside the frame. It first tries to rejoin the old lead near the original pin
+and keeps its existing bends and branch contacts fixed. Other parent pins and
+the child port keep their coordinates. Deleting a block removes its subtree and
+prunes its parent wire leads through the shared deletion rules in one undo edit.
+Deleting a parent pin removes its matching child ports and prunes the attached
+leads on both sheets. The shared deletion rules preserve surviving anchors and
+branches. The parent and child changes share one revision and undo step.
+
+Extraction moves selected symbols, selected notes, internal wire networks and
+eligible short terminal leads into a new native child. Placement first fits the
+frame to the extracted symbols and the existing branch directions. An
+unanchored terminal segment can end at the new frame edge and keep its far end,
+wire UUID and direction. Where that placement has insufficient room, the
+planner tries nearby compact frames and routes to the original contacts before
+trying other points on the same net. The remaining parent wire and each
+moved child contact reach their respective interface through native orthogonal
+wire segments. Child ports sit outside the moved geometry with room for their
+leads and captions. Deliberate branches split wires through the ordinary wire
+commit. Routes avoid symbol bodies and unintended joins and reject the edit
+when they exceed the geometry budget or no candidate fits. The existing labels
+are retained, and new interfaces use matching sequential names (`Pin 1`,
+`Pin 2`, and so on) on the parent and child. An otherwise unnamed net can take
+its name from the child port. Port types follow
+unambiguous symbol pin types with passive as the default. Pin captions can grow
+the frame into clear space at an unpinned edge, keeping all attachment
+coordinates. Extraction and sheet properties validate the before/after
+partition of existing anchors, retain
+symbol, pin and wire identities and commit once.
+
+Layout Parasitics prepares a native child sheet and its parent block using the
+shared sheet creation path. ProjectCore commits both files in one validated
+transaction. [Capability contract](API.md#layout-parasitics-capabilities)
 
 Schematic section edits use the pure `lib/schematic-section.ts` preparation and
 shared `part.section` command. Native board-inclusion flags, Footprint assignment,
@@ -141,7 +199,7 @@ assigns the portable reference. Undo restores the previous model list.
 
 `schematic.erc` and `layout.drc` are Core queries with mutation `false`, review `none` and no level/plugin requirement. They lazily load pure engines, capture immutable identity/revision and recheck cancellation, pending Source and close/edit barriers after loading. Superseded content rejects; synchronous bounded geometry loops are not mid-loop cancellable. Query options do not impose command-style `expectedRevision`.
 
-ERC returns the checked revision and sheet. DRC returns the revision, board and effective settings. Stable object IDs and millimetre positions support locating, while issue IDs belong to that report only. The mounted capability adapter supplies the applied Workbench severity map as a query input when the caller omits it. Sheet, document or applied settings changes require a fresh matching report.
+ERC returns the checked revision and the requesting sheet identity. An issue in a multi-sheet project also carries the sheet for its location. DRC returns the revision, board and effective settings. Stable object IDs and millimetre positions support locating, while issue IDs belong to that report only. The mounted capability adapter supplies the applied Workbench severity map when the caller omits it. Document or applied settings changes require a fresh matching report.
 
 Checks never apply drafts, mutate Core, emit design changes, advance revision, create undo, write files or refill zones. Capability invocation events still occur. Reports and markers stay in the workbench session. DRC reads its board thresholds and component and pad placement rules from the same accepted native project revision.
 
@@ -175,6 +233,16 @@ and history retain the rules supplied by the accepted native content.
 Workbench prepares the accepted project snapshot for Chat when a project opens, including recovery, and refreshes it on accepted project changes. The snapshot is private to that Workbench and reused only for its exact current Core Source. Opening leaves Agent execution idle. Send combines the prepared design data with the current sheet, active view, selection, Source metadata and analysis status. Turns with a capability bridge read detailed presentation and analysis only through scoped queries. Turns without a bridge capture those observations at Send. Scoped queries read current state and return independent results. Inactive-project observations cannot capture another project's visible controls. A project switch while references load rejects the observation before visible controls are captured. [API](API.md#chat-requests-and-sse) owns the validated provider projection.
 
 On a full submission, Send includes every eligible message from the active conversation in its original order. Failed replies are excluded, and stopped replies contribute their retained partial text. Prior attachments contribute only their metadata. A queued follow-up reads the conversation when it dispatches. On a native continuation, Send delivers the new message, current attachments and fresh bounded project context. The runtime can compact its own context. The Workbench transcript stays complete, and the per-turn tool bridge always receives new credentials. A native session can retain inputs and tool results already delivered within that conversation. [API](API.md#chat-requests-and-sse) owns admission and invalidation.
+
+**Organize schematic with Agent** starts a transient planning request with the
+current sheet ID and the configured Agent. The first request includes compact,
+bounded sheet geometry and the exact command schema. The Agent can request
+additional geometry through the existing tool transport. When the current
+cached model advertises low reasoning effort, the background request uses it.
+The menu action applies the plan through `schematic.organize` against its
+starting Core revision. The command routes from the accepted drawing to the
+final component and block positions once, checks the project-wide net
+partition and commits in one undo edit.
 
 All four Workbench adapters use the same scoped query, execute and observe handlers when the turn has a capability bridge. [Agent tools](API.md#agent-tools) owns the provider transports and admission rules. Provider shell, web and unrelated tools stay blocked. Plugin installation does not expand OpenPE permissions. A Workbench turn without a capability bridge can use its submitted context and bounded schematic proposals. Unnamed conversations can request a bounded topic title in the same reply. Successful, origin-bound suggestions update only the existing session name. Manual names take precedence. Reserved title metadata is hidden in presentation and excluded from history replay, while raw reply text is retained. This introduces no Core command or additional tool authority.
 

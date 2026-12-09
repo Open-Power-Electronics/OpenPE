@@ -1,4 +1,4 @@
-import { parseProject } from '../../../server/project-format.mjs';
+import { parseProject, projectSchematicSymbols } from '../../../server/project-format.mjs';
 import { createHash } from 'node:crypto';
 import {
   deriveThermalSpiceSources,
@@ -84,7 +84,7 @@ export function registerThermal(
           'No matching completed SPICE result. Run SPICE Simulation for this project first.',
         );
       const derived = deriveThermalSpiceSources(
-        prepared.project.schematic,
+        projectSchematicSymbols(prepared.project),
         prepared.project.pcb,
         completed.deck,
         completed.result,

@@ -1,11 +1,12 @@
 'use client';
 
 import { useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Crosshair, FileCode2, FileJson, Play, Plus, RotateCcw, ScanLine, Trash2 } from 'lucide-react';
+import { Crosshair, FileCode2, FileJson, Plus, RotateCcw, ScanLine, Trash2 } from 'lucide-react';
 import type { CapabilityHost } from '../../../api/capabilities';
 import { compileCapabilitySchema } from '../../../api/capability-schema';
 import type { CopperLayer, PCB } from '../../../lib/pcb';
 import EditorAnalysisHeader from '../../../components/EditorAnalysisHeader';
+import { RunIcon } from '../../../components/EditorIcons';
 import FooterAction from '../../../components/FooterAction';
 import QuantityInput from '../../../components/QuantityInput';
 import Select from '../../../components/Select';
@@ -958,7 +959,7 @@ export default function EmcAnalysisPanel({
         />
         <FooterAction
           label={checkLabel}
-          icon={checkLabel === 'Check' ? Play : RotateCcw}
+          icon={checkLabel === 'Check' ? RunIcon : RotateCcw}
           variant="quiet"
           busy={pending}
           busyLabel="Checking…"

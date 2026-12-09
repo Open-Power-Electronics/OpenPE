@@ -4,6 +4,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   writeFile,
   mkdir,
   rm,
@@ -51,6 +52,14 @@ test('same-named projects in nested roots retain distinct keys when packaged sep
   assert.equal(entries.length, 2);
   assert.equal(new Set(entries.map((entry: { id: string }) => entry.id)).size, 2);
   for (const entry of entries) {
+    const previewPath = await examples.resolvePreview(entry.id);
+    assert.equal(
+      previewPath,
+      await realpath(
+        path.join(entry.section === 'project' ? projectRoot : root, 'Twin', bundle.entry),
+      ),
+    );
+    assert.equal(grants.find(previewPath), undefined);
     const opened = await examples.openDefault(`example:${entry.id}`);
     assert.equal(
       grants.get(opened.fileId),

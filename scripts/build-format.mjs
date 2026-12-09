@@ -1032,8 +1032,17 @@ component.properties.fields.propertyNames = {
 component.properties.fieldOrder = { ...array(text, 100), uniqueItems: true };
 const footprint = ordered(schema.$defs.footprint, ['symbolId']);
 footprint.properties.models.items.required = ['path'];
+footprint.properties.symbolId = uuid;
 docDefs.footprint = footprint;
-component.properties.footprints = array(ref('footprint'), 2000);
+component.properties.footprints = array(
+  {
+    allOf: [
+      ref('footprint'),
+      { not: { type: 'object', properties: { symbolId: {} }, required: ['symbolId'] } },
+    ],
+  },
+  2000,
+);
 component.required = component.required.filter(
   (key) => !['fieldOrder', 'footprints'].includes(key),
 );
@@ -1223,7 +1232,7 @@ await Promise.all([
     banner,
   }),
   service('lib/agent-providers.ts', 'server/agent-provider-format.mjs'),
-  service('lib/example-datasheets.ts', 'server/datasheet-format.mjs'),
+  service('lib/example-datasheets.ts', 'server/datasheet-format.mjs', [sharedProject]),
   writeGeneratedFile('server/datasheet-format.d.mts', declaration('../lib/example-datasheets')),
   service('lib/agent-settings.ts', 'server/agent-settings-format.mjs'),
   service('lib/agent-annotations.ts', 'server/annotation-format.mjs'),

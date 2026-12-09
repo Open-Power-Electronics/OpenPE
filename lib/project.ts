@@ -49,6 +49,10 @@ export { footprintModels } from './pcb-models';
 export {
   projectNativeFiles,
   projectFromNativeFiles,
+  readKiCadProjectRoot,
+  projectSchematicSymbols,
+  projectSchematicPages,
+  projectSchematicFingerprint,
   replaceNativeProjectFile,
 } from './kicad-project';
 import { validateSimulationModels, type SimulationModelReference } from './simulation-models';
@@ -66,7 +70,18 @@ import {
   isOwnedProjectNode,
   ownProjectData,
 } from './immutable-project';
-import { validateNativeSourceFiles, projectNativeFilesSnapshot } from './kicad-project';
+import {
+  validateNativeSourceFiles,
+  projectNativeFilesSnapshot,
+  projectSchematicPages,
+  projectSchematicSymbols,
+  withEditedNativeSchematic,
+} from './kicad-project';
+import {
+  hasSchematicHierarchy,
+  schematicSheetBlocks,
+  schematicSheetPorts,
+} from './schematic-hierarchy';
 import { modelCadFromProject } from './model-cad';
 import { pcbBarcodes } from './pcb-barcode';
 import {
@@ -109,12 +124,18 @@ export function projectBoundTiModels(project: Project) {
   return { reviewedIds, libraries };
 }
 export function findSchematic(project: Project, id: string): Circuit | undefined {
-  return project.schematic.id === id ? project.schematic : undefined;
+  return project.schematic.id === id
+    ? project.schematic
+    : projectSchematicPages(project).find(({ circuit }) => circuit.id === id)?.circuit;
 }
 export function replaceSchematic(project: Project, schematic: Circuit): Project {
-  if (!findSchematic(project, schematic.id))
+  const current = findSchematic(project, schematic.id);
+  if (!current)
     throw new Error('This schematic file is no longer in the project.');
-  return { ...project, schematic };
+  if (project.schematic.id === schematic.id && (current.original === schematic.original ||
+      JSON.stringify(schematicSheetBlocks(current)) === JSON.stringify(schematicSheetBlocks(schematic))))
+    return { ...project, schematic };
+  return withEditedNativeSchematic(project, schematic);
 }
 export function createProject(schematic: Circuit = emptyCircuit()): Project {
   return {
@@ -218,7 +239,7 @@ const validatedOwnedCircuits = new WeakMap<Circuit, { ids: string[]; pins?: stri
 const validatedOwnedSExpressions = new WeakSet<SExpr>();
 const validatedOwnedBoards = new WeakMap<
   PCB,
-  { libraries: Circuit['libraries']; pins: string; ids: string[] }
+  { libraries: Circuit['libraries']; pins: string; childFiles?: Project['nativeFiles']; ids: string[] }
 >();
 export function validateProject(input: unknown): asserts input is Project {
   if (validatedOwnedProjects.has(input as Project)) return;
@@ -270,6 +291,11 @@ function validateProjectContent(input: unknown): void {
       circuitIds.push(value);
     };
     circuitId(d.id);
+    for (const block of schematicSheetBlocks(d)) {
+      circuitId(block.id);
+      for (const pin of block.pins) circuitId(pin.id);
+    }
+    for (const label of schematicSheetPorts(d)) circuitId(label.id);
     for (const text of schematicTexts(d.original)) circuitId(text.id);
     for (const box of schematicTextBoxes(d.original)) circuitId(box.id);
     for (const image of schematicImages(d.original)) circuitId(image.id);
@@ -374,6 +400,8 @@ function validateProjectContent(input: unknown): void {
         fail('raw symbol library disagrees with libId.');
     if (owned) validatedOwnedCircuits.set(d, { ids: circuitIds });
   }
+  const symbols = projectSchematicSymbols(project);
+  for (const part of symbols.parts.slice(d.parts.length)) id(part.id);
   const board = project.pcb;
   if (!board) return;
   const reusable = isOwnedPCB(board) && isOwnedCircuit(d);
@@ -383,7 +411,8 @@ function validateProjectContent(input: unknown): void {
     : '';
   if (certificate && certificate.pins === undefined) certificate.pins = pins;
   const cachedBoard = reusable ? validatedOwnedBoards.get(board) : undefined;
-  if (cachedBoard?.libraries === d.libraries && cachedBoard.pins === pins) {
+  const childFiles = symbols === d ? undefined : project.nativeFiles;
+  if (cachedBoard?.libraries === d.libraries && cachedBoard.pins === pins && cachedBoard.childFiles === childFiles) {
     for (const value of cachedBoard.ids) id(value);
     return;
   }
@@ -625,7 +654,7 @@ function validateProjectContent(input: unknown): void {
   let pendingFootprintCertificate: FootprintCertificate | undefined;
   if (
     footprintCertificate &&
-    footprintCertificate.schematic === d &&
+    footprintCertificate.schematic === symbols &&
     footprintCertificate.nets === board.nets &&
     footprintCertificate.layers === board.layers
   ) {
@@ -644,7 +673,7 @@ function validateProjectContent(input: unknown): void {
       id(f.id);
       if (f.netTiePadGroups) validatePCBNetTiePadGroups(f.netTiePadGroups, f.pads, fail);
       if (f.jumperPadGroups) validatePCBJumperPadGroups(f.jumperPadGroups, f.pads, fail);
-      const p = d.parts.find((p) => p.id === f.symbolId);
+      const p = symbols.parts.find((p) => p.id === f.symbolId);
       if (f.symbolId !== null && !p)
         fail(
           `footprint ${f.libraryId} refers to a missing schematic symbol. Remove its PCB footprint before deleting that symbol.`,
@@ -661,9 +690,9 @@ function validateProjectContent(input: unknown): void {
       if (p && linked.has(p.ref)) fail(`multiple footprints refer to ${p.ref}.`);
       if (p) linked.add(p.ref);
       const pins = new Set(
-        d.parts
+        symbols.parts
           .filter((part) => p && part.ref === p.ref)
-          .flatMap((part) => children(d.libraries[part.libId], 'symbol'))
+          .flatMap((part) => children(symbols.symbolLibrary?.(part.id) ?? d.libraries[part.libId], 'symbol'))
           .flatMap((s) => children(s, 'pin'))
           .map((p) => val(child(p, 'number'))),
       );
@@ -775,7 +804,7 @@ function validateProjectContent(input: unknown): void {
     }
     if (reusableFootprints)
       pendingFootprintCertificate = {
-        schematic: d,
+        schematic: symbols,
         nets: board.nets,
         layers: board.layers,
         ids: Object.freeze(boardIds!.slice(footprintIdStart)),
@@ -843,7 +872,7 @@ function validateProjectContent(input: unknown): void {
   }
   for (const z of board.zones) zone(z);
   validatePCBGroupLocks(board, fail);
-  if (reusable) validatedOwnedBoards.set(board, { libraries: d.libraries, pins, ids: boardIds! });
+  if (reusable) validatedOwnedBoards.set(board, { libraries: d.libraries, pins, childFiles, ids: boardIds! });
   // A later track/zone error must not publish a new local certificate.
   if (pendingFootprintCertificate)
     ownedFootprintCertificates.set(board.footprints, pendingFootprintCertificate);
@@ -924,9 +953,12 @@ function validateFileDocument(
   for (const label of schematic.labels ?? [])
     if ((label.scope === 'global') !== (label.shape !== undefined))
       fail('global labels require a shape; local labels cannot have one.');
-  for (const node of schematic.kicad ?? [])
+  for (const node of schematic.kicad ?? []) {
     if (node[0] === 'title_block' && child(node, 'title'))
       fail('the schematic name belongs in schematic.name, not KiCad metadata.');
+    if ((node[0] === 'sheet' || node[0] === 'hierarchical_label') && !document.nativeFiles)
+      fail('a schematic hierarchy requires its complete native project files.');
+  }
   // Later validation failures cannot publish partially accepted documents.
   for (const component of pendingComponents) validatedOwnedDocumentComponents.add(component);
 }
@@ -949,7 +981,10 @@ export function serializeProject(project: Project): string {
 }
 export function importDocument(source: string): Project {
   if (source.trimStart().startsWith('{')) return parseProject(source);
-  const project = createProject(parseCircuit(source));
+  const circuit = parseCircuit(source);
+  if (hasSchematicHierarchy(circuit))
+    throw new Error('Open the native project to load its schematic hierarchy.');
+  const project = createProject(circuit);
   serializeProject(project);
   return project;
 }
@@ -968,7 +1003,7 @@ export function exportKiCad(
     validateProject(project);
     if (!project.pcb)
       throw new Error('This project has no PCB layout. Create a board in Layout first.');
-    return serializePCB(project.pcb, project.schematic);
+    return serializePCB(project.pcb, projectSchematicSymbols(project));
   }
   return writeSExpr(exportKiCadSchematicTree(project, schematicId)) + '\n';
 }
@@ -1006,10 +1041,11 @@ function normalizedNativeNode(node: SExpr, owned: boolean): SExpr {
 }
 export function exportKiCadSchematicTree(project: Project, schematicId?: string): SExpr {
   validateProject(project);
-  if (schematicId !== undefined && !findSchematic(project, schematicId))
-    throw new Error('This schematic file is no longer in the project.');
-  const owned = isOwnedCircuit(project.schematic);
-  const normalized = normalizedNativeNode(materializedCircuitTree(project.schematic), owned);
+  const circuit =
+    schematicId === undefined ? project.schematic : findSchematic(project, schematicId);
+  if (!circuit) throw new Error('This schematic file is no longer in the project.');
+  const owned = isOwnedCircuit(circuit);
+  const normalized = normalizedNativeNode(materializedCircuitTree(circuit), owned);
   // Native instance assembly edits only the root and symbol containers. Reuse
   // immutable libraries/metadata instead of cloning every graphic per keypress.
   const root = owned ? [...normalized] : structuredClone(normalized);
@@ -1027,7 +1063,7 @@ export function exportKiCadSchematicTree(project: Project, schematicId?: string)
   for (const s of children(root, 'symbol')) {
     const f = project.pcb?.footprints.find((f) => f.symbolId === val(child(s, 'uuid')));
     if (!f) continue;
-    const part = project.schematic.parts.find((p) => p.id === f.symbolId);
+    const part = circuit.parts.find((p) => p.id === f.symbolId);
     if (part?.fields && Object.hasOwn(part.fields, 'Footprint')) continue;
     const property = children(s, 'property').find((p) => val(p) === 'Footprint');
     if (property) {

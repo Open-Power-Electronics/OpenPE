@@ -16,6 +16,7 @@ import {
   appearanceVariables,
   appearanceSizes,
   activeProfile,
+  profileColors,
   smartPunctuationEdit,
 } from '../lib/appearance';
 
@@ -253,6 +254,15 @@ test('Layout preference is authenticated, strictly validated and persists indepe
 
 test('appearance profiles, independent typography and reset produce isolated style variables', () => {
   const a = structuredClone(defaultAppearance);
+  assert.equal(profileColors(activeProfile(a, 'light'), 'light').accent, '#4ba340');
+  assert.equal(profileColors(activeProfile(a, 'dark'), 'dark').accent, '#4ba340');
+  assert.equal(appearanceVariables(a, 'light')['--brand-ink'], 'var(--openpe-green-hover)');
+  assert.equal(appearanceVariables(a, 'dark')['--brand-ink'], 'var(--brand)');
+  assert.equal(appearanceVariables(a, 'light')['--brand-text'], 'var(--openpe-green-deep)');
+  assert.equal(appearanceVariables(a, 'dark')['--brand-text'], 'var(--brand-ink)');
+  const strongerContrast = appearanceVariables({ ...a, contrast: 80 }, 'light');
+  assert.equal(strongerContrast['--brand-soft'], undefined);
+  assert.equal(strongerContrast['--brand-surface'], undefined);
   assert.deepEqual(appearanceSizes(a), { ui: 15, content: 15, code: 14 });
   a.textSize = 'large';
   assert.deepEqual(appearanceSizes(a), { ui: 17, content: 17, code: 16 });
@@ -274,9 +284,12 @@ test('appearance profiles, independent typography and reset produce isolated sty
   const light = appearanceVariables(a, 'light');
   const dark = appearanceVariables(a, 'dark');
   assert.equal(light['--surface'], '#faf7ef');
+  assert.equal(light['--brand-ink'], 'var(--brand)');
   assert.match(light['--ui-font'], /Bahnschrift/);
   assert.equal(dark['--surface'], '#121212');
   assert.equal(dark['--brand'], '#66ccff');
+  assert.equal(dark['--brand-soft'], '#1c282e');
+  assert.equal(dark['--brand-surface'], '#192125');
   assert.equal(dark['--font-step'], '-2px');
   assert.equal(dark['--content-size'], '24px');
   assert.equal(dark['--code-size'], '18px');

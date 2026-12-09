@@ -12,6 +12,21 @@ export type DialogSizeProps = {
 
 export { hasOpenOverlay } from './openOverlay';
 
+export function DialogSummary({ children, details }: { children: string; details?: string }) {
+  return details ? (
+    <details className="dialog-summary-disclosure">
+      <summary className="dialog-summary" title={children}>
+        {children}
+      </summary>
+      <p>{details}</p>
+    </details>
+  ) : (
+    <p className="dialog-summary" title={children}>
+      {children}
+    </p>
+  );
+}
+
 export default function Dialog({
   title,
   label = title,

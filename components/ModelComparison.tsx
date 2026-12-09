@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { modelCadFromProject } from '@/lib/model-cad';
 import { parseProject, type Project } from '@/lib/project';
+import { projectSchematicSymbols } from '@/lib/kicad-project';
 import PCBModelPreview, { type PCB3DViewState } from './PCBModelPreview';
 
 function Preview({
@@ -21,7 +22,7 @@ function Preview({
   return project.pcb ? (
     <PCBModelPreview
       board={project.pcb}
-      schematic={project.schematic}
+      schematic={projectSchematicSymbols(project)}
       modelCad={modelCad}
       projectSource={source}
       fileId={fileId}

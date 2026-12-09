@@ -208,7 +208,7 @@ function assertAnchored45Path(tracks, original, target) {
 }
 
 const browser = await chromium.launch({
-  channel: process.platform === 'win32' ? 'msedge' : undefined,
+  channel: process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
   headless: true,
 });
 
@@ -566,7 +566,7 @@ try {
         await page.keyboard.press('Escape');
         await actions.waitFor({ state: 'hidden' });
       };
-      const edit = ['Properties', 'Move'];
+      const edit = ['Move'];
       const finish = ['Lock', 'Delete'];
       const copper = ['Select connected', 'Highlight nets'];
       const track = { x: 36, y: 23.6 };
@@ -582,7 +582,7 @@ try {
         ...finish,
       ]);
       await expectActions(component, [...edit, 'Drag', 'Rotate', 'Flip', ...finish]);
-      await expectActions({ x: 53.6, y: 23.6 }, ['Properties', 'Highlight nets', 'Lock']);
+      await expectActions({ x: 53.6, y: 23.6 }, ['Highlight nets', 'Lock']);
       await expectActions(via, [...edit, ...copper, ...finish]);
       await point(secondVia, true, ['Shift']);
       assert.deepEqual(await selected(), ['second-via', 'via']);

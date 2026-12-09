@@ -1,7 +1,7 @@
 // Real DesktopWorkspace, Workbench and Core, with an in-renderer SSE fixture.
 // No Electron, installed provider, external service or solver is launched.
 import assert from 'node:assert/strict';
-import { readFile, mkdir } from 'node:fs/promises';
+import { readFile, mkdir, readdir } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
@@ -13,7 +13,7 @@ const { switchingStageFixture } = await tsImport(
   '../tests/fixtures/switching-stage.ts',
   import.meta.url,
 );
-const { createProject, serializeProject, parseProject } = await tsImport(
+const { createProject, serializeProject, parseProject, projectFromNativeFiles } = await tsImport(
   '../lib/project.ts',
   import.meta.url,
 );
@@ -22,9 +22,23 @@ const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
   '../lib/appearance.ts',
   import.meta.url,
 );
-const project = createProject(switchingStageFixture());
+const boost = process.argv.includes('--boost');
+const organizeOnly = boost || process.argv.includes('--organize');
+const fixtureStem = boost ? 'lm5001-soic8-boost' : 'hierarchy';
+const fixtureDirectory = new URL(
+  boost ? '../examples/lm5001-soic8-boost/' : '../tests/fixtures/schematic-hierarchy/',
+  import.meta.url,
+);
+const project = organizeOnly
+  ? projectFromNativeFiles({
+      entry: `${fixtureStem}.kicad_pro`,
+      files: await Promise.all((await readdir(fixtureDirectory))
+        .filter((name) => /\.kicad_(pro|sch|pcb)$/.test(name))
+        .map(async (name) => ({ name, source: await readFile(new URL(name, fixtureDirectory), 'utf8') }))),
+    })
+  : createProject(switchingStageFixture());
 const target = project.schematic.parts.find((part) => part.ref === 'R1');
-assert.ok(target);
+if (!organizeOnly) assert.ok(target);
 const source = serializeProject(project);
 const documentId = '00000000-0000-4000-8000-000000000001';
 let state = {
@@ -102,6 +116,7 @@ async function runChecks() {
     const emit = (event) =>
       controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
     const next = () => {
+      if (!controller) return;
       const step = remaining.shift();
       if (!step) {
         if (window.pauseToolCompletion) {
@@ -147,7 +162,7 @@ async function runChecks() {
             controller = value;
             queueMicrotask(next);
           },
-          cancel() {},
+          cancel() { controller = undefined; },
         });
         return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
       }
@@ -273,6 +288,85 @@ async function runChecks() {
       ...(input === undefined ? {} : { input }),
     },
   });
+  if (organizeOnly) {
+    const { projectSchematicPages } = await tsImport('../lib/kicad-project.ts', import.meta.url);
+    const [root, child] = projectSchematicPages(project);
+    const canvas = page.getByTestId('schematic-canvas');
+    const menu = page.getByRole('menu', { name: 'Canvas actions', exact: true });
+    const draft = page.getByRole('textbox', { name: 'Message your agent' });
+    await draft.fill('Keep this draft.');
+    await page.evaluate(() => {
+      window.organizationAnimations = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        if (frames[0]?.translate) window.organizationAnimations.push(this.getAttribute('data-selection-id'));
+        return animate.call(this, frames, options);
+      };
+    });
+    const boostIds = root.circuit.parts.filter(({ ref }) => !ref.startsWith('#')).map(({ id }) => id);
+    const cases = boost
+      ? [[root, null, boostIds]]
+      : [[root, child, [child.blockId]], [child, root, [child.circuit.parts[0].id]]];
+    for (const [sheet, other, objectIds] of cases) {
+      if (sheet === child) {
+        await canvas.getByRole('button', { name: 'Open sheet Input Filter', exact: true })
+          .locator(':scope > .schematic-sheet-frame').dblclick({ position: { x: 25, y: 25 } });
+        await page.getByRole('navigation', { name: 'Sheet path', exact: true }).waitFor();
+      }
+      const count = await page.evaluate(() => window.toolResponses.length);
+      const moves = objectIds.map((id) => ({ ids: [id], delta: { x: 1.27, y: 0 } }));
+      const plan = [
+        ...(other ? [execute('schematic.organize', { schematicId: other.circuit.id, moves: [] })] : []),
+        execute('schematic.organize', { schematicId: sheet.circuit.id, moves, simplify: true }),
+      ];
+      await page.evaluate((plan) => { window.toolPlan = plan; }, plan);
+      const position = await canvas.evaluate((svg) => {
+        const { left, top, width, height } = svg.getBoundingClientRect();
+        for (const row of [0.85, 0.2, 0.6])
+          for (const col of [0.85, 0.2, 0.6]) {
+            const x = width * col, y = height * row;
+            if (document.elementFromPoint(left + x, top + y)?.matches('[data-schematic-background]'))
+              return { x, y };
+          }
+      });
+      assert.ok(position);
+      await canvas.click({ button: 'right', position });
+      await menu.getByRole('menuitem', { name: 'Organize schematic with Agent', exact: true }).click();
+      await page.waitForFunction((end) => window.toolResponses.length === end, count + plan.length);
+      const responses = await page.evaluate((count) => window.toolResponses.slice(count), count);
+      if (other) assert.match(responses[0].error, /where organization started/);
+      const accepted = responses.at(-1);
+      assert.equal(accepted.error, undefined);
+      assert.match(accepted.result.revision, /^[0-9]+$/);
+      const sent = await page.evaluate(() => window.chatRequests.at(-1));
+      assert.equal(sent.context.id, sheet.circuit.id);
+      assert.equal(sent.context.workspace.ui.activeSchematicId, sheet.circuit.id);
+      assert.ok(sent.prompt.includes(sheet.circuit.id));
+      assert.notEqual(sent.sessionId, 'tools-session');
+      const [, schemaText, geometryText] = sent.prompt.match(
+        /schematic\.organize input schema: ([^\n]+)\nSheet geometry: (.*)$/s,
+      );
+      assert.equal(JSON.parse(schemaText).properties.moves.maxItems, 32);
+      const geometry = JSON.parse(geometryText);
+      assert.equal(geometry.wires.total, sheet.circuit.wires.length);
+      assert.ok(sent.prompt.length < 16000);
+      if (boost) {
+        assert.equal(sent.model, 'fixture-model');
+        assert.equal(sent.effort, 'low');
+        for (const category of Object.values(geometry)) assert.equal(category.truncated, false);
+        assert.ok(geometry.symbols.items.some(([, ref, , , , pins]) => ref === 'U1' && pins.length > 1));
+      }
+      assert.equal(await draft.inputValue(), 'Keep this draft.');
+      assert.equal(await page.locator('.message.assistant').count(), 0);
+      await page.getByText('Schematic organized', { exact: true }).waitFor();
+      assert.ok(await page.evaluate((ids) => ids.every((id) => window.organizationAnimations.includes(id)), objectIds));
+    }
+    assert.deepEqual(errors, []);
+    console.log(boost
+      ? 'LM5001 Boost organized and animated from its initial geometry and a single Agent command.'
+      : 'Background organization scopes and animates edits to the root or child without touching the conversation.');
+    return;
+  }
   const snapshot = async () => (await send([query('project.snapshot')]))[0].result;
   const readPart = (snapshot) =>
     parseProject(JSON.stringify(snapshot.project)).schematic.parts.find(
@@ -451,8 +545,8 @@ async function runChecks() {
   await mkdir('test-results/agent-tools', { recursive: true });
   await timelineReply.screenshot({ path: 'test-results/agent-tools/timeline.png' });
   assert.equal(await timelineReply.locator('.agent-tool-issues').count(), 0);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'reduced';
     window.pauseToolCompletion = true;
     window.resumeToolCompletion = null;
   });
@@ -466,8 +560,8 @@ async function runChecks() {
   const reducedMotion = await page.evaluate(() => window.agentCompletionMotion);
   assert.equal(reducedMotion.work, false);
   assert.equal(reducedMotion.answer, false);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => {
+    delete document.documentElement.dataset.motion;
     window.pauseToolCompletion = true;
     window.resumeToolCompletion = null;
     window.rejectToolDeliveryAt = window.toolResponses.length + 8;

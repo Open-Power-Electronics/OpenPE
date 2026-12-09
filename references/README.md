@@ -16,11 +16,11 @@ The Open Design links record source locations. The local snapshots are not autom
 
 The Open Design repository is distributed under Apache-2.0; depicted third-party example content retains its owners' rights. These screenshots are research material. OpenPE's UI and Signal E artwork are independently authored; schematic libraries and example designs retain their separate KiCad/dataset attribution and licenses.
 
-The token snapshot is not imported as an application stylesheet. OpenPE maps the researched neutral and green values into its own semantic tokens, including brightness-aware drawing colours. Current dimensions, interactions and appearance rules come from DESIGN.md.
+The token snapshot is a research reference. OpenPE uses its own semantic tokens with the website's green in both themes. Current dimensions, interactions and appearance rules come from [DESIGN.md](../DESIGN.md#shared-visual-foundation).
 
 ## Signal E generation
 
-Signal E is independently authored artwork retained for OpenPE. Its smooth charcoal E, bright-green electrical signal and fine green outline form the non-pixel identity. The transparent [SVG master](../public/brand/openpe-mark.svg) is the sole source of logo geometry.
+Signal E is independently authored artwork retained for OpenPE. Its smooth charcoal E carries the shared leaf green signal and outline. The transparent [SVG master](../public/brand/openpe-mark.svg) is the sole source of logo geometry.
 
 After an intentional master change, regenerate assets from the repository root:
 

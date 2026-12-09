@@ -225,7 +225,7 @@
   color: light-dark(#b35f5f, #d08c87);
 }
 .model-scale-axis-1 {
-  color: light-dark(#4d896c, #82b69a);
+  color: var(--openpe-green);
 }
 .model-scale-axis-2 {
   color: light-dark(#547f9f, #8db3ce);
@@ -1204,12 +1204,6 @@
 .layout-region-fillet-form {
   display: grid;
   gap: 12px;
-}
-
-.layout-region-fillet-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
 }
 
 .layout-region-fillet-radius {

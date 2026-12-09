@@ -21,6 +21,7 @@ import {
   displayPartValue,
 } from './library';
 import { findSchematic } from './project';
+import { otherSheetReferences, projectSchematicSymbols } from './kicad-project';
 import { val } from './sexpr';
 import { createPCBFootprint, flipPCBFootprint } from './pcb-layout';
 import {
@@ -83,7 +84,8 @@ export function registerLibraryCapabilities(
     if (snapshot.sourceDraft !== null)
       return 'Apply Source edits before preparing model resources.';
     if (!snapshot.project) return 'Open a project before preparing model resources.';
-    const active = (drawing ? ports.drawingAvailable : undefined)?.() ?? ports.available?.() ?? true;
+    const active =
+      (drawing ? ports.drawingAvailable : undefined)?.() ?? ports.available?.() ?? true;
     if (active !== true) return active;
     return spice ? (ports.spiceAvailable?.() ?? 'SPICE model controls are unavailable.') : true;
   };
@@ -220,10 +222,12 @@ export function registerLibraryCapabilities(
         inputSchema: object(
           {
             ...modelSelection,
-            ...(method === 'draw' ? {
-              bodies: componentStepBodiesSchema,
-              name: { type: 'string', pattern: componentStepNamePattern },
-            } : {}),
+            ...(method === 'draw'
+              ? {
+                  bodies: componentStepBodiesSchema,
+                  name: { type: 'string', pattern: componentStepNamePattern },
+                }
+              : {}),
             ...(method === 'library'
               ? {
                   libraryId: { type: 'string', minLength: 1, maxLength: 256 },
@@ -286,7 +290,9 @@ export function registerLibraryCapabilities(
           if (
             method === 'draw' &&
             (typeof selected?.path !== 'string' ||
-              !new RegExp(`^\\$\\{KIPRJMOD\\}/models/${name ? `${name}-` : ''}[0-9a-f]{64}\\.step$`).test(selected.path))
+              !new RegExp(
+                `^\\$\\{KIPRJMOD\\}/models/${name ? `${name}-` : ''}[0-9a-f]{64}\\.step$`,
+              ).test(selected.path))
           )
             throw new Error('The prepared STEP reference is invalid.');
           if (!selected) return { status: 'cancelled' };
@@ -590,7 +596,14 @@ export function registerLibraryCapabilities(
             `Symbol ${libraryId} has ${units === 1 ? 'only unit 1' : `units 1–${units}`}. Requested unit ${unit}.`,
           );
         const next = structuredClone(schematic);
-        const part = createLibraryPart(next, resolved.symbol, x, y, unit);
+        const part = createLibraryPart(
+          next,
+          resolved.symbol,
+          x,
+          y,
+          unit,
+          otherSheetReferences(snapshot.project!, schematicId),
+        );
         part.rotation = rotation;
         next.libraries[part.libId] = structuredClone(resolved.symbol);
         next.parts.push(part);
@@ -710,7 +723,12 @@ export function registerLibraryCapabilities(
         context.signal.throwIfAborted();
         if (core.getSnapshot().revision !== snapshot.revision)
           throw new Error('The project changed while loading the footprint. Try again.');
-        let footprint = createPCBFootprint(resolved, snapshot.project!.schematic, partId, position);
+        let footprint = createPCBFootprint(
+          resolved,
+          projectSchematicSymbols(snapshot.project!),
+          partId,
+          position,
+        );
         footprint.rotation = rotation;
         if (side === 'back') footprint = flipPCBFootprint(footprint);
         const boardNext = { ...board, footprints: [...board.footprints, footprint] };

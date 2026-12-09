@@ -13,7 +13,8 @@ const bundle = await build({
       import PanelFindController from './components/PanelFindController';import Chat from './components/Chat';import{emptyCircuit}from'./lib/circuit';
       import{annotationFixture}from'./tests/fixtures/annotation';
       const doc=emptyCircuit(),noop=()=>{},agents=[{id:'codex',available:true,supportsEffort:true}];
-      const capabilities={query:()=>new Promise(resolve=>{window.releaseToolQuery=resolve}),observe:async()=>null,execute:async()=>null};
+      window.toolQueries=new Map();
+      const capabilities={query:(name)=>new Promise(resolve=>{window.toolQueries.set(name,resolve)}),observe:async()=>null,execute:async()=>null};
       const originalMessage={id:'reusable-source',role:'user',text:'Original **literal** requirement.\\n'+'Preserve Ω, µH and native parameters.\\n'.repeat(40)+'Unexpanded final requirement.',annotations:[annotationFixture()]};
       function Fixture(){const workspace=useRef(null),findControl=useRef(null);const[messages,setMessages]=useState([originalMessage,{id:'annotation-only',role:'user',text:'',annotations:[annotationFixture()]},{id:'earlier',role:'assistant',text:'Earlier reference.[^scope]\\n\\n'+'Earlier discussion.\\n\\n'.repeat(60)+'[^scope]: Earlier measurement conditions.'}]),[input,setInput]=useState(''),[active,setActive]=useState(true),[annotations,setAnnotations]=useState([]);window.setChatVisible=setActive;window.setReadingMessages=setMessages;window.readingFixture={messages,annotations};
         return <><div ref={workspace} style={{display:'contents'}}><main hidden={!active}><Chat doc={doc} agents={agents} provider="codex" effort="low" setEffort={noop}
@@ -278,24 +279,48 @@ try {
     id: 'conditions',
     text: 'Additional operating conditions.\n\n'.repeat(10),
   });
-  await page.getByRole('link', { name: 'Reference conditions', exact: true }).waitFor();
+  const referenceLink = page.getByRole('link', { name: 'Reference conditions', exact: true });
+  await referenceLink.waitFor();
   assert.equal(await page.getByRole('region', { name: 'Work note', exact: true }).count(), 0);
   assert.equal(
     await page.getByRole('region', { name: 'Work details content', exact: true }).count(),
     0,
     'Running work uses the conversation viewport without adding bounded reading targets.',
   );
+  await referenceLink.evaluate((link) => link.focus({ preventScroll: true }));
   await emit(0, { type: 'text', text: 'Converter overview.' });
+  const liveThinking = button('Thinking process');
+  await liveThinking.and(page.locator('[aria-expanded="false"]')).waitFor();
+  assert.equal(await liveThinking.evaluate((element) => element === document.activeElement), true);
+  await liveThinking.click();
+  assert.equal(await liveThinking.getAttribute('aria-expanded'), 'true');
   await findConversation.click();
   await search.fill('Original');
   await search.press('Enter');
   await search.press('Escape');
   await searchBar.waitFor({ state: 'detached' });
   const promptPosition = await chat.evaluate((element) => element.scrollTop);
+  const liveAnswer = page.locator('.message.assistant').last().locator('.agent-answer-part');
+  await liveAnswer.locator('.agent-markdown > p').waitFor();
+  await liveAnswer.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    const observer = new MutationObserver(() => {
+      if (element.querySelectorAll('.agent-markdown > p').length < 2) return;
+      window.appendedAnswerAnimations = element
+        .getAnimations({ subtree: true })
+        .map((animation) => [animation.id, animation.effect.target.textContent]);
+      observer.disconnect();
+    });
+    observer.observe(element, { childList: true, subtree: true });
+  });
   await emit(0, { type: 'text', text: '\n\nAdditional streamed overview.' });
   await page
     .getByText('Additional streamed overview.', { exact: true })
     .waitFor({ state: 'attached' });
+  assert.deepEqual(await page.evaluate(() => window.appendedAnswerAnimations), [
+    ['agent-answer-append', 'Additional streamed overview.'],
+  ]);
+  assert.equal(await liveThinking.getAttribute('aria-expanded'), 'true');
   assert.equal(await chat.evaluate((element) => element.scrollTop), promptPosition);
   await button('Latest messages').click();
   await emit(0, { type: 'done', outcome: 'completed' });
@@ -1021,14 +1046,19 @@ try {
   // Pending input takes precedence over background activity without rewriting it.
   await send('Clarify the next measurements.', 3);
   const progress = page.locator('.chat-progress');
-  const expectProgress = async (text, spinning) => {
+  const expectProgress = async (text, icon) => {
     await waitForAsync(
       page,
-      ({ text, spinning }) => {
+      ({ text, icon }) => {
         const row = document.querySelector('.chat-progress');
-        return row?.textContent === text && !!row.querySelector('.spin') === spinning;
+        const shownIcon = row?.querySelector('.chat-tool-scope')
+          ? 'scope'
+          : row?.querySelector('.spin')
+            ? 'spinner'
+            : 'question';
+        return row?.textContent === text && shownIcon === icon;
       },
-      { text, spinning },
+      { text, icon },
     );
   };
   const ask = (requestId, index = 2) =>
@@ -1042,25 +1072,32 @@ try {
         { id: requestId, header: requestId, question: 'Choose ' + requestId, options: [] },
       ],
     });
-  await expectProgress('Waiting for the model…', true);
+  const query = (name, requestId) =>
+    emit(2, {
+      type: 'capability-request',
+      tool: 'openpe_query',
+      arguments: { name, input: { omittedFromStatus: true } },
+      sessionId: 'reading',
+      runId: 'clarification-run',
+      requestId,
+      token: 'query-token',
+    });
+  await expectProgress('Waiting for the model…', 'spinner');
+  const labelStart = (await progress.getByRole('status').boundingBox()).x;
+  const liveRegion = await progress.getByRole('status').elementHandle();
   await emit(2, { type: 'status', text: 'Checking measurements…' });
-  await expectProgress('Checking measurements…', true);
+  await expectProgress('Checking measurements…', 'spinner');
   await ask('Voltage');
-  await expectProgress('Waiting for your answer…', false);
-  await emit(2, {
-    type: 'capability-request',
-    tool: 'openpe_query',
-    arguments: { name: 'core.state' },
-    sessionId: 'reading',
-    runId: 'clarification-run',
-    requestId: 'measurement-query',
-    token: 'query-token',
-  });
+  await expectProgress('Waiting for your answer…', 'question');
+  assert.equal((await progress.getByRole('status').boundingBox()).x, labelStart);
+  await query('core.state', 'measurement-query');
   await page.getByRole('status', { name: 'Running tool calls', exact: true }).waitFor();
-  await expectProgress('Waiting for your answer…', false);
+  await expectProgress('Waiting for your answer…', 'question');
   await emit(2, { type: 'status', text: 'Inspecting measurements…' });
   await emit(2, { type: 'text', text: 'Choose explicit operating conditions.' });
-  await expectProgress('Waiting for your answer…', false);
+  await page.getByText('Choose explicit operating conditions.', { exact: true }).waitFor();
+  assert.equal(await button('Thinking process').getAttribute('aria-expanded'), 'true');
+  await expectProgress('Waiting for your answer…', 'question');
   await ask('Current');
   await page.evaluate(() => {
     window.delayAnswers = true;
@@ -1070,35 +1107,77 @@ try {
   await voltage.fill('400 V');
   await voltage.locator('xpath=ancestor::form').getByRole('button', { name: 'Continue' }).click();
   await waitForAsync(page, () => window.answerResponses.length === 1);
-  await expectProgress('Waiting for your answer…', false);
+  await expectProgress('Waiting for your answer…', 'question');
   await current.fill('10 A');
   await current.locator('xpath=ancestor::form').getByRole('button', { name: 'Continue' }).click();
   await waitForAsync(page, () => window.answerResponses.length === 2);
-  await expectProgress('Sending answers…', true);
+  await expectProgress('Sending answers…', 'spinner');
   await page.evaluate(() => window.answerResponses[0]('Delivery failed. Try again.'));
   await page.getByText('Delivery failed. Try again.', { exact: true }).waitFor();
-  await expectProgress('Waiting for your answer…', false);
+  await expectProgress('Waiting for your answer…', 'question');
   assert.equal(await voltage.inputValue(), '400 V');
   await voltage.locator('xpath=ancestor::form').getByRole('button', { name: 'Continue' }).click();
   await waitForAsync(page, () => window.answerResponses.length === 3);
-  await expectProgress('Sending answers…', true);
+  await expectProgress('Sending answers…', 'spinner');
   await emit(2, { type: 'status', text: 'Verifying operating conditions…' });
   await page.evaluate(() => {
     window.answerResponses[1]();
     window.answerResponses[2]();
   });
-  await expectProgress('Using OpenPE tools…', true);
-  await page.evaluate(() => window.releaseToolQuery({ revision: 0 }));
-  await expectProgress('Verifying operating conditions…', true);
+  await expectProgress('Running core.state', 'scope');
+  const longToolName = 'project.inspect.' + 'parameter-identifier'.repeat(12);
+  await query(longToolName, 'overlapping-query');
+  await expectProgress('Running ' + longToolName, 'scope');
+  assert.equal(await liveRegion.evaluate((element) => element.isConnected), true);
+  const toolName = progress.locator('.chat-tool-name');
+  assert.equal(await toolName.getAttribute('title'), longToolName);
+  assert.equal(
+    await toolName.evaluate((element) => element.scrollWidth > element.clientWidth),
+    true,
+  );
+  const animationNames = () =>
+    progress.evaluate((element) =>
+      element
+        .getAnimations({ subtree: true })
+        .map((animation) => animation.animationName)
+        .sort(),
+    );
+  assert.equal((await progress.getByRole('status').boundingBox()).x, labelStart);
+  assert.deepEqual(
+    (await animationNames()).filter((name) => name.startsWith('chat-tool-')),
+    ['chat-tool-scan', 'chat-tool-trace'],
+  );
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expectProgress('Running ' + longToolName, 'scope');
+  assert.deepEqual(await animationNames(), []);
+  await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'full';
+  });
+  assert.deepEqual(
+    (await animationNames()).filter((name) => name.startsWith('chat-tool-')),
+    ['chat-tool-scan', 'chat-tool-trace'],
+  );
+  await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'reduced';
+  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.deepEqual(await animationNames(), []);
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.motion;
+  });
+  await page.evaluate((name) => window.toolQueries.get(name)(null), longToolName);
+  await expectProgress('Running core.state', 'scope');
+  await page.evaluate(() => window.toolQueries.get('core.state')({ revision: 0 }));
+  await expectProgress('Verifying operating conditions…', 'spinner');
   assert.equal(await page.getByLabel('Answers sent', { exact: true }).count(), 3);
   await ask('Frequency');
-  await expectProgress('Waiting for your answer…', false);
+  await expectProgress('Waiting for your answer…', 'question');
   const frequency = page.getByRole('textbox', { name: 'Your answer: Frequency', exact: true });
   const retainedFrequency = 'Switching frequency evidence: 100 kHz, Ω and µH.\n'.repeat(60);
   await frequency.click();
   await frequency.fill(retainedFrequency);
   await emit(2, { type: 'question-closed', sessionId: 'reading', requestId: 'Frequency' });
-  await expectProgress('Verifying operating conditions…', true);
+  await expectProgress('Verifying operating conditions…', 'spinner');
   assert.equal(await frequency.isEditable(), false);
   assert.equal(await frequency.getAttribute('readonly'), '');
   await frequency.evaluate((element) => element.focus({ preventScroll: true }));
@@ -1130,7 +1209,7 @@ try {
     'Reading a natively closed answer cannot move outer viewports or send its retained draft.',
   );
   await ask('Temperature');
-  await expectProgress('Waiting for your answer…', false);
+  await expectProgress('Waiting for your answer…', 'question');
   await page.getByRole('textbox', { name: 'Your answer: Temperature', exact: true }).fill('60 °C');
   await emit(2, { type: 'done', outcome: 'completed' });
   await page.evaluate(() => window.runs[2].close());
@@ -1146,7 +1225,7 @@ try {
   );
   await send('Clarify the ambient conditions.', 4);
   await ask('Ambient', 3);
-  await expectProgress('Waiting for your answer…', false);
+  await expectProgress('Waiting for your answer…', 'question');
   await page.getByRole('textbox', { name: 'Your answer: Ambient', exact: true }).fill('25 °C');
   await input.focus();
   await input.press('Escape');
@@ -1656,10 +1735,18 @@ try {
   await send('Inspect this live response.', liveRun + 1);
   const liveReply = chat.locator('.message.assistant').last();
   assert.equal(await liveReply.locator('.message-actions').count(), 0);
+  await emit(liveRun, { type: 'process', id: 'check', text: 'Inspecting the schematic.' });
+  const expandedWork = liveReply.locator('.agent-live-work[data-expanded]');
+  const foldedWork = liveReply.locator('.agent-live-work[inert]');
+  await expandedWork.waitFor({ state: 'attached' });
   await emit(liveRun, {
     type: 'text',
     text: 'Converter overview.\n\nAdditional streamed overview.',
   });
+  await foldedWork.waitFor({ state: 'attached' });
+  await emit(liveRun, { type: 'process', id: 'verify', text: 'Verifying the draft result.' });
+  await expandedWork.waitFor({ state: 'attached' });
+  await expandedWork.getByText('Additional streamed overview.', { exact: true }).waitFor();
   if (await button('Latest messages').count()) await button('Latest messages').click();
   await emit(liveRun, {
     type: 'text-delta',
@@ -1667,6 +1754,7 @@ try {
       '\n\nKeep Ω and µH.\n```openpe_session\n{"title":"Private title payload"}\n```\n```openpe\n["Private proposal payload"',
   });
   await page.getByText('Keep Ω and µH.', { exact: true }).waitFor();
+  await foldedWork.waitFor({ state: 'attached' });
   assert.equal(await liveReply.locator('.message-actions').count(), 0);
   await findConversation.click();
   await search.fill('Keep Ω and µH.');
@@ -1878,6 +1966,35 @@ try {
   await chat.evaluate((element) => (element.scrollTop = 0));
   const latestForSelection = button('Latest messages');
   await latestForSelection.waitFor();
+  assert.deepEqual(
+    await latestForSelection.evaluate((control) => {
+      const bounds = control.getBoundingClientRect();
+      const anchor = control.parentElement.getBoundingClientRect();
+      const halo = getComputedStyle(control, '::before');
+      const haloWidth = parseFloat(halo.width);
+      const middle = bounds.top + bounds.height / 2;
+      const beside = document.elementFromPoint(bounds.right + 3, middle);
+      return {
+        anchorSize: [anchor.width, anchor.height],
+        localBlur:
+          halo.backdropFilter.startsWith('blur(') &&
+          haloWidth > bounds.width &&
+          haloWidth <= bounds.width + 16,
+        buttonHit: control.contains(
+          document.elementFromPoint(bounds.left + bounds.width / 2, middle),
+        ),
+        haloPassesToTranscript:
+          !control.contains(beside) &&
+          beside?.closest('.chat-scroll') === control.closest('.chat-scroll'),
+      };
+    }),
+    {
+      anchorSize: [0, 0],
+      localBlur: true,
+      buttonHit: true,
+      haloPassesToTranscript: true,
+    },
+  );
   const selectionScrollRange = await chat.evaluate((element) => [
     element.scrollHeight,
     element.clientHeight,

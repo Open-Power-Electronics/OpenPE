@@ -23,7 +23,7 @@ const root = 'resources/example-catalog/footprints';
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const exampleDirectoryEntries = (directory: string) =>
   readdirSync(directory, { withFileTypes: true }).filter((entry) => entry.name !== '.DS_Store');
-test('examples and its project group contain ten self-contained projects and pinned assets', async () => {
+test('example roots retain the curated projects and pinned assets', async () => {
   assert.equal(existsSync('project'), false);
   assert.equal(existsSync('recent'), false);
   assert.deepEqual(

@@ -25,7 +25,7 @@ import {
   type WorkbenchPlugin as Plugin,
   type WorkbenchPluginCatalog as Catalog,
 } from '@/lib/workbench-plugins';
-import Dialog from './Dialog';
+import Dialog, { DialogSummary } from './Dialog';
 import FooterAction from './FooterAction';
 import PluginCommandDialog from '../plugins/runtime/PluginCommandDialog';
 import type { PluginCommand } from '../api/plugins';
@@ -37,6 +37,29 @@ const providers = ['openpe', 'codex', 'claude'] as const;
 type Provider = (typeof providers)[number];
 const providerNames = { openpe: 'OpenPE', codex: 'Codex', claude: 'Claude Code' };
 type Operation = { provider: Provider; id: string; action: Action };
+function pluginConfirmationCopy(operation: Operation, localPackage: boolean) {
+  if (operation.provider === 'openpe') {
+    return localPackage
+      ? {
+          summary: 'Remove the package and stop its work.',
+          details: 'Project design data is kept. Reinstall requires the original package file.',
+        }
+      : {
+          summary: 'Remove the plugin and stop simulations.',
+          details: 'Project design data and model files are kept. Reinstall from Marketplace.',
+        };
+  }
+  const setup = `your shared ${providerNames[operation.provider]} setup`;
+  if (operation.action === 'uninstall') {
+    return { summary: `Remove from ${setup}.`, details: 'This also removes the plugin’s local cache.' };
+  }
+  return {
+    summary: `Update ${setup}.`,
+    details: operation.action === 'install'
+      ? 'This applies to future sessions. Plugins can include skills, hooks and external tools.'
+      : 'This applies to future sessions.',
+  };
+}
 type InstalledPlugin = Plugin & { provider: Provider };
 const pluginKey = (plugin: InstalledPlugin) => `${plugin.provider}:${plugin.id}:${plugin.scope}`;
 const categoryOf = (plugin: InstalledPlugin) =>
@@ -316,6 +339,10 @@ export default function PluginsPage({
     setFilter(nextFilter);
     setSelected(null);
   }
+  const confirmationCopy = confirmation && pluginConfirmationCopy(
+    confirmation,
+    catalogs.openpe?.plugins.find(({ id }) => id === confirmation.id)?.runtime === 'javascript',
+  );
   return (
     <section className="plugins-page" aria-label="Plugins">
       <aside className="plugins-sidebar" aria-label="Plugin navigation">
@@ -746,7 +773,7 @@ export default function PluginsPage({
       {workflowOpen && (
         <PluginWorkflow capabilityHost={capabilityHost} onClose={() => setWorkflowOpen(false)} />
       )}
-      {confirmation && (
+      {confirmation && confirmationCopy && (
         <Dialog
           compact
           title={`${labels[confirmation.action]} plugin?`}
@@ -755,28 +782,18 @@ export default function PluginsPage({
             <>
               <FooterAction
                 label="Cancel"
-                variant="quiet"
+                variant="secondary"
                 onClick={() => setConfirmation(null)}
               />
               <FooterAction
                 label={labels[confirmation.action]}
-                variant="quiet"
                 onClick={() => void change()}
               />
             </>
           }
         >
           <p className="dialog-document">{confirmation.id}</p>
-          <p className="plugins-notice">
-            {confirmation.provider === 'openpe'
-              ? catalogs.openpe?.plugins.find((plugin) => plugin.id === confirmation.id)
-                  ?.runtime === 'javascript'
-                ? 'This removes the local plugin package and stops its active work. Project design data is kept. Reinstall requires the original package file.'
-                : 'This removes the plugin from the workbench and stops active simulations. Project design data and model files are kept. You can reinstall it from Marketplace.'
-              : confirmation.action === 'uninstall'
-                ? `This removes the plugin from your shared ${providerNames[confirmation.provider]} setup, including its local cache.`
-                : `This changes your shared ${providerNames[confirmation.provider]} setup for future sessions.${confirmation.action === 'install' ? ' Plugins can include skills, hooks and external tools.' : ''}`}
-          </p>
+          <DialogSummary details={confirmationCopy.details}>{confirmationCopy.summary}</DialogSummary>
         </Dialog>
       )}
     </section>

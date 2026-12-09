@@ -10,18 +10,22 @@ const at = (name) => fileURLToPath(new URL(name, root));
 const master = await readFile(at('public/brand/openpe-mark.svg'), 'utf8');
 const paths = (svg) => svg.match(/<path\b[^>]*\/>/g)?.join('\n');
 const geometry = paths(master);
-if (!geometry || !master.includes('data-role="body"') || !master.includes('data-role="signal"'))
+const body = geometry?.match(/<path\b[^>]*data-role="body"[^>]*\/>/)?.[0];
+const signal = geometry?.match(/<path\b[^>]*data-role="signal"[^>]*\/>/)?.[0];
+if (!geometry || !body || !signal)
   throw new Error('The OpenPE logo master must contain body and signal SVG paths.');
-const signal = geometry.match(/<path\b[^>]*data-role="signal"[^>]*\/>/)?.[0];
-if (!signal) throw new Error('The OpenPE logo master must contain a signal path.');
+const green = signal.match(/\bstroke="(#[\da-f]{6})"/i)?.[1];
+if (!green) throw new Error('The OpenPE signal path must have a six-digit stroke colour.');
+const loadingLayer = (title, path) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">\n  <title>OpenPE — ${title}</title>\n  ${path}\n</svg>\n`;
 await writeFile(
-  at('public/brand/openpe-signal.svg'),
-  `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">\n  <title>OpenPE — Loading signal</title>\n  ${signal}\n</svg>\n`,
+  at('public/brand/openpe-loading-body.svg'),
+  loadingLayer('Loading mark', body),
 );
+await writeFile(at('public/brand/openpe-signal.svg'), loadingLayer('Loading signal', signal));
 
 const charcoal = '#292929';
-const green = '#87ea5c';
-const websiteInk = '#1f2622';
+const lightHeading = '#000000';
 const darkHeading = '#f0f0f0';
 const tagline = 'AI-Native Power Electronics Workbench';
 const mono = master
@@ -45,7 +49,7 @@ function lockup(markPaths, foreground) {
 </svg>
 `;
 }
-await writeFile(at('public/brand/openpe-lockup.svg'), lockup(geometry, websiteInk));
+await writeFile(at('public/brand/openpe-lockup.svg'), lockup(geometry, lightHeading));
 await writeFile(at('public/brand/openpe-lockup-dark.svg'), lockup(geometry, darkHeading));
 await mkdir(at('build'), { recursive: true });
 await sharp(Buffer.from(master)).resize(512, 512).png().toFile(at('public/brand/openpe-icon.png'));
@@ -200,7 +204,7 @@ const preview = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="80
   <text x="115" y="690" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#777777">#292929</text>
   <rect x="268" y="651" width="44" height="44" rx="13" fill="${green}"/>
   <text x="327" y="669" font-family="Segoe UI,Arial,sans-serif" font-size="13" font-weight="600" fill="${charcoal}">Signal green</text>
-  <text x="327" y="690" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#777777">#87EA5C</text>
+  <text x="327" y="690" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#777777">${green.toUpperCase()}</text>
   <text x="56" y="746" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#888883">Smooth contours. Transparent master. One continuous signal.</text>
   ${sizeSamples}
 </svg>

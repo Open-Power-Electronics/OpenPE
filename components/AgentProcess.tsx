@@ -18,6 +18,7 @@ type AgentProcessProps = {
   visible?: boolean;
   heading: ReactNode;
   hasWork: boolean;
+  answerKey?: string;
   startedAt?: number;
   timings?: ChatTimings;
   outcome?: ChatOutcome;
@@ -30,6 +31,7 @@ export default function AgentProcess({
   visible = true,
   heading,
   hasWork,
+  answerKey,
   startedAt,
   outcome,
   ...props
@@ -40,13 +42,15 @@ export default function AgentProcess({
   const outcomeId = useId();
   const liveWorkId = useId();
   const [collapsed, setCollapsed] = useState(false);
+  const [expandedAnswer, setExpandedAnswer] = useState<string>();
   const [previousRunning, setPreviousRunning] = useState(running);
   const [exiting, setExiting] = useState(false);
   if (previousRunning !== running) {
     setPreviousRunning(running);
     setExiting(!running && hasWork && visible);
   }
-  const liveExpanded = running && !collapsed;
+  const liveExpanded =
+    running && !collapsed && (answerKey === undefined || expandedAnswer === answerKey);
   const outcomeLabel =
     !running &&
     (outcome === 'cancelled' ? 'Stopped' : outcome === 'failed' ? 'Run failed' : undefined);
@@ -71,6 +75,8 @@ export default function AgentProcess({
     liveHeader.current = element;
   }, []);
   useLayoutEffect(() => {
+    if (running && visible && !liveExpanded && liveWork.current?.contains(document.activeElement))
+      liveHeader.current?.focus({ preventScroll: true });
     if (!restoreFocus.current) return;
     restoreFocus.current = false;
     if (
@@ -82,7 +88,7 @@ export default function AgentProcess({
       summary.current?.getClientRects().length
     )
       summary.current.focus({ preventScroll: true });
-  }, [running, hasWork, visible]);
+  }, [running, hasWork, visible, liveExpanded]);
   useLayoutEffect(() => {
     if (!exiting) return;
     const motions = visible ? liveWork.current?.getAnimations() : undefined;
@@ -127,8 +133,11 @@ export default function AgentProcess({
           aria-label="Thinking process"
           aria-controls={liveWorkId}
           aria-expanded={liveExpanded}
-          title={collapsed ? 'Expand thinking process' : 'Collapse thinking process'}
-          onClick={() => setCollapsed((current) => !current)}
+          title={liveExpanded ? 'Collapse thinking process' : 'Expand thinking process'}
+          onClick={() => {
+            setCollapsed(liveExpanded);
+            setExpandedAnswer(liveExpanded ? undefined : answerKey);
+          }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventDefault();
           }}

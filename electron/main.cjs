@@ -197,7 +197,10 @@ app.whenReady().then(async () => {
     minWidth: 1100,
     minHeight: 740,
     title: 'OpenPE · Electrical Engineering Studio',
-    icon: path.join(__dirname, '../out/brand/openpe-window.ico'),
+    icon: path.join(
+      __dirname,
+      app.isPackaged ? '../out/brand/openpe-window.ico' : '../public/brand/openpe-window.ico',
+    ),
     ...desktopWindowChrome(),
     backgroundColor: '#ffffff',
     show: !inTest,
@@ -422,31 +425,46 @@ app.whenReady().then(async () => {
     trusted(event);
     win.webContents.send('openpe:recent-changed');
   });
-  let recentPreviewQueue = Promise.resolve();
-  const recentPreviews = new Map();
-  workbenchIpc.handle('openpe:preview-recent', (event, id) => {
-    trusted(event);
-    if (typeof id !== 'string' || !/^recent:[a-f0-9]{64}$/.test(id))
-      throw new Error('Unknown recent project.');
-    if (recentPreviews.has(id)) return recentPreviews.get(id);
-    if (recentPreviews.size >= 32) throw new Error('Recent previews are busy. Retry shortly.');
-    const preview = recentPreviewQueue.then(async () => {
+  let projectPreviewQueue = Promise.resolve();
+  const projectPreviews = new Map();
+  function previewProject(event, id, resolve) {
+    const origin = rendererOrigin;
+    const key = `${origin}:${id}`;
+    if (projectPreviews.has(key)) return projectPreviews.get(key);
+    if (projectPreviews.size >= 32) throw new Error('Project previews are busy. Retry shortly.');
+    const authorize = () => {
       trusted(event);
-      const file = await recentProjects.resolve(id);
-      trusted(event);
+      if (origin !== rendererOrigin) throw new Error('The preview request changed.');
+    };
+    const preview = projectPreviewQueue.then(async () => {
+      authorize();
+      const file = await resolve();
+      authorize();
       const bundle = await readNativeProject(file);
       const project = projectFromNativeFiles(bundle);
       const circuit = project.schematic;
       if (Buffer.byteLength(JSON.stringify(circuit), 'utf8') > 8_000_000)
         throw new Error('The project preview exceeds 8 MB.');
-      if ((await recentProjects.resolve(id)) !== file)
-        throw new Error('Recent changed. Refresh the preview.');
-      trusted(event);
+      if ((await resolve()) !== file)
+        throw new Error('The project location changed. Refresh the preview.');
+      authorize();
       return circuit;
     });
-    recentPreviews.set(id, preview);
-    recentPreviewQueue = preview.catch(() => {}).finally(() => recentPreviews.delete(id));
+    projectPreviews.set(key, preview);
+    projectPreviewQueue = preview.catch(() => {}).finally(() => projectPreviews.delete(key));
     return preview;
+  }
+  workbenchIpc.handle('openpe:preview-recent', (event, id) => {
+    trusted(event);
+    if (typeof id !== 'string' || !/^recent:[a-f0-9]{64}$/.test(id))
+      throw new Error('Unknown recent project.');
+    return previewProject(event, id, () => recentProjects.resolve(id));
+  });
+  workbenchIpc.handle('openpe:preview-example', (event, id) => {
+    trusted(event);
+    if (typeof id !== 'string' || !/^local-[a-f0-9]{64}$/.test(id))
+      throw new Error('Unknown example project.');
+    return previewProject(event, id, () => exampleProjects.resolvePreview(id));
   });
   workbenchIpc.handle('openpe:accept-open', async (event, openId) => {
     trusted(event);

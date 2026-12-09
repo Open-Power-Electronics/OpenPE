@@ -475,6 +475,7 @@ function validDeepSeekReasoningEffort(value) {
 
 // lib/workspace-state.ts
 var maxOpenProjects = 12;
+var maxWorkspaceRecoveryBytes = 96 * 1024 * 1024;
 var defaultAgentPreferences = {
   provider: "codex",
   effort: defaultReasoningEffort("codex"),
@@ -496,6 +497,15 @@ function selectAgentProvider(preferences, provider) {
     ...Object.keys(remembered).length > 0 && { agentEfforts: remembered }
   };
 }
+function encodeWorkspaceRecovery(state, maxBytes = maxWorkspaceRecoveryBytes) {
+  const content = JSON.stringify(state);
+  if (!state.documents.some(({ saveBaseline }) => saveBaseline !== void 0) || !exceedsUtf8ByteLimit(content, maxBytes))
+    return content;
+  return JSON.stringify({
+    ...state,
+    documents: state.documents.map(({ saveBaseline: _baseline, ...document }) => document)
+  });
+}
 var workspaceFields = /* @__PURE__ */ new Set([
   "version",
   "documents",
@@ -512,6 +522,7 @@ var documentFields = /* @__PURE__ */ new Set([
   "pinned",
   "source",
   "sourceDraft",
+  "saveBaseline",
   "dirty",
   "filename",
   "sessions",
@@ -569,6 +580,12 @@ function restoreWorkspace(value) {
     if (doc.localExample !== void 0 && (typeof doc.localExample !== "boolean" || doc.localExample && !exampleKey))
       throw new Error("Invalid local example state.");
     if (typeof doc.dirty !== "boolean") throw new Error("Invalid project modification state.");
+    const saveBaseline = doc.saveBaseline;
+    if (saveBaseline !== void 0) {
+      if (!doc.dirty || typeof saveBaseline !== "string" || !saveBaseline.trimStart().startsWith("{"))
+        throw new Error("Invalid project save baseline.");
+      validateRecoveryProject(saveBaseline);
+    }
     if (typeof doc.filename !== "string" || !doc.filename)
       throw new Error("Invalid project filename.");
     assertSourceDraft(doc.sourceDraft);
@@ -584,6 +601,7 @@ function restoreWorkspace(value) {
       ...doc.localExample !== void 0 ? { localExample: doc.localExample } : {},
       source: doc.source,
       sourceDraft: doc.sourceDraft,
+      ...saveBaseline !== void 0 ? { saveBaseline } : {},
       dirty: doc.dirty,
       filename: projectFilename(doc.filename),
       ...restored
@@ -631,7 +649,9 @@ function restoreWorkspace(value) {
 }
 export {
   defaultAgentPreferences,
+  encodeWorkspaceRecovery,
   maxOpenProjects,
+  maxWorkspaceRecoveryBytes,
   restoreWorkspace,
   selectAgentProvider
 };

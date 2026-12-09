@@ -1,0 +1,296 @@
+(kicad_sch
+  (version 20260306)
+  (generator "openpe")
+  (uuid "a9265752-1e68-4ab7-bae0-4b987a288d9c")
+  (title_block
+    (title "Load Stage"))
+  (hierarchical_label "VBUS"
+    (shape input)
+    (at 25.4 34.29 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "ab2b306c-fcf8-47f3-9a94-38137780f511"))
+  (hierarchical_label "VSENSE"
+    (shape output)
+    (at 132.08 34.29 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "55069c34-e7b2-4da4-8886-df976d8b8d54"))
+  (hierarchical_label "PGND"
+    (shape passive)
+    (at 25.4 58.42 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "57c86210-17e7-4568-92da-febc43ad5ae9"))
+  (embedded_fonts no)
+  (sheet
+    (at 78.74 29.21)
+    (size 38.1 17.78)
+    (stroke
+      (width 0)
+      (type default))
+    (fill
+      (color 0 0 0 0))
+    (uuid "b5f8c9ad-7a32-423a-97ba-f01ac18d29df")
+    (property "Sheetname" "Sense Divider"
+      (at 97.79 27.11 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Sheetfile" "sense-divider.kicad_sch"
+      (at 78.74 48.26 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VBUS" input
+      (at 78.74 34.29 180)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left))
+      (uuid "19064e56-7468-4f28-8f30-9cc5a057a423"))
+    (pin "VSENSE" output
+      (at 116.84 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right))
+      (uuid "7bc5ae00-750b-448e-ac5d-b8b53cbfca31"))
+    (pin "PGND" passive
+      (at 78.74 36.83 180)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left))
+      (uuid "8b5b3abd-1bab-49ac-833e-7a9ef74c3683"))
+    (instances
+      (project "hierarchy"
+        (path "/f5c251d0-2737-493b-b4a9-10b00d71ad34/384b1afc-2ef6-4359-98c2-8818fdd7b2a1"
+          (page "4")))))
+  (text "Resistive load and voltage sensing"
+    (at 25.4 19.05 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left top))
+    (uuid "3a69f1a8-a01e-446f-8e2e-417ba4791958"))
+  (lib_symbols
+    (symbol "Device:R"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "R"
+        (at 2.032 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "R"
+        (at 0 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at -1.778 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Resistor"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "R res resistor"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "R_*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "R_0_1"
+        (rectangle
+          (start -1.016 -2.54)
+          (end 1.016 2.54)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "R_1_1"
+        (pin passive line
+          (at 0 3.81 270)
+          (length 1.27)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 0 -3.81 90)
+          (length 1.27)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3c51ffd1-e3a0-4041-9d4b-f8b56718d40f")
+    (pts
+      (xy 25.4 34.29)
+      (xy 50.8 34.29)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d271e843-a376-4b35-91bd-a19e68eee4e5")
+    (pts
+      (xy 50.8 34.29)
+      (xy 78.74 34.29)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "cc5ea38c-ced8-4775-bc47-5d10ebef7b0c")
+    (pts
+      (xy 50.8 34.29)
+      (xy 50.8 41.91)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3025d046-7d9d-4038-b7fb-5cb8963337c0")
+    (pts
+      (xy 25.4 58.42)
+      (xy 50.8 58.42)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "32a8bbd2-4fe7-4e16-a201-e02a7089958f")
+    (pts
+      (xy 50.8 58.42)
+      (xy 69.85 58.42)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "01370d82-ad9c-4c7a-ae0f-9ede2aaa50e8")
+    (pts
+      (xy 69.85 58.42)
+      (xy 69.85 36.83)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "ce213b73-ba5c-46c4-b6b8-389a9b8b5fc8")
+    (pts
+      (xy 69.85 36.83)
+      (xy 78.74 36.83)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6b51d1e1-6a28-4932-9272-44ea83477176")
+    (pts
+      (xy 50.8 49.53)
+      (xy 50.8 58.42)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "4c7ce04f-c2cc-4194-9169-f87f74672e45")
+    (pts
+      (xy 116.84 34.29)
+      (xy 132.08 34.29)))
+  (junction
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "e13936ed-29e5-48df-9927-fca39652ca53")
+    (at 50.8 34.29))
+  (junction
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "552a04d3-2ba6-4a7d-b102-7622654e8939")
+    (at 50.8 58.42))
+  (symbol
+    (lib_id "Device:R")
+    (at 50.8 45.72 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "3533f658-6c2a-43a1-a13b-b71f435e6438")
+    (property "Reference" "R2"
+      (at 53.086 44.52 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "2.4k"
+      (at 53.086 47.12 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "hierarchy"
+        (path "/f5c251d0-2737-493b-b4a9-10b00d71ad34/384b1afc-2ef6-4359-98c2-8818fdd7b2a1"
+          (reference "R2")
+          (unit 1))))
+    (property "Description" "Resistor"
+      (at 50.8 45.72 0)
+      (effects
+        (font
+          (size 1.27 1.27)))
+      (hide yes)))
+  (generator_version "0.1"))

@@ -10,8 +10,11 @@ import {
   buildSpiceDeck,
   defaultTransient,
   passiveValue,
+  spiceCircuitForPages,
   spiceNets,
 } from '../plugins/spice-simulation/domain/spice';
+import { ProjectCore } from '../core/project-core';
+import { projectSchematicPages } from '../lib/kicad-project';
 import {
   validatedSimulationResult,
   waveformIndices,
@@ -20,6 +23,49 @@ import { parseWaveforms, runSimulation } from '../plugins/spice-simulation/host/
 import { startServer } from '../server/index.mjs';
 import { child, children } from '../lib/sexpr';
 import { unitGraphics } from '../lib/library';
+
+test('a supported switching stage compiles when its switch is on a child sheet', () => {
+  const root = switchingStageFixture();
+  const sw = root.parts.find(({ ref }) => ref === 'Q1')!;
+  const pinNames = pinPositions(sw, root.libraries[sw.libId]).map((point, index) => ({
+    ...point,
+    id: uid(),
+    text: `SWITCH_PIN_${index + 1}`,
+    scope: 'global' as const,
+    shape: 'passive' as const,
+  }));
+  const core = new ProjectCore(
+    createProject({
+      ...root,
+      parts: root.parts.filter(({ id }) => id !== sw.id),
+      labels: [...root.labels, ...pinNames],
+    }),
+  );
+  const { schematicId } = core.execute('schematic.sheet.create', {
+    schematicId: root.id,
+    name: 'Switch Stage',
+    fileName: 'switch-stage.kicad_sch',
+    position: { x: 200, y: 200 },
+    pins: [],
+  }) as { schematicId: string };
+  const child = projectSchematicPages(core.getSnapshot().project!).find(
+    ({ circuit }) => circuit.id === schematicId,
+  )!.circuit;
+  core.replaceSchematic({
+    ...child,
+    libraries: { [sw.libId]: root.libraries[sw.libId] },
+    parts: [sw],
+    labels: pinNames.map((label) => ({ ...label, id: uid() })),
+  });
+  const circuit = spiceCircuitForPages(projectSchematicPages(core.getSnapshot().project!));
+  const deck = buildSpiceDeck(circuit, defaultTransient(circuit));
+  const { node } = spiceNets(circuit);
+  const part = (ref: string) => circuit.parts.find((p) => p.ref === ref)!;
+  assert.equal(node(part('J1'), '1'), node(sw, '2'));
+  assert.equal(node(part('J3'), '1'), node(sw, '1'));
+  assert.ok(deck.netlist.includes(`VPWM ${node(sw, '1')} ${node(sw, '3')} PULSE`));
+  assert.equal(defaultTransient(circuit).switchId, sw.id);
+});
 
 test('Buck netlist uses actual pin numbers and source-referenced PWM without changing the project', () => {
   const d = switchingStageFixture(),
@@ -46,7 +92,10 @@ test('ideal PWM accepts a valid pulse above the former frequency ceiling', () =>
   const circuit = switchingStageFixture();
   const settings = { ...defaultTransient(circuit), frequency: 2_000_000 };
   assert.match(buildSpiceDeck(circuit, settings).netlist, /PULSE\(0 10 .* 5e-7\)/);
-  assert.throws(() => buildSpiceDeck(circuit, { ...settings, frequency: Number.MIN_VALUE }), /PWM period/);
+  assert.throws(
+    () => buildSpiceDeck(circuit, { ...settings, frequency: Number.MIN_VALUE }),
+    /PWM period/,
+  );
 });
 
 test('upstream symbol text styling is not a pin-map change, while moved electrical pins are rejected', () => {

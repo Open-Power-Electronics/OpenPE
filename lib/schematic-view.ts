@@ -7,11 +7,16 @@ import type { SchematicLayers } from './schematic-layers';
 import { isOwnedCircuit } from './immutable-project';
 import { schematicSectionIds, type SchematicSectionView } from './schematic-section';
 import { child, val, type SExpr } from './sexpr';
+import {
+  schematicInterfaceAnchors,
+  schematicSheetBlocks,
+  schematicSheetPorts,
+} from './schematic-hierarchy';
 
 export const schematicWireWidth = 0.28;
 export const schematicJunctionRadius = 0.6;
 
-export function schematicLabelPose(label: Label) {
+export function schematicLabelPose(label: Pick<Label, 'scope' | 'rotation'>) {
   const global = label.scope === 'global';
   const facesLeft = localLabelFacesLeft(label);
   return {
@@ -22,7 +27,7 @@ export function schematicLabelPose(label: Label) {
   } as const;
 }
 
-export function globalLabelPath(label: Label) {
+export function globalLabelPath(label: Pick<Label, 'text' | 'shape'>) {
   const end = Math.max(9, label.text.length * 1.4 + 5),
     shape = label.shape || 'input';
   const left = ['input', 'bidirectional'].includes(shape),
@@ -35,7 +40,10 @@ export function visibleJunctions(doc: Circuit) {
   const owned = isOwnedCircuit(doc);
   const cached = owned ? ownedVisibleJunctions.get(doc) : undefined;
   if (cached) return cached.map((junction) => ({ ...junction }));
-  const pins = doc.parts.flatMap((part) => pinPositions(part, doc.libraries[part.libId]));
+  const pins = [
+    ...doc.parts.flatMap((part) => pinPositions(part, doc.libraries[part.libId])),
+    ...schematicInterfaceAnchors(doc),
+  ];
   const visible = doc.junctions.filter((junction) => {
     const branches = doc.wires.reduce((count, wire) => {
       if (!onWire(junction, wire)) return count;
@@ -77,6 +85,9 @@ export function visibleSchematicWireTargetIds(
     const section = schematicSectionIds(doc, sectionView);
     for (const id of ids) if (!section.has(id)) ids.delete(id);
   }
+  if (layers.symbols)
+    for (const block of schematicSheetBlocks(doc)) for (const pin of block.pins) ids.add(pin.id);
+  if (layers.labels) for (const port of schematicSheetPorts(doc)) ids.add(port.id);
   return ids;
 }
 
@@ -146,11 +157,11 @@ export function visibleSchematicIds(
 export function fieldDragLinks(doc: Circuit, ids: string[], offset: (id: string) => Point) {
   return ids.flatMap((id) => {
     const field = selectedField(id);
-    if (!field) return [];
+    if (!field || field.field === 'Sheetname') return [];
     const owner = doc.parts.find((part) => part.id === field.id);
     const at = objectPosition(doc, id);
     if (!owner || !at) return [];
-    const ownerOffset = offset(owner.id),
+    const ownerOffset = offset(field.id),
       textOffset = offset(id);
     return [
       {

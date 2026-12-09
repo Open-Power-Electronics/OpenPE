@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { assertContextMenuGroups, runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
+import { readdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 
-import { readNativeFiles, readNativeProject } from './source-editor-test-helpers.mjs';
+import {
+  fillSource,
+  readNativeFiles,
+  readNativeProject,
+  readSource,
+  selectSourceFile,
+} from './source-editor-test-helpers.mjs';
 import { openSchematicPanel } from './schematic-visualization-test-helpers.mjs';
 import { closeDisplayDrawer } from './visualization-test-helpers.mjs';
 
-const { emptyCircuit, createPart, pinPositions, serializeCircuit, snap, uid } = await tsImport(
+const { emptyCircuit, createPart, libraries, pinPositions, serializeCircuit, snap, uid } = await tsImport(
   '../lib/circuit.ts',
   import.meta.url,
 );
-const { createProject, serializeProject, parseProject } = await tsImport(
+const { createProject, projectFromNativeFiles, serializeProject, parseProject } = await tsImport(
   '../lib/project.ts',
   import.meta.url,
 );
@@ -26,7 +33,7 @@ const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
   import.meta.url,
 );
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
-const { child, children, num, parseSExpr, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
+const { child, children, num, parseSExpr, val, writeSExpr } = await tsImport('../lib/sexpr.ts', import.meta.url);
 
 // Full DesktopWorkspace, with in-memory recovery/native/API fixtures only.
 // No Electron, real service, Agent, library download, solver or user file is opened.
@@ -133,12 +140,12 @@ const baseline = parseProject(source);
 const doc = baseline.schematic;
 const [first, second] = doc.parts;
 const documentId = uid();
-const recovery = () => ({
+const recovery = (initialSource) => ({
   version: 2,
   documents: [
     {
       id: documentId,
-      source,
+      source: initialSource,
       sourceDraft: null,
       dirty: false,
       filename: 'project.kicad_pro',
@@ -196,18 +203,34 @@ const hasEndpoint = (circuit, p) =>
   circuit.wires.some((wire) =>
     [wire.a, wire.b].some((at) => Math.hypot(at.x - p.x, at.y - p.y) < 1e-6),
   );
+const visibleWires = (canvas) => canvas.locator('[data-selection-id] line[stroke="var(--wire)"]').evaluateAll(
+  (lines) => lines.map((line) => [1, 2].map((end) => ({
+    x: Number(line.getAttribute(`x${end}`)),
+    y: Number(line.getAttribute(`y${end}`)),
+  }))),
+);
+const wireEndsAt = (wires, target) => wires.some((ends) =>
+  ends.some((end) => Math.hypot(end.x - target.x, end.y - target.y) < 1e-6),
+);
+const drawingCenter = (locator) => locator.evaluate((node) => {
+  const { x, y, width, height } = node.getBoundingClientRect();
+  const point = new DOMPoint(x + width / 2, y + height / 2)
+    .matrixTransform(node.ownerSVGElement.getScreenCTM().inverse());
+  return { x: point.x, y: point.y };
+});
 // An optional case-name expression keeps a focused investigation isolated.
 const casePattern = process.argv[2] ? new RegExp(process.argv[2]) : null;
 let completed = 0;
 
-async function run(name, check, appearance = defaultAppearance) {
+async function run(name, check, appearance = defaultAppearance, initialSource = source, desktopCaption = false) {
   if (casePattern && !casePattern.test(name)) return;
+  const initialProject = initialSource === source ? baseline : parseProject(initialSource);
   const page = await browser.newPage({ viewport: { width: 1600, height: 1040 } });
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  let state = recovery();
-  await page.addInitScript(() => {
+  let state = recovery(initialSource);
+  await page.addInitScript((desktopCaption) => {
     window.dirtyWrites = [];
     window.recoveryWrites = [];
     window.hotkeySaveRequests = [];
@@ -218,7 +241,8 @@ async function run(name, check, appearance = defaultAppearance) {
       return realFetch(input, options);
     };
     window.openpe = {
-      titleBarOverlay: false,
+      titleBarOverlay: desktopCaption,
+      titleBarInset: false,
       writeWorkspaceRecovery: async (content) => {
         await fetch('http://localhost/api/state', {
           method: content === null ? 'DELETE' : 'POST',
@@ -242,7 +266,7 @@ async function run(name, check, appearance = defaultAppearance) {
         return { name: request.name };
       },
     };
-  });
+  }, desktopCaption);
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/state') {
@@ -414,7 +438,7 @@ async function run(name, check, appearance = defaultAppearance) {
         if (item.id === documentId) {
           assert.equal(
             item.source,
-            source,
+            initialSource,
             'Recovery never receives provisional drawing geometry.',
           );
           assert.equal(item.dirty, false);
@@ -425,7 +449,7 @@ async function run(name, check, appearance = defaultAppearance) {
     const next = await readNativeProject(page);
     // Native Source omits private provenance; recovery owns that assertion.
     const recovered = state.documents.find((item) => item.id === documentId);
-    assert.deepEqual(parseProject(recovered.source).extensions, baseline.extensions);
+    assert.deepEqual(parseProject(recovered.source).extensions, initialProject.extensions);
     await button('Schematic').click();
     await canvas.waitFor({ state: 'visible' });
     await canvas.focus();
@@ -435,7 +459,7 @@ async function run(name, check, appearance = defaultAppearance) {
     await button('Source').click();
     const files = await readNativeFiles(page);
     const recovered = state.documents.find((item) => item.id === documentId);
-    assert.deepEqual(parseProject(recovered.source).extensions, baseline.extensions);
+    assert.deepEqual(parseProject(recovered.source).extensions, initialProject.extensions);
     await button('Schematic').click();
     await canvas.waitFor({ state: 'visible' });
     await canvas.focus();
@@ -620,6 +644,1062 @@ async function expectPartsSearchUnchanged(t, before) {
 }
 
 try {
+  await run('header logo opens Home by pointer or keyboard and retains Source', async (t) => {
+    const logo = t.page.locator('.app-header').getByRole('button', { name: 'Open Home', exact: true });
+    const home = t.page.getByRole('region', { name: 'Welcome to OpenPE', exact: true });
+    const reopen = t.page
+      .getByRole('navigation', { name: 'Home navigation', exact: true })
+      .locator(`[data-project-id="${documentId}"] button:visible`);
+    await logo.click();
+    await home.waitFor();
+    await reopen.click();
+    await t.canvas.waitFor();
+
+    await t.button('Source').click();
+    await selectSourceFile(t.page, projectNativeFiles(t.nativeBaseline).entry);
+    const draft = '{unfinished';
+    await fillSource(t.page, draft);
+    assert.equal(
+      await logo.evaluate((button) => {
+        const key = new KeyboardEvent('keydown', {
+          key: 'Enter',
+          keyCode: 229,
+          bubbles: true,
+          cancelable: true,
+        });
+        return button.dispatchEvent(key);
+      }),
+      false,
+      'A composing Enter is cancelled before button activation.',
+    );
+    assert.equal(await home.count(), 0);
+    await logo.press('Enter');
+    await home.waitFor();
+    await reopen.click();
+    assert.equal(await readSource(t.page), draft);
+  });
+
+  await run('Create subsheet is available for one or more boxed components', async (t) => {
+    const toolbar = t.page.getByRole('group', { name: 'Schematic tools', exact: true });
+    const menu = t.page.getByRole('menu', { name: 'Canvas actions', exact: true });
+    const create = menu.getByRole('menuitem', { name: 'Create subsheet', exact: true });
+    const properties = t.inspector();
+    const filters = t.page.getByRole('group', { name: 'Selection', exact: true });
+    const sheetsFilter = filters.getByRole('checkbox', { name: 'Sheets', exact: true });
+    assert.equal(await sheetsFilter.isChecked(), true, 'Sheets are selectable on first open.');
+    assert.equal(
+      await toolbar.getByRole('button', { name: /New sheet|Create subsheet/ }).count(),
+      0,
+    );
+
+    const openMenu = async () => {
+      await t.move({ x: 50.8, y: 38.1 });
+      await t.page.mouse.down({ button: 'right' });
+      await t.page.mouse.up({ button: 'right' });
+      await menu.waitFor();
+    };
+    await openMenu();
+    assert.equal(await create.count(), 0, 'An empty selection omits the action.');
+    await t.page.keyboard.press('Escape');
+    const propertyMetrics = () => properties.evaluate((panel) => {
+      const input = getComputedStyle(panel.querySelector('.property-primary input'));
+      const preview = panel.querySelector('.inspector-symbol .component-preview').getBoundingClientRect();
+      const fieldset = getComputedStyle(panel.querySelector('.property-tab-fields'));
+      return {
+        controlHeight: input.minHeight,
+        controlRadius: input.borderRadius,
+        controlFont: input.fontFamily,
+        controlSurface: input.backgroundColor,
+        previewWidth: preview.width,
+        previewHeight: preview.height,
+        groupGap: fieldset.gap,
+      };
+    });
+    await t.click(first);
+    await properties.getByLabel('Component reference', { exact: true }).waitFor();
+    const componentMetrics = await propertyMetrics();
+    const stroke = (locator) =>
+      locator.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return { width: style.strokeWidth, colour: style.stroke };
+      });
+    const componentSelection = await stroke(
+      t.selectedPart(first).locator('[data-selection-only] .symbol-graphic'),
+    );
+    await t.canvas.press('Escape');
+
+    for (const last of [first, second]) {
+      await t.move({ x: first.x - 4, y: first.y - 5 });
+      await t.page.mouse.down();
+      await t.move({ x: last.x + 4, y: last.y + 5 });
+      await t.page.mouse.up();
+      assert.equal(await t.canvas.locator('.part.is-selected').count(), last === first ? 1 : 2);
+
+      await openMenu();
+      assert.equal(await create.isEnabled(), true);
+      await create.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+      assert.equal(await menu.isVisible(), true);
+      await create.click();
+      const sheetButton = t.canvas.getByRole('button', { name: 'Open sheet Subsheet 1', exact: true });
+      await sheetButton.waitFor();
+      const blockId = await sheetButton.getAttribute('data-schematic-sheet-block');
+      const block = t.canvas.locator(`[data-schematic-sheet-block="${blockId}"]`);
+      const captions = t.canvas.locator(`[data-schematic-sheet-caption-owner="${blockId}"]`);
+      assert.equal(await t.page.getByRole('dialog').count(), 0);
+      if (last === first) {
+        const frame = block.locator(':scope > .schematic-sheet-frame');
+        const clickFrame = async (options) => {
+          const position = await frame.evaluate((rect) => {
+            const bounds = rect.getBoundingClientRect();
+            for (const row of [0.5, 0.35, 0.65])
+              for (const column of [0.5, 0.65, 0.35]) {
+                const x = bounds.width * column, y = bounds.height * row;
+                if (document.elementFromPoint(bounds.left + x, bounds.top + y) === rect) return { x, y };
+              }
+            return null;
+          });
+          assert.ok(position, 'The frame has a clickable area outside its pins and handles.');
+          await frame.click({ ...options, position });
+        };
+        const frameX = Number(await frame.getAttribute('x'));
+        const frameWidth = Number(await frame.getAttribute('width'));
+        assert.ok(frameWidth < 17.78);
+        assert.ok(Math.abs(frameX + frameWidth / 2 - first.x) < 10.16);
+        const extracted = await t.currentNativeFiles();
+        const sheetFile = extracted.files.find(({ name }) => name.startsWith('subsheet-1-'));
+        const rootFile = extracted.files.find(({ name }) => name === extracted.entry.replace(/\.kicad_pro$/, '.kicad_sch'));
+        const diagram = parseSExpr(rootFile.source);
+        const childDiagram = parseSExpr(sheetFile.source);
+        const [pinRecord] = children(children(diagram, 'sheet')[0], 'pin');
+        const [portRecord] = children(childDiagram, 'hierarchical_label');
+        assert.equal(val(pinRecord), 'Pin 1');
+        assert.equal(val(portRecord), 'Pin 1');
+        assert.deepEqual(children(diagram, 'label').map((label) => val(label)),
+          t.nativeBaseline.schematic.labels.map(({ text }) => text));
+        assert.equal(children(childDiagram, 'label').length, 0);
+        const pinAt = child(pinRecord, 'at');
+        const portAt = child(portRecord, 'at');
+        const hasWireAt = (sheet, at) => children(sheet, 'wire').some((wire) =>
+          children(child(wire, 'pts'), 'xy').some((point) => num(point) === num(at) && num(point, 2) === num(at, 2)));
+        assert.ok(hasWireAt(diagram, pinAt), 'The parent sheet pin has a native wire.');
+        assert.ok(hasWireAt(childDiagram, portAt), 'The child port has a native wire.');
+        assert.ok(Math.hypot(num(portAt) - leftPin.x, num(portAt, 2) - leftPin.y) >= 5.0799);
+        const preview = block.locator(':scope > [data-schematic-sheet-preview]');
+        const zoomUntil = async (deltaY, visible) => {
+          const { x, y, width, height } = await frame.boundingBox();
+          for (let step = 0; step < 24 && Boolean(await preview.count()) !== visible; step++)
+            await t.canvas.dispatchEvent('wheel', { clientX: x + width / 2, clientY: y + height / 2, deltaY });
+          assert.equal(Boolean(await preview.count()), visible);
+        };
+        await zoomUntil(-100, true);
+        await zoomUntil(100, false);
+        assert.ok(await frame.isVisible());
+        assert.equal(await captions.locator(':scope > .schematic-sheet-terminal').count(), 1);
+        await t.canvas.press('Space');
+        await t.canvas.press('Escape');
+        assert.equal(await block.getAttribute('data-selected'), null);
+        const baseStroke = await stroke(frame);
+        const selectionPaint = block.locator(':scope > [data-selection-only]');
+        assert.equal(await selectionPaint.isVisible(), false);
+        const handle = (side) => block.locator(`[data-schematic-sheet-resize-handle="${side}"]`);
+        for (const [side, cursor] of Object.entries({
+          nw: 'nwse', n: 'ns', ne: 'nesw', e: 'ew', se: 'nwse', s: 'ns', sw: 'nesw', w: 'ew',
+        })) {
+          assert.equal(await handle(side).locator('path').count(), 0);
+          assert.equal(await handle(side).locator('rect').getAttribute('fill'), 'transparent');
+          assert.equal(await handle(side).evaluate((node) => getComputedStyle(node).cursor), `${cursor}-resize`);
+        }
+        await clickFrame();
+        assert.equal(await block.getAttribute('data-selected'), 'true');
+        assert.equal(await selectionPaint.isVisible(), true);
+        assert.deepEqual(await stroke(selectionPaint), componentSelection);
+        assert.deepEqual(await stroke(frame), baseStroke);
+        await t.canvas.press('Escape');
+        const frameSize = () => frame.evaluate((rect) =>
+          ['x', 'y', 'width', 'height'].map((key) => Number(rect.getAttribute(key))));
+        const initialFrame = await frameSize();
+        const revisionBeforeResize = (await partsSearchState(t)).revision;
+        const resize = async () => {
+          await t.move({ x: initialFrame[0] + initialFrame[2], y: initialFrame[1] + initialFrame[3] });
+          await t.page.mouse.down();
+          await t.move({
+            x: initialFrame[0] + initialFrame[2] + 5.08,
+            y: initialFrame[1] + initialFrame[3] + 5.08,
+          });
+          const shown = await frameSize();
+          assert.deepEqual(shown.slice(0, 2), initialFrame.slice(0, 2));
+          assert.ok(shown[2] > initialFrame[2] && shown[3] > initialFrame[3]);
+          assert.equal((await partsSearchState(t)).revision, revisionBeforeResize);
+          return shown;
+        };
+        await resize();
+        await t.canvas.press('Escape');
+        await t.page.mouse.up();
+        assert.deepEqual(await frameSize(), initialFrame);
+        const [x, y, width, height] = initialFrame;
+        await t.move({ x: x + width * 0.3, y });
+        await t.page.mouse.down();
+        await t.move({ x: x + width * 0.3 - 3.81, y: y - 3.81 });
+        const topResize = await frameSize();
+        assert.deepEqual([topResize[0], topResize[2]], [x, width]);
+        assert.ok(topResize[1] < y && Math.abs(topResize[1] + topResize[3] - y - height) < 1e-6);
+        await t.canvas.press('Escape');
+        await t.page.mouse.up();
+        await t.canvas.press('Escape');
+        assert.equal(await block.getAttribute('data-selected'), null);
+        const shown = await resize();
+        await t.page.mouse.up();
+        assert.equal(await block.getAttribute('data-selected'), 'true');
+        assert.deepEqual(await frameSize(), shown);
+        const resizedFiles = await t.currentNativeFiles();
+        const resizedParent = parseSExpr(resizedFiles.files.find(({ name }) => name === rootFile.name).source);
+        const resizedBlock = children(resizedParent, 'sheet')[0];
+        assert.deepEqual([num(child(resizedBlock, 'size')), num(child(resizedBlock, 'size'), 2)], shown.slice(2));
+        const resizedPin = child(children(resizedBlock, 'pin')[0], 'at');
+        assert.ok(hasWireAt(resizedParent, resizedPin));
+        assert.deepEqual(resizedFiles.files.find(({ name }) => name === sheetFile.name), sheetFile);
+        await t.button('Undo').click();
+        assert.deepEqual(await frameSize(), initialFrame);
+        assert.deepEqual(await t.currentNativeFiles(), extracted);
+        if (!(await block.getAttribute('data-selected'))) await clickFrame();
+        await clickFrame({ modifiers: ['ControlOrMeta'] });
+        assert.equal(await block.getAttribute('data-selected'), null);
+        assert.equal(await selectionPaint.isVisible(), false);
+        const title = captions.locator('.schematic-sheet-heading text[data-selection-id]');
+        const titleSelection = captions.locator('.schematic-sheet-heading [data-selection-only]');
+        await title.click();
+        assert.equal(await block.getAttribute('data-selected'), null);
+        assert.equal(await titleSelection.isVisible(), true);
+        const titleBox = await title.boundingBox();
+        const titleCenter = { x: titleBox.x + titleBox.width / 2, y: titleBox.y + titleBox.height / 2 };
+        const dragTitle = async () => {
+          await t.page.mouse.move(titleCenter.x, titleCenter.y);
+          await t.page.mouse.down();
+          await t.page.mouse.move(titleCenter.x + 36, titleCenter.y - 24, { steps: 4 });
+          assert.ok((await title.boundingBox()).x > titleBox.x, 'The selected name previews its new position.');
+          assert.deepEqual(await frameSize(), initialFrame);
+          const guide = t.canvas.getByTestId('field-owner-guide');
+          await guide.waitFor({ state: 'attached' });
+          const [frameEnd, nameEnd] = await guide.evaluate((line) => {
+            const matrix = line.getScreenCTM();
+            return [[line.x1, line.y1], [line.x2, line.y2]].map(([x, y]) => {
+              const screen = new DOMPoint(x.baseVal.value, y.baseVal.value).matrixTransform(matrix);
+              return { x: screen.x, y: screen.y };
+            });
+          });
+          const borderDistance = (point, box) => Math.min(
+            Math.hypot(point.x - box.x, point.y - Math.max(box.y, Math.min(box.y + box.height, point.y))),
+            Math.hypot(point.x - box.x - box.width, point.y - Math.max(box.y, Math.min(box.y + box.height, point.y))),
+            Math.hypot(point.x - Math.max(box.x, Math.min(box.x + box.width, point.x)), point.y - box.y),
+            Math.hypot(point.x - Math.max(box.x, Math.min(box.x + box.width, point.x)), point.y - box.y - box.height),
+          );
+          const glyphBounds = (locator) => locator.evaluate((node) => {
+            const box = node.getBBox();
+            const matrix = node.getScreenCTM();
+            const topLeft = new DOMPoint(box.x, box.y).matrixTransform(matrix);
+            return { x: topLeft.x, y: topLeft.y, width: box.width * matrix.a, height: box.height * matrix.d };
+          });
+          const frameBox = await glyphBounds(frame);
+          const nameBox = await glyphBounds(title);
+          assert.ok(Math.hypot(
+            frameEnd.x - (frameBox.x + frameBox.width / 2),
+            frameEnd.y - (frameBox.y + frameBox.height / 2),
+          ) < 0.1, JSON.stringify({ frameEnd, frameBox }));
+          assert.ok(borderDistance(nameEnd, nameBox) < 0.1, JSON.stringify({ nameEnd, nameBox }));
+        };
+        await dragTitle();
+        await t.canvas.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+        assert.equal(await t.canvas.getByTestId('field-owner-guide').count(), 1);
+        await t.canvas.press('Escape');
+        await t.page.mouse.up();
+        assert.deepEqual(await title.boundingBox(), titleBox);
+        assert.deepEqual(await t.currentNativeFiles(), extracted);
+        await t.canvas.press('Escape');
+        const bounds = await frame.boundingBox();
+        assert.ok(titleBox.y + titleBox.height < bounds.y, 'The title is above the frame.');
+        assert.ok(Math.abs(titleBox.x + titleBox.width / 2 - (bounds.x + bounds.width / 2)) < 0.1);
+        await t.page.mouse.move(titleBox.x - 3, titleBox.y - 2);
+        await t.page.mouse.down();
+        await t.page.mouse.move(titleBox.x + titleBox.width + 3, titleBox.y + titleBox.height + 2, { steps: 4 });
+        await t.page.mouse.up();
+        assert.equal(await block.getAttribute('data-selected'), null);
+        assert.ok(await titleSelection.isVisible(), 'A name-only marquee selects the text.');
+        await dragTitle();
+        await t.page.mouse.up();
+        const movedNameFiles = await t.currentNativeFiles();
+        const movedDiagram = parseSExpr(movedNameFiles.files.find(({ name }) => name === rootFile.name).source);
+        const nameAt = (sheet) =>
+          child(children(children(sheet, 'sheet')[0], 'property').find((field) => val(field) === 'Sheetname'), 'at');
+        assert.notDeepEqual(nameAt(movedDiagram), nameAt(diagram));
+        assert.deepEqual(children(movedDiagram, 'wire'), children(diagram, 'wire'));
+        assert.deepEqual(movedNameFiles.files.find(({ name }) => name === sheetFile.name), sheetFile);
+        await t.button('Undo').click();
+        assert.deepEqual(await t.currentNativeFiles(), extracted);
+        assert.deepEqual(await title.boundingBox(), titleBox);
+        const leadPoints = children(diagram, 'wire')
+          .map((wire) => children(child(wire, 'pts'), 'xy'))
+          .find((points) => points.some((point) => num(point) === num(pinAt) && num(point, 2) === num(pinAt, 2)));
+        assert.ok(leadPoints, 'The fixture has a wire attached to the sheet pin.');
+        const junctionId = uid();
+        const [leadStart, leadEnd] = leadPoints;
+        const junction = [(num(leadStart) + num(leadEnd)) / 2, (num(leadStart, 2) + num(leadEnd, 2)) / 2]
+          .map((coordinate) => String(Number(coordinate.toFixed(4))));
+        const withJunction = [...diagram, ['junction', ['at', ...junction],
+          ['diameter', '0'], ['color', '0', '0', '0', '0'], ['uuid', JSON.stringify(junctionId)]]];
+        await t.button('Source').click();
+        await selectSourceFile(t.page, rootFile.name);
+        await fillSource(t.page, writeSExpr(withJunction) + '\n');
+        await t.button('Schematic').click();
+        await t.canvas.waitFor();
+        const beforePinFiles = await t.currentNativeFiles();
+        const originalPin = { x: num(pinAt), y: num(pinAt, 2) };
+        await t.button('SPICE Simulation').click();
+        const simulation = t.page.getByRole('region', { name: 'Simulation settings', exact: true });
+        await simulation.waitFor();
+        await settleInspection(t.page);
+        await t.canvas.press('Escape');
+        const terminal = captions.locator(':scope > [data-schematic-sheet-pin]');
+        assert.ok(await simulation.isVisible());
+        assert.equal(await t.canvas.locator('[data-schematic-sheet-pin-owner]').count(), 1);
+        await t.click(originalPin);
+        assert.equal(await block.getAttribute('data-selected'), null);
+        assert.equal(await terminal.getAttribute('data-selected'), 'true');
+        const terminalId = await terminal.getAttribute('data-schematic-sheet-pin');
+        assert.ok(await t.canvas.locator(`[data-schematic-sheet-pin-mark="${terminalId}"][data-selection-only]`).isVisible());
+        const terminalAt = () => terminal.evaluate((node) => {
+          const [, x, y] = node.getAttribute('transform').match(/^translate\(([^ ]+) ([^)]+)\)/);
+          return { x: Number(x), y: Number(y) };
+        });
+        const angle = num(pinAt, 3);
+        const tangent = angle === 90 || angle === 270 ? 'x' : 'y';
+        const middle = tangent === 'x' ? x + width / 2 : y + height / 2;
+        const target = { ...originalPin, [tangent]: originalPin[tangent] + (originalPin[tangent] < middle ? 2.54 : -2.54) };
+        const revisionBeforePinDrag = (await partsSearchState(t)).revision;
+        const dragPin = async (destination = target) => {
+          await t.move(originalPin);
+          await t.page.mouse.down();
+          await t.move(destination);
+          assert.notDeepEqual(await terminalAt(), originalPin);
+          assert.deepEqual(await frameSize(), initialFrame);
+          assert.equal((await partsSearchState(t)).revision, revisionBeforePinDrag);
+        };
+        await dragPin();
+        await t.canvas.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+        assert.notDeepEqual(await terminalAt(), originalPin);
+        await t.canvas.press('Escape');
+        await t.page.mouse.up();
+        assert.deepEqual(await terminalAt(), originalPin);
+        await simulation.getByRole('button', { name: 'Close simulation settings' }).click();
+        await simulation.waitFor({ state: 'hidden' });
+        await t.canvas.press('Escape');
+        assert.equal(await terminal.getAttribute('data-selected'), null);
+        await runCanvasAction(t.page, 'Drag with connections');
+        assert.ok(await t.page.locator('.canvas-wrap.tool-drag').isVisible());
+        await terminal.locator('text:not([data-selection-only] *)').click();
+        assert.equal(await terminal.getAttribute('data-selected'), 'true');
+        const opposite = {
+          x: angle === 0 ? x : angle === 180 ? x + width : originalPin.x,
+          y: angle === 270 ? y : angle === 90 ? y + height : originalPin.y,
+        };
+        await dragPin(opposite);
+        const acceptedPin = await terminalAt();
+        await t.page.mouse.up();
+        const movedPinFiles = await t.currentNativeFiles();
+        const movedPinDiagram = parseSExpr(movedPinFiles.files.find(({ name }) => name === rootFile.name).source);
+        const savedPin = child(children(children(movedPinDiagram, 'sheet')[0], 'pin')[0], 'at');
+        assert.deepEqual({ x: num(savedPin), y: num(savedPin, 2) }, acceptedPin);
+        assert.equal(num(savedPin, 3), (angle + 180) % 360);
+        assert.ok(hasWireAt(movedPinDiagram, savedPin), 'The native parent wire follows the moved pin.');
+        const retainedJunction = children(movedPinDiagram, 'junction')
+          .find((node) => val(child(node, 'uuid')) === junctionId);
+        assert.deepEqual(child(retainedJunction, 'at').slice(1), junction);
+        assert.ok(hasWireAt(movedPinDiagram, child(retainedJunction, 'at')));
+        for (const wire of children(movedPinDiagram, 'wire')) {
+          const [a, b] = children(child(wire, 'pts'), 'xy').map((p) => ({ x: num(p), y: num(p, 2) }));
+          if (a.x === b.x && a.x >= x - 1e-5 && a.x <= x + width + 1e-5)
+            assert.ok(Math.max(a.y, b.y) <= y + 1e-5 || Math.min(a.y, b.y) >= y + height - 1e-5);
+          else if (a.y === b.y && a.y >= y - 1e-5 && a.y <= y + height + 1e-5)
+            assert.ok(Math.max(a.x, b.x) <= x + 1e-5 || Math.min(a.x, b.x) >= x + width - 1e-5);
+        }
+        assert.deepEqual(movedPinFiles.files.find(({ name }) => name === sheetFile.name), sheetFile);
+        await t.button('Undo').click();
+        assert.deepEqual(await t.currentNativeFiles(), beforePinFiles);
+        await t.button('Undo').click();
+        assert.deepEqual(await t.currentNativeFiles(), extracted);
+        await t.canvas.press('v');
+        assert.deepEqual(await terminalAt(), originalPin);
+        await t.canvas.press('Escape');
+        const marqueeBounds = await frame.boundingBox();
+        await t.page.mouse.move(marqueeBounds.x - 4, marqueeBounds.y - 4);
+        await t.page.mouse.down();
+        await t.page.mouse.move(marqueeBounds.x + marqueeBounds.width + 4, marqueeBounds.y + marqueeBounds.height + 4, { steps: 4 });
+        await t.page.mouse.up();
+        assert.equal(await block.getAttribute('data-selected'), 'true');
+        assert.deepEqual(await frameSize(), initialFrame, 'A nearby marquee leaves the frame in place.');
+        await t.canvas.press('ControlOrMeta+x');
+        assert.equal(await block.getAttribute('data-selected'), 'true', 'Cut preserves the selected branch.');
+        await openSchematicPanel(t.page, 'Selection');
+        await sheetsFilter.uncheck();
+        await t.page.keyboard.press('Escape');
+        assert.equal(await handle('se').count(), 0);
+        await clickFrame();
+        assert.equal(await block.getAttribute('data-selected'), null);
+        await openSchematicPanel(t.page, 'Selection');
+        await sheetsFilter.click({ button: 'right' });
+        assert.equal(await filters.getByRole('checkbox', { name: 'Symbols', exact: true }).isChecked(), false);
+        await t.page.keyboard.press('Escape');
+        await t.click(second);
+        assert.equal(await t.selectedPart(second).evaluate((node) => node.classList.contains('is-selected')), false);
+        await clickFrame();
+        assert.equal(await block.getAttribute('data-selected'), 'true');
+        await openSchematicPanel(t.page, 'Selection');
+        await filters.getByRole('checkbox', { name: 'All', exact: true }).check();
+        await t.page.keyboard.press('Escape');
+        const action = (name) => menu.getByRole('menuitem', { name, exact: true });
+        await clickFrame({ button: 'right' });
+        await assertContextMenuGroups(menu, [
+          ['Highlight in Layout', 'Highlight in Assembly'],
+          ['Move', 'Drag with connections', 'Rotate selection', 'Mirror horizontally', 'Mirror vertically'],
+          ['Delete selection'],
+        ]);
+        for (const name of [
+          'Highlight in Layout', 'Highlight in Assembly', 'Move', 'Drag with connections',
+          'Rotate selection', 'Mirror horizontally', 'Mirror vertically', 'Delete selection',
+        ]) assert.equal(await action(name).isEnabled(), true, name);
+        await action('Highlight in Layout').click();
+        await t.page.locator('[data-testid="layout-canvas"][data-layout-selection-count="1"]').waitFor();
+        await t.button('Schematic').click();
+        await clickFrame({ button: 'right' });
+        for (const [name, mode] of [['Move', 'move'], ['Drag with connections', 'drag']]) {
+          await action(name).click();
+          assert.equal(await t.canvas.getAttribute('data-move-preview'), mode);
+          await t.move({ x: first.x + 10.16, y: first.y + 5.08 });
+          assert.notEqual(Number(await frame.getAttribute('x')), frameX);
+          await t.canvas.press('Escape');
+          await t.page.locator('[data-testid="schematic-canvas"]:not([data-move-preview])').waitFor();
+          assert.equal(Number(await frame.getAttribute('x')), frameX);
+          await clickFrame({ button: 'right' });
+        }
+        await action('Rotate selection').click();
+        assert.notEqual(Number(await frame.getAttribute('width')), frameWidth);
+        await t.button('Undo').click();
+        await clickFrame();
+        await t.canvas.press('Delete');
+        await block.waitFor({ state: 'detached' });
+        assert.equal((await t.currentProject()).pcb.footprints.length, t.nativeBaseline.pcb.footprints.length - 1);
+        await t.button('Undo').click();
+        await clickFrame({ button: 'right' });
+        await menu.waitFor();
+        assert.equal(await action('Properties').count(), 0);
+        assert.equal(await action('Move').isEnabled(), true);
+        await t.page.keyboard.press('Escape');
+        await properties.getByLabel('Sheet name').waitFor();
+        await t.canvas.press('e');
+        assert.equal(await t.page.getByRole('dialog').count(), 0);
+        assert.deepEqual(await propertyMetrics(), componentMetrics);
+        assert.equal(await properties.getByRole('tab', { name: 'General', exact: true }).getAttribute('aria-selected'), 'true');
+        const removeSheet = properties.getByRole('button', { name: 'Delete object', exact: true });
+        assert.equal(await removeSheet.locator('xpath=..').getAttribute('class'), 'property-tabs-action');
+        assert.equal(await properties.getByRole('tabpanel', { name: 'General' }).getByRole('combobox').count(), 1);
+        const name = properties.getByLabel('Sheet name');
+        assert.equal(await name.evaluate((input) => input === document.activeElement), true);
+        await name.fill('Power stage');
+        await name.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+        assert.equal(await block.isVisible(), true);
+        await name.press('Enter');
+        const edited = t.canvas.getByRole('button', { name: 'Open sheet Power stage' });
+        await edited.waitFor();
+        await properties.getByRole('button', { name: 'Add pin', exact: true }).click();
+        const pin = properties.getByLabel('Pin name', { exact: true });
+        const type = properties.getByRole('combobox', { name: 'Pin type', exact: true });
+        const apply = properties.getByRole('button', { name: 'Apply', exact: true });
+        assert.equal(await pin.inputValue(), 'Pin 2');
+        assert.equal(await type.textContent(), 'Input');
+        await pin.fill('Spare');
+        await type.click();
+        await t.page.getByRole('option', { name: 'Output', exact: true }).click();
+        await pin.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+        await t.button('Toggle right sidebar').click();
+        await properties.waitFor({ state: 'hidden' });
+        await t.button('Toggle right sidebar').click();
+        assert.equal(await pin.inputValue(), 'Spare');
+        assert.equal(await type.textContent(), 'Output');
+        await apply.click();
+        await captions.locator(':scope > [data-schematic-sheet-pin]')
+          .locator('text:not([data-selection-only] *)').getByText('Spare', { exact: true }).waitFor();
+        const after = await t.currentProject();
+        assert.deepEqual(after.schematic.parts.map(({ id }) => id), [second.id]);
+        assert.deepEqual(after.pcb.footprints.map(({ id, symbolId }) => ({ id, symbolId })),
+          t.nativeBaseline.pcb.footprints.map(({ id, symbolId }) => ({ id, symbolId })));
+        await t.button('Undo').click();
+        await t.button('Undo').click();
+        await t.button('Undo').click();
+        await t.undo();
+      }
+    }
+
+    const files = await t.currentNativeFiles();
+    const childFile = files.files.find(({ name }) => /^subsheet-1-[0-9a-f]{12}\.kicad_sch$/.test(name));
+    assert.ok(childFile, 'The command creates a native child schematic immediately.');
+    assert.equal(children(parseSExpr(childFile.source), 'symbol').length, 2);
+
+    const path = t.page.getByRole('navigation', { name: 'Sheet path', exact: true });
+    assert.equal(await path.count(), 0, 'Home leaves the space below the toolbar to the canvas.');
+    await t.canvas.getByRole('button', { name: 'Open sheet Subsheet 1', exact: true }).press('Enter');
+    await path.getByText('Subsheet 1', { exact: true }).waitFor();
+    const pathBounds = await path.boundingBox();
+    const toolbarBounds = await toolbar.boundingBox();
+    assert.ok(Math.abs(pathBounds.height - toolbarBounds.height) < 1);
+    const ancestor = path.getByRole('button', { name: 'Home', exact: true });
+    const ancestorBounds = await ancestor.boundingBox();
+    assert.ok(
+      Math.abs(ancestorBounds.y + ancestorBounds.height / 2 - pathBounds.y - pathBounds.height / 2) <= 1,
+      'Breadcrumb controls are vertically centred.',
+    );
+    await ancestor.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+    assert.equal(await path.isVisible(), true);
+    await ancestor.press('Enter');
+    await path.waitFor({ state: 'detached' });
+    assert.equal(await t.canvas.evaluate((canvas) => canvas === document.activeElement), true);
+    await t.canvas.getByRole('button', { name: 'Open sheet Subsheet 1', exact: true })
+      .locator(':scope > .schematic-sheet-frame').dblclick();
+    await path.getByText('Subsheet 1', { exact: true }).waitFor();
+    await ancestor.press('Enter');
+    await path.waitFor({ state: 'detached' });
+    await t.undo();
+  });
+
+  await run('Place subsheet previews and creates an empty frame from the schematic toolbar', async (t) => {
+    const toolbar = t.page.getByRole('group', { name: 'Schematic tools', exact: true });
+    const placeTools = toolbar.getByRole('group', { name: 'Place and connect', exact: true });
+    const place = placeTools.getByRole('button', { name: 'Place subsheet', exact: true });
+    await placeTools.getByRole('button', { name: 'Wire', exact: true }).waitFor();
+    await placeTools.getByRole('combobox', { name: 'Place electrical marker' }).waitFor();
+    const preview = t.canvas.getByTestId('schematic-sheet-placement-preview');
+    const geometry = (frame) => frame.evaluate((node) =>
+      ['x', 'y', 'width', 'height'].map((name) => Number(node.getAttribute(name))),
+    );
+    const at = { x: 41, y: 51 };
+    await place.press('Enter');
+    assert.equal(await place.getAttribute('aria-pressed'), 'true');
+    await t.move(at);
+    const shown = await geometry(preview);
+    assert.deepEqual(shown.slice(0, 2), [snap(at.x), snap(at.y)]);
+    await t.canvas.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+    assert.equal(await place.getAttribute('aria-pressed'), 'true');
+    await t.canvas.press('Escape');
+    await preview.waitFor({ state: 'detached' });
+    await t.expectClean();
+
+    await place.click();
+    await t.move(at);
+    assert.deepEqual(await geometry(preview), shown);
+    await t.click(at);
+    const frame = t.canvas.getByRole('button', { name: 'Open sheet Subsheet 1', exact: true });
+    assert.deepEqual(await geometry(frame.locator('.schematic-sheet-frame')), shown);
+    assert.equal(await frame.getAttribute('data-selected'), 'true');
+    assert.equal(await place.getAttribute('aria-pressed'), 'false');
+    const general = t.inspector().getByRole('tabpanel', { name: 'General', exact: true });
+    await general.getByRole('button', { name: 'Add pin', exact: true }).waitFor();
+    const placed = await t.currentNativeFiles();
+    const sheetFile = placed.files.find(({ name }) => /^subsheet-1-[0-9a-f]{12}\.kicad_sch$/.test(name));
+    const empty = parseSExpr(sheetFile.source);
+    for (const kind of ['symbol', 'wire', 'hierarchical_label'])
+      assert.deepEqual(children(empty, kind), []);
+
+    const view = t.page.getByRole('combobox', { name: 'View', exact: true });
+    await view.click();
+    await t.page.getByRole('option', { name: 'Sheet hierarchy', exact: true }).click();
+    const hierarchy = t.page.getByRole('listbox', { name: 'Sheet hierarchy', exact: true });
+    assert.deepEqual(await hierarchy.getByRole('option').allTextContents(), ['Home', 'Subsheet 1']);
+    await hierarchy.getByRole('option', { name: 'Subsheet 1', exact: true }).click();
+    const path = t.page.getByRole('navigation', { name: 'Sheet path', exact: true });
+    await path.getByText('Subsheet 1', { exact: true }).waitFor();
+    assert.equal(await t.canvas.evaluate((canvas) => canvas === document.activeElement), true);
+
+    await place.click();
+    const nestedAt = await t.canvas.evaluate(({ viewBox }) => {
+      const { x, y, width, height } = viewBox.baseVal;
+      return { x: x + width / 3, y: y + height / 3 };
+    });
+    await t.move(nestedAt);
+    const nestedPreview = await geometry(preview);
+    await t.click(nestedAt);
+    assert.deepEqual(await geometry(frame.locator('.schematic-sheet-frame')), nestedPreview);
+    const nested = await t.currentNativeFiles();
+    assert.equal(children(parseSExpr(nested.files.find(({ name }) => name === sheetFile.name).source), 'sheet').length, 1);
+    await t.button('Undo').click();
+    assert.deepEqual(await t.currentNativeFiles(), placed);
+
+    await path.getByRole('button', { name: 'Home', exact: true }).click();
+    await path.waitFor({ state: 'detached' });
+    await t.undo();
+  }, defaultAppearance, source, true);
+
+  const dividerCase = 'The extracted LM2596 divider paints captions above wires and drags connected pins by name';
+  if (!casePattern || casePattern.test(dividerCase)) {
+    const stem = 'lm2596-to220-5-buck';
+    const entry = stem + '.kicad_pro';
+    const directory = new URL(`../examples/${stem}/`, import.meta.url);
+    const files = await Promise.all(['pro', 'sch', 'pcb'].map(async (type) => {
+      const name = `${stem}.kicad_${type}`;
+      return { name, source: await readFile(new URL(name, directory), 'utf8') };
+    }));
+    const fixture = projectFromNativeFiles({ entry, files });
+    await run(dividerCase, async (t) => {
+      const [upper, lower] = ['R1', 'R2'].map((ref) => fixture.schematic.parts.find((part) => part.ref === ref));
+      await t.canvas.press('Space');
+      await t.click(upper);
+      await t.page.keyboard.down('Shift');
+      await t.click(lower);
+      await t.page.keyboard.up('Shift');
+      await runCanvasAction(t.page, 'Create subsheet');
+      const sheet = t.canvas.getByRole('button', { name: 'Open sheet Subsheet 1', exact: true });
+      const id = await sheet.getAttribute('data-schematic-sheet-block');
+      const captions = t.canvas.locator(`[data-schematic-sheet-caption-owner="${id}"]`);
+      const title = captions.locator('.schematic-sheet-heading text[data-selection-id]');
+      const originalFiles = await t.currentNativeFiles();
+      const rootFile = originalFiles.entry.replace(/\.kicad_pro$/, '.kicad_sch');
+      const diagram = parseSExpr(originalFiles.files.find(({ name }) => name === rootFile).source);
+      const block = children(diagram, 'sheet').find((node) => val(child(node, 'uuid')) === id);
+      const pin = children(block, 'pin').find((node) => val(node) === 'Pin 1');
+      const point = (at) => ({ x: num(at), y: num(at, 2) });
+      const origin = point(child(pin, 'at'));
+      assert.equal(num(child(pin, 'at'), 3), 90);
+      const pinId = val(child(pin, 'uuid'));
+      const terminal = captions.locator(`[data-schematic-sheet-pin="${pinId}"]`);
+      const label = terminal.locator('text:not([data-selection-only] *)');
+      const lead = children(diagram, 'wire').find((wire) =>
+        wireEndsAt([children(child(wire, 'pts'), 'xy').map(point)], origin),
+      );
+      const [contact] = children(child(lead, 'pts'), 'xy').map(point).filter((end) => !wireEndsAt([[end]], origin));
+      const leadId = val(child(lead, 'uuid'));
+      const paintOrder = await captions.evaluate((node, id) => {
+        const wire = node.ownerSVGElement.querySelector(`[data-selection-id="${id}"]`);
+        return Boolean(wire.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }, leadId);
+      assert.ok(paintOrder, 'Both the title and pin text paint after the parent wires.');
+      const titleCenter = await drawingCenter(title);
+      assert.ok(titleCenter.y > contact.y && titleCenter.y < origin.y);
+      assert.ok(await title.evaluate((node, { x, y }) => {
+        const p = new DOMPoint(x, y).matrixTransform(node.ownerSVGElement.getScreenCTM());
+        return document.elementFromPoint(p.x, p.y)?.closest('.schematic-sheet-heading')
+          === node.closest('.schematic-sheet-heading');
+      }, { x: origin.x, y: titleCenter.y }), 'The title can be picked where the wire crosses it.');
+
+      const frame = point(child(block, 'at'));
+      const right = snap(frame.x + num(child(block, 'size')));
+      for (const { target, angle, direction } of [
+        { target: { x: snap(origin.x - 2.54), y: origin.y }, angle: 90, direction: 'top' },
+        { target: { x: right, y: snap(frame.y + 7.62) }, angle: 0, direction: 'right' },
+      ]) {
+        const press = await drawingCenter(label);
+        await t.move(press);
+        await t.page.mouse.down();
+        await t.move({ x: press.x + target.x - origin.x, y: press.y + target.y - origin.y });
+        const rotation = angle === 90 ? 90 : 0;
+        assert.equal(await terminal.getAttribute('transform'), `translate(${target.x} ${target.y}) rotate(${rotation})`);
+        const preview = await visibleWires(t.canvas);
+        assert.ok(wireEndsAt(preview, contact), 'The lead retains its original fixed contact.');
+        assert.ok(preview.some((ends) => {
+          if (!wireEndsAt([ends], target)) return false;
+          const other = ends.find((end) => !wireEndsAt([[end]], target));
+          return direction === 'top'
+            ? other.x === target.x && other.y < target.y
+            : other.y === target.y && other.x > target.x;
+        }), 'The visible lead exits the new pin position before release.');
+        await t.page.mouse.up();
+        assert.deepEqual(await visibleWires(t.canvas), preview);
+        await t.button('Undo').click();
+        assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+      }
+    }, defaultAppearance, serializeProject(fixture));
+  }
+
+  const vinCase = 'A wired VIN selects independently and moves to each frame edge';
+  if (!casePattern || casePattern.test(vinCase)) {
+    const fixture = new URL('../tests/fixtures/schematic-hierarchy/', import.meta.url);
+    const entry = 'hierarchy.kicad_pro';
+    const files = await Promise.all(
+      (await readdir(fixture)).filter((name) => name === entry || name.endsWith('.kicad_sch'))
+        .map(async (name) => ({ name, source: await readFile(new URL(name, fixture), 'utf8') })),
+    );
+    const fixtureSource = serializeProject(projectFromNativeFiles({ entry, files }));
+    await run(vinCase, async (t) => {
+      const sheet = t.canvas.getByRole('button', { name: 'Open sheet Input Filter', exact: true });
+      const thumbnail = sheet.locator(':scope > [data-schematic-sheet-preview]');
+      await thumbnail.waitFor();
+      const thumbnailGeometry = () => thumbnail.evaluate((node) => [
+        ...['x', 'y', 'width', 'height'].map((name) => node.getAttribute(name)),
+        node.querySelector(':scope > svg').getAttribute('viewBox'),
+      ]);
+      const thumbnailWires = thumbnail.locator(':scope > svg > path[stroke-linecap="square"]');
+      const originalThumbnail = await thumbnailGeometry();
+      const originalThumbnailWires = await thumbnailWires.getAttribute('d');
+      assert.equal(await thumbnail.evaluate((node) => getComputedStyle(node).opacity), '0.3');
+      assert.equal(await thumbnail.locator('.schematic-sheet-terminal').count(), 0);
+      const thumbnailInk = await thumbnailWires.evaluate((node) => getComputedStyle(node).stroke);
+      assert.match(thumbnailInk, /^rgb\((\d+), \1, \1\)$/);
+      assert.equal(
+        await thumbnail.locator(':scope > svg > circle').first().evaluate((node) => getComputedStyle(node).fill),
+        thumbnailInk,
+      );
+      assert.notEqual(
+        thumbnailInk,
+        await sheet.locator(':scope > .schematic-sheet-frame').evaluate((node) => getComputedStyle(node).stroke),
+      );
+      const originalFiles = await t.currentNativeFiles();
+      const parentFile = originalFiles.entry.replace(/\.kicad_pro$/, '.kicad_sch');
+      const root = (bundle) => parseSExpr(bundle.files.find(({ name }) => name === parentFile).source);
+      const originalParent = root(originalFiles);
+      const blockId = await sheet.getAttribute('data-schematic-sheet-block');
+      const block = (diagram) => children(diagram, 'sheet')
+        .find((record) => val(child(record, 'uuid')) === blockId);
+      const vin = (record) => children(record, 'pin').find((node) => val(node) === 'VIN');
+      const before = block(originalParent);
+      const frame = child(before, 'at');
+      const size = child(before, 'size');
+      const x = num(frame), y = num(frame, 2);
+      const right = snap(x + num(size)), bottom = snap(y + num(size, 2));
+      const { x: nextX } = await t.canvas.getByRole('button', { name: 'Open sheet Load Stage' })
+        .locator(':scope > .schematic-sheet-frame').evaluate((node) => ({ x: Number(node.getAttribute('x')) }));
+      const frameSize = () => sheet.locator(':scope > .schematic-sheet-frame').evaluate((node) =>
+        ['x', 'y', 'width', 'height'].map((name) => Number(node.getAttribute(name))),
+      );
+      await t.move({ x: right, y: bottom });
+      await t.page.mouse.down();
+      await t.move({ x: nextX, y: bottom + 5.08 });
+      const limited = [x, y, snap(nextX - x - 1.27), snap(bottom + 5.08 - y)];
+      assert.deepEqual(await frameSize(), limited);
+      await t.move({ x: nextX + 5.08, y: bottom + 7.62 });
+      limited[3] = snap(bottom + 7.62 - y);
+      assert.deepEqual(await frameSize(), limited);
+      assert.equal(await t.page.locator('.workbench-operation-notice').count(), 0);
+      await t.page.mouse.up();
+      assert.deepEqual(await frameSize(), limited);
+      assert.equal(await t.page.locator('.workbench-operation-notice').count(), 0);
+      await t.button('Undo').click();
+      assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+      const oldAt = child(vin(before), 'at');
+      const topHandleX = x + num(size) * 0.3;
+      const limitedTop = Number((num(oldAt, 2) - 1.905).toFixed(4));
+      const limitedHeight = Number((bottom - limitedTop).toFixed(4));
+      await t.move({ x: topHandleX, y });
+      await t.page.mouse.down();
+      await t.move({ x: topHandleX, y: y + 8.89 });
+      assert.deepEqual(await frameSize(), [x, limitedTop, num(size), limitedHeight]);
+      await t.page.mouse.up();
+      assert.deepEqual(await frameSize(), [x, limitedTop, num(size), limitedHeight]);
+      assert.equal(await t.page.locator('.workbench-operation-notice').count(), 0);
+      await t.button('Undo').click();
+      assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+      const pinId = val(child(vin(before), 'uuid'));
+      const pin = t.canvas.locator(`[data-schematic-sheet-pin="${pinId}"].schematic-sheet-terminal`);
+      const caption = pin.locator('text:not([data-selection-only] *)');
+      assert.equal(await pin.locator('rect').count(), 0);
+      const selectedCaption = pin.locator('[data-selection-only] text');
+      const selectedSquare = t.canvas.locator(`[data-schematic-sheet-pin-mark="${pinId}"][data-selection-only]`);
+      const pinColor = await caption.evaluate((node) => getComputedStyle(node).fill);
+      const views = [
+        { target: { x, y: 38.1 }, angle: 180, input: 'label' },
+        { target: { x: 50.8, y }, angle: 90, input: 'mouse' },
+        { target: { x: right, y: 38.1 }, angle: 0, input: 'keyboard' },
+        { target: { x: 63.5, y: bottom }, angle: 270, input: 'menu' },
+      ];
+      for (const { target, angle, input } of views) {
+        if (input === 'label') await caption.click();
+        else await t.click({ x: num(oldAt), y: num(oldAt, 2) });
+        assert.equal(await pin.getAttribute('data-selected'), 'true');
+        assert.equal(await pin.getAttribute('data-selection-id'), pinId);
+        assert.equal(await sheet.getAttribute('data-selected'), null);
+        const selectedColor = await selectedCaption.evaluate((node) => getComputedStyle(node).fill);
+        assert.notEqual(selectedColor, pinColor);
+        assert.deepEqual(await selectedSquare.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return [style.fill, style.stroke];
+        }), [selectedColor, 'none']);
+        if (input === 'label') {
+          await t.canvas.press('Delete');
+          assert.equal(await t.button('Undo').isDisabled(), true);
+          assert.equal(await pin.getAttribute('data-selected'), 'true');
+        }
+        let pointerTarget = target;
+        if (input === 'keyboard') {
+          await t.canvas.dispatchEvent('keydown', { key: 'm', isComposing: true });
+          assert.equal(await t.canvas.getAttribute('data-move-preview'), null);
+          await t.canvas.press('m');
+        } else if (input === 'menu') {
+          await caption.click({ button: 'right' });
+          const menu = t.page.getByRole('menu', { name: 'Canvas actions', exact: true });
+          assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Move']);
+          await menu.getByRole('menuitem', { name: 'Move', exact: true }).click();
+        } else {
+          const origin = { x: num(oldAt), y: num(oldAt, 2) };
+          if (input === 'label') {
+            const start = await drawingCenter(caption);
+            await t.move(start);
+            pointerTarget = { x: start.x + target.x - origin.x, y: start.y + target.y - origin.y };
+          } else await t.move(origin);
+          await t.page.mouse.down();
+        }
+        await t.move(pointerTarget);
+        const shown = await pin.getAttribute('transform');
+        assert.ok(shown.startsWith(`translate(${target.x} ${target.y})`), shown);
+        const previewWires = await visibleWires(t.canvas);
+        assert.ok(wireEndsAt(previewWires, target), 'The visible lead follows VIN before release.');
+        assert.equal(await pin.getAttribute('data-selected'), 'true');
+        assert.equal(await sheet.getAttribute('data-selected'), null);
+        assert.deepEqual(await thumbnailGeometry(), originalThumbnail);
+        assert.equal(await thumbnailWires.getAttribute('d'), originalThumbnailWires);
+        if (input === 'menu' || input === 'keyboard') await t.click(target);
+        else await t.page.mouse.up();
+        assert.deepEqual(await visibleWires(t.canvas), previewWires);
+        assert.deepEqual(await thumbnailGeometry(), originalThumbnail);
+
+        const moved = await t.currentNativeFiles();
+        const parent = root(moved);
+        const actual = block(parent);
+        assert.deepEqual(child(actual, 'at'), frame);
+        assert.deepEqual(child(actual, 'size'), size);
+        assert.deepEqual(children(actual, 'pin').filter((node) => val(node) !== 'VIN'),
+          children(before, 'pin').filter((node) => val(node) !== 'VIN'));
+        const afterPin = vin(actual);
+        const at = child(afterPin, 'at');
+        assert.deepEqual([num(at), num(at, 2), num(at, 3)], [target.x, target.y, angle]);
+        assert.equal(val(child(afterPin, 'uuid')), pinId);
+        assert.ok(children(parent, 'wire').some((wire) => {
+          const [a, b] = children(child(wire, 'pts'), 'xy');
+          const atPin = (p) => num(p) === target.x && num(p, 2) === target.y;
+          if (!atPin(a) && !atPin(b)) return false;
+          const outside = atPin(a) ? b : a;
+          if (angle === 0 || angle === 180)
+            return num(outside, 2) === target.y && (angle === 0 ? num(outside) > right : num(outside) < x);
+          return num(outside) === target.x && (angle === 90 ? num(outside, 2) < y : num(outside, 2) > bottom);
+        }), 'The lead follows the pin out of its new edge.');
+        assert.deepEqual(moved.files.filter(({ name }) => name !== parentFile),
+          originalFiles.files.filter(({ name }) => name !== parentFile));
+        await t.button('Undo').click();
+        assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+      }
+
+      await caption.click();
+      const properties = t.inspector();
+      const name = properties.getByLabel('Pin name', { exact: true });
+      const type = properties.getByRole('combobox', { name: 'Pin type', exact: true });
+      const apply = properties.getByRole('button', { name: 'Apply', exact: true });
+      assert.equal(await name.inputValue(), 'VIN');
+      assert.equal(await type.textContent(), 'Input');
+      assert.equal(await properties.getByLabel('Sheet name', { exact: true }).count(), 0);
+      assert.equal(await apply.isDisabled(), true);
+      await t.canvas.press('e');
+      assert.equal(await name.evaluate((node) => node === document.activeElement), true);
+      await name.fill('PGND');
+      await apply.click();
+      await properties.getByRole('alert').getByText('Enter distinct names for the sheet pins.').waitFor();
+      assert.equal(await t.button('Undo').isDisabled(), true);
+
+      await name.fill('VIN_IN');
+      await type.click();
+      await t.page.getByRole('option', { name: 'Bidirectional', exact: true }).click();
+      await name.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+      assert.equal(await t.button('Undo').isDisabled(), true);
+      await t.button('Toggle right sidebar').click();
+      await properties.waitFor({ state: 'hidden' });
+      await t.button('Toggle right sidebar').click();
+      assert.equal(await name.inputValue(), 'VIN_IN');
+      assert.equal(await type.textContent(), 'Bidirectional');
+      await apply.click();
+      assert.equal(await caption.textContent(), 'VIN_IN');
+      assert.equal(await selectedCaption.textContent(), 'VIN_IN');
+      const editedFiles = await t.currentNativeFiles();
+      const editedParent = root(editedFiles);
+      const editedPins = children(block(editedParent), 'pin');
+      const editedPin = editedPins.find((item) => val(child(item, 'uuid')) === pinId);
+      assert.equal(val(editedPin), 'VIN_IN');
+      assert.equal(val(editedPin, 2), 'bidirectional');
+      assert.deepEqual(child(editedPin, 'at'), oldAt);
+      assert.deepEqual(editedPins.filter((item) => item !== editedPin),
+        children(before, 'pin').filter((item) => val(item) !== 'VIN'));
+      assert.deepEqual(children(editedParent, 'wire'), children(originalParent, 'wire'));
+      const childFile = editedFiles.files.find(({ name }) => name === 'input-filter.kicad_sch');
+      const editedPort = children(parseSExpr(childFile.source), 'hierarchical_label')
+        .find((item) => val(item) === 'VIN_IN');
+      assert.equal(val(child(editedPort, 'shape')), 'bidirectional');
+      await t.button('Undo').click();
+      assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+
+      await t.click({ x: (x + right) / 2, y: (y + bottom) / 2 });
+      const generalTab = properties.getByRole('tab', { name: 'General', exact: true });
+      assert.deepEqual(await properties.getByRole('tab').allTextContents(), ['General']);
+      const general = properties.getByRole('tabpanel', { name: 'General', exact: true });
+      const vinName = general.getByRole('textbox', { name: 'VIN pin name', exact: true });
+      const groundName = general.getByRole('textbox', { name: 'PGND pin name', exact: true });
+      const vinType = general.getByRole('combobox', { name: 'VIN pin type', exact: true });
+      assert.equal(await vinName.inputValue(), 'VIN');
+      assert.equal(await vinType.textContent(), 'Input');
+      await t.canvas.press('e');
+      assert.equal(await general.getByLabel('Sheet name').evaluate((node) => node === document.activeElement), true);
+
+      await vinName.fill('PGND');
+      await apply.click();
+      await properties.getByRole('alert').getByText('Enter distinct names for the sheet pins.').waitFor();
+      assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+      await vinName.press('Escape');
+      assert.equal(await vinName.inputValue(), 'VIN');
+
+      await vinName.fill('VIN_IN');
+      await groundName.fill('RETURN');
+      await vinType.click();
+      await t.page.getByRole('option', { name: 'Bidirectional', exact: true }).click();
+      await vinName.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+      assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+      await t.button('Toggle right sidebar').click();
+      await properties.waitFor({ state: 'hidden' });
+      await t.button('Toggle right sidebar').click();
+      assert.equal(await vinName.inputValue(), 'VIN_IN');
+      assert.equal(await groundName.inputValue(), 'RETURN');
+      assert.equal(await vinType.textContent(), 'Bidirectional');
+      await apply.click();
+
+      const batchEdit = await t.currentNativeFiles();
+      const batchParent = root(batchEdit);
+      const batchPins = children(block(batchParent), 'pin');
+      const childPins = (bundle) => {
+        const source = bundle.files.find(({ name }) => name === 'input-filter.kicad_sch').source;
+        return children(parseSExpr(source), 'hierarchical_label');
+      };
+      for (const [oldName, newName, shape] of [
+        ['VIN', 'VIN_IN', 'bidirectional'],
+        ['PGND', 'RETURN', 'passive'],
+      ]) {
+        const previous = children(before, 'pin').find((item) => val(item) === oldName);
+        const edited = batchPins.find((item) => val(item) === newName);
+        assert.equal(val(edited, 2), shape);
+        assert.deepEqual(child(edited, 'uuid'), child(previous, 'uuid'));
+        assert.deepEqual(child(edited, 'at'), child(previous, 'at'));
+        const port = childPins(batchEdit).find((item) => val(item) === newName);
+        assert.equal(val(child(port, 'shape')), shape);
+      }
+      assert.deepEqual(children(batchParent, 'wire'), children(originalParent, 'wire'));
+      assert.deepEqual(await thumbnailGeometry(), originalThumbnail);
+      assert.equal(await thumbnailWires.getAttribute('d'), originalThumbnailWires);
+      await caption.click();
+      assert.equal(await name.inputValue(), 'VIN_IN');
+      assert.equal(await type.textContent(), 'Bidirectional');
+      await t.button('Undo').click();
+      assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+
+      await t.click({ x: (x + right) / 2, y: (y + bottom) / 2 });
+      await properties.getByRole('button', { name: 'Add pin', exact: true }).click();
+      assert.equal(await name.inputValue(), 'Pin 1');
+      assert.deepEqual(await thumbnailGeometry(), originalThumbnail);
+      assert.equal(await thumbnailWires.getAttribute('d'), originalThumbnailWires);
+      assert.equal(await thumbnail.locator('.schematic-sheet-terminal').count(), 0);
+      await t.button('Undo').click();
+
+      await t.click({ x: (x + right) / 2, y: (y + bottom) / 2 });
+      const deleteVIN = properties.getByRole('button', { name: 'Delete pin VIN', exact: true });
+      await vinName.fill('Draft');
+      assert.equal(await deleteVIN.isDisabled(), true);
+      await vinName.press('Escape');
+      await deleteVIN.press('Enter');
+      await vinName.waitFor({ state: 'detached' });
+      assert.equal(await groundName.inputValue(), 'PGND');
+      assert.equal(await generalTab.getAttribute('aria-selected'), 'true');
+      const afterPinDeletion = await t.currentNativeFiles();
+      assert.deepEqual(children(block(root(afterPinDeletion)), 'pin'),
+        children(before, 'pin').filter((item) => val(item) !== 'VIN'));
+      assert.deepEqual(childPins(afterPinDeletion),
+        childPins(originalFiles).filter((item) => val(item) !== 'VIN'));
+      assert.deepEqual(await thumbnailGeometry(), originalThumbnail);
+      assert.notEqual(await thumbnailWires.getAttribute('d'), originalThumbnailWires);
+      await t.button('Undo').click();
+      assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+
+      await t.click({ x: (x + right) / 2, y: (y + bottom) / 2 });
+      await properties.getByRole('button', { name: 'Delete object', exact: true }).click();
+      await sheet.waitFor({ state: 'detached' });
+      await t.button('Undo').click();
+      assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+
+      const filters = await openSchematicPanel(t.page, 'Selection');
+      const labelsFilter = filters.getByRole('checkbox', { name: 'Labels', exact: true });
+      const sheetsFilter = filters.getByRole('checkbox', { name: 'Sheets', exact: true });
+      await sheetsFilter.uncheck();
+      await t.page.keyboard.press('Escape');
+      await caption.click();
+      assert.equal(await pin.getAttribute('data-selected'), 'true');
+      assert.equal(await sheet.getAttribute('data-selected'), null);
+      await openSchematicPanel(t.page, 'Selection');
+      await sheetsFilter.check();
+      await t.page.keyboard.press('Escape');
+
+      await sheet.press('Enter');
+      const portId = val(child(childPins(originalFiles).find((item) => val(item) === 'VIN'), 'uuid'));
+      const childPort = t.canvas.locator(`[data-schematic-sheet-port="${portId}"]`);
+      const portCaption = childPort.locator('text:not([data-selection-only] *)');
+      const portMarker = childPort.locator('path:not([data-selection-only] *)');
+      await portCaption.click();
+      assert.equal(await childPort.getAttribute('data-selected'), 'true');
+      assert.equal(await childPort.locator('[data-selection-only] path').count(), 1);
+      await t.canvas.press('Escape');
+      await portMarker.click();
+      assert.equal(await childPort.getAttribute('data-selected'), 'true');
+
+      await openSchematicPanel(t.page, 'Selection');
+      await labelsFilter.uncheck();
+      await t.page.keyboard.press('Escape');
+      assert.equal(await childPort.getAttribute('data-selected'), null);
+      assert.equal(await childPort.getAttribute('data-selection-id'), null);
+      assert.equal(await portCaption.isVisible(), true);
+      await openSchematicPanel(t.page, 'Selection');
+      await labelsFilter.check();
+      await t.page.keyboard.press('Escape');
+      await t.canvas.press('Escape');
+      const portBounds = await childPort.boundingBox();
+      await t.page.mouse.move(portBounds.x - 4, portBounds.y - 4);
+      await t.page.mouse.down();
+      await t.page.mouse.move(portBounds.x + portBounds.width + 4, portBounds.y + portBounds.height + 4, { steps: 4 });
+      await t.page.mouse.up();
+      assert.equal(await childPort.getAttribute('data-selected'), 'true');
+      assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+
+      const target = { x: 29.21, y: 38.1 };
+      const oldPortAt = { x: 25.4, y: 31.75 };
+      const resistorContact = { x: 49.53, y: 31.75 };
+      const childBeforeDrag = await visibleWires(t.canvas);
+      assert.ok(wireEndsAt(childBeforeDrag, oldPortAt));
+      await portCaption.hover();
+      const captionBounds = await portCaption.boundingBox();
+      const screenDelta = await t.canvas.evaluate((canvas, { x, y }) => {
+        const point = new DOMPoint(x, y, 0, 0).matrixTransform(canvas.getScreenCTM());
+        return { x: point.x, y: point.y };
+      }, { x: target.x - oldPortAt.x, y: target.y - oldPortAt.y });
+      await t.page.mouse.down();
+      await t.page.mouse.move(
+        captionBounds.x + captionBounds.width / 2 + screenDelta.x,
+        captionBounds.y + captionBounds.height / 2 + screenDelta.y,
+        { steps: 4 },
+      );
+      assert.match(await childPort.getAttribute('transform'), /^translate\(29\.21 38\.1\)/);
+      const previewWires = await visibleWires(t.canvas);
+      assert.ok(wireEndsAt(previewWires, target), 'The child lead moves before release.');
+      assert.ok(wireEndsAt(previewWires, resistorContact), 'The fixed resistor contact stays connected.');
+      assert.ok(!wireEndsAt(previewWires, oldPortAt));
+      await t.page.mouse.up();
+      assert.deepEqual(await visibleWires(t.canvas), previewWires);
+      const movedChild = await t.currentNativeFiles();
+      const movedPort = childPins(movedChild).find((port) => val(child(port, 'uuid')) === portId);
+      assert.deepEqual(child(movedPort, 'at'), ['at', '29.21', '38.1', '180']);
+      assert.deepEqual(
+        movedChild.files.filter(({ name }) => name !== 'input-filter.kicad_sch'),
+        originalFiles.files.filter(({ name }) => name !== 'input-filter.kicad_sch'),
+      );
+      await t.button('Undo').click();
+      assert.deepEqual(await t.currentNativeFiles(), originalFiles);
+    }, defaultAppearance, fixtureSource);
+  }
+
   await run(
     'selection filters All restores mixed and empty categories without edits',
     async (t) => {
@@ -629,7 +1709,7 @@ try {
       const panel = await openSchematicPanel(t.page, 'Selection');
       const all = panel.getByRole('checkbox', { name: 'All', exact: true });
       // Labels supply the checkbox names; assert the master separately from each category.
-      const names = ['Symbols', 'Wires', 'Labels', 'Text', 'No-connects'];
+      const names = ['Symbols', 'Wires', 'Labels', 'Text', 'Sheets'];
       assert.equal(await panel.getByRole('checkbox').count(), 6);
       assert.equal(await all.isChecked(), true);
       await panel.getByRole('checkbox', { name: 'Symbols', exact: true }).uncheck();
@@ -681,7 +1761,7 @@ try {
     async (t) => {
       const before = await partsSearchState(t);
       const panel = await openSchematicPanel(t.page, 'Selection');
-      const names = ['Symbols', 'Wires', 'Labels', 'Text', 'No-connects'];
+      const names = ['Symbols', 'Wires', 'Labels', 'Text', 'Sheets'];
       for (const only of names) {
         await panel.getByRole('checkbox', { name: only, exact: true }).click({ button: 'right' });
         for (const name of names)
@@ -711,7 +1791,7 @@ try {
       const wire = doc.wires[1];
       await t.click({ x: 35.56, y: 45.72 });
       assert.equal(
-        await t.canvas.locator(`[data-selection-id="${wire.id}"] [data-selection-only]`).count(),
+        await t.canvas.locator(`[data-schematic-wire-highlight="${wire.id}"]`).count(),
         1,
         'The isolated wire category remains selectable.',
       );
@@ -1066,6 +2146,11 @@ try {
         await sidebar.waitFor({ state: 'hidden' });
         if (entry === 'E') {
           await t.click(first);
+          await t.canvas.press('Shift+F10');
+          const menu = t.page.getByRole('menu', { name: 'Canvas actions', exact: true });
+          await menu.getByRole('menuitem', { name: 'Move', exact: true }).waitFor();
+          assert.equal(await menu.getByRole('menuitem', { name: 'Properties', exact: true }).count(), 0);
+          await t.page.keyboard.press('Escape');
           await t.page.keyboard.press('e');
         } else if (entry === 'double-click') await t.doubleClick(first);
         else {
@@ -1121,8 +2206,7 @@ try {
     async (t) => {
       for (const tool of ['Wire', 'Interaction mode', 'Annotation mode', 'Drag with connections']) {
         if (tool === 'Drag with connections') {
-          await t.page.getByRole('combobox', { name: 'Edit schematic', exact: true }).click();
-          await t.page.getByRole('option', { name: tool, exact: true }).click();
+          await runCanvasAction(t.page, tool);
         } else await t.button(tool).click();
         await settleInspection(t.page);
         assert.equal(
@@ -1187,6 +2271,109 @@ try {
       await t.expectClean();
     },
   );
+
+  await run('the dedicated power and ground tool opens the power library and places GND', async (t) => {
+    const ground = {
+      id: 'power:GND',
+      name: 'GND',
+      library: 'power',
+      description: 'Ground',
+      keywords: 'ground',
+      symbol: libraries['power:GND'],
+      units: 1,
+    };
+    const searches = [];
+    await t.page.route('http://localhost/api/libraries/symbols?*', (route) => {
+      const { searchParams } = new URL(route.request().url());
+      if (searchParams.has('categories'))
+        return route.fulfill({ json: { categories: [{ id: 'power', name: 'power', children: [] }] } });
+      if (searchParams.has('id')) {
+        assert.equal(searchParams.get('id'), ground.id);
+        return route.fulfill({ json: ground });
+      }
+      searches.push(searchParams.get('library'));
+      const result = { entries: [ground], libraries: ['power'], total: 1, nextOffset: null };
+      return route.request().headers().accept === 'application/x-ndjson'
+        ? route.fulfill({
+            contentType: 'application/x-ndjson',
+            body: JSON.stringify({ type: 'result', result }) + '\n',
+          })
+        : route.fulfill({ json: result });
+    });
+
+    const tools = t.page.getByRole('group', { name: 'Place and connect', exact: true });
+    const markers = tools.getByRole('combobox', { name: 'Place electrical marker', exact: true });
+    await markers.click();
+    assert.deepEqual(
+      await t.page.getByRole('listbox', { name: 'Place electrical marker' }).getByRole('option').allTextContents(),
+      ['Net label', 'Global label', 'No-connect marker'],
+    );
+    await t.page.keyboard.press('Escape');
+
+    const power = tools.getByRole('button', { name: 'Power and ground', exact: true });
+    await power.press('Enter');
+    const chooser = t.page.getByRole('dialog', { name: 'Components', exact: true });
+    await chooser.getByRole('combobox', { name: 'Category level 1' }).getByText('power', { exact: true }).waitFor();
+    await chooser.getByRole('button', { name: 'Place', exact: true }).click();
+    await chooser.waitFor({ state: 'hidden' });
+    assert.deepEqual(searches, ['power']);
+    const at = { x: 41, y: 58 };
+    await t.move(at);
+    await t.click(at);
+    const placed = (await t.currentProject()).schematic.parts.find(({ libId }) => libId === ground.id);
+    assert.deepEqual({ x: placed.x, y: placed.y, value: placed.value },
+      { x: snap(at.x), y: snap(at.y), value: 'GND' });
+    await t.undo();
+  });
+
+  await run('electrical marker placement previews the actual shape and snapped anchor', async (t) => {
+    const menu = t.page.getByRole('combobox', { name: 'Place electrical marker', exact: true });
+    const choose = async (label) => {
+      await menu.click();
+      await t.page.getByRole('option', { name: label, exact: true }).click();
+    };
+    const preview = t.canvas.getByTestId('schematic-marker-preview');
+    const origin = { x: 41, y: 58 };
+    const target = { x: 47.2, y: 63.7 };
+    const transform = ({ x, y }) => `translate(${snap(x)} ${snap(y)})`;
+    for (const [label, global] of [['Net label', false], ['Global label', true]]) {
+      if (global) {
+        await choose(label);
+        await t.move(origin);
+      } else {
+        await t.move(origin);
+        await menu.press('Enter');
+        await t.page.getByRole('option', { name: label, exact: true }).waitFor();
+        await t.page.keyboard.press('Enter');
+      }
+      assert.equal(await preview.getAttribute('transform'), transform(origin));
+      assert.equal(await preview.locator('text').textContent(), 'NET');
+      assert.equal(await preview.locator('path').count(), global ? 1 : 0);
+      assert.equal(await preview.getAttribute('pointer-events'), 'none');
+      assert.equal(await preview.getAttribute('data-export-exclude'), 'true');
+      await t.move(target);
+      assert.equal(await preview.getAttribute('transform'), transform(target));
+      await t.expectClean();
+      await t.click(target);
+      const placed = t.canvas.getByTestId('label-NET');
+      assert.equal(await placed.getAttribute('transform'), transform(target) + ' rotate(0)');
+      assert.equal(await placed.locator('path:not([data-selection-only] *)').count(), global ? 1 : 0);
+      await preview.waitFor({ state: 'detached' });
+      await t.undo();
+    }
+
+    await choose('No-connect marker');
+    await t.move(origin);
+    assert.equal(await preview.count(), 0, 'Blank space is ineligible for a no-connect marker.');
+    await t.move(leftPin);
+    assert.equal(await preview.getAttribute('transform'), transform(leftPin));
+    assert.equal(await preview.locator('path').count(), 1);
+    assert.equal(await preview.locator('text').count(), 0);
+    await t.expectClean();
+    await t.canvas.press('Escape');
+    await preview.waitFor({ state: 'detached' });
+    await t.expectClean();
+  });
 
   for (const action of ['Escape', 'Ctrl+S'])
     await run(
@@ -1772,7 +2959,7 @@ try {
       valid: '31.75',
       invalid: '',
       expected: 31.75,
-      error: /position|between|range/i,
+      error: /position|between|range|enter a number/i,
       read: (project) => project.schematic.parts.find((part) => part.id === first.id).x,
     },
     {
@@ -1782,7 +2969,7 @@ try {
       valid: '90',
       invalid: '361',
       expected: 90,
-      error: /rotation|between|range/i,
+      error: /rotation|between|range|enter a number/i,
       read: (project) => project.schematic.parts.find((part) => part.id === first.id).rotation,
     },
     {
@@ -1802,7 +2989,7 @@ try {
       valid: '43.18',
       invalid: '',
       expected: 43.18,
-      error: /position|between|range/i,
+      error: /position|between|range|enter a number/i,
       read: (project) => objectPosition(project.schematic, fieldId(first.id, 'Reference')).x,
     },
     {
@@ -1892,8 +3079,8 @@ try {
             const before = await t.page.evaluate(
               () => window.schematicHotkeysCore.getSnapshot().source,
             );
-            const headerAlert = t.page.locator('.app-header').getByRole('alert');
-            const previousMessage = (await headerAlert.allTextContents())[0] ?? '';
+            const operationAlert = t.page.locator('.workbench-operation-notice').getByRole('alert');
+            const previousMessage = (await operationAlert.allTextContents())[0] ?? '';
             await input.fill(valid ? surface.valid : surface.invalid);
             assert.equal(await input.evaluate((node) => document.activeElement === node), true);
             await input.press(shortcut.key);
@@ -1930,17 +3117,17 @@ try {
                 'Undo differs from the newly saved baseline.',
               );
             } else {
-              await t.page.waitForFunction(
-                (previousMessage) => {
-                  const message = document.querySelector('.app-header [role="alert"]');
-                  return (
-                    window.hotkeySaveRequests.length > 0 ||
-                    document.querySelector('[aria-label="Object properties"] [role="alert"]') ||
-                    (message && message.textContent !== previousMessage)
-                  );
-                },
-                previousMessage,
-              );
+              await t.page.waitForFunction((previousMessage) => {
+                const message = document.querySelector(
+                  '.workbench-operation-notice [role="alert"]',
+                );
+                return (
+                  window.hotkeySaveRequests.length > 0 ||
+                  document.querySelector('[aria-label="Object properties"] [role="alert"]') ||
+                  document.activeElement?.matches('[aria-invalid="true"][aria-description]') ||
+                  (message && message.textContent !== previousMessage)
+                );
+              }, previousMessage);
               assert.equal(
                 await t.page.evaluate(() => window.hotkeySaveRequests.length),
                 0,
@@ -1953,9 +3140,13 @@ try {
               );
               assert.equal(await input.evaluate((node) => document.activeElement === node), true);
               const errors = await t.inspector().getByRole('alert').allTextContents();
-              const message = (await headerAlert.allTextContents())[0] ?? '';
+              const message = (await operationAlert.allTextContents())[0] ?? '';
+              const fieldError =
+                (await input.getAttribute('aria-invalid')) === 'true'
+                  ? await input.getAttribute('aria-description')
+                  : null;
               assert.match(
-                [...errors, message === previousMessage ? '' : message].join('\n'),
+                [...errors, fieldError, message === previousMessage ? '' : message].join('\n'),
                 surface.error,
               );
               const unchanged = await t.page.evaluate(() => {
@@ -2110,11 +3301,8 @@ try {
       'The heading, captions, controls, and unit use the same font size.',
     );
     await t.canvas.press('Shift+F10');
-    const menu = t.page.getByRole('menu');
-    const properties = menu.getByRole('menuitem', { name: 'Properties', exact: true });
-    await properties.waitFor();
-    assert.equal(await menu.getByRole('menuitem').count(), 1);
-    await properties.click();
+    assert.equal(await t.page.getByRole('menu', { name: 'Canvas actions', exact: true }).count(), 0);
+    await t.canvas.press('e');
     await inspector.getByText('Rectangle', { exact: true }).waitFor();
     assert.equal(await t.page.getByRole('dialog').count(), 0);
     await t.canvas.press('Delete');
@@ -2338,13 +3526,7 @@ try {
         const symbol = t.canvas.getByTestId(`symbol-hit-${first.ref}`);
         const originalTransform = await symbol.getAttribute('transform');
         const begin = async () => {
-          await t.page.getByRole('combobox', { name: 'Edit schematic', exact: true }).click();
-          await t.page
-            .getByRole('option', {
-              name: connected ? 'Drag with connections' : 'Move selection',
-              exact: true,
-            })
-            .click();
+          await runCanvasAction(t.page, connected ? 'Drag with connections' : 'Move');
           await t.page.waitForFunction(
             (mode) =>
               document

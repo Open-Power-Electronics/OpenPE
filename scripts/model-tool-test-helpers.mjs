@@ -1,13 +1,15 @@
 import { openDisplayDrawer } from './visualization-test-helpers.mjs';
+import { openCanvasContextMenu, runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 
-const actionMenus = new Map([
-  ...['Chamfer edges', 'Fillet edges', 'Boolean solids'].map((label) => [label, 'Modify solids']),
-  ...['Move solid', 'Rotate solid 90°', 'Duplicate solid', 'Delete solid', 'Pan 3D view'].map(
-    (label) => [label, 'Edit assembly'],
-  ),
+const actionMenus = new Map(
+  ['Chamfer edges', 'Fillet edges', 'Boolean solids'].map((label) => [label, 'Modify solids']),
+);
+const canvasActions = new Set([
+  'Move solid', 'Rotate solid 90°', 'Duplicate solid', 'Delete solid', 'Pan 3D view',
 ]);
 
 export async function chooseModelTool(page, label) {
+  if (canvasActions.has(label)) return runCanvasAction(page, label);
   const menu = actionMenus.get(label);
   if (!menu) return page.getByRole('button', { name: label, exact: true }).click();
   const trigger = page.getByRole('combobox', { name: menu, exact: true });
@@ -34,6 +36,13 @@ export async function chooseModelTool(page, label) {
 }
 
 export async function modelToolAvailable(page, label) {
+  if (canvasActions.has(label)) {
+    const menu = await openCanvasContextMenu(page);
+    const item = menu.getByRole('menuitem', { name: label, exact: true });
+    const available = (await item.count()) === 1 && (await item.isEnabled());
+    await page.keyboard.press('Escape');
+    return available;
+  }
   const menu = actionMenus.get(label);
   if (!menu) return page.getByRole('button', { name: label, exact: true }).isEnabled();
   const trigger = page.getByRole('combobox', { name: menu, exact: true });

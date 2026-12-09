@@ -5,7 +5,7 @@ import { ArrowRight, FolderOpen, Pin, PinOff, Trash2 } from 'lucide-react';
 import type { Circuit } from '@/lib/circuit';
 import type { RecentProject } from '@/lib/bridge';
 import CanvasContextMenu from './CanvasContextMenu';
-import ExamplePreview from './ExamplePreview';
+import SchematicThumbnail from './SchematicThumbnail';
 
 export default function HomeProjectCard({
   entry,
@@ -29,19 +29,22 @@ export default function HomeProjectCard({
   const [nativePreview, setNativePreview] = useState<Circuit | null>(null);
   const [previewError, setPreviewError] = useState('');
   const native = entry.id.startsWith('recent:');
+  const discovered = entry.id.startsWith('local-');
+  const hostPreview = native || discovered;
   useEffect(() => {
-    if (!active || !native || !target.current) return;
+    if (!active || !hostPreview || !target.current) return;
     const observer = new IntersectionObserver(([item]) => setVisible(item.isIntersecting), {
       rootMargin: '160px',
     });
     observer.observe(target.current);
     return () => observer.disconnect();
-  }, [active, native]);
+  }, [active, hostPreview]);
   useEffect(() => {
-    if (!active || !visible || !native || !window.openpe) return;
+    if (!active || !visible || !hostPreview) return;
+    const fetchPreview = native ? window.openpe?.previewRecent : window.openpe?.previewExample;
+    if (!fetchPreview) return;
     let current = true;
-    void window.openpe
-      .previewRecent(entry.id)
+    void fetchPreview(entry.id)
       .then((circuit) => {
         if (!current) return;
         setNativePreview(circuit);
@@ -55,8 +58,8 @@ export default function HomeProjectCard({
     return () => {
       current = false;
     };
-  }, [active, visible, native, entry.id, revision]);
-  const circuit = native ? nativePreview : preview;
+  }, [active, visible, hostPreview, native, entry.id, revision]);
+  const circuit = hostPreview ? nativePreview : preview;
   return (
     <>
       <button
@@ -71,7 +74,7 @@ export default function HomeProjectCard({
         )}
         <div className="home-example-preview" aria-hidden="true">
           {circuit ? (
-            <ExamplePreview circuit={circuit} />
+            <SchematicThumbnail circuit={circuit} />
           ) : previewError ? (
             <span title={previewError}>Preview unavailable</span>
           ) : (
@@ -95,6 +98,7 @@ export default function HomeProjectCard({
         actions={[
           {
             id: 'pin-recent',
+            group: 'organize',
             label: entry.pinned ? 'Unpin' : 'Pin',
             icon: entry.pinned ? PinOff : Pin,
             disabled: typeof window === 'undefined' || !window.openpe,
@@ -108,6 +112,7 @@ export default function HomeProjectCard({
           },
           {
             id: 'remove-recent',
+            group: 'remove',
             label: 'Remove',
             icon: Trash2,
             destructive: true,

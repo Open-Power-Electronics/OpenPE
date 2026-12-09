@@ -302,6 +302,9 @@ export default function Chat({
   >([]);
   const activeQuestions = questions.filter((item) => item.messageId === activeId && !item.closed);
   const pendingQuestions = activeQuestions.filter((item) => item.delivery === 'pending');
+  const activeTool = activeId
+    ? toolCalls.findLast((item) => item.messageId === activeId && item.status === 'running')
+    : undefined;
   const questionRequests = useRef(new Map<string, AgentQuestionRequest>());
   const [questionDock, setQuestionDock] = useState<HTMLDivElement | null>(null);
   const answering = useRef(new Set<string>());
@@ -1662,11 +1665,8 @@ export default function Chat({
                       ? 'sending'
                       : undefined
                 }
-                status={
-                  toolCalls.some((item) => item.messageId === activeId && item.status === 'running')
-                    ? 'Using OpenPE tools…'
-                    : status || 'Connecting…'
-                }
+                status={status || 'Connecting…'}
+                tool={activeTool}
               />
             )}
           </div>

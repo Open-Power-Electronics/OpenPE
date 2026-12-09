@@ -1,7 +1,6 @@
 import { useId, useRef, type ReactNode } from 'react';
 import { Eye, EyeOff, Redo2, Undo2, type LucideIcon } from 'lucide-react';
 import EditorDisplayDrawer from './EditorDisplayDrawer';
-import EditorEditMenu, { type EditorEditAction } from './EditorEditMenu';
 import EditorStatusBar from './EditorStatusBar';
 import InspectorResize, { editorDockResizeBounds, type InspectorSizing } from './InspectorResize';
 import PropertiesEmptyState from './PropertiesEmptyState';
@@ -243,13 +242,11 @@ export function DrawingVisualizationTabs<T extends string>({
 }
 
 export function DrawingHistoryTools({
-  editLabel,
-  editActions,
+  revertAction,
   onUndo,
   onRedo,
 }: {
-  editLabel: string;
-  editActions: readonly EditorEditAction[];
+  revertAction?: ReactNode;
   onUndo?: () => void;
   onRedo?: () => void;
 }) {
@@ -257,9 +254,9 @@ export function DrawingHistoryTools({
     <div
       className={`${styles.toolGroup} editor-history-actions`}
       role="group"
-      aria-label="Edit and history"
+      aria-label="History"
     >
-      <EditorEditMenu label={editLabel} actions={editActions} />
+      {revertAction}
       <button
         type="button"
         className={styles.toolButton}

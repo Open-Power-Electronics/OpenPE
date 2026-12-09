@@ -132,8 +132,13 @@ async function readNativeProject(file) {
     if (sources.has(name)) return sources.get(name);
     if (sources.size >= maxFiles)
       throw new Error('The KiCad project has too many source files (maximum 128).');
-    const location = path.join(directory, ...name.split('/'));
-    await regularDirectory(path.dirname(location));
+    const segments = name.split('/');
+    let parent = directory;
+    for (const segment of segments.slice(0, -1)) {
+      parent = path.join(parent, segment);
+      await regularDirectory(parent);
+    }
+    const location = path.join(parent, segments.at(-1));
     const info = await fs.lstat(location);
     if (!info.isFile() || info.isSymbolicLink())
       throw new Error(`The KiCad source file ${name} must be a regular file.`);
@@ -153,8 +158,17 @@ async function readNativeProject(file) {
     sources.set(name, file);
     return file;
   };
-  const referencedSchematics = new Set();
-  const references = rootSchematics.map((item) => item.name);
+  let declaredRoot;
+  if (/\.kicad_pro$/i.test(entry)) {
+    const { readKiCadProjectRoot } = await import('../server/project-format.mjs');
+    declaredRoot = readKiCadProjectRoot((await readSource(entry)).source);
+    if (declaredRoot && !nativeName(declaredRoot))
+      throw new Error('The top-level schematic must stay inside its project folder.');
+  }
+  const rootName = declaredRoot ?? `${entryStem}.kicad_sch`;
+  const primarySchematic = rootSchematics.find(({ name }) => name.toLowerCase() === rootName.toLowerCase())?.name ?? declaredRoot;
+  const references = primarySchematic ? [primarySchematic] : rootSchematics.map(({ name }) => name);
+  const schematicNames = new Set(references.map((name) => name.toLowerCase()));
   for (let next = 0; next < references.length; next++) {
     const name = references[next];
     const { source } = await readSource(name);
@@ -167,8 +181,8 @@ async function readNativeProject(file) {
       }
       if (
         typeof reference !== 'string' ||
-        path.posix.isAbsolute(reference) ||
-        reference.includes('\\')
+        !nativeName(reference) ||
+        !/\.kicad_sch$/i.test(reference)
       )
         throw new Error(`The Sheetfile reference in ${name} must stay inside its project folder.`);
       const target = path.posix.normalize(path.posix.join(path.posix.dirname(name), reference));
@@ -176,8 +190,8 @@ async function readNativeProject(file) {
         throw new Error(
           `The Sheetfile reference in ${name} must be a contained KiCad schematic filename.`,
         );
-      if (!referencedSchematics.has(target) && !references.includes(target)) {
-        referencedSchematics.add(target);
+      if (!schematicNames.has(target.toLowerCase())) {
+        schematicNames.add(target.toLowerCase());
         references.push(target);
       }
     }
@@ -200,7 +214,7 @@ async function readNativeProject(file) {
       if (!nativeName(name) || (/\.kicad_pro$/i.test(name) && name !== entry)) continue;
       if (
         /\.kicad_sch$/i.test(name) &&
-        (relative ? !referencedSchematics.has(name) : belongsToOtherProject(item.name))
+        (!schematicNames.has(name.toLowerCase()) || (!relative && belongsToOtherProject(item.name)))
       )
         continue;
       if (/\.kicad_pcb$/i.test(name) && (relative || item.name !== primaryBoard?.name)) continue;

@@ -5428,7 +5428,282 @@ var require_clipper = __commonJS({
 });
 
 // context/agent-workspace-context.ts
-import { parseProject as parseProject2 } from "./project-format.mjs";
+import { findSchematic, parseProject as parseProject2, projectSchematicFingerprint } from "./project-format.mjs";
+
+// plugins/spice-simulation/manifest.json
+var manifest_default = {
+  id: "spice-simulation@openpe",
+  name: "SPICE Simulation",
+  description: "Run supported circuit transients and inspect voltage and current waveforms.",
+  detail: "Simulate supported power-electronics circuits locally with the bundled ngspice solver. Configure transient timing, probe net voltages and component currents, and compare actual solver samples with waveform cursors. Supported circuits and verified model limits apply; results are not ERC, DRC or production validation.",
+  version: "1.0.0",
+  author: "OpenPE",
+  category: "Simulation",
+  capabilities: ["Transient analysis", "Voltage and current probes", "Waveforms", "Local solver"],
+  apiVersion: 1,
+  runtime: "builtin",
+  permissions: [],
+  contributes: {
+    capabilities: [
+      "simulation.status",
+      "simulation.configure",
+      "simulation.probes",
+      "simulation.run",
+      "simulation.measure",
+      "simulation.measureBatch",
+      "simulation.settle",
+      "simulation.checkpoint",
+      "simulation.resume",
+      "simulation.cancel",
+      "simulation.presentation"
+    ]
+  },
+  projectDirectory: "schematic-spice"
+};
+
+// plugins/layout-thermal/manifest.json
+var manifest_default2 = {
+  id: "pcb-thermal@openpe",
+  name: "Layout Thermal",
+  description: "Compute steady board temperatures with Gmsh and Elmer.",
+  detail: "Solve steady heat conduction through supported two- and four-layer PCB copper, dielectric and plated holes using bundled Gmsh and Elmer. Configure power into the board, material assumptions and cooling boundaries, inspect temperature maps and export images. Results describe board temperature under the specified assumptions; package junction temperature and airflow are outside this model.",
+  version: "1.0.0",
+  author: "OpenPE",
+  category: "Simulation",
+  capabilities: [
+    "Steady board temperature",
+    "Temperature maps",
+    "Temperature probes",
+    "PNG export",
+    "Local Gmsh and Elmer"
+  ],
+  apiVersion: 1,
+  runtime: "builtin",
+  permissions: [],
+  contributes: {
+    capabilities: [
+      "thermal.status",
+      "thermal.configure",
+      "thermal.importSpice",
+      "thermal.run",
+      "thermal.cancel",
+      "thermal.probe",
+      "thermal.presentation",
+      "thermal.exportImage"
+    ]
+  },
+  projectDirectory: "layout-thermal"
+};
+
+// plugins/pe-layout-skill/manifest.json
+var manifest_default3 = {
+  id: "ai-pcb-layout@openpe",
+  name: "PE Layout Skill",
+  description: "Guide power-electronics PCB review, placement and routing with the Agent.",
+  detail: "Use the power-pcb-design workflow by Chengmin Li and Xiao Yang, with nine engineering stages and ten offline references for switching loops, insulation, copper capability and verification. The Agent reads guidance on demand and uses available OpenPE capabilities. Engineering review gates remain part of the workflow. This plugin adds guidance, not an autorouter, new CAD support or compliance certification. Licensed under CC BY 4.0.",
+  version: "1.0.0",
+  author: "Chengmin Li, Xiao Yang \xB7 OpenPE integration",
+  category: "PCB design",
+  capabilities: [
+    "Power PCB design workflow",
+    "Layout review",
+    "Switching and gate loops",
+    "Insulation and copper guidance",
+    "Offline reference documents"
+  ],
+  apiVersion: 1,
+  runtime: "builtin",
+  permissions: [],
+  contributes: {
+    capabilities: ["pcbDesign.guide"]
+  },
+  projectDirectory: "pe-layout-skill"
+};
+
+// plugins/layout-parasitics/manifest.json
+var manifest_default4 = {
+  id: "layout-parasitics@openpe",
+  name: "Layout Parasitics",
+  description: "Extract R/L networks from filled copper, tracks and vias on the selected PCB net.",
+  detail: "Inspect PCB net connections, copy or import the R/L network, or measure between two copper terminals.",
+  version: "2.2.0",
+  author: "OpenPE",
+  category: "PCB design",
+  capabilities: [
+    "Copper R/L networks",
+    "Filled copper zones",
+    "SPICE subcircuits",
+    "Schematic import",
+    "Two-terminal measurement"
+  ],
+  apiVersion: 1,
+  runtime: "builtin",
+  permissions: [],
+  contributes: {
+    capabilities: [
+      "parasitics.extractNetwork",
+      "parasitics.measure",
+      "parasitics.importSchematic"
+    ]
+  },
+  projectDirectory: "layout-parasitics"
+};
+
+// plugins/emc-analysis/manifest.json
+var manifest_default5 = {
+  id: "emc-analysis@openpe",
+  name: "EMC Analysis",
+  description: "Review EMC layout intent, geometric findings and missing evidence.",
+  detail: "Declare critical and sensitive nets, reference copper, decoupling and connector intent. Inspect actual PCB geometry with your own review limits, locate measured findings, record manual reviews and justified exceptions, and download traceable HTML or JSON reports. Missing evidence stays unverified. No regulatory compliance or certification assessment.",
+  version: "1.1.0",
+  author: "OpenPE",
+  category: "PCB design",
+  capabilities: [
+    "Explicit PCB design intent",
+    "Geometric EMC screening",
+    "Measured findings and remediation",
+    "Board occurrence locating",
+    "Manual review and justified exceptions",
+    "HTML and JSON review reports"
+  ],
+  apiVersion: 1,
+  runtime: "builtin",
+  permissions: [],
+  contributes: {
+    capabilities: ["emc.inspectLayout", "emc.reviewLayout", "emc.exportReport"]
+  },
+  projectDirectory: "emc-analysis"
+};
+
+// plugins/power-integrity/manifest.json
+var manifest_default6 = {
+  id: "power-integrity@openpe",
+  name: "Power Integrity",
+  description: "Analyze DC voltage drop on a PCB supply and its return path.",
+  detail: "Choose an ideal source and constant-current loads. Inspect load voltage, copper losses and modeled track and via currents on the board.",
+  version: "1.0.0",
+  author: "OpenPE",
+  category: "PCB design",
+  capabilities: ["DC voltage drop", "Supply and return paths", "Copper loss breakdown", "SPICE operating-point import"],
+  apiVersion: 1,
+  runtime: "builtin",
+  permissions: [],
+  contributes: {
+    capabilities: ["powerIntegrity.solveDc", "powerIntegrity.spiceInputs"]
+  },
+  projectDirectory: "power-integrity"
+};
+
+// plugins/runtime/manifest.mjs
+var record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var text = (value, max = 200) => typeof value === "string" && value.length > 0 && value.length <= max && !value.includes("\0");
+var keys = (value, allowed) => record(value) && Object.keys(value).every((key) => allowed.includes(key));
+var idPattern = /^[a-z][a-z0-9-]{0,63}@[a-z][a-z0-9-]{0,63}$/;
+var capabilityPattern = /^[a-zA-Z][a-zA-Z0-9]*(?:\.[a-zA-Z][a-zA-Z0-9]*)+$/;
+function validateExternalSchema(schema) {
+  let nodes = 0;
+  function visit(value, depth) {
+    if (++nodes > 4096 || depth > 16) throw new Error("Plugin input schema is too complex.");
+    if (value && typeof value === "object") {
+      if (Object.hasOwn(value, "pattern"))
+        throw new Error("Plugin input schemas do not support regular expressions.");
+      for (const child2 of Object.values(value)) visit(child2, depth + 1);
+    }
+  }
+  if (JSON.stringify(schema).length > 65536) throw new Error("Plugin input schema is too large.");
+  visit(schema, 0);
+}
+function validatePluginManifest(value, { builtin = false } = {}) {
+  if (!keys(value, [
+    "apiVersion",
+    "id",
+    "name",
+    "version",
+    "description",
+    "detail",
+    "author",
+    "category",
+    "capabilities",
+    "runtime",
+    "permissions",
+    "entry",
+    "contributes",
+    "projectDirectory"
+  ]) || value.apiVersion !== 1 || !text(value.id, 129) || !idPattern.test(value.id) || !text(value.name) || !text(value.description, 2e3) || !text(value.author) || !text(value.version, 50) || !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(value.version) || value.detail !== void 0 && !text(value.detail, 1e4) || value.category !== void 0 && !text(value.category) || value.capabilities !== void 0 && (!Array.isArray(value.capabilities) || value.capabilities.length > 32 || value.capabilities.some((item) => !text(item))) || value.runtime !== (builtin ? "builtin" : "javascript") || !Array.isArray(value.permissions) || value.permissions.length > 1 || value.permissions.some((permission) => permission !== "project.read") || !keys(value.contributes, builtin ? ["capabilities"] : ["commands"]))
+    throw new Error("Invalid OpenPE plugin manifest or unsupported API version.");
+  if (builtin) {
+    if (!text(value.projectDirectory, 64) || !/^[a-z][a-z0-9-]{0,63}$/.test(value.projectDirectory) || ["models", "footprints", "symbols"].includes(value.projectDirectory) || value.entry !== void 0 || !Array.isArray(value.contributes.capabilities) || value.contributes.capabilities.some((id) => !capabilityPattern.test(id)) || new Set(value.contributes.capabilities).size !== value.contributes.capabilities.length)
+      throw new Error("Invalid built-in plugin directory or capability declarations.");
+  } else {
+    if (value.projectDirectory !== void 0)
+      throw new Error("Local plugin project directories are bound to their qualified IDs.");
+    const commands = value.contributes.commands;
+    const [name, publisher] = value.id.split("@");
+    const prefix = `extension.${publisher.replaceAll("-", "_")}.${name.replaceAll("-", "_")}.`;
+    if (value.entry !== "main.js" || !Array.isArray(commands) || commands.length < 1 || commands.length > 32 || new Set(commands.map((command) => command?.id)).size !== commands.length || commands.some(
+      (command) => !keys(command, ["id", "name", "description", "inputSchema", "handler"]) || !text(command.id) || !command.id.startsWith(prefix) || !/^extension\.[a-z0-9_]+\.[a-z0-9_]+\.[a-z][a-zA-Z0-9]*$/.test(command.id) || !text(command.name) || !text(command.description, 2e3) || !record(command.inputSchema) || !text(command.handler, 64) || !/^[a-z][a-zA-Z0-9]*$/.test(command.handler)
+    ))
+      throw new Error("Invalid sandbox plugin commands or capability namespace.");
+    for (const command of commands) validateExternalSchema(command.inputSchema);
+  }
+  return structuredClone(value);
+}
+function createPluginCatalog(manifests) {
+  const catalog = manifests.map((value) => validatePluginManifest(value, { builtin: true }));
+  if (new Set(catalog.map((manifest) => manifest.id)).size !== catalog.length)
+    throw new Error("Duplicate OpenPE plugin ID.");
+  if (new Set(catalog.map((manifest) => manifest.projectDirectory)).size !== catalog.length)
+    throw new Error("Duplicate OpenPE plugin project directory.");
+  const capabilities = catalog.flatMap((manifest) => manifest.contributes.capabilities);
+  if (new Set(capabilities).size !== capabilities.length)
+    throw new Error("Duplicate OpenPE plugin capability.");
+  const freeze = (value) => {
+    if (value && typeof value === "object") {
+      for (const child2 of Object.values(value)) freeze(child2);
+      Object.freeze(value);
+    }
+    return value;
+  };
+  return freeze(catalog);
+}
+
+// plugins/catalog.mjs
+var bundledPluginSettings = [
+  { filename: "workbench-plugins-v1.json", plugins: [manifest_default, manifest_default2, manifest_default3, manifest_default4, manifest_default5] },
+  { filename: "workbench-power-integrity-v1.json", plugins: [manifest_default6] }
+];
+var bundledPlugins = createPluginCatalog(
+  bundledPluginSettings.flatMap(({ plugins }) => plugins)
+);
+var SPICE_PLUGIN_ID = manifest_default.id;
+var THERMAL_PLUGIN_ID = manifest_default2.id;
+var PCB_DESIGN_PLUGIN_ID = manifest_default3.id;
+var LAYOUT_PARASITICS_PLUGIN_ID = manifest_default4.id;
+var EMC_PLUGIN_ID = manifest_default5.id;
+var POWER_INTEGRITY_PLUGIN_ID = manifest_default6.id;
+
+// plugins/runtime/project-data.mjs
+function pluginProjectDirectory(id) {
+  const builtin = bundledPlugins.find((plugin) => plugin.id === id);
+  if (builtin) {
+    if (typeof builtin.projectDirectory !== "string")
+      throw new Error("Invalid built-in plugin project directory.");
+    return builtin.projectDirectory;
+  }
+  if (typeof id !== "string" || !/^[a-z][a-z0-9-]{0,63}@[a-z][a-z0-9-]{0,63}$/.test(id))
+    throw new Error("Invalid plugin identity for project data.");
+  return id;
+}
+var spiceProjectDirectory = pluginProjectDirectory(SPICE_PLUGIN_ID);
+var directories = new Set(bundledPlugins.map((plugin) => plugin.projectDirectory));
+
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+var MAX_BOARD_FOOTPRINTS = 2e3;
+
+// lib/agent-project-access.ts
+var isAgentWorkspaceDesignFile = (name) => /\.kicad_(sch|pcb|pro)$/i.test(name);
 
 // resources/example-catalog/ic-datasheets.json
 var ic_datasheets_default = [
@@ -8069,16 +8344,14 @@ var ic_datasheets_default = [
   }
 ];
 
+// lib/example-datasheets.ts
+import { projectSchematicPages } from "./project-format.mjs";
+
 // lib/immutable-project-ownership.mjs
 var ownedNodes = /* @__PURE__ */ new WeakSet();
 function isOwnedProjectNode(value) {
   return ownedNodes.has(value);
 }
-
-// lib/project-size-limits.ts
-var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
-var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
-var MAX_BOARD_FOOTPRINTS = 2e3;
 
 // lib/sexpr.ts
 function decodeKiCadString(value) {
@@ -8097,6 +8370,131 @@ var num = (n, i = 1) => Number(val(n, i) || 0);
 // lib/immutable-project.ts
 function isOwnedCircuit(circuit) {
   return isOwnedProjectNode(circuit);
+}
+
+// lib/schematic-hierarchy.ts
+var sheetPinShapes = ["input", "output", "bidirectional", "tri_state", "passive"];
+var maxSheetPins = 32;
+var sheetIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+var angles = [0, 90, 180, 270];
+var invalid = (message) => {
+  throw new Error("Invalid schematic hierarchy: " + message);
+};
+var uuid = (node) => {
+  const id = val(child(node, "uuid"));
+  if (!sheetIdPattern.test(id)) invalid("every sheet block, pin and port requires a UUID.");
+  return id;
+};
+var geometry = (node, fields) => {
+  if (!node || node.length !== fields + 1) return invalid("invalid sheet geometry.");
+  const coordinates = node.slice(1).map((_, index) => {
+    const value = val(node, index + 1);
+    if (!value || !Number.isFinite(Number(value)) || Math.abs(Number(value)) > 1e6)
+      return invalid("sheet coordinates must be finite.");
+    return Number(value);
+  });
+  return coordinates;
+};
+var shapeOf = (value) => {
+  const shape = sheetPinShapes.find((item) => item === value);
+  return shape ?? invalid("unsupported sheet pin or port shape.");
+};
+var labelName = (name) => {
+  if (!name.trim() || name.length > 128 || /[\u0000-\u001f]/u.test(name))
+    invalid("sheet and pin names require 1\u2013128 printable characters.");
+  return name;
+};
+var ownedBlocks = /* @__PURE__ */ new WeakMap();
+var ownedPorts = /* @__PURE__ */ new WeakMap();
+function schematicSheetBlocks(circuit) {
+  const cached = ownedBlocks.get(circuit);
+  if (cached) return cached;
+  const blocks = children(circuit.original ?? [], "sheet").map((node) => {
+    const id = uuid(node);
+    const [x, y] = geometry(child(node, "at"), 2);
+    const [width, height] = geometry(child(node, "size"), 2);
+    if (width <= 0 || height <= 0) invalid("sheet blocks require positive dimensions.");
+    const properties = children(node, "property");
+    const names = properties.filter((property) => val(property).toLowerCase() === "sheetname");
+    const files2 = properties.filter((property) => val(property).toLowerCase() === "sheetfile");
+    if (names.length !== 1 || files2.length !== 1)
+      invalid("sheet blocks require one Sheetname and one Sheetfile.");
+    const nameAt = child(names[0], "at");
+    const nameCoordinates = nameAt && geometry(nameAt, 3);
+    const nameEffects = child(names[0], "effects");
+    const nameJustify = nameEffects && child(nameEffects, "justify");
+    const nameAlignment = nameJustify?.find((item) => item === "left" || item === "right");
+    const nodes = children(node, "pin");
+    if (nodes.length > maxSheetPins) invalid("a sheet block supports up to 32 pins.");
+    const pins = nodes.map((pin) => {
+      const [px, py, angle] = geometry(child(pin, "at"), 3);
+      if (!angles.includes(angle)) invalid("sheet pins must use orthogonal directions.");
+      const withinX = px >= x - 1e-5 && px <= x + width + 1e-5;
+      const withinY = py >= y - 1e-5 && py <= y + height + 1e-5;
+      if (!withinX || !withinY || ![px - x, px - x - width, py - y, py - y - height].some((d) => Math.abs(d) <= 1e-5))
+        invalid("sheet pins must meet a block edge.");
+      return {
+        id: uuid(pin),
+        name: labelName(val(pin)),
+        shape: shapeOf(val(pin, 2)),
+        x: px,
+        y: py,
+        angle
+      };
+    });
+    if (new Set(pins.map(({ name }) => name)).size !== pins.length)
+      invalid("sheet pin names must be distinct.");
+    return {
+      id,
+      name: labelName(val(names[0], 2)),
+      ...nameCoordinates && { namePosition: { x: nameCoordinates[0], y: nameCoordinates[1] } },
+      ...nameAlignment && { nameAlignment },
+      file: val(files2[0], 2),
+      x,
+      y,
+      width,
+      height,
+      pins
+    };
+  });
+  if (isOwnedCircuit(circuit)) {
+    for (const block of blocks) {
+      for (const pin of block.pins) Object.freeze(pin);
+      Object.freeze(block.pins);
+      if (block.namePosition) Object.freeze(block.namePosition);
+      Object.freeze(block);
+    }
+    ownedBlocks.set(circuit, Object.freeze(blocks));
+  }
+  return blocks;
+}
+function schematicSheetPorts(circuit) {
+  const cached = ownedPorts.get(circuit);
+  if (cached) return cached;
+  const ports = children(circuit.original ?? [], "hierarchical_label").map((node) => {
+    const [x, y, angle] = geometry(child(node, "at"), 3);
+    if (!angles.includes(angle)) invalid("hierarchical ports must use orthogonal directions.");
+    return {
+      id: uuid(node),
+      x,
+      y,
+      angle,
+      name: labelName(val(node)),
+      shape: shapeOf(val(child(node, "shape")))
+    };
+  });
+  if (ports.length > 128) invalid("a schematic supports up to 128 hierarchical labels.");
+  if (isOwnedCircuit(circuit)) {
+    for (const port of ports) Object.freeze(port);
+    ownedPorts.set(circuit, Object.freeze(ports));
+  }
+  return ports;
+}
+function schematicInterfaceAnchors(circuit) {
+  return [
+    ...schematicSheetBlocks(circuit).flatMap(({ pins }) => pins),
+    ...schematicSheetPorts(circuit)
+  ];
 }
 
 // lib/circuit.ts
@@ -8540,7 +8938,7 @@ for (const [relative, entry] of records) {
 }
 var files = /* @__PURE__ */ new Map();
 var portablePaths = /* @__PURE__ */ new Map();
-var keys = /* @__PURE__ */ new Map();
+var keys2 = /* @__PURE__ */ new Map();
 for (const [relative, entry] of records) {
   const name = relative.split("/").at(-1);
   const file = basenames.get(name).size > 1 ? name.replace(/\.step$/i, "-" + entry.sha256.slice(0, 8) + ".step") : name;
@@ -8548,8 +8946,8 @@ for (const [relative, entry] of records) {
   files.set(relative, portable);
   portablePaths.set(relative, portable);
   portablePaths.set(file, portable);
-  keys.set(relative, entry.sha256);
-  keys.set(file, entry.sha256);
+  keys2.set(relative, entry.sha256);
+  keys2.set(file, entry.sha256);
 }
 
 // lib/library.ts
@@ -8597,31 +8995,29 @@ function partFootprint(part) {
 var records2 = ic_datasheets_default;
 function projectDatasheetContext(project) {
   const identity2 = (part) => part.raw && val(child(part.raw, "lib_id")) || part.libId;
+  const parts = project ? projectSchematicPages(project).flatMap(
+    ({ circuit }) => circuit.parts.map((part) => ({ part, schematicId: circuit.id }))
+  ) : [];
+  const matches = (part, record3) => identity2(part) === record3.ic.symbol_library_id && part.value === record3.ic.schematic_value && partFootprint(part) === record3.ic.footprint;
   const candidates = records2.filter(
-    (item) => project?.schematic.parts.some((part) => identity2(part) === item.ic.symbol_library_id)
+    (item) => parts.some(({ part }) => identity2(part) === item.ic.symbol_library_id)
   );
-  const matching = candidates.filter(
-    (item) => project?.schematic.parts.some(
-      (part) => identity2(part) === item.ic.symbol_library_id && part.value === item.ic.schematic_value && partFootprint(part) === item.ic.footprint
-    )
-  );
-  const record = matching.length === 1 ? matching[0] : candidates.length === 1 ? candidates[0] : null;
-  const bindings = record && project ? project.schematic.parts.filter(
-    (part) => part.value === record.ic.schematic_value && identity2(part) === record.ic.symbol_library_id && partFootprint(part) === record.ic.footprint
-  ).map((part) => ({
-    schematicId: project.schematic.id,
+  const matching = candidates.filter((item) => parts.some(({ part }) => matches(part, item)));
+  const record2 = matching.length === 1 ? matching[0] : candidates.length === 1 ? candidates[0] : null;
+  const bindings = record2 ? parts.filter(({ part }) => matches(part, record2)).map(({ part, schematicId }) => ({
+    schematicId,
     partId: part.id,
     reference: part.ref
   })) : [];
   return {
     version: 1,
     projectId: project?.id ?? null,
-    exampleId: record?.example.id ?? null,
-    status: !record ? "not-example" : bindings.length ? "available" : "controller-mismatch",
+    exampleId: record2?.example.id ?? null,
+    status: !record2 ? "not-example" : bindings.length ? "available" : "controller-mismatch",
     basis: "validated-project",
     bindings,
     // Return independent wrappers; callers cannot mutate the bundled catalog.
-    record: record && bindings.length ? structuredClone(record) : null
+    record: record2 && bindings.length ? structuredClone(record2) : null
   };
 }
 
@@ -8776,12 +9172,12 @@ function compileCapabilitySchema(schema) {
             }
           }
         } else if (plain(value)) {
-          const keys2 = Object.keys(value);
-          if (s.minProperties !== void 0 && keys2.length < s.minProperties || s.maxProperties !== void 0 && keys2.length > s.maxProperties)
+          const keys3 = Object.keys(value);
+          if (s.minProperties !== void 0 && keys3.length < s.minProperties || s.maxProperties !== void 0 && keys3.length > s.maxProperties)
             return error("has an unsupported property count");
           for (const key of s.required ?? [])
             if (!Object.hasOwn(value, key)) return error(`requires ${key}`);
-          for (const key of keys2) {
+          for (const key of keys3) {
             if (["__proto__", "prototype", "constructor"].includes(key))
               return error("contains a reserved field");
             if (!properties.has(key) && s.additionalProperties === false)
@@ -9003,7 +9399,7 @@ var schematicRuleDefinitions = {
 };
 var schematicRuleIds = Object.keys(schematicRuleDefinitions);
 var assemblyRuleDefinitions = {
-  "model-unassigned": ["No 3D model assigned", "warning"]
+  "model-unassigned": ["No model assigned", "warning"]
 };
 var assemblyRuleIds = Object.keys(assemblyRuleDefinitions);
 var pcbDesignRuleLimitKeys = Object.keys(pcbDesignRuleLimits);
@@ -9056,7 +9452,7 @@ var object = (properties) => ({
 });
 var bounded = (minimum, maximum) => ({ type: "number", minimum, maximum });
 var positive = (maximum) => ({ type: "number", exclusiveMinimum: 0, maximum });
-var text = { type: "string", minLength: 1, maxLength: 256 };
+var text2 = { type: "string", minLength: 1, maxLength: 256 };
 var temperature = bounded(-273.15, 1e5);
 var strings = { type: "array", maxItems: 128, items: { type: "string", maxLength: 4096 } };
 var spiceWindowProperties = { startS: bounded(0, 1e6), endS: positive(1e6) };
@@ -9092,7 +9488,7 @@ var thermalConfigProperties = {
   heatSources: {
     type: "array",
     maxItems: THERMAL_LIMITS.sources,
-    items: object({ footprintId: text, powerW: bounded(0, 1e6) })
+    items: object({ footprintId: text2, powerW: bounded(0, 1e6) })
   },
   spiceSource: spiceSourceSchema
 };
@@ -9108,10 +9504,10 @@ var checkSpiceImport = compileCapabilitySchema(
       type: "array",
       maxItems: THERMAL_LIMITS.sources,
       items: object({
-        footprintId: text,
-        reference: text,
+        footprintId: text2,
+        reference: text2,
         powerW: bounded(0, 1e6),
-        method: text
+        method: text2
       })
     },
     assumptions: strings
@@ -9120,8 +9516,8 @@ var checkSpiceImport = compileCapabilitySchema(
 var thermalResultSchema = object({
   version: { const: 1 },
   status: { const: "completed" },
-  basis: text,
-  solver: object({ gmsh: text, elmer: text }),
+  basis: text2,
+  solver: object({ gmsh: text2, elmer: text2 }),
   points: {
     type: "array",
     minItems: 3,
@@ -9168,9 +9564,9 @@ var object2 = (properties) => ({
   additionalProperties: false
 });
 var nullable = (schema) => ({ anyOf: [schema, { type: "null" }] });
-var text2 = { type: "string", maxLength: 4096 };
+var text3 = { type: "string", maxLength: 4096 };
 var label = { type: "string", minLength: 1, maxLength: 256 };
-var strings2 = { type: "array", maxItems: 128, items: text2 };
+var strings2 = { type: "array", maxItems: 128, items: text3 };
 var probe = object2({
   node: thermalNodeIndexSchema,
   x: { type: "number" },
@@ -9190,11 +9586,11 @@ var check = compileCapabilitySchema(
     resultSettings: nullable(thermalConfigSchema),
     surface: { enum: ["front", "back"] },
     probe: nullable(probe),
-    error: text2,
+    error: text3,
     solver: nullable({
       type: "object",
       required: ["available"],
-      properties: { available: { type: "boolean" }, gmsh: label, elmer: label, error: text2 },
+      properties: { available: { type: "boolean" }, gmsh: label, elmer: label, error: text3 },
       additionalProperties: false
     }),
     result: nullable(
@@ -9243,7 +9639,7 @@ var placementDistanceDirections = [
 ];
 var placementDistanceKeys = placementDistanceDirections.flat();
 function hasConflictingPlacementDistances(rule) {
-  return placementDistanceDirections.some((keys2) => keys2.every((key) => Object.hasOwn(rule, key)));
+  return placementDistanceDirections.some((keys3) => keys3.every((key) => Object.hasOwn(rule, key)));
 }
 
 // lib/placement-rule-targets.ts
@@ -9253,6 +9649,9 @@ function placementFootprintReference(footprint, part) {
 function placementPadReference(pad, footprintReference2) {
   return `${footprintReference2} ${pad.number ? `pad ${pad.number}` : "unnumbered pad"}`;
 }
+
+// lib/component-rules.ts
+import { projectSchematicPages as projectSchematicPages2, projectSchematicSymbols } from "./project-format.mjs";
 
 // lib/project-net-groups.ts
 var ownedGroups = /* @__PURE__ */ new WeakMap();
@@ -9264,7 +9663,8 @@ var copyGroups = (groups) => groups.map((group) => ({
 }));
 var documentPinKey = (component, pin) => JSON.stringify([component, pin]);
 var documentPhysicalPinKey = (reference, pin) => `physical:${JSON.stringify([reference, pin])}`;
-function projectNetGroups(circuit) {
+function projectNetGroups(circuit, includeInterfaces = false) {
+  if (includeInterfaces) return groupCircuit(circuit, true, true);
   const owned = isOwnedCircuit(circuit);
   const cached = owned ? ownedGroups.get(circuit) : void 0;
   if (cached) return copyGroups(cached);
@@ -9275,7 +9675,7 @@ function projectNetGroups(circuit) {
   }
   return groups;
 }
-function groupCircuit(circuit, joinNames = true) {
+function groupCircuit(circuit, joinNames = true, includeInterfaces = false) {
   const points = [], parent = [];
   const add = (p) => {
     if (points.length >= 3e4)
@@ -9324,6 +9724,8 @@ function groupCircuit(circuit, joinNames = true) {
         names.push({ name: val(child(pin, "name")), index });
     });
   }
+  if (includeInterfaces)
+    for (const pin of schematicInterfaceAnchors(circuit)) pins.push({ key: pin.id, index: add(pin) });
   const labels = circuit.labels.map((label2) => {
     const index = add(label2);
     names.push({ name: label2.text, index });
@@ -9421,6 +9823,7 @@ function isComponentDistance(value) {
 }
 
 // lib/pad-placement-rules.ts
+import { projectSchematicSymbols as projectSchematicSymbols2 } from "./project-format.mjs";
 var MAX_PAD_PLACEMENT_RULES = 1e3;
 function effectivePadPlacementPairs(document2, routed) {
   const pairs = /* @__PURE__ */ new Map();
@@ -9447,8 +9850,8 @@ function effectivePadPlacementRulePairs(document2) {
 function effectivePadRoutedPlacementRulePairs(document2) {
   return effectivePadPlacementPairs(document2, true);
 }
-function ruleObject(value, keys2) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key) => !keys2.includes(key)))
+function ruleObject(value, keys3) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key) => !keys3.includes(key)))
     throw new Error("Invalid pad placement rule settings.");
   return value;
 }
@@ -9544,7 +9947,7 @@ function validateAgentPadPlacementContext(value, boardId) {
 }
 
 // context/agent-prompt-context.ts
-import { parseProject } from "./project-format.mjs";
+import { parseProject, projectSchematicPages as projectSchematicPages3, projectSchematicSymbols as projectSchematicSymbols3 } from "./project-format.mjs";
 
 // lib/model-cad.ts
 var MODEL_CAD_EXTENSION = "org.openpe.model-cad";
@@ -9987,13 +10390,15 @@ function agentPromptContext(value, progressive = false, validatedProject) {
   const padPlacement = workspace.padPlacementRules;
   const padPlacementRules = board && padPlacement?.boardId === board.id ? {
     total: padPlacement.total,
-    items: describePadPlacementRules(board, padPlacement.items, project.schematic).map(
-      ({ padReference, targetReference, ...rule }) => ({
-        ...rule,
-        padReference: padReference?.slice(0, 96) ?? null,
-        targetReference: targetReference?.slice(0, 96) ?? null
-      })
-    ),
+    items: describePadPlacementRules(
+      board,
+      padPlacement.items,
+      projectSchematicSymbols3(project)
+    ).map(({ padReference, targetReference, ...rule }) => ({
+      ...rule,
+      padReference: padReference?.slice(0, 96) ?? null,
+      targetReference: targetReference?.slice(0, 96) ?? null
+    })),
     ...padPlacement.total > padPlacement.items.length ? { truncated: true } : {}
   } : void 0;
   const model = modelCadFromProject(project);
@@ -10012,7 +10417,10 @@ function agentPromptContext(value, progressive = false, validatedProject) {
         id: project.id,
         name: project.name,
         units: project.units,
-        schematics: [summarizeSheet(project.schematic)],
+        schematics: projectSchematicPages3(project).map(({ circuit, name, parentId, blockId }) => ({
+          ...summarizeSheet(circuit),
+          ...parentId && { name, parentId, blockId }
+        })),
         nativeFileNames: project.nativeFiles?.files.map(({ name }) => name),
         pcb: board ? {
           id: board.id,
@@ -10108,13 +10516,18 @@ function validateAgentWorkspaceContext(value, circuitId, basis) {
     (key) => !["pending", "draft", "error", "draftCharacters"].includes(key)
   ) || !context.ui || Array.isArray(context.ui) || context.ui.schematicSection !== void 0 && !["hardware", "simulation", "all"].includes(context.ui.schematicSection) || !context.simulation)
     fail2();
-  if (context.project && typeof context.project === "object" && Object.hasOwn(context.project, "nativeFiles"))
-    fail2();
+  if (context.project && typeof context.project === "object" && "nativeFiles" in context.project) {
+    const files2 = context.project.nativeFiles?.files;
+    if (!Array.isArray(files2) || files2.some(
+      (file) => !file || typeof file.name !== "string" || !isAgentWorkspaceDesignFile(file.name)
+    ))
+      fail2();
+  }
   const project = parseProject2(JSON.stringify(context.project));
   if (context.padPlacementRules !== void 0)
     validateAgentPadPlacementContext(context.padPlacementRules, project.pcb?.id);
-  const active = project.schematic;
-  if (active.id !== circuitId || context.ui.activeSchematicId !== circuitId) fail2();
+  if (!circuitId || !findSchematic(project, circuitId) || context.ui.activeSchematicId !== circuitId)
+    fail2();
   if (context.icDatasheet !== void 0) {
     const canonical2 = (item) => {
       if (Array.isArray(item)) return "[" + item.map(canonical2).join(",") + "]";
@@ -10146,7 +10559,7 @@ function validateAgentWorkspaceContext(value, circuitId, basis) {
     "failed"
   ].includes(simulation.status))
     fail2();
-  if ("circuitId" in simulation && (simulation.circuitId !== circuitId || simulation.basis !== basis))
+  if ("circuitId" in simulation && (simulation.circuitId !== project.schematic.id || simulation.basis !== (project.nativeFiles ? projectSchematicFingerprint(project) : basis)))
     fail2();
   if ("result" in simulation && simulation.result) {
     if (context.source.pending || !["running", "completed", "stopped"].includes(simulation.status) || !["live", "completed", "partial"].includes(simulation.result.status) || simulation.result.status === "live" !== (simulation.status === "running") || simulation.result.status === "partial" !== (simulation.status === "stopped") || !Array.isArray(simulation.result.traces) || simulation.result.sampleCount < 2)

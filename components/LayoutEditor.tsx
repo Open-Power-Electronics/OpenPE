@@ -41,7 +41,6 @@ import {
   Route,
   Ruler,
   Radius,
-  SlidersHorizontal,
   Square,
   Trash2,
   Type,
@@ -51,6 +50,7 @@ import {
 } from 'lucide-react';
 import CanvasContextMenu, { type CanvasMenuAction } from './CanvasContextMenu';
 import CanvasPlanarScale from './CanvasPlanarScale';
+import { pointerGuideStroke } from './pointer-guide-stroke';
 import { FootprintIcon } from './EditorIcons';
 import LayoutRegionFilletDialog from './LayoutRegionFilletDialog';
 import type { PCBRegionTarget } from '@/lib/pcb-region-fillet';
@@ -123,7 +123,6 @@ import {
   pcbActiveLayerPaintOrder,
   pcbDisplayForLayer,
   pcbInactiveLayerModes,
-  boardOutlineMinWidth,
   pcbDisplayBounds,
   pcbDisplayLayers,
   pcbFootprintBodyBounds,
@@ -197,7 +196,6 @@ import CanvasAnnotations, {
 } from './CanvasAnnotations';
 import LibraryChooser, { type FootprintDetail } from './LibraryChooser';
 import Select from './Select';
-import EditorEditMenu from './EditorEditMenu';
 import { NumberField } from './LayoutPropertyFields';
 import LayoutProperties from './LayoutProperties';
 import type {
@@ -849,12 +847,16 @@ function LayoutEditor({
     if (ruleFocus.location) {
       const { x, y } = ruleFocus.location;
       setView((current) => {
-        const width = Math.max(8, Math.min(current.width, 50));
         const pixels = Math.max(1, host.current?.getBoundingClientRect().width ?? size.width);
         const occluded = Math.min(
           Math.max(0, ruleFocus.occludedWidth ?? 0),
           Math.max(0, pixels - 16),
         );
+        const area = ruleFocus.bounds;
+        const width = area ? Math.max(
+          8, (area.maxX - area.minX + 8) * pixels / Math.max(1, pixels - occluded),
+          (area.maxY - area.minY + 8) * ratio,
+        ) : Math.max(8, Math.min(current.width, 50));
         return {
           x: x - (width * (pixels - occluded)) / pixels / 2,
           y: y - width / ratio / 2,
@@ -2763,6 +2765,7 @@ function LayoutEditor({
     }
     return {
       id: candidate.id,
+      group: 'candidate',
       label,
       icon,
       run: () => selectCandidate(candidate, mode),
@@ -5493,6 +5496,7 @@ function LayoutEditor({
       ? [
           {
             id: 'fill-all',
+            group: 'copper',
             label: 'Fill all zones',
             icon: PaintBucket,
             disabled: contextEditingBlocked,
@@ -5509,12 +5513,6 @@ function LayoutEditor({
   )
     contextObjectActions.push(...getComponentActions(selection[0].id));
   if (contextIdle && (selection.length || inspectedPad)) {
-    contextObjectActions.push({
-      id: 'properties',
-      label: 'Properties',
-      icon: SlidersHorizontal,
-      run: () => inspect(selection, inspectedPad?.id),
-    });
     if (selection.length) {
       const dragKind = connectedPCBDragKind(selection);
       const footprintIds = dragKind === 'footprint' ? new Set(selection.map(({ id }) => id)) : null;
@@ -5527,6 +5525,7 @@ function LayoutEditor({
         );
       contextObjectActions.push({
         id: 'move',
+        group: 'transform',
         label: 'Move',
         icon: Move,
         disabled: contextEditingBlocked || contextLocked,
@@ -5536,6 +5535,7 @@ function LayoutEditor({
         contextObjectActions.push(
           {
             id: 'track-drag',
+            group: 'transform',
             label: 'Drag tracks',
             icon: Move,
             disabled: contextEditingBlocked || contextLocked,
@@ -5543,6 +5543,7 @@ function LayoutEditor({
           },
           {
             id: 'corner-drag',
+            group: 'transform',
             label: 'Drag corner',
             icon: Route,
             disabled: contextEditingBlocked || contextLocked,
@@ -5552,6 +5553,7 @@ function LayoutEditor({
       } else if (canDragWithTracks) {
         contextObjectActions.push({
           id: 'footprint-drag',
+          group: 'transform',
           label: 'Drag',
           icon: Route,
           disabled: contextEditingBlocked || contextLocked,
@@ -5561,6 +5563,7 @@ function LayoutEditor({
       if (selection.length > 1 || (!selectedVia && selectedGraphic?.kind !== 'circle')) {
         contextObjectActions.push({
           id: 'rotate',
+          group: 'transform',
           label: 'Rotate',
           icon: RotateCw,
           disabled: contextEditingBlocked || contextLocked,
@@ -5570,6 +5573,7 @@ function LayoutEditor({
       if (dragKind === 'footprint') {
         contextObjectActions.push({
           id: 'flip',
+          group: 'transform',
           label: 'Flip',
           icon: FlipHorizontal2,
           disabled: contextEditingBlocked || contextLocked,
@@ -5579,6 +5583,7 @@ function LayoutEditor({
       if (capabilityHost && canDuplicateSelection) {
         contextObjectActions.push({
           id: 'duplicate',
+          group: 'transform',
           label: 'Duplicate',
           icon: CopyPlus,
           disabled: contextEditingBlocked || contextLocked,
@@ -5588,6 +5593,7 @@ function LayoutEditor({
       if (regionTarget) {
         contextObjectActions.push({
           id: 'fillet',
+          group: 'geometry',
           label: 'Fillet corners',
           icon: Radius,
           disabled: contextEditingBlocked || contextLocked,
@@ -5597,6 +5603,7 @@ function LayoutEditor({
       if (selectedZone && copperPour(selectedZone)) {
         contextObjectActions.push({
           id: 'fill',
+          group: 'copper',
           label: selectedZone.filledPolygons === undefined ? 'Fill zone' : 'Refill zone',
           icon: PaintBucket,
           disabled: contextEditingBlocked || contextLocked,
@@ -5606,6 +5613,7 @@ function LayoutEditor({
       if (selection.every((item) => item.kind === 'track' || item.kind === 'via')) {
         contextObjectActions.push({
           id: 'expand',
+          group: 'nets',
           label: 'Select connected',
           icon: Scan,
           run: () => expandTracks(selection),
@@ -5626,6 +5634,7 @@ function LayoutEditor({
     ) {
       contextObjectActions.push({
         id: 'highlight',
+        group: 'nets',
         label: 'Highlight nets',
         icon: CircuitBoard,
         run: () => highlightSelectionNet(selection, inspectedPad?.id),
@@ -5633,6 +5642,7 @@ function LayoutEditor({
     }
     contextObjectActions.push(...contextFillAll, {
       id: 'lock',
+      group: 'protection',
       label: contextAllLocked ? 'Unlock' : 'Lock',
       icon: LockKeyhole,
       disabled: contextEditingBlocked || Boolean(inspectedFootprint?.locked),
@@ -5643,6 +5653,7 @@ function LayoutEditor({
     if (selection.length)
       contextObjectActions.push({
         id: 'delete',
+        group: 'remove',
         label: 'Delete',
         icon: Trash2,
         destructive: true,
@@ -5860,16 +5871,8 @@ function LayoutEditor({
               <div
                 className="editor-tool-group editor-history-actions"
                 role="group"
-                aria-label="Edit and history"
+                aria-label="History"
               >
-                <EditorEditMenu
-                  label="Edit layout"
-                  active={active && !selectionChoice && !pickingRuleTarget}
-                  onError={setError}
-                  actions={contextObjectActions.filter(({ id }) =>
-                    ['rotate', 'flip', 'duplicate'].includes(id),
-                  )}
-                />
                 {undoAction}
               </div>
             </div>
@@ -6137,8 +6140,7 @@ function LayoutEditor({
                           x2={footprint.x}
                           y2={footprint.y}
                           stroke="var(--selection-shadow)"
-                          strokeDasharray="3 3"
-                          vectorEffect="non-scaling-stroke"
+                          {...pointerGuideStroke}
                         />
                         <g opacity={0.45}>
                           <LayoutFootprintGraphic
@@ -6250,9 +6252,7 @@ function LayoutEditor({
                               height={b.maxY - b.minY}
                               fill="none"
                               stroke="var(--selection-edge)"
-                              strokeWidth={1}
-                              vectorEffect="non-scaling-stroke"
-                              strokeDasharray="4 3"
+                              {...pointerGuideStroke}
                               pointerEvents="none"
                             />
                             {(
@@ -6410,12 +6410,7 @@ function LayoutEditor({
                           height={Math.abs(outline.y - cursor.y)}
                           fill="none"
                           stroke={layerColor(outlineLayer)}
-                          strokeWidth={
-                            outlineLayer === 'Edge.Cuts'
-                              ? Math.max(boardOutlineMinWidth, outlineWidth)
-                              : outlineWidth
-                          }
-                          strokeDasharray="0.5 0.35"
+                          {...pointerGuideStroke}
                           pointerEvents="none"
                         />
                       ) : (
@@ -6426,12 +6421,7 @@ function LayoutEditor({
                           points={pointString([...outlinePoints, cursor, outlinePoints[0]])}
                           fill="none"
                           stroke={layerColor(outlineLayer)}
-                          strokeWidth={
-                            outlineLayer === 'Edge.Cuts'
-                              ? Math.max(boardOutlineMinWidth, outlineWidth)
-                              : outlineWidth
-                          }
-                          strokeDasharray="0.5 0.35"
+                          {...pointerGuideStroke}
                           pointerEvents="none"
                         />
                       ))}
@@ -6465,12 +6455,7 @@ function LayoutEditor({
                             : 'var(--annotation-mark)'
                         }
                         strokeWidth={
-                          annotationMode === 'element' ? 1 : (view.width / size.width) * 1.5
-                        }
-                        strokeDasharray={
-                          annotationMode === 'element' && gesture.end.x < gesture.start.x
-                            ? '5 3'
-                            : undefined
+                          annotationMode === 'element' ? undefined : (view.width / size.width) * 1.5
                         }
                       >
                         {annotationMode === 'freehand' ? (
@@ -6488,9 +6473,7 @@ function LayoutEditor({
                             y={Math.min(gesture.start.y, gesture.end.y)}
                             width={Math.abs(gesture.start.x - gesture.end.x)}
                             height={Math.abs(gesture.start.y - gesture.end.y)}
-                            vectorEffect={
-                              annotationMode === 'element' ? 'non-scaling-stroke' : undefined
-                            }
+                            {...(annotationMode === 'element' && pointerGuideStroke)}
                           />
                         )}
                       </g>
@@ -6510,9 +6493,7 @@ function LayoutEditor({
                         fill="var(--pcb-selected)"
                         fillOpacity="0.08"
                         stroke="var(--pcb-selected)"
-                        strokeWidth={1}
-                        strokeDasharray={marquee.end.x < marquee.start.x ? '5 3' : undefined}
-                        vectorEffect="non-scaling-stroke"
+                        {...pointerGuideStroke}
                         pointerEvents="none"
                       />
                     )}
@@ -6761,12 +6742,14 @@ function LayoutEditor({
                     analysisChoice.mode === 'net'
                       ? analysisChoice.ids.map((id) => ({
                           id,
+                          group: 'candidate',
                           label: netNames.get(id) ?? id,
                           icon: CircuitBoard,
                           run: () => chooseAnalysisNet(id),
                         }))
                       : analysisChoice.terminals.map((terminal) => ({
                           id: terminal.id,
+                          group: 'candidate',
                           label: terminal.label,
                           icon: terminal.kind === 'pad' ? Square : CircleDot,
                           run: () => chooseAnalysisTerminal(terminal),
@@ -6827,29 +6810,33 @@ function LayoutEditor({
               actions={[
                 ...contextObjectActions,
                 ...(contextIdle && !selection.length && !inspectedPad
-                  ? [
+                  ? ([
                       {
                         id: 'fit-board',
+                        group: 'view',
                         label: 'Fit board to canvas',
                         icon: Maximize,
                         run: () => fit('board'),
                       },
                       {
                         id: 'fit-all',
+                        group: 'view',
                         label: 'Fit all objects',
                         icon: Maximize,
                         run: () => fit('all'),
                       },
                       {
                         id: 'actual-size',
+                        group: 'view',
                         label: 'Actual size (100%)',
                         icon: Maximize,
                         run: () => zoom(size.width / (view.width * pixelsPerMM)),
                       },
-                      { id: 'zoom-in', label: 'Zoom in', icon: Plus, run: () => zoom(1 / 1.2) },
-                      { id: 'zoom-out', label: 'Zoom out', icon: Minus, run: () => zoom(1.2) },
+                      { id: 'zoom-in', group: 'view', label: 'Zoom in', icon: Plus, run: () => zoom(1 / 1.2) },
+                      { id: 'zoom-out', group: 'view', label: 'Zoom out', icon: Minus, run: () => zoom(1.2) },
                       {
                         id: 'export',
+                        group: 'export',
                         label: 'Export image',
                         icon: ImageDown,
                         disabled: exporting,
@@ -6858,23 +6845,24 @@ function LayoutEditor({
                       ...contextFillAll,
                       {
                         id: 'select-all',
+                        group: 'selection',
                         label: 'Select all',
                         icon: Scan,
-                        separated: true,
                         disabled: tool !== 'select' || analysisProbing,
                         run: selectAll,
                       },
-                    ]
+                    ] satisfies CanvasMenuAction[])
                   : []),
                 ...(!contextIdle
-                  ? [
+                  ? ([
                       {
                         id: 'cancel',
+                        group: 'tool',
                         label: 'Cancel tool',
                         icon: X,
                         run: () => activate('select'),
                       },
-                    ]
+                    ] satisfies CanvasMenuAction[])
                   : []),
               ]}
             />

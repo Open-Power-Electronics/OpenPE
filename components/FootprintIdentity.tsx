@@ -55,7 +55,7 @@ export function ProjectFootprintPreview({
           key={pad.id ?? index}
           data-preview-pad={pad.number}
           transform={`translate(${pad.x} ${pad.y}) rotate(${-pad.rotation})`}
-          fill={interactive ? 'var(--wire)' : 'var(--symbol)'}
+          fill={interactive ? 'var(--openpe-green)' : 'var(--symbol)'}
         >
           {pad.shape === 'circle' ? (
             <circle r={pad.size.x / 2} />

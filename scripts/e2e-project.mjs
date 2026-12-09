@@ -78,8 +78,12 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   recoveryObserver = await observeWorkspaceRecovery(application, page, path.join(dir, 'profile'));
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const headerError = (text) =>
-    page.locator('.app-header').getByRole('alert').filter({ hasText: text }).waitFor();
+  const operationError = (text) =>
+    page
+      .locator('.workbench-operation-notice')
+      .getByRole('alert')
+      .filter({ hasText: text })
+      .waitFor();
   const savedProject = () =>
     page.locator('.project-navigation [data-active="true"] .dirty-dot').waitFor({ state: 'hidden' });
   const selectFile = async (name) =>
@@ -186,7 +190,7 @@ try {
     await button('Schematic').click();
     await page.locator('.source-editor-error').waitFor();
     await fileMenuAction(page, 'Save');
-    await headerError('Fix the source errors before saving');
+    await operationError('Fix the source errors before saving');
     assert.deepEqual(await diskFiles(), initialFiles, 'Invalid native drafts never reach disk.');
     assert.equal(
       await readFile(notePath, 'utf8'),
@@ -205,7 +209,7 @@ try {
     };
   });
   await fileMenuAction(page, ['Export', 'BOM']);
-  await headerError('Test export failure');
+  await operationError('Test export failure');
   assert.deepEqual(await diskFiles(), initialFiles, 'Failed export preserves the native files.');
   await application.evaluate(({ dialog }) => {
     dialog.showSaveDialog = async () => ({ canceled: true });
@@ -281,7 +285,7 @@ try {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
   }, rejectedFile);
   await button('Open project').click();
-  await headerError('Invalid KiCad project');
+  await operationError('Invalid KiCad project');
   assert.equal(await readFile(rejectedFile, 'utf8'), badSource);
   assert.deepEqual(await diskFiles(), saved);
   await waitForAsync(

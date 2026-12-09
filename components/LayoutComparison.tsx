@@ -3,6 +3,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ComparisonViewActions, useComparisonView } from './ComparisonView';
 import { parseProject, type Project } from '@/lib/project';
+import { projectSchematicSymbols } from '@/lib/kicad-project';
 import {
   defaultPCBDisplay,
   pcbDisplayLayers,
@@ -56,7 +57,7 @@ const Drawing = memo(function Drawing({
     for (const layer of pcbDisplayLayers(board)) layers[layer] = true;
     const order = pcbLayerPaintOrder(pcbDisplayLayers(board));
     const netNames = new Map(board.nets.map((net) => [net.id, net.name]));
-    const parts = new Map(project.schematic.parts.map((part) => [part.id, part]));
+    const parts = new Map(projectSchematicSymbols(project).parts.map((part) => [part.id, part]));
     const notices: string[] = [];
     let fills = new Map<string, Polygon[]>();
     try {
@@ -220,7 +221,7 @@ const Drawing = memo(function Drawing({
         </>
       ),
     };
-  }, [board, project.schematic, selection, highlightNets]);
+  }, [board, project, selection, highlightNets]);
   useEffect(() => onNotice(drawing.notice), [drawing.notice, onNotice]);
   return drawing.artwork;
 });

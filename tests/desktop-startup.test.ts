@@ -66,7 +66,7 @@ function desktopStartup({
         this.webContents.emit(channel, ...args);
       },
     });
-    constructor() {
+    constructor(readonly options: { icon: string }) {
       super();
       window = this;
     }
@@ -279,6 +279,15 @@ function desktopStartup({
     },
   };
 }
+
+test('desktop windows use the current brand icon in source and packaged builds', async () => {
+  const development = desktopStartup({ env: { OPENPE_DEV_URL: 'http://127.0.0.1:3000' } });
+  const packaged = desktopStartup({ packaged: true, env: { OPENPE_TEST: '1' } });
+  await Promise.all([development.bootstrap, packaged.bootstrap]);
+
+  assert.equal(development.window.options.icon, path.resolve('public/brand/openpe-window.ico'));
+  assert.equal(packaged.window.options.icon, path.resolve('out/brand/openpe-window.ico'));
+});
 
 test('desktop Home skips example preparation while explicit opens share its checked barrier', async () => {
   const startup = desktopStartup();

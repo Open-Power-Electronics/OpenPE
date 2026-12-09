@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
 import { referenceExamples } from '../lib/reference-catalog';
 import { projectFromNativeFiles, projectNativeFiles } from '../lib/kicad-project';
+import { createBlankProject } from '../lib/create-blank-project';
+import { ProjectCore } from '../core/project-core';
 
 const require = createRequire(import.meta.url);
 const {
@@ -82,6 +84,59 @@ test('selecting one project file reads bounded sibling sources; schematic entry 
       await readNativeProject(path.join(directory, expected.entry)),
     );
     await assert.rejects(readNativeProject(path.join(directory, 'readme.md')), /Choose a KiCad/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('opening a named root leaves detached sheet files on disk and outside the project', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'openpe-native-files-'));
+  try {
+    const root = bundle();
+    const entry = path.join(directory, root.entry);
+    await writeNativeProject(entry, root, atomicWrite);
+    const detached = path.join(directory, 'Detached.kicad_sch');
+    const source = '(kicad_sch (property "Sheetfile" "Missing.kicad_sch"))';
+    await writeFile(detached, source);
+    const opened = await readNativeProject(entry);
+    assert.deepEqual(opened.files.map(({ name }: { name: string }) => name).sort(),
+      root.files.map(({ name }) => name).sort());
+    assert.equal(await readFile(detached, 'utf8'), source);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('deleting a branch preserves a differently named root on Save and reopen', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'openpe-native-files-'));
+  try {
+    const project = createBlankProject();
+    const schematicId = project.schematic.id;
+    const core = new ProjectCore(project);
+    const { blockId } = core.execute('schematic.sheet.create', {
+      schematicId,
+      name: 'Stage',
+      fileName: 'Stage.kicad_sch',
+      position: { x: 25.4, y: 25.4 },
+      pins: [],
+    }) as { blockId: string };
+    const before = projectNativeFiles(core.getSnapshot().project!, 'circuit.kicad_pro');
+    const root = before.files.find(({ name }) => name === 'circuit.kicad_sch')!;
+    root.name = 'Drawing.kicad_sch';
+    const entry = path.join(directory, before.entry);
+    await writeNativeProject(entry, before, atomicWrite);
+    const opened = new ProjectCore(projectFromNativeFiles(await readNativeProject(entry)));
+    opened.execute('schematic.delete', { schematicId, ids: [blockId] });
+    const after = projectNativeFiles(opened.getSnapshot().project!);
+    await writeNativeProject(entry, after, atomicWrite);
+    const reopened = await readNativeProject(entry);
+    assert.equal(projectFromNativeFiles(reopened).schematic.id, schematicId);
+    assert.deepEqual(reopened.files.filter(({ name }: { name: string }) => name.endsWith('.kicad_sch'))
+      .map(({ name }: { name: string }) => name), ['Drawing.kicad_sch']);
+    assert.equal(await readFile(path.join(directory, 'Stage.kicad_sch'), 'utf8'),
+      before.files.find(({ name }) => name === 'Stage.kicad_sch')!.source);
+    const saveAs = projectNativeFiles(opened.getSnapshot().project!, 'renamed.kicad_pro');
+    assert.equal(projectFromNativeFiles(saveAs).schematic.id, schematicId);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

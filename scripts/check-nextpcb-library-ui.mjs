@@ -350,8 +350,8 @@ try {
   assert.equal(await progress.getAttribute('aria-valuemax'), '16');
   assert.equal(await progress.locator('span').getAttribute('style'), 'width: 43.75%;');
   const libraryCaption = libraryLoading.locator('.loading-caption');
-  assert.equal(await libraryCaption.count(), 1);
-  assert.equal(await libraryCaption.innerText(), 'Loading library · 7 / 16 loaded');
+  assert.deepEqual(await libraryCaption.allInnerTexts(), ['Loading library', '7 / 16 loaded']);
+  assert.equal(await libraryLoading.getAttribute('aria-description'), '7 / 16 loaded');
   assert.ok(await page.locator('.loading-mark img').count());
   assert.equal(await page.locator('.loading-mark').count(), 1);
   await mkdir('test-results/library-chooser-ui', { recursive: true });

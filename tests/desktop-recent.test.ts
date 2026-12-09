@@ -11,6 +11,8 @@ import * as projectFormat from '../server/project-format.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
 import { createBlankProject } from '../lib/create-blank-project';
 import { projectNativeFiles } from '../lib/project';
+import { schematicSheetBlocks } from '../lib/schematic-hierarchy';
+import { ExampleProjects } from '../server/example-projects.mjs';
 import homeManifest from '../resources/example-catalog/home-manifest.json';
 
 const require = createRequire(import.meta.url);
@@ -75,7 +77,10 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
     },
     'node:path': path,
     'node:fs/promises': {},
-    '../resources/example-catalog/home-manifest.json': homeManifest,
+    '../resources/example-catalog/home-manifest.json': {
+      ...homeManifest,
+      sourceRoots: { ...homeManifest.sourceRoots, examples: 'tests/fixtures' },
+    },
     './file-grants.cjs': require('../electron/file-grants.cjs'),
     './recent-projects.cjs': require('../electron/recent-projects.cjs'),
     './native-project.cjs': require('../electron/native-project.cjs'),
@@ -109,7 +114,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
     '../server/project-format.mjs': projectFormat,
     '../server/example-models.mjs': { createSimulationModelStore() {} },
     '../server/project-history.mjs': { ProjectHistory: class {} },
-    '../server/example-projects.mjs': { ExampleProjects: class {} },
+    '../server/example-projects.mjs': { ExampleProjects },
   };
   new vm.Script(
     readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8').replaceAll(
@@ -194,6 +199,19 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
     beforePreview,
     'Thumbnail reads never reorder history.',
   );
+  const { entries: examples } = await call('list-examples');
+  const hierarchy = examples.find((item: { title: string }) => item.title === 'hierarchy');
+  assert.ok(hierarchy);
+  const examplePreview = await call('preview-example', hierarchy.id);
+  assert.deepEqual(schematicSheetBlocks(examplePreview).map(({ name }) => name), [
+    'Input Filter',
+    'Load Stage',
+  ]);
+  await assert.rejects(
+    call('preview-example', path.resolve('tests/fixtures/schematic-hierarchy')),
+    /Unknown example/,
+  );
+  assert.deepEqual(await call('list-recent'), beforePreview);
   assert.equal((await call('open-recent', entry.id)).fileId, grant);
   assert.equal((await call('list-recent')).entries.length, 1);
   await assert.rejects(call('open-recent', nativePath), /Unknown recent/);

@@ -316,7 +316,7 @@ button.issue:active:not(:disabled) {
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
   background: var(--panel);
-  color: var(--brand-ink);
+  color: var(--brand-text);
   text-align: center;
 }
 

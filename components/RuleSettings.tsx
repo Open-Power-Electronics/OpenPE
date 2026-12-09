@@ -17,7 +17,7 @@ import {
   type SchematicRuleId,
   type SchematicRuleSeverities,
 } from '@/lib/design-rule-checks';
-import Dialog from './Dialog';
+import Dialog, { DialogSummary } from './Dialog';
 import FooterAction from './FooterAction';
 import { NumericalLimitsIcon } from './EditorIcons';
 import {
@@ -169,6 +169,18 @@ function RuleSettingGroup({ heading, children }: { heading: string; children: Re
       </h3>
       <div className={styles.limitGrid}>{children}</div>
     </div>
+  );
+}
+
+function EmptyRuleLimits({ headingId }: { headingId: string }) {
+  return (
+    <section className={styles.settingsColumn} aria-labelledby={headingId}>
+      <h2 className={styles.settingsColumnHeading} id={headingId}>
+        <NumericalLimitsIcon size={17} aria-hidden="true" />
+        Numerical limits
+      </h2>
+      <p className={styles.settingsNote}>No settings available.</p>
+    </section>
   );
 }
 
@@ -430,13 +442,7 @@ export default function RuleSettings({
                 ))}
               </div>
             </section>
-            <section className={styles.settingsColumn} aria-labelledby={`${id}-schematic-limits`}>
-              <h2 className={styles.settingsColumnHeading} id={`${id}-schematic-limits`}>
-                <NumericalLimitsIcon size={17} aria-hidden="true" />
-                Numerical limits
-              </h2>
-              <p className={styles.settingsNote}>No settings available.</p>
-            </section>
+            <EmptyRuleLimits headingId={`${id}-schematic-limits`} />
           </div>
         </div>
         <div
@@ -553,6 +559,7 @@ export default function RuleSettings({
                 </RuleSettingGroup>
               </div>
             </section>
+            <EmptyRuleLimits headingId={`${id}-assembly-limits`} />
           </div>
         </div>
         {(blockedReason || error) && (
@@ -593,7 +600,7 @@ export default function RuleSettings({
               </>
             }
           >
-            <p>This replaces the current rule settings with the defaults.</p>
+            <DialogSummary>Restore default rule settings.</DialogSummary>
           </Dialog>
         )}
       </div>

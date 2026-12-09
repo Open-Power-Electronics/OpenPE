@@ -1,5 +1,5 @@
 'use client';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import {
   Bot,
   CheckCircle2,
@@ -10,7 +10,11 @@ import {
   PanelsTopLeft,
 } from 'lucide-react';
 import type { Agent } from './Chat';
-import AppearanceSettings, { ToggleSetting, type useAppearance } from './AppearanceSettings';
+import AppearanceSettings, {
+  ToggleSetting,
+  type AppearanceSettingsHandle,
+  type useAppearance,
+} from './AppearanceSettings';
 import AgentLogo from './AgentLogo';
 import Dialog from './Dialog';
 import FooterAction from './FooterAction';
@@ -42,6 +46,7 @@ export default function SettingsDialog({
 }) {
   const [section, setSection] = useState<string>(initialSection);
   const [appearanceResetCount, setAppearanceResetCount] = useState(0);
+  const appearancePanel = useRef<AppearanceSettingsHandle>(null);
   const [switchingMode, setSwitchingMode] = useState(false);
   const [modeError, setModeError] = useState('');
   const agentSettings = useAgentSettings();
@@ -65,6 +70,13 @@ export default function SettingsDialog({
     });
     setAppearanceResetCount((count) => count + 1);
   }
+  function finishSettings() {
+    if (appearancePanel.current?.applyPalette() === false) {
+      setSection('appearance');
+      return;
+    }
+    onClose();
+  }
   return (
     <Dialog
       title="Settings"
@@ -80,7 +92,7 @@ export default function SettingsDialog({
               onClick={resetAppearance}
             />
           )}
-          <FooterAction label="Done" onClick={onClose} />
+          <FooterAction label="Done" onClick={finishSettings} />
         </>
       }
     >
@@ -131,7 +143,11 @@ export default function SettingsDialog({
           tabIndex={0}
         >
           <div className="settings-pane-content">
-            <AppearanceSettings key={appearanceResetCount} settings={appearance} />
+            <AppearanceSettings
+              key={appearanceResetCount}
+              ref={appearancePanel}
+              settings={appearance}
+            />
           </div>
         </div>
         <div

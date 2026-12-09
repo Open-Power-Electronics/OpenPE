@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emptyCircuit, type Circuit, type Part } from '../lib/circuit';
+import { emptyCircuit, uid, type Circuit, type Part } from '../lib/circuit';
 import { runSchematicERC } from '../lib/schematic-erc';
 import { quote, type SExpr } from '../lib/sexpr';
+import { ProjectCore } from '../core/project-core';
+import { createProject, findSchematic } from '../lib/project';
+import { schematicSheetBlocks, schematicSheetPorts } from '../lib/schematic-hierarchy';
+import type { RuleCheckResult } from '../lib/design-rule-checks';
 
 const pin = (type: string, number = '1', name = 'PIN', x = 0, y = 0, hidden = false): SExpr => [
   'pin',
@@ -50,6 +54,48 @@ const wire = (circuit: Circuit, ax: number, ay: number, bx: number, by: number) 
 };
 const issues = (circuit: Circuit, ruleId: string) =>
   runSchematicERC(circuit).issues.filter((issue) => issue.ruleId === ruleId);
+
+test('ERC sees a driver across native sheet pins and locates findings on their owning page', async () => {
+  const root = emptyCircuit();
+  const core = new ProjectCore(createProject(root));
+  const child = core.execute('schematic.sheet.create', {
+    schematicId: root.id,
+    name: 'Stage',
+    fileName: 'stage.kicad_sch',
+    pins: [{ name: 'DRIVE', shape: 'output' }],
+    position: { x: 25.4, y: 25.4 },
+  }) as { schematicId: string };
+  const project = core.getSnapshot().project!;
+  const makeEditable = (circuit: Circuit) => ({
+    ...circuit,
+    parts: [...circuit.parts],
+    libraries: { ...circuit.libraries },
+  });
+  const parent = makeEditable(project.schematic);
+  const blockPin = schematicSheetBlocks(parent)[0].pins[0];
+  const sheet = makeEditable(findSchematic(project, child.schematicId)!);
+  const port = schematicSheetPorts(sheet)[0];
+  const input = part(parent, 'input', blockPin.x, blockPin.y, { id: uid(), ref: 'U1' });
+  const output = part(sheet, 'output', port.x, port.y, { id: uid(), ref: 'U2' });
+  const dangling = part(sheet, 'input', port.x + 25.4, port.y, { id: uid(), ref: 'U3' });
+  core.replaceSchematic(parent);
+  core.replaceSchematic(sheet);
+  const report = (await core.query('schematic.erc', { schematicId: root.id })) as RuleCheckResult;
+  assert.ok(report.complete);
+  assert.ok(
+    !report.issues.some(
+      (issue) => issue.objectIds.includes(input.id) || issue.objectIds.includes(output.id),
+    ),
+  );
+  assert.equal(
+    report.issues.find((issue) => issue.objectIds.includes(dangling.id))?.schematicId,
+    child.schematicId,
+  );
+  const same = (await core.query('schematic.erc', {
+    schematicId: child.schematicId,
+  })) as RuleCheckResult;
+  assert.deepEqual(same.issues, report.issues);
+});
 
 test('incidental crossings remain separate while explicit junctions expose output conflicts', () => {
   const circuit = emptyCircuit();

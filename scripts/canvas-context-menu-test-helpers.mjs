@@ -19,3 +19,16 @@ export async function runCanvasAction(page, name) {
   const menu = await openCanvasContextMenu(page);
   await menu.getByRole('menuitem', { name, exact: true }).click();
 }
+import assert from 'node:assert/strict';
+
+export async function assertContextMenuGroups(menu, expected) {
+  const groups = await menu.evaluate((popup) => {
+    const groups = [[]];
+    for (const row of popup.children) {
+      if (row.matches('hr.context-menu-separator')) groups.push([]);
+      else if (row.getAttribute('role') === 'menuitem') groups.at(-1).push(row.textContent.trim());
+    }
+    return groups;
+  });
+  assert.deepEqual(groups, expected);
+}

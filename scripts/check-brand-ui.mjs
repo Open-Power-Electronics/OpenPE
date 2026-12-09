@@ -18,6 +18,7 @@ const licensePaths = new Set([
     'ngspice',
     'quickjs',
     'thermal',
+    'power-integrity',
     'ai-pcb-layout',
     'occt-import-js',
     'pdf-reader',
@@ -443,6 +444,17 @@ async function checkAbout(page, errors) {
     const compact = await checkBounds();
     assert.ok(compact.height < 240, 'The collapsed About dialog fits its contents.');
     const header = dialog.locator('.dialog-header');
+    const mark = header.locator('img');
+    assert.equal(await mark.getAttribute('src'), '/brand/openpe-mark.svg');
+    assert.deepEqual(
+      await mark.evaluate((image) => {
+        const { width, height } = image.getBoundingClientRect();
+        const { borderTopWidth, backgroundColor } = getComputedStyle(image.parentElement);
+        return { width, height, borderTopWidth, backgroundColor };
+      }),
+      { width: 28, height: 28, borderTopWidth: '0px', backgroundColor: 'rgba(0, 0, 0, 0)' },
+      'The title uses the transparent Signal E at the full size of its slot.',
+    );
     assert.equal(await header.getByRole('button').count(), 1);
     assert.equal(await header.getByRole('button', { name: 'Close dialog', exact: true }).count(), 1);
     await dialog.screenshot({ path: `test-results/about-${theme}.png` });

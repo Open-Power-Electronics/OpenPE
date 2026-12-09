@@ -55,6 +55,7 @@ OpenPE 内置 OpenCASCADE、ngspice、Gmsh 和 Elmer。不连接 Agent 也可以
 - **KiCad 10 原生文件。**在 Source 中编辑 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb`，保存包含配套资源的可移植工程。保存会逐字节保留未修改的原生文件。
 - **本地检查和制造文件。**无需安装 KiCad，即可运行只读 ERC、DRC 和装配规则检查（ARC），或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
 - **一个工程，四个视图。**Schematic、Layout、Assembly 和 Source 共用同一个原生工程。已应用的设计修改共用同一条撤销历史。
+- **层级原理图。**通过图页引脚连接各页，使用图页路径或层级树切换页面，并将各页的封装和网络同步到 Layout。[原生层级支持范围](docs/FORMAT.md#schematic-hierarchy)
 - **绘制元器件。**在 Draw component 中，用 Symbol 绘制原理图符号，用 Footprint 绘制焊盘和封装图形，用 Model 绘制元器件的 STEP 模型。在 Assembly 中查看整板装配。
 - **本地 Agent。**与你已在使用的 Agent 讨论当前工程，并请求它修改设计。
 - **内置分析。**仿真、板温、寄生参数、直流电源完整性和 EMC 评审以插件形式运行在同一个工程上。
@@ -90,9 +91,9 @@ OpenPE 连接你单独安装的 Agent 运行时。受支持的运行时使用相
 
 | 平台 | 安装包 | 状态 |
 | --- | --- | --- |
-| Windows x64 | `OpenPE-0.2.1-x64.exe` | v0.2.1 Beta，未签名 |
-| macOS arm64 | `OpenPE-0.2.1-arm64.dmg` | v0.2.1 Beta，本地临时签名，未经 Apple 公证 |
-| Linux x64 | `OpenPE-0.2.1.AppImage` 或 `openpe_0.2.1_amd64.deb` | v0.2.1 Beta，Debian 13 或配备 glibc 2.41 及以上版本的等效系统 |
+| Windows x64 | `OpenPE-0.2.2-x64.exe` | v0.2.2 Beta，未签名 |
+| macOS arm64 | `OpenPE-0.2.2-arm64.dmg` | v0.2.2 Beta，本地临时签名，未经 Apple 公证 |
+| Linux x64 | `OpenPE-0.2.2.AppImage` 或 `openpe_0.2.2_amd64.deb` | v0.2.2 Beta，Debian 13 或配备 glibc 2.41 及以上版本的等效系统 |
 
 请从 [Releases](https://github.com/Open-Power-Electronics/OpenPE/releases) 下载对应平台的安装包。所有安装包均内置 ngspice、Gmsh 和 Elmer。首次启动和系统要求见[安装指南](docs/DEVELOPMENT.md#install-the-app)，支持应用内更新的安装方式见[桌面更新](docs/DEVELOPMENT.md#desktop-updates)。
 

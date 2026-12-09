@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { CircleAlert, Download, LoaderCircle, RotateCw } from 'lucide-react';
 import type { DesktopUpdate } from '@/lib/bridge';
-import Dialog, { hasOpenOverlay } from './Dialog';
+import Dialog, { DialogSummary, hasOpenOverlay } from './Dialog';
 import FooterAction from './FooterAction';
 
 let currentUpdate: DesktopUpdate | null = null;
@@ -158,7 +158,7 @@ export default function DesktopUpdateButton() {
               value={progress}
             />
           )}
-          <p>OpenPE will restart after any save prompts.</p>
+          <DialogSummary>OpenPE restarts after save prompts.</DialogSummary>
           {!busy && error && (
             <p className="dialog-error" role="alert">
               {error}

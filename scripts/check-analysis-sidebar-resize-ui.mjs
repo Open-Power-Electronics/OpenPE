@@ -228,17 +228,24 @@ try {
     const toolbar = sidebar
       .locator('..')
       .locator(':scope > .editor-drawing-region > .editor-toolbar');
-    const [pluginHeader, editorHeader, toolbarBounds, toolbarMinimum] = await Promise.all([
-      panel.locator('header').first().boundingBox(),
-      sidebar.locator('.editor-properties-drawer > .editor-dock-header').boundingBox(),
-      toolbar.boundingBox(),
-      toolbar.evaluate((element) => parseFloat(getComputedStyle(element).minHeight)),
-    ]);
+    const [pluginHeader, pluginFooter, editorHeader, toolbarBounds, toolbarMinimum] =
+      await Promise.all([
+        panel.locator('header').first().boundingBox(),
+        panel.locator('.simulation-settings-footer, .editor-analysis-footer').boundingBox(),
+        sidebar.locator('.editor-properties-drawer > .editor-dock-header').boundingBox(),
+        toolbar.boundingBox(),
+        toolbar.evaluate((element) => parseFloat(getComputedStyle(element).minHeight)),
+      ]);
     assert.equal(toolbarMinimum, 36);
     assert.ok(
       Math.abs(pluginHeader.height - editorHeader.height) < 1 &&
         Math.abs(pluginHeader.height - toolbarMinimum) < 1,
       `${name} uses the editor dock and toolbar header height.`,
+    );
+    assert.equal(
+      pluginFooter.height,
+      pluginHeader.height,
+      `${name} uses the same height for its idle footer and title row.`,
     );
     if (Math.abs(toolbarBounds.height - toolbarMinimum) < 1) {
       assert.ok(

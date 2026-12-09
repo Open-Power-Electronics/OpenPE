@@ -38,27 +38,65 @@ export default function AgentTurn({
   const { work, answer, reviews } = agentTurnSections(
     agentTurnTimeline(text, anchors, progress, tools),
   );
+  const answerKey = answer?.key;
+  const answerText = answer?.text;
   const answerElement = useRef<HTMLDivElement>(null);
-  const previous = useRef({ hasAnswer: false, running: false });
+  const previous = useRef({
+    key: undefined as string | undefined,
+    tail: null as Element | null,
+    running: false,
+    visible,
+  });
   const answerMotion = useRef<Animation | undefined>(undefined);
-  const hasAnswer = Boolean(answer);
   useLayoutEffect(() => {
-    const appearing =
-      hasAnswer && !previous.current.hasAnswer && (running || previous.current.running);
-    previous.current = { hasAnswer, running };
-    if (!visible || !hasAnswer) {
+    const element = answerElement.current;
+    const tail = element?.firstElementChild?.lastElementChild ?? null;
+    const before = previous.current;
+    previous.current = { key: answerKey, tail, running, visible };
+    if (!visible || !element) {
       answerMotion.current?.cancel();
       answerMotion.current = undefined;
-    } else if (appearing && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
-      answerMotion.current = answerElement.current?.animate(
-        [
-          { opacity: 0, translate: '0 4px' },
-          { opacity: 1, translate: 'none' },
-        ],
-        { id: 'agent-answer-entry', duration: 180, easing: 'ease-out' },
-      );
+      return;
     }
-  }, [hasAnswer, running, visible]);
+    if (!before.visible) return;
+    const appearing = answerKey !== before.key && (running || before.running);
+    // Animate only a newly appended prose block. The current line keeps its position
+    // and a Markdown reparse or lazy replacement cannot replay the rest of the answer.
+    const appended =
+      running &&
+      tail?.matches('p, ul, ol, blockquote') &&
+      before.tail?.nextElementSibling &&
+      before.tail.parentElement === tail.parentElement &&
+      !(
+        answerMotion.current?.id === 'agent-answer-entry' &&
+        answerMotion.current.playState === 'running'
+      );
+    if (!appearing && !appended) return;
+    const motion = document.documentElement.dataset.motion;
+    if (
+      motion === 'reduced' ||
+      (motion !== 'full' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    )
+      return;
+    answerMotion.current?.cancel();
+    answerMotion.current = appearing
+      ? element.animate(
+          [
+            { opacity: 0.55, translate: '0 3px' },
+            { opacity: 1, translate: 'none' },
+          ],
+          {
+            id: 'agent-answer-entry',
+            duration: 180,
+            easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)',
+          },
+        )
+      : tail?.animate([{ opacity: 0.5 }, { opacity: 1 }], {
+          id: 'agent-answer-append',
+          duration: 160,
+          easing: 'ease-out',
+        });
+  }, [answerKey, answerText, running, visible]);
   const latestTools = work.findLast((part) => part.kind === 'tools');
   const latestCallId = latestTools?.kind === 'tools' ? latestTools.entries.at(-1)?.id : undefined;
   return (
@@ -71,6 +109,7 @@ export default function AgentTurn({
         heading={heading}
         startedAt={startedAt}
         hasWork={work.length > 0}
+        answerKey={tools.some((tool) => tool.status === 'running') ? undefined : answerKey}
         issues={
           running
             ? undefined

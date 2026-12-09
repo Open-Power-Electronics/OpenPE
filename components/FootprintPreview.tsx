@@ -165,7 +165,7 @@ export default function FootprintPreview({ footprint }: { footprint: SExpr }) {
                 <g
                   key={i}
                   transform={`translate(${num(at)} ${num(at, 2)}) rotate(${-num(at, 3)})`}
-                  fill="var(--wire)"
+                  fill="var(--openpe-green)"
                 >
                   {n[3] === 'circle' ? (
                     <circle cx={copperX} cy={copperY} r={width / 2} />

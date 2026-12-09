@@ -4,6 +4,7 @@ import {
   runCanvasAction,
   exportCanvasImage,
   openCanvasContextMenu,
+  assertContextMenuGroups,
 } from './canvas-context-menu-test-helpers.mjs';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
@@ -162,7 +163,7 @@ try {
   await page.getByTestId('part-R1').click();
   await page.getByTestId('schematic-canvas').press('Escape');
   await exportCanvasImage(page);
-  await page.waitForFunction(() => window.exportedImages.length > 0);
+  await page.waitForFunction(() => window.exportedImages?.length > 0);
   const schematicImage = await page.evaluate(() => window.exportedImages[0]);
   assert.ok(schematicImage.width > 100 && schematicImage.height > 100);
   assert.ok(schematicImage.width <= 4096 && schematicImage.height <= 4096);
@@ -492,6 +493,10 @@ try {
     await page.mouse.move(positions.start.x, positions.start.y);
     await page.mouse.down();
     await page.mouse.move(positions.end.x, positions.end.y, { steps: 5 });
+    const box = layoutCanvas.locator(`[data-selection-box="${crossing ? 'crossing' : 'window'}"]`);
+    assert.equal(await box.getAttribute('stroke-width'), '0.8');
+    assert.equal(await box.getAttribute('stroke-dasharray'), '2 1.5');
+    assert.equal(await box.getAttribute('vector-effect'), 'non-scaling-stroke');
     await page.mouse.up();
   };
   await traceMarquee(false);
@@ -1067,7 +1072,13 @@ try {
   };
   const readModelScale = () => page.evaluate(modelScale);
   await button('Interaction mode').click();
-  await runCanvasAction(page, 'Actual size (100%)');
+  const assemblyMenu = await openCanvasContextMenu(page);
+  await assertContextMenuGroups(assemblyMenu, [
+    ['Pan 3D view', 'Fit 3D board', 'Actual size (100%)', 'Zoom in', 'Zoom out'],
+    ['Export image'],
+    ['Isometric view', 'Top view'],
+  ]);
+  await assemblyMenu.getByRole('menuitem', { name: 'Actual size (100%)', exact: true }).click();
   const actualScale = 96 / 25.4;
   await page.waitForFunction(modelScale, actualScale);
   const unzoomed = await boardCanvas.screenshot();

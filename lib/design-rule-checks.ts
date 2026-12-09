@@ -284,6 +284,7 @@ export type RuleCheckIssue = {
   severity: 'error' | 'warning';
   message: string;
   objectIds: string[];
+  schematicId?: string;
   location?: Point;
   schematicContext?: {
     components: { reference: string; pin?: string }[];
@@ -295,6 +296,7 @@ export type RuleCheckFocus = {
   request: number;
   objectIds: string[];
   location?: Point;
+  bounds?: { minX: number; minY: number; maxX: number; maxY: number };
   /** Right-side panel overlap in canvas pixels, including a small visual gap. */
   occludedWidth?: number;
 };

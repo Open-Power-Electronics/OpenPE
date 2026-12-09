@@ -1,5 +1,6 @@
 'use client';
 
+import { projectSchematicSymbols } from '@/lib/kicad-project';
 import { useMemo } from 'react';
 import type { Project } from '@/lib/project';
 import {
@@ -28,7 +29,8 @@ export default function ThermalHeatPaths({
         board.footprints.map((footprint) => [
           footprint.id,
           footprint.reference ||
-            project.schematic.parts.find((part) => part.id === footprint.symbolId)?.ref ||
+            projectSchematicSymbols(project).parts.find((part) => part.id === footprint.symbolId)
+              ?.ref ||
             footprint.id.slice(0, 8),
         ]),
       );

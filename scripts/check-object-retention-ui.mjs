@@ -596,7 +596,7 @@ try {
     const body = editor.locator(':scope > .editor-body');
     const host = editor.locator(':scope > .component-drawing-host');
     const assertHistoryAlignment = async (toolbar, expected) => {
-      const history = toolbar.getByRole('group', { name: 'Edit and history', exact: true });
+      const history = toolbar.getByRole('group', { name: 'History', exact: true });
       const placement = await history.evaluate((group) => {
         const row = group.parentElement;
         const previous = [...group.previousElementSibling.querySelectorAll('button')].at(-1);
@@ -676,10 +676,10 @@ try {
             element.parentElement.getBoundingClientRect().right -
             element.getBoundingClientRect().right,
         }));
-        assert.deepEqual(pluginPlacement, { previous: 'Edit and history', last: true, inset: 4 });
+        assert.deepEqual(pluginPlacement, { previous: 'History', last: true, inset: 4 });
         await pluginAndGridPosition(view);
       }
-      await assertHistoryAlignment(tools, [`Edit ${view.toLowerCase()}`, 'Undo', 'Redo']);
+      await assertHistoryAlignment(tools, ['Revert project to last save', 'Undo', 'Redo']);
       const mainDockLocator = body.getByRole('complementary', {
         name: `${view} sidebar`,
         exact: true,
@@ -763,14 +763,14 @@ try {
         exact: true,
       });
       await assertHistoryAlignment(drawingTools, [
-        `Edit ${tab.toLowerCase()}`,
+        'Revert project to last save',
         'Undo drawing',
         'Redo drawing',
       ]);
       await page.mouse.move(0, 0);
       const returnStyle = await draw.evaluate(async (element) => {
         const probe = document.createElement('span');
-        probe.style.color = 'var(--brand-ink)';
+        probe.style.color = 'var(--brand-text)';
         element.append(probe);
         const green = getComputedStyle(probe).color;
         probe.remove();
@@ -1091,19 +1091,15 @@ try {
     await host.waitFor({ state: 'detached' });
     assert.equal(await button('Layout').getAttribute('aria-pressed'), 'true');
     assert.equal(await draw.getAttribute('aria-label'), 'Draw component');
-    const layoutEdit = body.getByRole('combobox', { name: 'Edit layout', exact: true });
-    assert.equal(await layoutEdit.isDisabled(), true);
+    assert.equal(await body.getByRole('combobox', { name: 'Edit layout', exact: true }).count(), 0);
     await runCanvasAction(page, 'Fit board to canvas');
     const footprintBody = body.locator(
       `[data-footprint-body="${projects[0].pcb.footprints[0].id}"]`,
     );
     const originalPose = await footprintBody.getAttribute('transform');
     await footprintBody.click({ position: { x: 1, y: 1 } });
-    await layoutEdit.click();
-    await page
-      .getByRole('listbox', { name: 'Edit layout', exact: true })
-      .getByRole('option', { name: 'Rotate', exact: true })
-      .click();
+    await footprintBody.click({ button: 'right', position: { x: 1, y: 1 } });
+    await page.getByRole('menu', { name: 'Canvas actions' }).getByRole('menuitem', { name: 'Rotate', exact: true }).click();
     assert.notEqual(await footprintBody.getAttribute('transform'), originalPose);
     await body.getByRole('button', { name: 'Undo', exact: true }).click();
     assert.equal(await footprintBody.getAttribute('transform'), originalPose);

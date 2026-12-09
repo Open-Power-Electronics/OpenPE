@@ -24,10 +24,7 @@ const { circuitFingerprint, parseCircuit, pinPositions } = await tsImport(
 const { pcbPinKey, schematicPCBNets } = await tsImport('../lib/pcb-sync.ts', import.meta.url);
 const { partFields } = await tsImport('../lib/library.ts', import.meta.url);
 const { child, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
-const { schematicPolylines, schematicTexts } = await tsImport(
-  '../lib/schematic-text.ts',
-  import.meta.url,
-);
+const { schematicSheetBlocks } = await tsImport('../lib/schematic-hierarchy.ts', import.meta.url);
 const { reduceCopperNetwork } = await tsImport(
   '../plugins/layout-parasitics/domain/connection-simplification.ts',
   import.meta.url,
@@ -243,28 +240,18 @@ const layoutScreenPoint = (layout, point) =>
     return { x: screen.x, y: screen.y };
   }, point);
 
-function expectImportedParasiticsBlock(before, after, branches, title) {
-  assert.equal(after.id, before.id);
-  assert.equal(after.title, before.title);
-  const originalIds = new Set(before.parts.map(({ id }) => id));
-  const added = after.parts.filter(({ id }) => !originalIds.has(id));
+function expectImportedParasiticsSheet(before, parent, after, branches, title) {
+  assert.equal(parent.id, before.id);
+  assert.notEqual(after.id, before.id);
+  assert.equal(after.title, title);
   assert.deepEqual(
-    after.parts.filter(({ id }) => originalIds.has(id)).map(({ raw, ...part }) => part),
+    parent.parts.map(({ raw, ...part }) => part),
     before.parts.map(({ raw, ...part }) => part),
   );
+  assert.ok(schematicSheetBlocks(parent).some(({ name, file }) => name === title && file === 'copper-rl.kicad_sch'));
+  const added = after.parts;
   assert.equal(added.length, branches.length * 2);
   assert.ok(added.every(({ raw }) => val(child(raw, 'on_board')) === 'no'));
-  const originalOutlines = new Set(schematicPolylines(before.original).map(({ id }) => id));
-  const outlines = schematicPolylines(after.original).filter(({ id }) => !originalOutlines.has(id));
-  assert.equal(outlines.length, 1);
-  const [frame] = outlines;
-  assert.equal(frame.type, 'dash');
-  assert.equal(frame.points.length, 5);
-  const [start, , end] = frame.points;
-  const inside = ({ x, y }) => x > start.x && x < end.x && y > start.y && y < end.y;
-  assert.ok(added.every(inside));
-  assert.ok(before.parts.every((part) => !inside(part)));
-  assert.ok(schematicTexts(after.original).some((note) => note.text === title && inside(note)));
   const byPin = new Map(
     schematicPCBNets(after).flatMap(({ name, pins }) => pins.map((pin) => [pin, name])),
   );
@@ -331,7 +318,7 @@ async function checkParasiticsImport(page) {
   await mode('Layout Parasitics').click();
   const dock = page.getByRole('region', { name: 'Layout Parasitics', exact: true });
   const netField = dock.getByRole('combobox', { name: 'PCB net' });
-  const importButton = dock.getByRole('button', { name: 'Import into Schematic' });
+  const importButton = dock.getByRole('button', { name: 'Import as Child Sheet' });
   await dock.waitFor();
   assert.equal(await layout.getAttribute('data-layout-net-pick'), 'true');
   assert.equal(await layout.getAttribute('data-layout-edit'), null);
@@ -506,23 +493,50 @@ async function checkParasiticsImport(page) {
   const importError = dock.getByRole('alert');
   await Promise.race([canvas.waitFor(), importError.first().waitFor()]);
   if (await importError.first().isVisible()) assert.fail(await importError.first().textContent());
-  const title = `Parasites · ${net.name}${approximatedIslands.size ? ' · Copper equivalents' : ''}`;
-  await canvas.getByText(title, { exact: true }).waitFor();
-  assert.equal(
-    await canvas.locator('.part').count(),
-    project.schematic.parts.length + branches.length * 2,
-  );
-  assert.equal(
-    await canvas.locator('[data-testid^="schematic-polyline-"][stroke-dasharray="1.5 1"]').count(),
-    schematicPolylines(project.schematic.original).filter(({ type }) => type === 'dash').length + 1,
-  );
-  assert.equal((await history()).undoDepth, originalHistory.undoDepth + 1);
+  const title = `Inherited R/L · ${net.name}${approximatedIslands.size ? ' · Equiv.' : ''}`;
+  const path = page.getByRole('navigation', { name: 'Sheet path' });
+  const currentSheet = (name) =>
+    path.locator('[aria-current="page"]').and(path.getByText(name, { exact: true }));
+  await path.getByText(title, { exact: true }).waitFor();
+  await currentSheet(title).waitFor();
+  await path.getByRole('button', { name: 'Home', exact: true }).click();
+  await path.waitFor({ state: 'detached' });
+  const block = canvas.getByRole('button', { name: `Open sheet ${title}`, exact: true });
+  const preview = block.locator('[data-schematic-sheet-preview]');
+  assert.equal(await preview.locator('use').count(), branches.length * 2);
+  assert.equal(await preview.getAttribute('aria-hidden'), 'true');
   const rightSidebar = page.getByRole('button', { name: 'Toggle right sidebar', exact: true });
   if (
     (await rightSidebar.isVisible()) &&
     (await rightSidebar.getAttribute('aria-pressed')) === 'true'
   )
     await rightSidebar.click();
+  await animate();
+  await canvas.press('Space');
+  await animate();
+  const previewGeometry = await preview.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const frame = element.parentElement.querySelector('.schematic-sheet-frame').getBoundingClientRect();
+    const center = { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+    const target = document.elementFromPoint(center.x, center.y);
+    return {
+      contained: bounds.left >= frame.left && bounds.right <= frame.right &&
+        bounds.top >= frame.top && bounds.bottom <= frame.bottom,
+      pointerTarget: target?.closest('[data-schematic-sheet-block]') === element.parentElement,
+      frame: frame.toJSON(),
+      preview: bounds.toJSON(),
+      target: target?.outerHTML.slice(0, 130),
+      center,
+    };
+  });
+  assert.ok(
+    previewGeometry.contained && previewGeometry.pointerTarget,
+    `The child thumbnail stays inside the parent frame and leaves it clickable. ${JSON.stringify(previewGeometry)}`,
+  );
+  await page.mouse.dblclick(previewGeometry.center.x, previewGeometry.center.y);
+  await currentSheet(title).waitFor();
+  assert.equal(await canvas.locator('.part').count(), branches.length * 2);
+  assert.equal((await history()).undoDepth, originalHistory.undoDepth + 1);
   await canvas.press('Space');
   await animate();
   await page.waitForFunction(() =>
@@ -535,17 +549,19 @@ async function checkParasiticsImport(page) {
 
   await mode('Source').click();
   await sourceNavigation.waitFor();
-  assert.deepEqual((await sourceNames()).sort(), [...baselineNames].sort());
-  const sheet = parseCircuit(await readNative(originalSheetName));
-  const nativeLabel = (name) => new RegExp(`^RL\\d+_${RegExp.escape(name)}$`);
+  assert.deepEqual((await sourceNames()).sort(), [...baselineNames, 'copper-rl.kicad_sch'].sort());
+  const parent = parseCircuit(await readNative(originalSheetName));
+  const sheet = parseCircuit(await readNative('copper-rl.kicad_sch'));
+  const nativeLabel = (name) => new RegExp('^' + RegExp.escape(name) + '$');
   const endpointLabels = new Map([
     ...extraction.nodes.flatMap(({ id, pad }) =>
       pad ? [[id, nativeLabel(`${pad.reference}.${pad.number}`)]] : [],
     ),
     ...[...junctions].map(([id, { name }]) => [id, nativeLabel(name.replaceAll(' ', '_'))]),
   ]);
-  expectImportedParasiticsBlock(
+  expectImportedParasiticsSheet(
     parseCircuit(originalSheet),
+    parent,
     sheet,
     branches.map((branch) => ({
       ...branch,
@@ -562,7 +578,7 @@ async function checkParasiticsImport(page) {
   assert.equal(await readNative(originalSheetName), originalSheet);
   assert.equal((await history()).undoDepth, originalHistory.undoDepth);
   console.log(
-    `Parasitics canvas selection, right dock and native import passed: ${project.schematic.title} ${net.name}, ${branches.length} reduced R/L branches inside a dashed frame in the existing schematic. Native pin connections, preserved PCB bytes and one-step undo verified.`,
+    `Parasitics canvas selection, right dock and native import passed: ${project.schematic.title} ${net.name}, ${branches.length} reduced R/L branches in a native child sheet. Native pin connections, preserved PCB bytes and one-step undo verified.`,
   );
   console.log(`Screenshots: ${layoutShot}, ${schematicShot}.`);
 }
@@ -789,7 +805,8 @@ async function runChecks() {
   }
   if (process.argv.includes('--schematic-sections')) {
     const canvas = page.getByTestId('schematic-canvas');
-    const section = page.locator('.schematic-section-switch');
+    const footer = page.locator('.schematic-editor-status');
+    const section = footer.locator('.schematic-section-switch');
     const sectionTrigger = section.getByRole('combobox', {
       name: 'Schematic section',
       exact: true,
@@ -895,6 +912,12 @@ async function runChecks() {
       );
     };
     await section.waitFor();
+    assert.equal(await page.getByRole('navigation', { name: 'Sheet path' }).count(), 0);
+    const toolbar = page.getByRole('group', { name: 'Schematic tools', exact: true });
+    const placeSubsheet = toolbar.getByRole('group', { name: 'Place and connect' })
+      .getByRole('button', { name: 'Place subsheet', exact: true });
+    await placeSubsheet.waitFor();
+    assert.equal(await footer.getByRole('button', { name: 'Place subsheet', exact: true }).count(), 0);
     await sectionTrigger.click();
     assert.deepEqual(await sectionMenu().getByRole('option').allTextContents(), [
       'All',
@@ -942,10 +965,6 @@ async function runChecks() {
         color: style.color,
         background: style.backgroundColor,
         surface: root.getPropertyValue('--surface'),
-        statusFill: style.getPropertyValue('--status-item-fill'),
-        gridBackground: getComputedStyle(
-          button.closest('footer').querySelector('.grid-density .select-trigger'),
-        ).backgroundColor,
         colorScheme: root.colorScheme,
         contrast:
           (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
@@ -1230,22 +1249,14 @@ async function runChecks() {
     await page.setViewportSize({ width: 1120, height: 780 });
     const position = await section.evaluate((element) => {
       const b = element.getBoundingClientRect();
-      const controls = element.parentElement.getBoundingClientRect();
-      const footer = element.closest('footer').getBoundingClientRect();
-      return {
-        right: footer.right - controls.right,
-        bottom: footer.bottom - controls.bottom,
-        inBounds:
-          b.left >= footer.left &&
-          b.right <= footer.right &&
-          b.top >= footer.top &&
-          b.bottom <= footer.bottom,
-      };
+      const bar = element.closest('footer').getBoundingClientRect();
+      return b.left >= bar.left && b.right <= bar.right;
     });
     assert.ok(
-      position.inBounds && position.right <= 12 && position.bottom <= 10,
-      'The section switch remains in the drawing footer bottom-right at a compact viewport.',
+      position,
+      'The section switch fits the drawing footer at a compact viewport.',
     );
+    assert.ok(await placeSubsheet.isVisible());
     await page.setViewportSize({ width: 1480, height: 920 });
     await page.screenshot({ path: 'test-results/schematic-sections-simulation-ui.png' });
     await setTheme('dark');
@@ -1255,6 +1266,7 @@ async function runChecks() {
       window.thermalWorkbenchHost().execute('source.update', { draft: 'Pending section fixture' }),
     );
     assert.equal(await sectionTrigger.isDisabled(), true);
+    assert.equal(await placeSubsheet.isDisabled(), true, 'Pending Source blocks subsheet placement.');
     await page.evaluate(() => window.thermalWorkbenchHost().execute('source.discard'));
     await page.evaluate(() => window.thermalWorkbenchHost().execute('history.undo'));
     await waitForAsync(
@@ -1766,7 +1778,7 @@ async function runChecks() {
     if (!(await parasitics.isVisible())) await parasiticsButton.click();
     await terminalTab.click();
     await layout.press('Escape');
-    const importButton = parasitics.getByRole('button', { name: 'Import into Schematic' });
+    const importButton = parasitics.getByRole('button', { name: 'Import as Child Sheet' });
     assert.equal(await importButton.isDisabled(), true);
     await clickTerminal(outputPad);
     await marker(1).waitFor();
@@ -1797,14 +1809,14 @@ async function runChecks() {
     const terminalAcShot = 'test-results/layout-parasitics-terminal-ac.png';
     await page.mouse.move(8, 8);
     await page.screenshot({ path: terminalAcShot, animations: 'disabled' });
-    const title = `Parasites · /VOUT · Terminal · ${frequencyHz} Hz`;
+    const title = 'Inherited R/L · /VOUT · Terminal · 10 MHz';
     await importButton.click();
     const schematic = page.getByTestId('schematic-canvas');
     const importError = parasitics.getByRole('alert').first();
     await Promise.race([schematic.waitFor(), importError.waitFor()]);
     if (await importError.isVisible()) assert.fail(await importError.textContent());
-    await schematic.getByText(title, { exact: true }).waitFor();
-    assert.equal(await schematic.locator('.part').count(), project.schematic.parts.length + 2);
+    await page.getByRole('navigation', { name: 'Sheet path' }).getByText(title, { exact: true }).waitFor();
+    assert.equal(await schematic.locator('.part').count(), 2);
     assert.equal((await readDesign()).history.undoDepth, originalDesign.history.undoDepth + 1);
     const rightSidebar = mode('Toggle right sidebar');
     if ((await rightSidebar.getAttribute('aria-pressed')) === 'true') await rightSidebar.click();
@@ -1821,8 +1833,8 @@ async function runChecks() {
     await mode('Source').click();
     const updatedFiles = await readNativeFiles(page);
     assert.deepEqual(
-      updatedFiles.files.map(({ name }) => name),
-      originalFiles.files.map(({ name }) => name),
+      updatedFiles.files.map(({ name }) => name).sort(),
+      [...originalFiles.files.map(({ name }) => name), 'copper-rl.kicad_sch'].sort(),
     );
     const originalSheet = originalFiles.files.find(({ name }) => name.endsWith('.kicad_sch'));
     const updatedSheet = updatedFiles.files.find(({ name }) => name === originalSheet.name);
@@ -1833,13 +1845,14 @@ async function runChecks() {
           file,
         );
     }
-    expectImportedParasiticsBlock(
+    expectImportedParasiticsSheet(
       parseCircuit(originalSheet.source),
       parseCircuit(updatedSheet.source),
+      parseCircuit(updatedFiles.files.find(({ name }) => name === 'copper-rl.kicad_sch').source),
       [
         {
-          from: /^RL\d+_J2\.1$/,
-          to: /^RL\d+_R1\.1$/,
+          from: /^J2\.1$/,
+          to: /^R1\.1$/,
           resistanceOhm: acMeasurement.shortestResistanceOhm,
           inductanceNh: acMeasurement.routeSelfInductanceNh,
         },

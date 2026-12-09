@@ -1,12 +1,14 @@
-import { pinPositions, uid, type Circuit, type Part, type Point } from './circuit';
+import { uid, type Circuit, type Part } from './circuit';
 import { partFields, unitGraphics } from './library';
 import { child, children, val, type SExpr } from './sexpr';
 import { invalidatePCBFill, type PCB, type Footprint, type Pad } from './pcb';
 import { createEmptyPCB, createPCBFootprint, flipPCBFootprint, pcbBounds } from './pcb-layout';
 import { isOwnedCircuit, isOwnedPCB } from './immutable-project';
+import { type SchematicSymbols, type SheetPage } from './schematic-hierarchy';
+import { pcbPinKey, schematicConnectivity, type Pin } from './schematic-connectivity';
+export { pcbPinKey } from './schematic-connectivity';
 import { padApertureLayers, padHasElectricalPin } from './pcb-pad-role';
 
-type Pin = { key: string; ref: string; number: string; index: number };
 type SchematicNet = { name: string; pins: string[] };
 type PCBUpdate = {
   board: PCB;
@@ -18,22 +20,21 @@ type PCBUpdate = {
 export type FootprintSource = { id: string; footprint: SExpr; projectAssets?: true };
 export type EmbeddedFootprintAssignment = { libraryId: string; assignment: string };
 type EmbeddedAssignments = ReadonlyMap<string, EmbeddedFootprintAssignment>;
-export const pcbPinKey = (ref: string, number: string) => JSON.stringify([ref, number]);
 function fail(message: string): never {
   throw new Error(message);
 }
-const key = (p: Point) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
 const ownedSchematicNets = new WeakMap<Circuit, SchematicNet[]>();
 const copyNets = (nets: SchematicNet[]) =>
   nets.map((net) => ({ name: net.name, pins: [...net.pins] }));
 
 /** Physical pin numbers, independent of simulation models. Only explicit anchors
  * join crossing wires. Spatial candidate checks are bounded during the pass. */
-export function schematicPCBNets(circuit: Circuit): SchematicNet[] {
+export function schematicPCBNets(circuit: Circuit, pages?: readonly SheetPage[]): SchematicNet[] {
+  if (pages && pages.length > 1) return computeSchematicPCBNets(pages);
   const owned = isOwnedCircuit(circuit);
   const cached = owned ? ownedSchematicNets.get(circuit) : undefined;
   if (cached) return copyNets(cached);
-  const nets = computeSchematicPCBNets(circuit);
+  const nets = computeSchematicPCBNets([{ circuit, name: circuit.title }]);
   if (owned) {
     ownedSchematicNets.set(circuit, nets);
     return copyNets(nets);
@@ -41,170 +42,53 @@ export function schematicPCBNets(circuit: Circuit): SchematicNet[] {
   return nets;
 }
 
-function computeSchematicPCBNets(circuit: Circuit): SchematicNet[] {
-  if (circuit.parts.length > 2000 || circuit.wires.length > 10000)
-    fail('PCB update supports at most 2,000 symbols and 10,000 wires.');
-  const points: Point[] = [],
-    parents: number[] = [];
-  const add = (p: Point) => {
-    if (points.length >= 30000) fail('This schematic exceeds the PCB connectivity update limit.');
-    points.push(p);
-    parents.push(parents.length);
-    return parents.length - 1;
-  };
-  const root = (n: number): number => {
-    while (parents[n] !== n) {
-      parents[n] = parents[parents[n]];
-      n = parents[n];
-    }
-    return n;
-  };
-  const join = (a: number, b: number) => {
-    parents[root(a)] = root(b);
-  };
-  const names: { name: string; index: number }[] = [];
-  const wires = circuit.wires.map((w) => {
-    const a = add(w.a),
-      b = add(w.b);
-    join(a, b);
-    return a;
-  });
-  const pins: Pin[] = [];
-  const physical = new Map<string, number>();
-  for (const part of circuit.parts) {
-    const library = circuit.libraries[part.libId];
-    const definitions = unitGraphics(library, part.unit || 1).flatMap((s) => children(s, 'pin'));
-    const positions = pinPositions(part, library);
-    const power = Boolean(child(library, 'power'));
-    definitions.forEach((pin, i) => {
-      const index = add(positions[i]),
-        number = val(child(pin, 'number'));
-      const pinKey = pcbPinKey(part.ref, number);
-      const previous = physical.get(pinKey);
-      if (previous !== undefined) join(index, previous);
-      physical.set(pinKey, index);
-      pins.push({ key: pinKey, ref: part.ref, number, index });
-      // KiCad power symbols use Value; hidden power-input pins use their name.
-      if (power && definitions.length === 1 && val(pin) === 'power_in')
-        names.push({ name: part.value, index });
-      else if (
-        !power &&
-        val(pin) === 'power_in' &&
-        (pin.includes('hide') || val(child(pin, 'hide')) === 'yes')
-      )
-        names.push({ name: val(child(pin, 'name')), index });
-    });
-  }
-  circuit.labels.forEach((l) => names.push({ name: l.text, index: add(l) }));
-  circuit.junctions.forEach(add);
-  // Buckets only filter candidates. The original distance/bounds predicate
-  // still determines every connection.
-  const cell = 10;
-  const bucketKey = (x: number, y: number) => `${x},${y}`;
-  const buckets = new Map<string, number[]>();
-  const long: number[] = [];
-  const segments = circuit.wires.map((wire, index) => {
-    const { a, b } = wire;
-    const dx = b.x - a.x,
-      dy = b.y - a.y;
-    const segment = {
-      a,
-      dx,
-      dy,
-      length: Math.hypot(dx, dy),
-      minX: Math.min(a.x, b.x) - 0.00005,
-      maxX: Math.max(a.x, b.x) + 0.00005,
-      minY: Math.min(a.y, b.y) - 0.00005,
-      maxY: Math.max(a.y, b.y) + 0.00005,
-    };
-    const minX = Math.floor(segment.minX / cell),
-      maxX = Math.floor(segment.maxX / cell),
-      minY = Math.floor(segment.minY / cell),
-      maxY = Math.floor(segment.maxY / cell);
-    const count = (maxX - minX + 1) * (maxY - minY + 1);
-    if (!Number.isFinite(count) || count > 256) long.push(index);
-    else
-      for (let x = minX; x <= maxX; x++)
-        for (let y = minY; y <= maxY; y++) {
-          const key = bucketKey(x, y),
-            candidates = buckets.get(key) ?? [];
-          candidates.push(index);
-          buckets.set(key, candidates);
-        }
-    return segment;
-  });
-  const coordinates = new Map<string, number>();
-  let comparisons = 0;
-  points.forEach((p, i) => {
-    const previous = coordinates.get(key(p));
-    if (previous !== undefined) join(i, previous);
-    coordinates.set(key(p), i);
-    const nearby = buckets.get(bucketKey(Math.floor(p.x / cell), Math.floor(p.y / cell))) ?? [];
-    comparisons += nearby.length + long.length;
-    if (comparisons > 5_000_000)
-      fail(
-        'This schematic exceeds the PCB connectivity update limit. Reduce its size before updating.',
-      );
-    // Both lists follow native wire order; merge them to retain exact traversal.
-    let local = 0,
-      distant = 0;
-    while (local < nearby.length || distant < long.length) {
-      const j =
-        distant === long.length || (local < nearby.length && nearby[local] < long[distant])
-          ? nearby[local++]
-          : long[distant++];
-      const s = segments[j];
-      if (
-        s.length > 0 &&
-        Math.abs((p.x - s.a.x) * s.dy - (p.y - s.a.y) * s.dx) / s.length < 0.00005 &&
-        p.x >= s.minX &&
-        p.x <= s.maxX &&
-        p.y >= s.minY &&
-        p.y <= s.maxY
-      )
-        join(i, wires[j]);
-    }
-  });
-  const named = new Map<string, number>();
-  names.forEach((n) => {
-    const previous = named.get(n.name);
-    if (previous !== undefined) join(n.index, previous);
-    named.set(n.name, n.index);
-  });
+function computeSchematicPCBNets(pages: readonly SheetPage[]): SchematicNet[] {
+  const { pins, wireAnchors, names, root } = schematicConnectivity(pages);
   const groups = new Map<number, Pin[]>();
   pins.forEach((p) => {
     const r = root(p.index);
     if (!groups.has(r)) groups.set(r, []);
     groups.get(r)!.push(p);
   });
-  const groupNames = new Map<number, Set<string>>();
+  const groupNames = new Map<number, (typeof names)[number][]>();
   names.forEach((n) => {
     const r = root(n.index);
-    if (!groupNames.has(r)) groupNames.set(r, new Set());
-    groupNames.get(r)!.add(n.name);
+    const existing = groupNames.get(r);
+    if (!existing || n.priority < existing[0].priority) groupNames.set(r, [n]);
+    else if (n.priority === existing[0].priority) existing.push(n);
   });
-  const wireRoots = new Set(wires.map(root));
-  const noConnects = new Set((circuit.noConnects || []).map(key));
+  const wireRoots = new Set(wireAnchors.map(root));
   const result: SchematicNet[] = [];
   for (const [r, members] of groups) {
-    const labels = [...(groupNames.get(r) || [])].sort();
-    // Conflicting names are ambiguous; never silently pick a power rail.
-    if (labels.length > 1)
-      fail(
-        `Connected net has conflicting names: ${labels.join(', ')}. Use one net name before updating PCB.`,
-      );
+    const labels = groupNames.get(r) ?? [];
+    const namesInScope = new Map<string, string>();
+    // Explicit port connections can join independently named signals on different sheets.
+    // Competing labels in the same scope still require a schematic correction.
+    for (const { name, scope } of labels) {
+      if (scope === undefined) continue;
+      const previous = namesInScope.get(scope);
+      if (previous !== undefined && previous !== name)
+        fail(
+          `Connected net has conflicting names: ${[previous, name].sort().join(', ')}. Use one net name before updating PCB.`,
+        );
+      namesInScope.set(scope, name);
+    }
     const unique = [...new Set(members.map((p) => p.key))].sort();
     const connected = unique.length > 1 || wireRoots.has(r) || labels.length > 0;
-    if (members.some((p) => noConnects.has(key(points[p.index])))) {
+    if (members.some((p) => p.noConnect)) {
       if (connected)
         fail(
-          `${members[0].ref} pin ${members[0].number} has both a connection and a no-connect marker.`,
+          `${members[0].part.ref} pin ${members[0].number} has both a connection and a no-connect marker.`,
         );
       continue;
     }
     if (!connected) continue;
     const first = [...members].sort((a, b) => a.key.localeCompare(b.key))[0];
-    result.push({ name: labels[0] || `Net-(${first.ref}-Pad${first.number})`, pins: unique });
+    result.push({
+      name:
+        labels.map(({ name }) => name).sort()[0] || `Net-(${first.part.ref}-Pad${first.number})`,
+      pins: unique,
+    });
   }
   if (new Set(result.map((n) => n.name)).size !== result.length)
     fail(
@@ -213,13 +97,14 @@ function computeSchematicPCBNets(circuit: Circuit): SchematicNet[] {
   return result.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function componentGroups(circuit: Circuit) {
+function componentGroups(circuit: SchematicSymbols) {
   const groups = new Map<string, Part[]>();
   circuit.parts.forEach((p) => groups.set(p.ref, [...(groups.get(p.ref) || []), p]));
   return [...groups.values()].filter((parts) => {
     const included = parts.map(
       (p) =>
-        val(child(p.raw || [], 'on_board')) !== 'no' && !child(circuit.libraries[p.libId], 'power'),
+        val(child(p.raw || [], 'on_board')) !== 'no' &&
+        !child(circuit.symbolLibrary?.(p.id) ?? circuit.libraries[p.libId], 'power'),
     );
     if (included.some(Boolean) && included.some((v) => !v))
       fail(`${parts[0].ref}: units disagree about board inclusion.`);
@@ -235,22 +120,28 @@ function componentGroups(circuit: Circuit) {
 
 /** Symbols eligible for board packages, independently of simulation participation.
  * Keep unassigned instances here: their pins still contribute physical net names. */
-export function pcbIncludedParts(circuit: Circuit): Part[] {
+export function pcbIncludedParts(circuit: SchematicSymbols): Part[] {
   return componentGroups(circuit).flat();
 }
 
 /** Resolve all schematic connections before projecting onto board-included pins.
  * Virtual sources, power symbols and labels can join/name physical nets, while
  * an isolated simulation-only island has no corresponding PCB net. */
-export function schematicPCBPhysicalNets(circuit: Circuit): SchematicNet[] {
+export function schematicPCBPhysicalNets(
+  circuit: SchematicSymbols,
+  pages?: readonly SheetPage[],
+): SchematicNet[] {
   const pins = new Set(
     pcbIncludedParts(circuit).flatMap((part) =>
-      unitGraphics(circuit.libraries[part.libId], part.unit || 1).flatMap((unit) =>
+      unitGraphics(
+        circuit.symbolLibrary?.(part.id) ?? circuit.libraries[part.libId],
+        part.unit || 1,
+      ).flatMap((unit) =>
         children(unit, 'pin').map((pin) => pcbPinKey(part.ref, val(child(pin, 'number')))),
       ),
     ),
   );
-  return schematicPCBNets(circuit)
+  return schematicPCBNets(circuit, pages)
     .map((net) => ({ ...net, pins: net.pins.filter((pin) => pins.has(pin)) }))
     .filter((net) => net.pins.length > 0);
 }
@@ -272,7 +163,7 @@ function retainsAssignedFootprint(
   return original?.libraryId === footprint.libraryId && original.assignment === id;
 }
 export function pcbUpdateFootprintIds(
-  circuit: Circuit,
+  circuit: SchematicSymbols,
   board?: PCB,
   embedded?: EmbeddedAssignments,
 ): string[] {
@@ -295,12 +186,13 @@ export function pcbUpdateFootprintIds(
 /** Incremental, immutable update. Existing copper geometry is never rebuilt.
  * Split/disconnected nets retain their copper net separately for manual review. */
 export function updatePCBFromSchematic(
-  circuit: Circuit,
+  circuit: SchematicSymbols,
   current: PCB | undefined,
   sources: ReadonlyMap<string, FootprintSource>,
   embedded?: EmbeddedAssignments,
+  pages?: readonly SheetPage[],
 ): PCBUpdate {
-  const schematicNets = schematicPCBPhysicalNets(circuit);
+  const schematicNets = schematicPCBPhysicalNets(circuit, pages);
   pcbUpdateFootprintIds(circuit, current, embedded);
   const board = current || createEmptyPCB(),
     warnings: string[] = [];

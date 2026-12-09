@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
+import { assertContextMenuGroups } from './canvas-context-menu-test-helpers.mjs';
 
 const { emptyCircuit, uid } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
@@ -129,6 +130,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outfile: 'test-results/layout-context-menu-ui.js',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
@@ -138,7 +140,7 @@ const styles = await Promise.all(
   ),
 );
 const browser = await chromium.launch({
-  channel: process.platform === 'win32' ? 'msedge' : undefined,
+  channel: process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
   headless: true,
 });
 try {
@@ -155,7 +157,11 @@ try {
   }, project);
   for (const content of styles) await page.addStyleTag({ content });
   await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+    await page.addStyleTag({ content: file.text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   const canvas = page.getByTestId('layout-canvas');
   const menu = page.getByRole('menu', { name: 'Canvas actions', exact: true });
   try {
@@ -229,10 +235,16 @@ try {
       'Tool menus omit camera and unrelated object or selection commands.',
     );
     assert.equal(await menu.getByRole('menuitem', { name: 'Cancel tool', exact: true }).count(), 1);
+    await assertContextMenuGroups(menu, [['Cancel tool']]);
   };
   const initial = await state();
 
   await open({ x: -2, y: 8 });
+  await assertContextMenuGroups(menu, [
+    ['Fit board to canvas', 'Fit all objects', 'Actual size (100%)', 'Zoom in', 'Zoom out'],
+    ['Export image'],
+    ['Select all'],
+  ]);
   assert.equal(
     await menu.getByRole('menuitem', { name: 'Fillet corners', exact: true }).count(),
     0,
@@ -437,10 +449,11 @@ try {
   // Direct right click changes inspection using the same geometric picker as left click.
   await open({ x: 58, y: 10 });
   assert.deepEqual((await context()).selection, [{ kind: 'footprint', id: ids.footprint }]);
-  assert.deepEqual(
-    (await menu.getByRole('menuitem').allTextContents()).map((label) => label.trim()),
-    ['Properties', 'Move', 'Rotate', 'Flip', 'Lock', 'Delete'],
-  );
+  await assertContextMenuGroups(menu, [
+    ['Move', 'Rotate', 'Flip', 'Duplicate'],
+    ['Lock'],
+    ['Delete'],
+  ]);
   await compactSelectionMenu();
   await close();
   await open({ x: 55, y: 38 });

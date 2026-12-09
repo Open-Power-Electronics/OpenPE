@@ -1,5 +1,6 @@
 import { type Circuit, type Point, type Wire, pinPositions, uid } from './circuit';
 import { child, quote } from './sexpr';
+import { schematicInterfaceAnchors } from './schematic-hierarchy';
 export const samePoint = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 0.0001;
 export function onWire(p: Point, w: Wire) {
   const dx = w.b.x - w.a.x,
@@ -53,9 +54,10 @@ export function commitWireRoute(source: Circuit, points: Point[]): Circuit {
   const originalIds = new Set(source.wires.map((wire) => wire.id));
   const splitPoints = [
     ...points,
-    ...source.parts
-      .flatMap((p) => pinPositions(p, source.libraries[p.libId]))
-      .filter((p) => route.some((w) => onWire(p, w))),
+    ...[
+      ...source.parts.flatMap((p) => pinPositions(p, source.libraries[p.libId])),
+      ...schematicInterfaceAnchors(source),
+    ].filter((p) => route.some((w) => onWire(p, w))),
   ];
   const all = [...d.wires, ...route];
   d.wires = [];

@@ -19,6 +19,21 @@ export function agentProjectSource(source: string): string {
   return source ? JSON.stringify(agentProject(JSON.parse(source))) : source;
 }
 
+/** Local validation backing for Send. The provider receives only the semantic summary. */
+export const isAgentWorkspaceDesignFile = (name: string) => /\.kicad_(sch|pcb|pro)$/i.test(name);
+
+export function agentWorkspaceProject(project: unknown, files?: KiCadProjectFiles): unknown {
+  const visible = agentProject(project);
+  if (!files || !record(visible)) return visible;
+  return {
+    ...visible,
+    nativeFiles: {
+      entry: files.entry,
+      files: files.files.filter(({ name }) => isAgentWorkspaceDesignFile(name)),
+    },
+  };
+}
+
 function agentNativeFiles(bundle: KiCadProjectFiles): KiCadProjectFiles {
   return { ...bundle, files: bundle.files.filter((file) => !isAgentRestrictedFile(file.name)) };
 }

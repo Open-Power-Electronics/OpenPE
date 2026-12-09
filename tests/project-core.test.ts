@@ -54,6 +54,76 @@ function fixture(withBoard = false) {
   return { project, partId: part.id, schematicId: schematic.id };
 }
 
+test('reverting to the latest save restores accepted bytes and clears invalid Source in one undo edit', () => {
+  const { project } = fixture(true);
+  const core = new ProjectCore(project);
+  core.recordSaveBaseline();
+  core.execute('project.rename', { name: 'Saved name' });
+  core.recordSaveBaseline();
+  const saved = core.getSnapshot();
+  const savedFiles = core.getNativeFiles();
+  core.execute('project.rename', { name: 'Edited name' });
+  const edited = core.getSnapshot();
+  core.updateNativeSource(savedFiles.entry, '{');
+  assert.equal(core.applySource(), null);
+  const events: string[] = [];
+  core.subscribe((event) => events.push(event.type));
+
+  core.revertToSaveBaseline();
+  assert.equal(core.getSnapshot().project, saved.project);
+  assert.equal(core.getSnapshot().sourceDraft, null);
+  assert.equal(core.getSnapshot().sourceError, '');
+  assert.equal(core.getSnapshot().undoDepth, edited.undoDepth + 1);
+  assert.deepEqual(core.getNativeFiles(), savedFiles);
+  assert.deepEqual(events, ['history.changed']);
+  core.undo();
+  assert.equal(core.getSnapshot().source, edited.source);
+  assert.equal(core.getSnapshot().sourceDraft, null);
+  core.redo();
+  assert.equal(core.getSnapshot().source, saved.source);
+});
+
+test('revert respects the close barrier and drops obsolete save baselines on load', () => {
+  const { project } = fixture();
+  const core = new ProjectCore(project);
+  assert.throws(() => core.revertToSaveBaseline(), /no available save baseline/);
+  core.recordSaveBaseline();
+  const entry = core.getNativeFiles().entry;
+  core.updateNativeSource(entry, '{');
+  core.setEditingBlocked('Closing');
+  const blocked = core.getSnapshot();
+  assert.throws(() => core.revertToSaveBaseline(), /Closing/);
+  assert.equal(core.getSnapshot(), blocked);
+  core.setEditingBlocked(null);
+  core.revertToSaveBaseline();
+  assert.equal(core.getSnapshot().sourceDraft, null);
+  assert.equal(core.getSnapshot().undoDepth, 0);
+  core.load(project);
+  assert.throws(() => core.revertToSaveBaseline(), /no available save baseline/);
+});
+
+test('a recovered save baseline restores the exact files and keeps the recovered design undoable', () => {
+  const { project } = fixture(true);
+  const original = new ProjectCore(project);
+  const savedFiles = original.getNativeFiles();
+  original.recordSaveBaseline();
+  const savedSource = original.getRecoverySaveBaselineSource()!;
+  original.execute('project.rename', { name: 'Recovered edits' });
+  const dirtySource = original.getSnapshot().source;
+  const recovered = new ProjectCore(parseProject(dirtySource), { draft: '{unfinished' });
+  const recoveredSnapshot = recovered.getSnapshot();
+  recovered.recordSaveBaseline(parseProject(savedSource));
+  assert.equal(recovered.getSnapshot(), recoveredSnapshot);
+  assert.equal(recovered.getSaveBaselineSource(), savedSource);
+
+  recovered.revertToSaveBaseline();
+  assert.deepEqual(recovered.getNativeFiles(), savedFiles);
+  assert.equal(recovered.getSnapshot().sourceDraft, null);
+  assert.equal(recovered.getSnapshot().undoDepth, 1);
+  assert.ok(recovered.undo());
+  assert.equal(recovered.getSnapshot().source, dirtySource);
+});
+
 test('copper-only replacement retains exact assignments while validating and undoing the whole board', () => {
   const { project } = fixture(true);
   const core = new ProjectCore(project);

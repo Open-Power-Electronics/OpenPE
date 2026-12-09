@@ -3,6 +3,7 @@ import { restoreSessions, type ChatSession } from './chat-sessions';
 import type { ReasoningEffort } from './chat-stream';
 import { validExampleKey } from './workspace-example';
 import { assertSourceDraft } from './native-source-draft';
+import { exceedsUtf8ByteLimit } from './utf8-byte-limit';
 import {
   agentProviderIds,
   defaultReasoningEffort,
@@ -14,6 +15,7 @@ import {
 } from './agent-providers';
 
 export const maxOpenProjects = 12;
+export const maxWorkspaceRecoveryBytes = 96 * 1024 * 1024;
 export type DeepSeekReasoningPreference = { model: string; value: string };
 type AgentEffortPreferences = Partial<
   Record<Exclude<(typeof agentProviderIds)[number], 'deepseek'>, ReasoningEffort>
@@ -61,6 +63,7 @@ export type DocumentState = {
   pinned?: true;
   source: string;
   sourceDraft: string | null;
+  saveBaseline?: string;
   dirty: boolean;
   filename: string;
   sessions: ChatSession[];
@@ -73,6 +76,26 @@ export type WorkspaceState = AgentPreferences & {
   documents: DocumentState[];
   activeDocumentId: string | null;
 };
+
+export function encodeWorkspaceRecovery(
+  state: WorkspaceState,
+  maxBytes = maxWorkspaceRecoveryBytes,
+): string {
+  const content = JSON.stringify(state);
+  if (
+    !state.documents.some(({ saveBaseline }) => saveBaseline !== undefined) ||
+    !exceedsUtf8ByteLimit(content, maxBytes)
+  )
+    return content;
+
+  // Keep the accepted designs and pending drafts recoverable when a second
+  // copy of the native design would exceed the recovery envelope.
+  return JSON.stringify({
+    ...state,
+    documents: state.documents.map(({ saveBaseline: _baseline, ...document }) => document),
+  });
+}
+
 const workspaceFields = new Set<keyof WorkspaceState>([
   'version',
   'documents',
@@ -89,6 +112,7 @@ const documentFields = new Set<keyof DocumentState>([
   'pinned',
   'source',
   'sourceDraft',
+  'saveBaseline',
   'dirty',
   'filename',
   'sessions',
@@ -163,6 +187,12 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     )
       throw new Error('Invalid local example state.');
     if (typeof doc.dirty !== 'boolean') throw new Error('Invalid project modification state.');
+    const saveBaseline = doc.saveBaseline;
+    if (saveBaseline !== undefined) {
+      if (!doc.dirty || typeof saveBaseline !== 'string' || !saveBaseline.trimStart().startsWith('{'))
+        throw new Error('Invalid project save baseline.');
+      validateRecoveryProject(saveBaseline);
+    }
     if (typeof doc.filename !== 'string' || !doc.filename)
       throw new Error('Invalid project filename.');
     assertSourceDraft(doc.sourceDraft);
@@ -178,6 +208,7 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
       ...(doc.localExample !== undefined ? { localExample: doc.localExample as boolean } : {}),
       source: doc.source,
       sourceDraft: doc.sourceDraft as string | null,
+      ...(saveBaseline !== undefined ? { saveBaseline } : {}),
       dirty: doc.dirty,
       filename: projectFilename(doc.filename),
       ...restored,

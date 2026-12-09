@@ -79,7 +79,7 @@ export default function LayoutRegionFilletDialog({
       onClose={close}
       footer={
         <div
-          className="layout-region-fillet-actions"
+          className="dialog-footer-actions"
           onKeyDown={(event) => {
             if (
               composing.current ||

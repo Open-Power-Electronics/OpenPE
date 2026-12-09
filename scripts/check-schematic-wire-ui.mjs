@@ -100,7 +100,7 @@ try {
   }, baseline);
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const canvas = page.getByTestId('schematic-canvas');
-  const draft = canvas.locator('path[stroke-dasharray="0.55 0.35"]');
+  const draft = canvas.getByTestId('schematic-wire-preview');
   const button = (name) => page.getByRole('button', { name, exact: true });
   await canvas.waitFor();
   const at = (point) =>
@@ -143,6 +143,9 @@ try {
   await click(firstStart);
   await move(firstEnd);
   assert.match(await draft.getAttribute('d'), /L 22\.86 17\.78$/);
+  assert.equal(await draft.getAttribute('stroke-width'), '0.8');
+  assert.equal(await draft.getAttribute('stroke-dasharray'), '2 1.5');
+  assert.equal(await draft.getAttribute('vector-effect'), 'non-scaling-stroke');
   await page.keyboard.press('Enter');
   let current = (await snapshot()).doc;
   assert.equal(await commits(), 1);

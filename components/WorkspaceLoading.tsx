@@ -51,7 +51,6 @@ export default function WorkspaceLoading({
   const description = [progress && `${progress.completed} / ${progress.total} loaded`, detail]
     .filter(Boolean)
     .join(' · ');
-  const status = description ? `${label} · ${description}` : label;
   return (
     <div
       className={panel ? 'panel-loading' : 'loading-screen'}
@@ -65,8 +64,15 @@ export default function WorkspaceLoading({
           <Logo size={80} />
           <span className="loading-signal" />
         </span>
-        <span className="loading-caption loading-status" title={status}>
-          {status}
+        <span className="loading-message">
+          <span className="loading-caption loading-status" title={label}>
+            {label}
+          </span>
+          {description && (
+            <span className="loading-caption" title={description}>
+              {description}
+            </span>
+          )}
         </span>
         {progress && <LoadingProgress label={label} progress={progress} showCaption={false} />}
       </span>

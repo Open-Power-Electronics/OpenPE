@@ -1,4 +1,5 @@
 import { symbolRoleColors } from './symbol-role';
+import { openpeGreen } from './openpe-palette';
 import {
   defaultLeftButtonDrag,
   leftButtonDragOptions,
@@ -273,9 +274,13 @@ export function appearanceSizes(settings: Appearance) {
 export function profileColors(profile: VisualProfile, mode: 'light' | 'dark') {
   const dark = mode === 'dark';
   const palettes = {
-    openpe: dark ? ['#202020', '#f0f0f0', '#87ea5c'] : ['#ffffff', '#202020', '#87ea5c'],
+    openpe: dark
+      ? ['#202020', '#f0f0f0', openpeGreen.base]
+      : ['#ffffff', '#202020', openpeGreen.base],
     graphite: dark ? ['#191c21', '#e4e8ef', '#8aadeb'] : ['#f4f6fa', '#273244', '#3865a0'],
-    paper: dark ? ['#25221e', '#ebe5d8', '#b8c78d'] : ['#faf7ef', '#343328', '#5d742d'],
+    paper: dark
+      ? ['#25221e', '#ebe5d8', openpeGreen.base]
+      : ['#faf7ef', '#343328', openpeGreen.deep],
   };
   const [background, foreground, accent] = palettes[profile.preset];
   return {
@@ -323,10 +328,14 @@ export function appearanceVariables(
       (parseInt(background.slice(offset, offset + 2), 16) / 255) * [0.2126, 0.7152, 0.0722][index],
     0,
   );
+  const defaultAccent = profile.preset === 'openpe' && profile.accent === null;
+  const lightSurface = luminance >= 0.5;
   const vars: Record<string, string> = {
-    ...schematicTextColors[luminance < 0.5 ? 'dark' : 'light'],
-    ...symbolRoleColors[luminance < 0.5 ? 'dark' : 'light'],
-    '--agent-logo-filter': luminance < 0.5 ? 'invert(1)' : 'none',
+    ...schematicTextColors[lightSurface ? 'light' : 'dark'],
+    ...symbolRoleColors[lightSurface ? 'light' : 'dark'],
+    '--brand-ink': defaultAccent && lightSurface ? 'var(--openpe-green-hover)' : 'var(--brand)',
+    '--brand-text': defaultAccent && lightSurface ? 'var(--openpe-green-deep)' : 'var(--brand-ink)',
+    '--agent-logo-filter': lightSurface ? 'none' : 'invert(1)',
     '--font-step': `${size.ui - 15}px`,
     '--content-size': `${size.content}px`,
     '--code-size': `${size.code}px`,
@@ -344,13 +353,9 @@ export function appearanceVariables(
     vars[`--${target}-weight`] = style === 'bold' ? '700' : style === 'medium' ? '500' : '400';
     vars[`--${target}-style`] = style === 'italic' ? 'italic' : 'normal';
   }
-  if (
-    profile.preset !== 'openpe' ||
-    profile.accent ||
-    profile.background ||
-    profile.foreground ||
-    settings.contrast !== 60
-  ) {
+  const customBrandPalette =
+    profile.preset !== 'openpe' || profile.accent !== null || profile.background !== null;
+  if (customBrandPalette || profile.foreground || settings.contrast !== 60) {
     const { background: bg, foreground: fg, accent } = profileColors(profile, mode);
     const c = settings.contrast / 100;
     Object.assign(vars, {
@@ -371,10 +376,14 @@ export function appearanceVariables(
       '--accent-strong': fg,
       '--on-accent': bg,
       '--brand': accent,
-      ...(profile.preset !== 'openpe' ? { '--brand-ink': accent } : {}),
-      '--brand-soft': mix(bg, accent, 0.12),
-      '--brand-surface': mix(bg, accent, 0.08),
+      ...(profile.preset === 'openpe' && profile.accent
+        ? { '--brand-ink': 'color-mix(in srgb, var(--brand) 46%, #353535)' }
+        : {}),
     });
+    if (customBrandPalette) {
+      vars['--brand-soft'] = mix(bg, accent, 0.12);
+      vars['--brand-surface'] = mix(bg, accent, 0.08);
+    }
   }
   return vars;
 }

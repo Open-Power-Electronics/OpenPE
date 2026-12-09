@@ -1,13 +1,14 @@
 # OpenPE examples
 
-Add a native KiCad project directory under `examples/` or `examples/project/`,
-then return to Home or focus the window. Discovery exposes `.kicad_pro` entries
+In the desktop app, add a native KiCad project directory under `examples/` or
+`examples/project/`, then return to Home or focus the window. Discovery exposes `.kicad_pro` entries
 first, then standalone schematics if there is no project file, then standalone
 boards if there is no schematic. Each opens through the same native reader as
-File Open, using its independent-sheet and primary-board rules.
+File Open, using the native hierarchy and primary-board admission rules.
 The [home manifest](../resources/example-catalog/home-manifest.json) supplies
 bundled display metadata and stable identities for the nine curated projects and
-the default pinned EMC Flyback Recent entry. Desktop Recent keeps this shortcut
+the default pinned EMC Flyback Recent entry. In `npm run dev:web`, the browser
+Home uses that bundled catalog. Desktop Recent keeps the EMC Flyback shortcut
 alongside actual opening/save history until it is unpinned, as defined in [Design](../DESIGN.md#home-projects-and-recovery).
 Other discovered projects appear under Example regardless of their source root.
 
@@ -37,6 +38,9 @@ identities through discovery again on open and recovery.
 See [Datasheets](DATASHEETS.md) for the reviewed controller records and optional
 local PDFs. [EMC Flyback](EMC-FLYBACK.md) owns that example's native conversion,
 testbench and enclosure verification.
+
+Discovered Example cards show a read-only thumbnail of the native root sheet.
+The host resolves the listed example ID when the card becomes visible.
 
 ## Reference circuit conversion
 
@@ -226,12 +230,12 @@ the generated regression snapshot or a model download for those inputs.
 Use the focused checks below with the
 [engineering verification requirements](../AGENTS.md#verification-and-delivery).
 
-| Command                                                            | Scope                                                                                                                                                                             |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `node scripts/check-reference-ui.mjs`                              | All nine reference schematic/Layout views in an isolated headless renderer with mocked services                                                                                   |
+| Command                                                            | Scope                                                                                                                                                                                |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `node scripts/check-reference-ui.mjs`                              | All nine reference schematic/Layout views in an isolated headless renderer with mocked services                                                                                      |
 | `npm run examples:check-models -- --render`                        | Offline parsing of 46 reference and 31 EMC STEP files and rendering of all ten Home Assembly views. All 83 EMC component model instances must load, with five mounting-hole notices. |
-| `python scripts/check-reference-kicad.py --cli /path/to/kicad-cli` | Actual KiCad 10 connectivity, native geometry and SVG checks; run under KiCad's Python with `pcbnew`                                                                              |
-| `npm run simulation:check-examples -- reference`                   | Offline real bundled-ngspice sweep of actual canonical Home files, canonical/renderer/service deck parity, completion and output checks                                           |
+| `python scripts/check-reference-kicad.py --cli /path/to/kicad-cli` | Actual KiCad 10 connectivity, native geometry and SVG checks; run under KiCad's Python with `pcbnew`                                                                                 |
+| `npm run simulation:check-examples -- reference`                   | Offline real bundled-ngspice sweep of actual canonical Home files, canonical/renderer/service deck parity, completion and output checks                                              |
 
 [SPICE verification](SIMULATION.md#verification-commands) covers offline sweep
 preparation and failure handling. The pinned

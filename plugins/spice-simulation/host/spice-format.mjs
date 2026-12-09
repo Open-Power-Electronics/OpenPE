@@ -14,9 +14,9 @@ var __commonJS = (cb, mod) => function __require() {
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
-    for (let key of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to, key) && key !== except)
-        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    for (let key2 of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key2) && key2 !== except)
+        __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
   }
   return to;
 };
@@ -5451,6 +5451,158 @@ var child = (n, name) => n.find((value2) => Array.isArray(value2) && value2[0] =
 var val = (n, i = 1) => n ? atom(n[i]) : "";
 var num = (n, i = 1) => Number(val(n, i) || 0);
 
+// lib/immutable-project.ts
+function isOwnedCircuit(circuit) {
+  return isOwnedProjectNode(circuit);
+}
+
+// lib/schematic-hierarchy.ts
+var sheetPinShapes = ["input", "output", "bidirectional", "tri_state", "passive"];
+function schematicSymbols(pages) {
+  const root = pages[0].circuit;
+  if (pages.length === 1) return root;
+  const paths = /* @__PURE__ */ new Map();
+  const symbolPaths = /* @__PURE__ */ new Map();
+  const symbolLibraries = /* @__PURE__ */ new Map();
+  const ids = /* @__PURE__ */ new Set();
+  const parts = [];
+  for (const { circuit, parentId, blockId } of pages) {
+    const path = parentId ? `${paths.get(parentId)}/${blockId}` : `/${root.id}`;
+    paths.set(circuit.id, path);
+    for (const part of circuit.parts) {
+      const id = part.id.toLowerCase();
+      if (ids.has(id)) invalid(`duplicate symbol UUID ${part.id} across sheets.`);
+      ids.add(id);
+      parts.push(part);
+      symbolPaths.set(part.id, `${path}/${part.id}`);
+      symbolLibraries.set(part.id, circuit.libraries[part.libId]);
+    }
+  }
+  Object.freeze(parts);
+  return Object.freeze({
+    ...root,
+    parts,
+    symbolPath: (id) => symbolPaths.get(id),
+    symbolLibrary: (id) => symbolLibraries.get(id)
+  });
+}
+var maxSheetPins = 32;
+var sheetIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+var angles = [0, 90, 180, 270];
+var invalid = (message) => {
+  throw new Error("Invalid schematic hierarchy: " + message);
+};
+var uuid = (node) => {
+  const id = val(child(node, "uuid"));
+  if (!sheetIdPattern.test(id)) invalid("every sheet block, pin and port requires a UUID.");
+  return id;
+};
+var geometry = (node, fields2) => {
+  if (!node || node.length !== fields2 + 1) return invalid("invalid sheet geometry.");
+  const coordinates = node.slice(1).map((_, index) => {
+    const value2 = val(node, index + 1);
+    if (!value2 || !Number.isFinite(Number(value2)) || Math.abs(Number(value2)) > 1e6)
+      return invalid("sheet coordinates must be finite.");
+    return Number(value2);
+  });
+  return coordinates;
+};
+var shapeOf = (value2) => {
+  const shape = sheetPinShapes.find((item) => item === value2);
+  return shape ?? invalid("unsupported sheet pin or port shape.");
+};
+var labelName = (name) => {
+  if (!name.trim() || name.length > 128 || /[\u0000-\u001f]/u.test(name))
+    invalid("sheet and pin names require 1\u2013128 printable characters.");
+  return name;
+};
+var ownedBlocks = /* @__PURE__ */ new WeakMap();
+var ownedPorts = /* @__PURE__ */ new WeakMap();
+function schematicSheetBlocks(circuit) {
+  const cached = ownedBlocks.get(circuit);
+  if (cached) return cached;
+  const blocks = children(circuit.original ?? [], "sheet").map((node) => {
+    const id = uuid(node);
+    const [x, y] = geometry(child(node, "at"), 2);
+    const [width, height] = geometry(child(node, "size"), 2);
+    if (width <= 0 || height <= 0) invalid("sheet blocks require positive dimensions.");
+    const properties = children(node, "property");
+    const names = properties.filter((property) => val(property).toLowerCase() === "sheetname");
+    const files2 = properties.filter((property) => val(property).toLowerCase() === "sheetfile");
+    if (names.length !== 1 || files2.length !== 1)
+      invalid("sheet blocks require one Sheetname and one Sheetfile.");
+    const nameAt = child(names[0], "at");
+    const nameCoordinates = nameAt && geometry(nameAt, 3);
+    const nameEffects = child(names[0], "effects");
+    const nameJustify = nameEffects && child(nameEffects, "justify");
+    const nameAlignment = nameJustify?.find((item) => item === "left" || item === "right");
+    const nodes = children(node, "pin");
+    if (nodes.length > maxSheetPins) invalid("a sheet block supports up to 32 pins.");
+    const pins = nodes.map((pin) => {
+      const [px, py, angle] = geometry(child(pin, "at"), 3);
+      if (!angles.includes(angle)) invalid("sheet pins must use orthogonal directions.");
+      const withinX = px >= x - 1e-5 && px <= x + width + 1e-5;
+      const withinY = py >= y - 1e-5 && py <= y + height + 1e-5;
+      if (!withinX || !withinY || ![px - x, px - x - width, py - y, py - y - height].some((d) => Math.abs(d) <= 1e-5))
+        invalid("sheet pins must meet a block edge.");
+      return {
+        id: uuid(pin),
+        name: labelName(val(pin)),
+        shape: shapeOf(val(pin, 2)),
+        x: px,
+        y: py,
+        angle
+      };
+    });
+    if (new Set(pins.map(({ name }) => name)).size !== pins.length)
+      invalid("sheet pin names must be distinct.");
+    return {
+      id,
+      name: labelName(val(names[0], 2)),
+      ...nameCoordinates && { namePosition: { x: nameCoordinates[0], y: nameCoordinates[1] } },
+      ...nameAlignment && { nameAlignment },
+      file: val(files2[0], 2),
+      x,
+      y,
+      width,
+      height,
+      pins
+    };
+  });
+  if (isOwnedCircuit(circuit)) {
+    for (const block of blocks) {
+      for (const pin of block.pins) Object.freeze(pin);
+      Object.freeze(block.pins);
+      if (block.namePosition) Object.freeze(block.namePosition);
+      Object.freeze(block);
+    }
+    ownedBlocks.set(circuit, Object.freeze(blocks));
+  }
+  return blocks;
+}
+function schematicSheetPorts(circuit) {
+  const cached = ownedPorts.get(circuit);
+  if (cached) return cached;
+  const ports = children(circuit.original ?? [], "hierarchical_label").map((node) => {
+    const [x, y, angle] = geometry(child(node, "at"), 3);
+    if (!angles.includes(angle)) invalid("hierarchical ports must use orthogonal directions.");
+    return {
+      id: uuid(node),
+      x,
+      y,
+      angle,
+      name: labelName(val(node)),
+      shape: shapeOf(val(child(node, "shape")))
+    };
+  });
+  if (ports.length > 128) invalid("a schematic supports up to 128 hierarchical labels.");
+  if (isOwnedCircuit(circuit)) {
+    for (const port of ports) Object.freeze(port);
+    ownedPorts.set(circuit, Object.freeze(ports));
+  }
+  return ports;
+}
+
 // lib/wiring.ts
 var samePoint = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 1e-4;
 function onWire(p, w) {
@@ -5692,8 +5844,8 @@ var require_fast_deep_equal = __commonJS2({
         for (i = length; i-- !== 0; )
           if (!Object.prototype.hasOwnProperty.call(b, keys3[i])) return false;
         for (i = length; i-- !== 0; ) {
-          var key = keys3[i];
-          if (!equal(a[key], b[key])) return false;
+          var key2 = keys3[i];
+          if (!equal(a[key2], b[key2])) return false;
         }
         return true;
       }
@@ -5719,7 +5871,7 @@ var pattern16 = new RegExp("^-?(?:[0-9]{1,5}(?:\\.[0-9]{1,6})?|100000),-?(?:[0-9
 var pattern22 = new RegExp("^[^\\u0000-\\u001f]+$", "u");
 
 // lib/schematic-text.ts
-function readNote(node, geometry) {
+function readNote(node, geometry2) {
   const effects = child(node, "effects") || [];
   const font = child(effects, "font") || [];
   const at = child(node, "at");
@@ -5728,7 +5880,7 @@ function readNote(node, geometry) {
   const color = child(font, "color");
   const justify = child(effects, "justify")?.slice(1) || [];
   const known = (n, keys3) => n.slice(1).every((v) => !Array.isArray(v) || keys3.includes(String(v[0])));
-  if (!known(node, ["at", ...geometry, "effects", "uuid", "exclude_from_sim"]) || !known(effects, ["font", "justify", "href"]) || !known(font, ["size", "thickness", "color", "bold", "italic"]) || children(font, "thickness").length > 1 || thickness !== void 0 && (thickness.length !== 2 || !val(thickness) || !Number.isFinite(num(thickness)) || num(thickness) < 0 || num(thickness) > 1e3) || children(effects, "href").length > 1 || child(effects, "href") && (child(effects, "href").length !== 2 || !/^https?:\/\/[^\s\x00-\x1f]{1,2040}$/.test(val(child(effects, "href")))) || children(font, "color").length > 1 || color && (color.length !== 5 || color.slice(1).some(
+  if (!known(node, ["at", ...geometry2, "effects", "uuid", "exclude_from_sim"]) || !known(effects, ["font", "justify", "href"]) || !known(font, ["size", "thickness", "color", "bold", "italic"]) || children(font, "thickness").length > 1 || thickness !== void 0 && (thickness.length !== 2 || !val(thickness) || !Number.isFinite(num(thickness)) || num(thickness) < 0 || num(thickness) > 1e3) || children(effects, "href").length > 1 || child(effects, "href") && (child(effects, "href").length !== 2 || !/^https?:\/\/[^\s\x00-\x1f]{1,2040}$/.test(val(child(effects, "href")))) || children(font, "color").length > 1 || color && (color.length !== 5 || color.slice(1).some(
     (value2, i) => typeof value2 !== "string" || !Number.isFinite(Number(value2)) || Number(value2) < 0 || Number(value2) > (i === 3 ? 1 : 255)
   )) || font.slice(1).some((v) => !Array.isArray(v) && !["bold", "italic"].includes(String(v))) || effects.slice(1).some((v) => !Array.isArray(v)) || justify.some((v) => !["left", "right", "top", "bottom"].includes(String(v))) || justify.includes("left") && justify.includes("right") || justify.includes("top") && justify.includes("bottom") || !at || !size || num(at, 3) !== 0 || num(size) !== num(size, 2) || ![num(at), num(at, 2), num(size)].every(Number.isFinite) || Math.abs(num(at)) > 1e5 || Math.abs(num(at, 2)) > 1e5 || num(size) <= 0 || num(size) > 1e3 || val(node).length > 4096 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(val(child(node, "uuid"))))
     throw new Error(
@@ -5814,8 +5966,8 @@ var require_fast_deep_equal2 = __commonJS3({
         for (i = length; i-- !== 0; )
           if (!Object.prototype.hasOwnProperty.call(b, keys3[i])) return false;
         for (i = length; i-- !== 0; ) {
-          var key = keys3[i];
-          if (!equal(a[key], b[key])) return false;
+          var key2 = keys3[i];
+          if (!equal(a[key2], b[key2])) return false;
         }
         return true;
       }
@@ -5835,8 +5987,8 @@ var require_equal2 = __commonJS3({
 var func32 = require_ucs2length2().default;
 var pattern02 = new RegExp("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "u");
 var pattern382 = new RegExp("^[0-9a-f]{64}$", "u");
-var pattern60 = new RegExp("^https?://[^\\s\\u0000-\\u001f]+$", "u");
-var pattern62 = new RegExp("^schematic:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "u");
+var pattern61 = new RegExp("^https?://[^\\s\\u0000-\\u001f]+$", "u");
+var pattern63 = new RegExp("^schematic:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "u");
 var pattern42 = new RegExp("^(?:\\s*[a-zA-Z][\\w.]*\\s*=\\s*)?\\$\\{VALUE\\}\\s*$", "u");
 var pattern43 = new RegExp("^Sim[.]", "u");
 var func02 = require_equal2().default;
@@ -6029,7 +6181,7 @@ var manifest_default6 = {
 // plugins/runtime/manifest.mjs
 var record = (value2) => value2 !== null && typeof value2 === "object" && !Array.isArray(value2);
 var text = (value2, max = 200) => typeof value2 === "string" && value2.length > 0 && value2.length <= max && !value2.includes("\0");
-var keys = (value2, allowed) => record(value2) && Object.keys(value2).every((key) => allowed.includes(key));
+var keys = (value2, allowed) => record(value2) && Object.keys(value2).every((key2) => allowed.includes(key2));
 var idPattern = /^[a-z][a-z0-9-]{0,63}@[a-z][a-z0-9-]{0,63}$/;
 var capabilityPattern = /^[a-zA-Z][a-zA-Z0-9]*(?:\.[a-zA-Z][a-zA-Z0-9]*)+$/;
 function validateExternalSchema(schema) {
@@ -6208,14 +6360,14 @@ var schematicRuleDefinitions = {
 };
 var schematicRuleIds = Object.keys(schematicRuleDefinitions);
 var assemblyRuleDefinitions = {
-  "model-unassigned": ["No 3D model assigned", "warning"]
+  "model-unassigned": ["No model assigned", "warning"]
 };
 var assemblyRuleIds = Object.keys(assemblyRuleDefinitions);
 var pcbDesignRuleLimitKeys = Object.keys(pcbDesignRuleLimits);
 var pcbDesignRuleScopeKeys = Object.keys(pcbDesignRuleScopes);
 var defaultPCBDesignRules = {
   ...Object.fromEntries(
-    pcbDesignRuleLimitKeys.map((key) => [key, pcbDesignRuleLimits[key][0]])
+    pcbDesignRuleLimitKeys.map((key2) => [key2, pcbDesignRuleLimits[key2][0]])
   ),
   scopes: pcbDesignRuleScopeKeys,
   useZoneClearance: false,
@@ -6267,7 +6419,7 @@ var plain = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray
 var canonical = (value2) => JSON.stringify(
   value2,
   (_key, item) => plain(item) ? Object.fromEntries(
-    Object.keys(item).sort().map((key) => [key, item[key]])
+    Object.keys(item).sort().map((key2) => [key2, item[key2]])
   ) : item
 );
 function compileCapabilitySchema(schema) {
@@ -6277,12 +6429,12 @@ function compileCapabilitySchema(schema) {
     if (raw === false) return (_value, path) => `${path} is not accepted`;
     if (!plain(raw)) throw new Error("Capability schemas must be JSON objects or booleans.");
     const s = raw;
-    for (const key of Object.keys(s))
-      if (!keywords.has(key)) throw new Error(`Unsupported capability schema keyword: ${key}.`);
+    for (const key2 of Object.keys(s))
+      if (!keywords.has(key2)) throw new Error(`Unsupported capability schema keyword: ${key2}.`);
     const accepted = s.type === void 0 ? [] : Array.isArray(s.type) ? s.type : [s.type];
     if (accepted.some((type) => typeof type !== "string" || !types.has(type)))
       throw new Error("Invalid capability schema type.");
-    for (const key of [
+    for (const key2 of [
       "minItems",
       "maxItems",
       "minProperties",
@@ -6290,16 +6442,16 @@ function compileCapabilitySchema(schema) {
       "minLength",
       "maxLength"
     ]) {
-      if (s[key] !== void 0 && (!Number.isSafeInteger(s[key]) || s[key] < 0))
-        throw new Error(`Invalid schema ${key}.`);
+      if (s[key2] !== void 0 && (!Number.isSafeInteger(s[key2]) || s[key2] < 0))
+        throw new Error(`Invalid schema ${key2}.`);
     }
-    for (const key of ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]) {
-      if (s[key] !== void 0 && (typeof s[key] !== "number" || !Number.isFinite(s[key])))
-        throw new Error(`Invalid schema ${key}.`);
+    for (const key2 of ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]) {
+      if (s[key2] !== void 0 && (typeof s[key2] !== "number" || !Number.isFinite(s[key2])))
+        throw new Error(`Invalid schema ${key2}.`);
     }
     if (s.multipleOf !== void 0 && (typeof s.multipleOf !== "number" || !Number.isFinite(s.multipleOf) || s.multipleOf <= 0))
       throw new Error("Invalid schema multipleOf.");
-    if (s.required !== void 0 && (!Array.isArray(s.required) || s.required.some((key) => typeof key !== "string")))
+    if (s.required !== void 0 && (!Array.isArray(s.required) || s.required.some((key2) => typeof key2 !== "string")))
       throw new Error("Invalid schema required fields.");
     if (s.properties !== void 0 && !plain(s.properties))
       throw new Error("Invalid schema properties.");
@@ -6308,14 +6460,14 @@ function compileCapabilitySchema(schema) {
     if (s.uniqueItems !== void 0 && typeof s.uniqueItems !== "boolean")
       throw new Error("Invalid schema uniqueItems.");
     const properties = new Map(
-      Object.entries(s.properties ?? {}).map(([key, value2]) => [key, compile(value2, depth + 1)])
+      Object.entries(s.properties ?? {}).map(([key2, value2]) => [key2, compile(value2, depth + 1)])
     );
     const additional = s.additionalProperties === void 0 ? null : compile(s.additionalProperties, depth + 1);
     const items = s.items === void 0 ? null : compile(s.items, depth + 1);
-    const alternatives = (key) => {
-      if (s[key] === void 0) return [];
-      if (!Array.isArray(s[key]) || !s[key].length) throw new Error(`Invalid schema ${key}.`);
-      return s[key].map((value2) => compile(value2, depth + 1));
+    const alternatives = (key2) => {
+      if (s[key2] === void 0) return [];
+      if (!Array.isArray(s[key2]) || !s[key2].length) throw new Error(`Invalid schema ${key2}.`);
+      return s[key2].map((value2) => compile(value2, depth + 1));
     };
     const any = alternatives("anyOf"), one = alternatives("oneOf"), all = alternatives("allOf");
     const not = s.not === void 0 ? null : compile(s.not, depth + 1);
@@ -6372,9 +6524,9 @@ function compileCapabilitySchema(schema) {
           for (let index = 0; index < value2.length; index++) {
             if (!(index in value2)) return error("must not contain sparse items");
             if (s.uniqueItems) {
-              const key = canonical(value2[index]);
-              if (unique.has(key)) return error("must contain unique items");
-              unique.add(key);
+              const key2 = canonical(value2[index]);
+              if (unique.has(key2)) return error("must contain unique items");
+              unique.add(key2);
             }
             if (items) {
               const result = items(value2[index], `${path}/${index}`, budget);
@@ -6385,16 +6537,16 @@ function compileCapabilitySchema(schema) {
           const keys3 = Object.keys(value2);
           if (s.minProperties !== void 0 && keys3.length < s.minProperties || s.maxProperties !== void 0 && keys3.length > s.maxProperties)
             return error("has an unsupported property count");
-          for (const key of s.required ?? [])
-            if (!Object.hasOwn(value2, key)) return error(`requires ${key}`);
-          for (const key of keys3) {
-            if (["__proto__", "prototype", "constructor"].includes(key))
+          for (const key2 of s.required ?? [])
+            if (!Object.hasOwn(value2, key2)) return error(`requires ${key2}`);
+          for (const key2 of keys3) {
+            if (["__proto__", "prototype", "constructor"].includes(key2))
               return error("contains a reserved field");
-            if (!properties.has(key) && s.additionalProperties === false)
+            if (!properties.has(key2) && s.additionalProperties === false)
               return error("must not contain additional properties");
-            const check2 = properties.get(key) ?? additional;
+            const check2 = properties.get(key2) ?? additional;
             if (check2) {
-              const result = check2(value2[key], `${path}/${key.slice(0, 160)}`, budget);
+              const result = check2(value2[key2], `${path}/${key2.slice(0, 160)}`, budget);
               if (result) return result;
             }
           }
@@ -6420,7 +6572,7 @@ function compileCapabilitySchema(schema) {
 var object = (properties, optional = []) => ({
   type: "object",
   properties,
-  required: Object.keys(properties).filter((key) => !optional.includes(key)),
+  required: Object.keys(properties).filter((key2) => !optional.includes(key2)),
   additionalProperties: false
 });
 var number = (minimum, maximum) => ({ type: "number", minimum, maximum });
@@ -6692,6 +6844,208 @@ var placementDistanceDirections = [
   ["maximumMm", "maximumRoutedMm"]
 ];
 var placementDistanceKeys = placementDistanceDirections.flat();
+
+// lib/schematic-connectivity.ts
+var pcbPinKey = (ref, number2) => JSON.stringify([ref, number2]);
+var fail = (message) => {
+  throw new Error(message);
+};
+var key = (p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
+function joinPageGeometry(circuit, points2, firstPoint, wires, join, spend) {
+  const cell = 10;
+  const bucketKey = (x, y) => `${x},${y}`;
+  const buckets = /* @__PURE__ */ new Map();
+  const long = [];
+  const segments = circuit.wires.map((wire, index) => {
+    const { a, b } = wire;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const segment = {
+      a,
+      dx,
+      dy,
+      length: Math.hypot(dx, dy),
+      minX: Math.min(a.x, b.x) - 5e-5,
+      maxX: Math.max(a.x, b.x) + 5e-5,
+      minY: Math.min(a.y, b.y) - 5e-5,
+      maxY: Math.max(a.y, b.y) + 5e-5
+    };
+    const minX = Math.floor(segment.minX / cell), maxX = Math.floor(segment.maxX / cell), minY = Math.floor(segment.minY / cell), maxY = Math.floor(segment.maxY / cell);
+    const count = (maxX - minX + 1) * (maxY - minY + 1);
+    if (!Number.isFinite(count) || count > 256) long.push(index);
+    else
+      for (let x = minX; x <= maxX; x++)
+        for (let y = minY; y <= maxY; y++) {
+          const key2 = bucketKey(x, y), candidates = buckets.get(key2) ?? [];
+          candidates.push(index);
+          buckets.set(key2, candidates);
+        }
+    return segment;
+  });
+  const coordinates = /* @__PURE__ */ new Map();
+  for (let i = firstPoint; i < points2.length; i++) {
+    const p = points2[i];
+    const previous = coordinates.get(key(p));
+    if (previous !== void 0) join(i, previous);
+    coordinates.set(key(p), i);
+    const nearby = buckets.get(bucketKey(Math.floor(p.x / cell), Math.floor(p.y / cell))) ?? [];
+    spend(nearby.length + long.length);
+    let local = 0, distant = 0;
+    while (local < nearby.length || distant < long.length) {
+      const j = distant === long.length || local < nearby.length && nearby[local] < long[distant] ? nearby[local++] : long[distant++];
+      const s = segments[j];
+      if (s.length > 0 && Math.abs((p.x - s.a.x) * s.dy - (p.y - s.a.y) * s.dx) / s.length < 5e-5 && p.x >= s.minX && p.x <= s.maxX && p.y >= s.minY && p.y <= s.maxY)
+        join(i, wires[j]);
+    }
+  }
+}
+function schematicConnectivity(pages, conflictingReferences) {
+  const hierarchical = pages.length > 1;
+  let partCount = 0;
+  let wireCount = 0;
+  let comparisons = 0;
+  const points2 = [];
+  const parents = [];
+  const add = (point2) => {
+    if (points2.length >= 3e4) fail("This schematic exceeds the connectivity update limit.");
+    points2.push(point2);
+    parents.push(parents.length);
+    return parents.length - 1;
+  };
+  const root = (n) => {
+    while (parents[n] !== n) {
+      parents[n] = parents[parents[n]];
+      n = parents[n];
+    }
+    return n;
+  };
+  const join = (a, b) => {
+    parents[root(a)] = root(b);
+  };
+  const names = [];
+  const signals = /* @__PURE__ */ new Map();
+  const named = (signal, name) => {
+    const previous = signals.get(signal);
+    if (previous !== void 0) join(name.index, previous);
+    signals.set(signal, name.index);
+    names.push(name);
+  };
+  const pins = [];
+  const physical = /* @__PURE__ */ new Map();
+  const references = /* @__PURE__ */ new Map();
+  const anchors = /* @__PURE__ */ new Map();
+  const wireAnchors = [];
+  const paths = /* @__PURE__ */ new Map();
+  const interfaces = /* @__PURE__ */ new Map();
+  const addAnchor = (anchor) => {
+    const index = add(anchor);
+    if (anchors.has(anchor.id)) fail("Duplicate schematic anchor UUID " + anchor.id + ".");
+    anchors.set(anchor.id, index);
+    return index;
+  };
+  for (const { circuit, name, parentId, blockId } of pages) {
+    partCount += circuit.parts.length;
+    wireCount += circuit.wires.length;
+    if (partCount > 2e3 || wireCount > 1e4)
+      fail("Schematic connectivity supports at most 2,000 symbols and 10,000 wires.");
+    const parent = parentId ? paths.get(parentId) : void 0;
+    const path = parent ? parent.name + name + "/" : "/";
+    const depth = parent ? parent.depth + 1 : 0;
+    paths.set(circuit.id, { name: path, depth });
+    const firstPoint = points2.length;
+    const wires = circuit.wires.map((wire) => {
+      const a = addAnchor({ ...wire.a, id: wire.id });
+      join(a, add(wire.b));
+      return a;
+    });
+    wireAnchors.push(...wires);
+    const noConnects = new Set((circuit.noConnects ?? []).map(key));
+    const sheetSignals = /* @__PURE__ */ new Map();
+    const label = (name2, index, global) => {
+      const previous = sheetSignals.get(name2);
+      if (previous !== void 0) join(index, previous);
+      sheetSignals.set(name2, index);
+      const local = hierarchical && !global;
+      const scope = local ? circuit.id : "";
+      named(JSON.stringify([scope, name2]), {
+        name: local && parent ? path + name2 : name2,
+        index,
+        priority: local ? depth * 2 + 1 : 0,
+        scope
+      });
+    };
+    for (const part of circuit.parts) {
+      const conflicted = conflictingReferences?.has(part.ref.toUpperCase());
+      if (hierarchical && !conflicted) {
+        const key2 = part.ref.toUpperCase();
+        const unit = part.unit || 1;
+        const known = references.get(key2);
+        if (known && (known.libId !== part.libId || known.ref !== part.ref || known.units.has(unit)))
+          fail(
+            part.ref + ": duplicate references must identify distinct units of the same symbol."
+          );
+        if (known) known.units.add(unit);
+        else references.set(key2, { ref: part.ref, libId: part.libId, units: /* @__PURE__ */ new Set([unit]) });
+      }
+      const library = circuit.libraries[part.libId];
+      const definitions2 = unitGraphics(library, part.unit || 1).flatMap((s) => children(s, "pin"));
+      const positions = pinPositions(part, library);
+      const power = child(library, "power");
+      definitions2.forEach((pin, i) => {
+        const index = add(positions[i]);
+        const number2 = val(child(pin, "number"));
+        const pinKey = pcbPinKey(
+          conflicted ? JSON.stringify([part.ref, part.id]) : part.ref,
+          number2
+        );
+        const previous = physical.get(pinKey);
+        if (previous !== void 0) join(index, previous);
+        physical.set(pinKey, index);
+        pins.push({
+          key: pinKey,
+          part,
+          number: number2,
+          index,
+          noConnect: noConnects.has(key(positions[i])),
+          position: positions[i],
+          electricalType: val(pin)
+        });
+        if (power && definitions2.length === 1 && val(pin) === "power_in")
+          label(part.value, index, val(power) !== "local");
+        else if (!power && val(pin) === "power_in" && (pin.includes("hide") || val(child(pin, "hide")) === "yes"))
+          label(val(child(pin, "name")), index, true);
+      });
+    }
+    circuit.labels.forEach((item) => label(item.text, addAnchor(item), item.scope === "global"));
+    circuit.junctions.forEach(addAnchor);
+    for (const block of schematicSheetBlocks(circuit))
+      for (const pin of block.pins)
+        interfaces.set(JSON.stringify([block.id, pin.name]), addAnchor(pin));
+    for (const port of schematicSheetPorts(circuit)) {
+      const index = addAnchor(port);
+      const parentPin = interfaces.get(JSON.stringify([blockId, port.name]));
+      if (parentPin !== void 0) join(index, parentPin);
+      named(JSON.stringify([circuit.id, "port", port.name]), {
+        name: path + port.name,
+        index,
+        priority: depth * 2 + 2
+      });
+    }
+    joinPageGeometry(circuit, points2, firstPoint, wires, join, (count) => {
+      comparisons += count;
+      if (comparisons > 5e6)
+        fail(
+          "This schematic exceeds the connectivity update limit. Reduce its size before updating."
+        );
+    });
+  }
+  return { pins, anchors, wireAnchors, names, root, join };
+}
+
+// lib/schematic-sheet-extract.ts
+var grid = 1.27;
+var lead = 2 * grid;
+var portClearance = 4 * grid;
+var pinSpacing = 2 * grid;
 
 // lib/kicad-project.ts
 var encoder = new TextEncoder();
@@ -11435,7 +11789,9 @@ function activePassiveModel(fields2) {
   const model = fields2["OpenPE.PassiveModel"];
   return isPassiveSimulationModel(model) && simulationModelSource(fields2) === "basic" ? model : void 0;
 }
-var definitions = reference_simulation_default.profiles.flatMap((profile) => profile.parts);
+var definitions = reference_simulation_default.profiles.flatMap(
+  (profile) => profile.parts
+);
 function simulationModelSource(fields2) {
   const mode = fields2["OpenPE.ModelSource"];
   if (mode !== void 0 && mode !== "basic" && mode !== "external")
@@ -12006,7 +12362,7 @@ function extraSymbolAnnotations(part) {
   const cached = owned ? ownedExtraAnnotations.get(part) : void 0;
   if (cached) return cached.map((field) => ({ ...field }));
   const original = child(part.raw || [], "at");
-  const annotations = children(part.raw || [], "property").flatMap((field) => {
+  const annotations2 = children(part.raw || [], "property").flatMap((field) => {
     const name = val(field), text2 = part.fields?.[name] ?? val(field, 2);
     const effects = child(field, "effects") || [];
     const hidden = (node) => node.includes("hide") || val(child(node, "hide")) === "yes";
@@ -12026,10 +12382,10 @@ function extraSymbolAnnotations(part) {
     ];
   });
   if (owned) {
-    ownedExtraAnnotations.set(part, annotations);
-    return annotations.map((field) => ({ ...field }));
+    ownedExtraAnnotations.set(part, annotations2);
+    return annotations2.map((field) => ({ ...field }));
   }
-  return annotations;
+  return annotations2;
 }
 
 // lib/kicad-starter-symbols.json
@@ -17836,20 +18192,20 @@ function simulationParameterEntries(text2, keys3) {
   let rest = text2.trim();
   const regex = new RegExp(`^([a-z][a-z0-9]*)\\s*=\\s*(${simulationNumberLiteral})(?:\\s+|$)`, "i");
   while (rest) {
-    const match = rest.match(regex), key = match?.[1].toLowerCase();
-    if (!match || !key || !keys3.includes(key) || result.some((entry) => entry.key === key))
+    const match = rest.match(regex), key2 = match?.[1].toLowerCase();
+    if (!match || !key2 || !keys3.includes(key2) || result.some((entry) => entry.key === key2))
       throw new Error(
         "Unsupported simulation parameter. Only the documented numeric parameters are accepted."
       );
     simulationNumber(match[2]);
-    result.push({ key, value: match[2] });
+    result.push({ key: key2, value: match[2] });
     rest = rest.slice(match[0].length);
   }
   return result;
 }
 function numericSimulationParameters(text2, keys3) {
   return Object.fromEntries(
-    simulationParameterEntries(text2, keys3).map(({ key, value: value2 }) => [key, simulationNumber(value2)])
+    simulationParameterEntries(text2, keys3).map(({ key: key2, value: value2 }) => [key2, simulationNumber(value2)])
   );
 }
 var editableSimulationParameters = [
@@ -17956,7 +18312,7 @@ function simulationSourceExpression(type, text2, value2, reference) {
   const values = simulationSourceValues(type, text2, value2, reference);
   if (type === "DC") return `DC ${values.dc}`;
   if (type === "PULSE")
-    return `PULSE(${["y1", "y2", "td", "tr", "tf", "tw", "per"].map((key) => values[key]).join(" ")})`;
+    return `PULSE(${["y1", "y2", "td", "tr", "tf", "tw", "per"].map((key2) => values[key2]).join(" ")})`;
   return `SIN(${[values.dc ?? 0, values.ampl, values.f, values.td ?? 0, values.theta ?? 0, values.phase ?? 0].join(" ")})`;
 }
 function simulationSourceValues(type, text2, literalValue, reference) {
@@ -17973,7 +18329,7 @@ function simulationSourceValues(type, text2, literalValue, reference) {
     return { dc };
   }
   if (type === "PULSE") {
-    if (sourceParameterSpecs.PULSE.some(({ key }) => values[key] === void 0) || ["td", "tr", "tf", "tw"].some((key) => values[key] < 0) || values.per <= 0)
+    if (sourceParameterSpecs.PULSE.some(({ key: key2 }) => values[key2] === void 0) || ["td", "tr", "tf", "tw"].some((key2) => values[key2] < 0) || values.per <= 0)
       throw new Error(`${reference}: invalid PULSE parameters.`);
   } else if (values.ampl === void 0 || !(values.f > 0) || (values.td ?? 0) < 0)
     throw new Error(`${reference}: invalid SIN parameters.`);
@@ -17983,9 +18339,9 @@ function simulationSourceValues(type, text2, literalValue, reference) {
 // plugins/spice-simulation/domain/spice-examples.ts
 function stringRecord(input) {
   return Object.fromEntries(
-    Object.entries(input).map(([key, value2]) => {
+    Object.entries(input).map(([key2, value2]) => {
       if (typeof value2 !== "string") throw new Error("Invalid bundled simulation field.");
-      return [key, value2];
+      return [key2, value2];
     })
   );
 }
@@ -17998,8 +18354,9 @@ var profiles = reference_simulation_default.profiles.map((profile) => ({
   }))
 }));
 function signature(d, p) {
-  if (!d.libraries[p.libId]) return "";
-  return unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap((s) => children(s, "pin")).map(
+  const definition = spiceLibrary(d, p);
+  if (!definition) return "";
+  return unitGraphics(definition, p.unit || 1).flatMap((s) => children(s, "pin")).map(
     (pin) => JSON.stringify([
       val(child(pin, "number")),
       child(pin, "at")?.slice(1),
@@ -18013,7 +18370,7 @@ function fields(d, p, reviewedDefaults) {
     p,
     {
       ...Object.fromEntries(
-        children(d.libraries[p.libId] ?? [], "property").map((v) => [val(v), val(v, 2)])
+        children(spiceLibrary(d, p) ?? [], "property").map((v) => [val(v), val(v, 2)])
       ),
       ...partFields(p)
     },
@@ -18162,6 +18519,9 @@ function source(d, p) {
   const f = fields(d, p), type = f["Sim.Type"];
   return simulationSourceExpression(type, f["Sim.Params"] || "", p.value, p.ref);
 }
+var annotations = (d) => (d.pages?.map(({ circuit }) => circuit) ?? [d]).flatMap(
+  (sheet) => schematicTexts(sheet.original)
+);
 function validate(d, profile) {
   for (const p of simulationParts(d)) {
     assertSimulationModelConfiguration(p);
@@ -18172,7 +18532,7 @@ function validate(d, profile) {
       throw new Error(`${p.ref}: the example requires its original simulation device.`);
     if (def.kind === "unsupported")
       throw new Error(`${p.ref}: unsupported model identity or simulation field for ${p.libId}.`);
-    const signature2 = unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap((s) => children(s, "pin")).map(
+    const signature2 = unitGraphics(spiceLibrary(d, p), p.unit || 1).flatMap((s) => children(s, "pin")).map(
       (pin) => JSON.stringify([
         val(child(pin, "number")),
         child(pin, "at")?.slice(1),
@@ -18195,9 +18555,9 @@ function validate(d, profile) {
       },
       defaults
     ) : defaults;
-    for (const key of /* @__PURE__ */ new Set([...Object.keys(sim), ...Object.keys(expected)])) {
-      if (/^spice|^sim[._]/i.test(key) && key !== "Sim.Params" && !(key === "Sim.Type" && def.kind === "V" && partFields(p)["OpenPE.SourceType"] && !sim["Sim.Library"]) && sim[key] !== expected[key])
-        throw new Error(`${p.ref}: unsupported simulation field or pin assignment ${key}.`);
+    for (const key2 of /* @__PURE__ */ new Set([...Object.keys(sim), ...Object.keys(expected)])) {
+      if (/^spice|^sim[._]/i.test(key2) && key2 !== "Sim.Params" && !(key2 === "Sim.Type" && def.kind === "V" && partFields(p)["OpenPE.SourceType"] && !sim["Sim.Library"]) && sim[key2] !== expected[key2])
+        throw new Error(`${p.ref}: unsupported simulation field or pin assignment ${key2}.`);
     }
     if (["R", "C", "L"].includes(def.kind)) {
       passive(d, p, def);
@@ -18217,7 +18577,7 @@ function validate(d, profile) {
           expected["Sim.Params"] || ""
         );
         if (Object.keys(actualParameters).some(
-          (key) => actualParameters[key] !== allowedParameters[key]
+          (key2) => actualParameters[key2] !== allowedParameters[key2]
         ))
           throw new Error(
             `${p.ref}: internal controller parameters are fixed for this allowlisted model profile.`
@@ -18261,7 +18621,7 @@ function validate(d, profile) {
           );
       }
   }
-  for (const t of schematicTexts(d.original))
+  for (const t of annotations(d))
     if (/(^|\n)\s*(?:\.|K\d+\s)/i.test(t.text) && !profile.directives.some((directive) => directive === t.text))
       throw new Error(
         "Custom simulation directives are not supported. Restore the original example annotations."
@@ -18280,13 +18640,13 @@ function buildExampleSpice(d, c) {
   validate(d, profile);
   const expected = exampleTransient(d);
   if (Object.keys(c).length !== Object.keys(expected).length || Object.keys(c).some(
-    (key) => !Object.hasOwn(expected, key) || !["stop", "step"].includes(key) && c[key] !== expected[key]
+    (key2) => !Object.hasOwn(expected, key2) || !["stop", "step"].includes(key2) && c[key2] !== expected[key2]
   ))
     throw new Error(
       "Electrical settings are read from the schematic. Only Duration and Max. time step can be changed."
     );
   validateTransientTiming(c);
-  if (hasSimulationNoConnects(d))
+  if (spiceHasNoConnects(d))
     throw new Error("The simulation circuit contains unsupported no-connect markers.");
   const nets = spiceNets(d);
   const connections = /* @__PURE__ */ new Map();
@@ -18317,7 +18677,7 @@ function buildExampleSpice(d, c) {
   ];
   const lines = [
     `OpenPE ${profile.title} transient`,
-    `.options ${profile.id === "kicad-class-d" ? "itl4=1000 " : ""}${Object.entries(profile.options).map(([key, value2]) => `${key}=${value2}`).join(" ")}`,
+    `.options ${profile.id === "kicad-class-d" ? "itl4=1000 " : ""}${Object.entries(profile.options).map(([key2, value2]) => `${key2}=${value2}`).join(" ")}`,
     ...modelIds.map((_, i) => `.include example-model-${i}.lib`),
     ".model OPENPE_DEFAULT_D D",
     ".model OPENPE_DEFAULT_NPN NPN",
@@ -18376,7 +18736,7 @@ function buildExampleSpice(d, c) {
       const f = fields(d, p), expected2 = def.sim;
       const params = modelParameters(f["Sim.Params"] || "", expected2["Sim.Params"] || "");
       body = def.modelName || (def.kind === "Q" ? `OPENPE_DEFAULT_${f["Sim.Device"]}` : `OPENPE_DEFAULT_${def.kind}`);
-      body += " " + Object.entries(params).map(([key, value2]) => `${key}=${value2}`).join(" ");
+      body += " " + Object.entries(params).map(([key2, value2]) => `${key2}=${value2}`).join(" ");
     }
     if (def.kind === "C" || def.kind === "L") {
       const initial = primitiveInitialCondition(def.kind, fields(d, p), p.ref);
@@ -18410,7 +18770,7 @@ function buildExampleSpice(d, c) {
       });
   });
   for (const annotation of profile.directives) {
-    if (!schematicTexts(d.original).some((t) => t.text === annotation)) {
+    if (!annotations(d).some((t) => t.text === annotation)) {
       if (/^K\d+\s/i.test(annotation))
         throw new Error("The transformer coupling annotation is missing.");
       continue;
@@ -19695,8 +20055,9 @@ function validate2(circuit) {
       (part) => !(part.libId === flagId && /^#FLG\d+$/.test(part.ref) && part.value === "PWR_FLAG" && !participatesInSimulation(part) && !partFootprint(part))
     )
   } : circuit;
-  if (d.parts.length !== emc_flyback_simulation_default.parts.length)
-    throw new Error("EMC Flyback simulation requires the complete bundled single-sheet circuit.");
+  const expectedReferences = new Set(emc_flyback_simulation_default.parts.map(({ ref }) => ref));
+  if (d.parts.filter((part) => participatesInSimulation(part) || expectedReferences.has(part.ref)).length !== emc_flyback_simulation_default.parts.length)
+    throw new Error("EMC Flyback simulation requires the complete bundled simulation circuit.");
   const groups = /* @__PURE__ */ new Map();
   const nets = spiceNets(d, zeroNames);
   for (const expected of emc_flyback_simulation_default.parts) {
@@ -19719,7 +20080,7 @@ function validate2(circuit) {
       throw new Error(
         `${p.ref}: initial conditions are not supported for this omitted EMC Flyback device.`
       );
-    const pins = unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap((s) => children(s, "pin"));
+    const pins = unitGraphics(spiceLibrary(d, p), p.unit || 1).flatMap((s) => children(s, "pin"));
     const signature2 = pins.map(
       (pin) => JSON.stringify([
         val(child(pin, "number")),
@@ -19736,7 +20097,7 @@ function validate2(circuit) {
           p,
           {
             ...Object.fromEntries(
-              children(d.libraries[p.libId], "property").map((property) => [
+              children(spiceLibrary(d, p), "property").map((property) => [
                 val(property),
                 val(property, 2)
               ])
@@ -19745,10 +20106,10 @@ function validate2(circuit) {
           },
           expected.simulation
         )
-      ).filter(([key]) => /^spice|^sim[._]/i.test(key))
+      ).filter(([key2]) => /^spice|^sim[._]/i.test(key2))
     );
     if ([.../* @__PURE__ */ new Set([...Object.keys(simulation), ...Object.keys(expected.simulation)])].some(
-      (key) => !(sources.has(p.ref) && ["Sim.Params", "Sim.Type"].includes(key)) && !(model && ["Sim.Device", "Sim.Params"].includes(key)) && simulation[key] !== expected.simulation[key]
+      (key2) => !(sources.has(p.ref) && ["Sim.Params", "Sim.Type"].includes(key2)) && !(model && ["Sim.Device", "Sim.Params"].includes(key2)) && simulation[key2] !== expected.simulation[key2]
     ))
       throw new Error(`${p.ref}: custom simulation fields are not supported by EMC Flyback.`);
     if ((sources.has(p.ref) || virtualResistors.has(p.ref)) && partFields(p).Footprint?.trim())
@@ -19774,15 +20135,17 @@ function validate2(circuit) {
     throw new Error(
       "EMC Flyback connectivity changed. Restore its bundled topology before using this bounded model."
     );
-  const noConnectPins = (d.noConnects || []).map(
-    (marker) => d.parts.flatMap((p) => {
-      const pins = unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap(
-        (s) => children(s, "pin")
-      );
-      return pinPositions(p, d.libraries[p.libId]).flatMap(
-        (position, i) => Math.abs(position.x - marker.x) < 1e-5 && Math.abs(position.y - marker.y) < 1e-5 ? [`${p.ref}.${val(child(pins[i], "number"))}`] : []
-      );
-    }).sort().join("|")
+  const noConnectPins = (d.pages?.map(({ circuit: circuit2 }) => circuit2) ?? [d]).flatMap(
+    (sheet) => (sheet.noConnects ?? []).map(
+      (marker) => sheet.parts.flatMap((p) => {
+        const pins = unitGraphics(sheet.libraries[p.libId], p.unit || 1).flatMap(
+          (s) => children(s, "pin")
+        );
+        return pinPositions(p, sheet.libraries[p.libId]).flatMap(
+          (position, i) => Math.abs(position.x - marker.x) < 1e-5 && Math.abs(position.y - marker.y) < 1e-5 ? [`${p.ref}.${val(child(pins[i], "number"))}`] : []
+        );
+      }).sort().join("|")
+    )
   ).sort();
   if (JSON.stringify(noConnectPins) !== JSON.stringify(emc_flyback_simulation_default.noConnectPins))
     throw new Error(
@@ -19801,7 +20164,7 @@ function emcFlybackSupportError(d) {
 function buildEmcFlybackSpice(d, c) {
   const nets = validate2(d), expected = emcFlybackDefaults();
   if (Object.keys(c).length !== Object.keys(expected).length || Object.keys(c).some(
-    (key) => !Object.hasOwn(expected, key) || !["stop", "step"].includes(key) && c[key] !== expected[key]
+    (key2) => !Object.hasOwn(expected, key2) || !["stop", "step"].includes(key2) && c[key2] !== expected[key2]
   ))
     throw new Error(
       "Electrical settings follow the EMC Flyback schematic testbench. Only Duration and Max. time step can be changed here."
@@ -19982,8 +20345,8 @@ function validatedSimulationResult(value2, deck) {
   const heat = result.dissipation;
   if (heat !== void 0) {
     const paths = deck.traces.filter((trace) => trace.dissipation);
-    if (!heat || Object.keys(heat).some((key) => !["startS", "endS", "sampleCount", "powers"].includes(key)) || heat.startS !== deck.stop * 0.8 || heat.endS !== deck.stop || !Number.isSafeInteger(heat.sampleCount) || heat.sampleCount < result.time.length || !Array.isArray(heat.powers) || heat.powers.length !== paths.length || heat.powers.some(
-      (power, i) => !power || Object.keys(power).some((key) => !["vector", "powerW"].includes(key)) || power.vector !== paths[i].vector || !Number.isFinite(power.powerW)
+    if (!heat || Object.keys(heat).some((key2) => !["startS", "endS", "sampleCount", "powers"].includes(key2)) || heat.startS !== deck.stop * 0.8 || heat.endS !== deck.stop || !Number.isSafeInteger(heat.sampleCount) || heat.sampleCount < result.time.length || !Array.isArray(heat.powers) || heat.powers.length !== paths.length || heat.powers.some(
+      (power, i) => !power || Object.keys(power).some((key2) => !["vector", "powerW"].includes(key2)) || power.vector !== paths[i].vector || !Number.isFinite(power.powerW)
     ))
       throw new Error("Invalid full-resolution SPICE heat summary. Run SPICE again.");
   }
@@ -20063,6 +20426,19 @@ function spiceCheckpointUnavailable(deck) {
 // plugins/spice-simulation/domain/spice.ts
 var SPICE_PORT = "Connector_Generic:Conn_01x01";
 var SPICE_SWITCH = "Transistor_FET:Q_NMOS_GDS";
+function spiceCircuitForPages(pages) {
+  const symbols = schematicSymbols(pages);
+  if (pages.length === 1) return symbols;
+  return {
+    ...symbols,
+    libraries: Object.fromEntries(
+      pages.flatMap(({ circuit }) => Object.entries(circuit.libraries))
+    ),
+    pages
+  };
+}
+var spiceLibrary = (d, p) => d.symbolLibrary?.(p.id) ?? d.libraries[p.libId];
+var spiceHasNoConnects = (d) => d.pages?.some(({ circuit }) => hasSimulationNoConnects(circuit)) ?? hasSimulationNoConnects(d);
 var supported = /* @__PURE__ */ new Set([
   "Device:R",
   "Device:C",
@@ -20083,7 +20459,7 @@ function simulationSupportError(d) {
   for (const p of simulationParts(d)) {
     const fields2 = partFields(p);
     const passive2 = activePassiveModel(fields2);
-    if (passive2 && !canSelectPassiveSimulationModel(p, d))
+    if (passive2 && !canSelectPassiveSimulationModel(p, { libraries: { [p.libId]: spiceLibrary(d, p) } }))
       return `${p.ref}: the selected model requires supported terminals 1 and 2.`;
     const model = effectiveSimulationModelFields(p, fields2, {})["Sim.Library"];
     if (model)
@@ -20143,7 +20519,58 @@ function passiveValue(text2, kind) {
     throw new Error(`Value "${text2}" must be positive and between 1e-15 and 1e12.`);
   return value2;
 }
+function hierarchicalSpiceNets(d, pages, groundNames) {
+  const { pins, anchors, root, join } = schematicConnectivity(pages);
+  const grounds = pins.filter(({ part }) => {
+    const power = child(spiceLibrary(d, part), "power");
+    return (power || part.libId.startsWith("power:") || part.libId === "Simulation_SPICE:0") && (["GND", "0", ...groundNames].includes(part.value) || ["power:GND", "Simulation_SPICE:0"].includes(part.libId));
+  });
+  if (!grounds.length) throw new Error("Add a power:GND symbol before simulating.");
+  grounds.forEach(({ index }) => join(index, grounds[0].index));
+  const names = /* @__PURE__ */ new Map([[root(grounds[0].index), "0"]]);
+  const name = (index) => {
+    const key2 = root(index);
+    if (!names.has(key2)) names.set(key2, `n${names.size}`);
+    return names.get(key2);
+  };
+  const terminals = /* @__PURE__ */ new Map();
+  for (const { part, number: number2, index } of pins) {
+    const byNumber = terminals.get(part.id) ?? /* @__PURE__ */ new Map();
+    byNumber.set(number2, index);
+    terminals.set(part.id, byNumber);
+  }
+  return {
+    node(part, pin) {
+      const index = terminals.get(part.id)?.get(pin);
+      if (index === void 0) throw new Error(`${part.ref}: missing simulation pin ${pin}.`);
+      return name(index);
+    },
+    probeNodes() {
+      const entries = [];
+      for (const { circuit } of pages) {
+        for (const item of [...circuit.wires, ...circuit.labels, ...circuit.junctions]) {
+          entries.push({
+            node: name(anchors.get(item.id)),
+            target: { kind: "voltage", id: item.id },
+            ..."text" in item && typeof item.text === "string" && { label: item.text }
+          });
+        }
+        for (const p of simulationParts(circuit)) {
+          [...terminals.get(p.id) ?? []].forEach(
+            ([number2, index], pin) => entries.push({
+              node: name(index),
+              target: { kind: "voltage", id: p.id, pin },
+              label: `${p.ref}:${number2}`
+            })
+          );
+        }
+      }
+      return entries;
+    }
+  };
+}
 function spiceNets(d, groundNames = []) {
+  if (d.pages) return hierarchicalSpiceNets(d, d.pages, groundNames);
   const points2 = [];
   const parent = [];
   const add = (p) => {
@@ -20179,14 +20606,18 @@ function spiceNets(d, groundNames = []) {
   }
   const labels = d.labels.map((l) => add(l));
   d.junctions.forEach(add);
-  const pointIndex = makeBoundsIndex(points2.map((point2, index) => ({
-    ...edgeBounds([point2, point2]),
-    index
-  })));
-  const wireIndex = makeBoundsIndex(d.wires.map((wire, index) => ({
-    ...edgeBounds([wire.a, wire.b]),
-    index
-  })));
+  const pointIndex = makeBoundsIndex(
+    points2.map((point2, index) => ({
+      ...edgeBounds([point2, point2]),
+      index
+    }))
+  );
+  const wireIndex = makeBoundsIndex(
+    d.wires.map((wire, index) => ({
+      ...edgeBounds([wire.a, wire.b]),
+      index
+    }))
+  );
   let work = 0;
   const spend = () => {
     if (++work > 2e6)
@@ -20195,22 +20626,34 @@ function spiceNets(d, groundNames = []) {
   points2.forEach((p, i) => {
     const bounds = edgeBounds([p, p]);
     const nearbyPoints = [];
-    queryBoundsIndex(pointIndex, bounds, 1e-4, ({ index }) => {
-      if (index < i && samePoint(p, points2[index])) nearbyPoints.push(index);
-    }, spend);
+    queryBoundsIndex(
+      pointIndex,
+      bounds,
+      1e-4,
+      ({ index }) => {
+        if (index < i && samePoint(p, points2[index])) nearbyPoints.push(index);
+      },
+      spend
+    );
     for (const index of nearbyPoints.sort((a, b) => a - b)) join(i, index);
     const nearbyWires = [];
-    queryBoundsIndex(wireIndex, bounds, 1e-4, ({ index }) => {
-      if (onWire(p, d.wires[index])) nearbyWires.push(index);
-    }, spend);
+    queryBoundsIndex(
+      wireIndex,
+      bounds,
+      1e-4,
+      ({ index }) => {
+        if (onWire(p, d.wires[index])) nearbyWires.push(index);
+      },
+      spend
+    );
     for (const index of nearbyWires.sort((a, b) => a - b)) join(i, wires[index]);
   });
   const names = /* @__PURE__ */ new Map();
   d.labels.forEach((l, i) => {
-    const labelName = groundNames.includes(l.text) ? "GND" : l.text;
-    const previous = names.get(labelName);
+    const labelName2 = groundNames.includes(l.text) ? "GND" : l.text;
+    const previous = names.get(labelName2);
     if (previous !== void 0) join(labels[i], previous);
-    names.set(labelName, labels[i]);
+    names.set(labelName2, labels[i]);
   });
   const grounds = [];
   for (const p of d.parts) {
@@ -20282,12 +20725,12 @@ function buildSpiceDeck(d, input) {
   for (const p of simulationParts(d)) assertSimulationModelConfiguration(p);
   if (isEmcFlyback(d)) return buildEmcFlybackSpice(d, c);
   if (exampleSimulationProfile(d)) return buildExampleSpice(d, c);
-  for (const [key, lo, hi] of [
+  for (const [key2, lo, hi] of [
     ["voltage", 0.01, 1e3],
     ["duty", 1, 99]
   ]) {
-    if (typeof c[key] !== "number" || !Number.isFinite(c[key]) || c[key] < lo || c[key] > hi)
-      throw new Error(`${key} must be between ${lo} and ${hi}.`);
+    if (typeof c[key2] !== "number" || !Number.isFinite(c[key2]) || c[key2] < lo || c[key2] > hi)
+      throw new Error(`${key2} must be between ${lo} and ${hi}.`);
   }
   if (typeof c.frequency !== "number" || !Number.isFinite(c.frequency) || c.frequency <= 0)
     throw new Error("Frequency must be a positive finite number.");
@@ -20297,7 +20740,7 @@ function buildSpiceDeck(d, input) {
   if (!Number.isFinite(period) || !Number.isFinite(pulseWidth) || !(pulseWidth > 0) || !(edge > 0))
     throw new Error("Frequency must produce a positive finite PWM period, pulse and edge.");
   validateTransientTiming(c);
-  if (hasSimulationNoConnects(d))
+  if (spiceHasNoConnects(d))
     throw new Error(
       "Simulation does not support no-connect markers. Remove unused components and their markers from the simulation circuit."
     );
@@ -20312,16 +20755,16 @@ function buildSpiceDeck(d, input) {
         pin[1]
       ])
     ).sort().join("|");
-    const connector = p.libId === passiveConnectorSymbol && activePassiveModel(partFields(p)) && canSelectPassiveSimulationModel(p, d);
-    if (!connector && ((p.unit || 1) !== 1 || pinSignature(d.libraries[p.libId]) !== pinSignature(libraries[p.libId])))
+    const connector = p.libId === passiveConnectorSymbol && activePassiveModel(partFields(p)) && canSelectPassiveSimulationModel(p, { libraries: { [p.libId]: spiceLibrary(d, p) } });
+    if (!connector && ((p.unit || 1) !== 1 || pinSignature(spiceLibrary(d, p)) !== pinSignature(libraries[p.libId])))
       throw new Error(
         `${p.ref}: modified pin definitions are not supported by this simulation model.`
       );
     if ([
       ...Object.keys(effectiveSimulationModelFields(p, partFields(p), {})).filter(
-        (key) => partFields(p)["OpenPE.ModelSource"] !== "basic" || key !== "Sim.Params"
+        (key2) => partFields(p)["OpenPE.ModelSource"] !== "basic" || key2 !== "Sim.Params"
       ),
-      ...children(d.libraries[p.libId], "property").map((property) => val(property))
+      ...children(spiceLibrary(d, p), "property").map((property) => val(property))
     ].some((k) => /^spice|^sim[._]/i.test(k)))
       throw new Error(
         `${p.ref}: custom SPICE fields are not supported; remove them before using the ideal switching model.`
@@ -20344,7 +20787,9 @@ function buildSpiceDeck(d, input) {
   const { node, probeNodes } = spiceNets(d);
   const vin = node(source2, "1"), gate = node(sw, "1"), drain = node(sw, "2"), switching = node(sw, "3"), out = node(output, "1");
   if ((/* @__PURE__ */ new Set(["0", vin, gate, switching, out])).size !== 5 || drain !== vin || node(pwm, "1") !== gate)
-    throw new Error("For a high-side Buck, connect input to switch pin 2 (drain), PWM to pin 1 (gate), and keep output, ground and pin 3 (source) on separate nets.");
+    throw new Error(
+      "For a high-side Buck, connect input to switch pin 2 (drain), PWM to pin 1 (gate), and keep output, ground and pin 3 (source) on separate nets."
+    );
   const lines = ["OpenPE ideal switching transient", ".options reltol=0.001 abstol=1e-9"];
   const initialConditions = [];
   const adjacency = /* @__PURE__ */ new Map();
@@ -20414,7 +20859,7 @@ function buildSpiceDeck(d, input) {
         queue.push(n);
       }
   for (const p of simulationParts(d))
-    for (const pin of unitGraphics(d.libraries[p.libId]).flatMap((s) => children(s, "pin"))) {
+    for (const pin of unitGraphics(spiceLibrary(d, p)).flatMap((s) => children(s, "pin"))) {
       if (!seen.has(node(p, val(child(pin, "number")))))
         throw new Error(
           `${p.ref}: disconnected circuit island. Connect it or remove it before simulating.`
@@ -20516,6 +20961,9 @@ export {
   simulationSpiceNets,
   simulationSupportError,
   spiceCheckpointUnavailable,
+  spiceCircuitForPages,
+  spiceHasNoConnects,
+  spiceLibrary,
   spiceNets,
   validateSpiceAnalysisInput,
   validatedSimulationResult

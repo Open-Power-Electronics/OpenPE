@@ -1,4 +1,5 @@
-import { parseProject } from '../lib/project';
+import { findSchematic, parseProject, projectSchematicFingerprint } from '../lib/project';
+import { isAgentWorkspaceDesignFile } from '../lib/agent-project-access';
 import { projectDatasheetContext, type ProjectDatasheetContext } from '../lib/example-datasheets';
 import type { AgentSimulationContext } from './agent-simulation-context';
 import { validateAgentThermalContext, type AgentThermalContext } from './agent-thermal-context';
@@ -72,17 +73,25 @@ export function validateAgentWorkspaceContext(value: unknown, circuitId?: string
     !context.simulation
   )
     fail();
-  if (
-    context.project &&
-    typeof context.project === 'object' &&
-    Object.hasOwn(context.project, 'nativeFiles')
-  )
-    fail();
+  if (context.project && typeof context.project === 'object' && 'nativeFiles' in context.project) {
+    const files = (context.project.nativeFiles as { files?: { name?: unknown }[] } | null)?.files;
+    if (
+      !Array.isArray(files) ||
+      files.some(
+        (file) => !file || typeof file.name !== 'string' || !isAgentWorkspaceDesignFile(file.name),
+      )
+    )
+      fail();
+  }
   const project = parseProject(JSON.stringify(context.project));
   if (context.padPlacementRules !== undefined)
     validateAgentPadPlacementContext(context.padPlacementRules, project.pcb?.id);
-  const active = project.schematic;
-  if (active.id !== circuitId || context.ui.activeSchematicId !== circuitId) fail();
+  if (
+    !circuitId ||
+    !findSchematic(project, circuitId) ||
+    context.ui.activeSchematicId !== circuitId
+  )
+    fail();
   if (context.icDatasheet !== undefined) {
     // Client observations must match the bundled reviewed data and current IC.
     // Object key order is not part of the JSON contract.
@@ -129,7 +138,8 @@ export function validateAgentWorkspaceContext(value: unknown, circuitId?: string
     fail();
   if (
     'circuitId' in simulation &&
-    (simulation.circuitId !== circuitId || simulation.basis !== basis)
+    (simulation.circuitId !== project.schematic.id ||
+      simulation.basis !== (project.nativeFiles ? projectSchematicFingerprint(project) : basis))
   )
     fail();
   if ('result' in simulation && simulation.result) {

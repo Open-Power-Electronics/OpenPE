@@ -9,7 +9,9 @@ import {
 import { child, children, val } from '../../../lib/sexpr';
 import {
   passiveValue,
+  spiceLibrary,
   spiceNets,
+  type SpiceCircuit,
   type SpiceDeck,
   type SpiceTrace,
   type TransientConfig,
@@ -96,7 +98,7 @@ function value(p: Part, kind: 'R' | 'C' | 'L', explicit = false) {
   const text = (explicit ? displayPartValue(p) : p.value).trim().split(/\s+/)[0];
   return passiveValue(kind === 'R' ? text.replace(/R$/i, '') : text, kind);
 }
-function validate(circuit: Circuit) {
+function validate(circuit: SpiceCircuit) {
   // The official single-pin ERC flag is a declaration with no simulation stamp.
   // Validate all modeled pins and their connections against the same profile.
   const flagId = 'power:PWR_FLAG';
@@ -116,8 +118,12 @@ function validate(circuit: Circuit) {
           ),
         }
       : circuit;
-  if (d.parts.length !== profile.parts.length)
-    throw new Error('EMC Flyback simulation requires the complete bundled single-sheet circuit.');
+  const expectedReferences = new Set(profile.parts.map(({ ref }) => ref));
+  if (
+    d.parts.filter((part) => participatesInSimulation(part) || expectedReferences.has(part.ref))
+      .length !== profile.parts.length
+  )
+    throw new Error('EMC Flyback simulation requires the complete bundled simulation circuit.');
   const groups = new Map<string, string[]>();
   const nets = spiceNets(d, zeroNames);
   for (const expected of profile.parts) {
@@ -144,7 +150,7 @@ function validate(circuit: Circuit) {
       throw new Error(
         `${p.ref}: initial conditions are not supported for this omitted EMC Flyback device.`,
       );
-    const pins = unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap((s) => children(s, 'pin'));
+    const pins = unitGraphics(spiceLibrary(d, p), p.unit || 1).flatMap((s) => children(s, 'pin'));
     const signature = pins
       .map((pin) =>
         JSON.stringify([
@@ -164,7 +170,7 @@ function validate(circuit: Circuit) {
           p,
           {
             ...Object.fromEntries(
-              children(d.libraries[p.libId], 'property').map((property) => [
+              children(spiceLibrary(d, p), 'property').map((property) => [
                 val(property),
                 val(property, 2),
               ]),
@@ -211,21 +217,23 @@ function validate(circuit: Circuit) {
     throw new Error(
       'EMC Flyback connectivity changed. Restore its bundled topology before using this bounded model.',
     );
-  const noConnectPins = (d.noConnects || [])
-    .map((marker) =>
-      d.parts
-        .flatMap((p) => {
-          const pins = unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap((s) =>
-            children(s, 'pin'),
-          );
-          return pinPositions(p, d.libraries[p.libId]).flatMap((position, i) =>
-            Math.abs(position.x - marker.x) < 1e-5 && Math.abs(position.y - marker.y) < 1e-5
-              ? [`${p.ref}.${val(child(pins[i], 'number'))}`]
-              : [],
-          );
-        })
-        .sort()
-        .join('|'),
+  const noConnectPins = (d.pages?.map(({ circuit }) => circuit) ?? [d])
+    .flatMap((sheet) =>
+      (sheet.noConnects ?? []).map((marker) =>
+        sheet.parts
+          .flatMap((p) => {
+            const pins = unitGraphics(sheet.libraries[p.libId], p.unit || 1).flatMap((s) =>
+              children(s, 'pin'),
+            );
+            return pinPositions(p, sheet.libraries[p.libId]).flatMap((position, i) =>
+              Math.abs(position.x - marker.x) < 1e-5 && Math.abs(position.y - marker.y) < 1e-5
+                ? [`${p.ref}.${val(child(pins[i], 'number'))}`]
+                : [],
+            );
+          })
+          .sort()
+          .join('|'),
+      ),
     )
     .sort();
   if (JSON.stringify(noConnectPins) !== JSON.stringify(profile.noConnectPins))

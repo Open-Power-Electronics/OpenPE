@@ -4,6 +4,7 @@ import { projectFromNativeFiles, serializeProject } from './project-format.mjs';
 import nativeProject from '../electron/native-project.cjs';
 import homeManifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
 import { discoverExamples } from './example-discovery.mjs';
+import { assertContainedPath, canonicalDirectory } from './host-path.cjs';
 
 const { readNativeProject } = nativeProject;
 const catalog = [...homeManifest.recent, ...homeManifest.examples];
@@ -136,6 +137,20 @@ export class ExampleProjects {
     )
       throw new Error('Unknown default example.');
     return this.#open(key);
+  }
+
+  async resolvePreview(id) {
+    if (typeof id !== 'string' || !/^local-[a-f0-9]{64}$/.test(id))
+      throw new Error('Unknown example project.');
+    const entry = this.catalog.get(`example:${id}`);
+    if (!entry) throw new Error('The example is no longer listed. Refresh Example.');
+    const root = this.roots[entry.root];
+    const message = 'Example previews require a regular, unlinked project file.';
+    const directory = await canonicalDirectory(root, { message });
+    return assertContainedPath(directory, path.join(root, entry.directory, entry.filename), {
+      kind: 'file',
+      message,
+    });
   }
 
   #open(key, entry) {

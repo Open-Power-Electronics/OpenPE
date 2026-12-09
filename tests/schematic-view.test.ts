@@ -159,14 +159,14 @@ test('layer preferences require current fields and text roles follow actual canv
   for (const palette of Object.values(schematicTextColors)) {
     assert.equal(palette['--schematic-pin-name'], palette['--schematic-reference']);
     assert.equal(palette['--schematic-pin-number'], palette['--schematic-reference']);
-    assert.equal(palette['--schematic-net-label'], palette['--wire']);
-    assert.equal(palette['--schematic-global-label'], palette['--wire']);
     assert.equal(palette['--schematic-field'], palette['--schematic-note']);
     assert.equal(palette['--schematic-guide'], palette['--schematic-note']);
-    assert.equal(new Set(Object.values(palette)).size, 4);
+    assert.equal(new Set(Object.values(palette)).size, 3);
   }
   darkCanvas.profiles.shared.accent = '#ff0000';
-  assert.equal(appearanceVariables(darkCanvas, 'light')['--wire'], variables['--wire']);
+  const customized = appearanceVariables(darkCanvas, 'light');
+  for (const token of Object.keys(schematicTextColors.dark))
+    assert.equal(customized[token], variables[token]);
 });
 
 test('owned visibility caches return independent containers and invalidate for layers, branches and pin poses', () => {

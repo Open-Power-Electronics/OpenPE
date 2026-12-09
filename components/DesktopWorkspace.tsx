@@ -34,6 +34,7 @@ import {
 } from '@/lib/workspace-close';
 import {
   defaultAgentPreferences,
+  encodeWorkspaceRecovery,
   maxOpenProjects,
   restoreWorkspace,
   type AgentPreferences,
@@ -179,7 +180,6 @@ export default function DesktopWorkspace() {
   const [loaded, setLoaded] = useState(false);
   const [startupLoading, setStartupLoading] = useState<LoadingStatus>({
     label: 'Loading workspace',
-    detail: 'Starting the workbench',
   });
   useEffect(() => {
     if (loaded && agents.some((agent) => agent.id === preferences.provider && agent.available))
@@ -283,7 +283,7 @@ export default function DesktopWorkspace() {
     };
     writes.current = writes.current
       .catch(() => {})
-      .then(() => writeWorkspaceRecovery(items.length ? JSON.stringify(state) : null));
+      .then(() => writeWorkspaceRecovery(items.length ? encodeWorkspaceRecovery(state) : null));
     return writes.current;
   }, []);
   useEffect(() => {
@@ -294,10 +294,7 @@ export default function DesktopWorkspace() {
       try {
         const desktop = window.openpe;
         if (desktop)
-          setStartupLoading({
-            label: 'Loading workspace',
-            detail: 'Checking for saved project drafts',
-          });
+          setStartupLoading({ label: 'Checking for saved project drafts' });
         const raw = desktop ? await (await api('state')).json() : null;
         if (!alive) return;
         if (raw) {
@@ -313,7 +310,7 @@ export default function DesktopWorkspace() {
               const managed = exampleKey && state.localExample !== false;
               const detached = managed && unsaved;
               setStartupLoading({
-                label: `${managed && !detached ? 'Reopening bundled project' : 'Restoring saved project'} ${index + 1} of ${restored.documents.length}`,
+                label: `${managed && !detached ? 'Reopening project' : 'Restoring saved project'} ${index + 1} of ${restored.documents.length}`,
                 detail: state.filename,
               });
               const local =
@@ -424,6 +421,7 @@ export default function DesktopWorkspace() {
                   source: update.source,
                   sourceDraft: update.sourceDraft,
                   dirty: update.dirty,
+                  saveBaseline: update.saveBaseline,
                   filename: update.filename,
                   sessions: update.sessions,
                   activeSessionId: update.activeSessionId,
@@ -501,7 +499,7 @@ export default function DesktopWorkspace() {
             : undefined;
         if (local?.id) id = local.id;
         if (local?.source) {
-          reportOpening?.({ label: 'Validating the bundled KiCad project' });
+          reportOpening?.({ label: 'Validating project' });
           project = importDocument(local.source);
         } else await resolveProject();
         grant = fileId ?? local?.fileId ?? (await window.openpe?.newFile());

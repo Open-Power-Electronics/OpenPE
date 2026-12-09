@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { ProjectCore } from '../core/project-core';
-import { createProject } from '../lib/project';
-import { circuitFingerprint } from '../lib/circuit';
+import { createProject, findSchematic } from '../lib/project';
+import { projectSchematicFingerprint } from '../lib/kicad-project';
 import { agentProject } from '../lib/agent-project-access';
 import { agentSource } from '../context/agent-workspace-context';
 
@@ -44,6 +44,8 @@ function fixture(active: boolean) {
     filename: 'Workbench.readWorkspaceContext.js',
   }).runInNewContext({
     core,
+    findSchematic,
+    current: { current: core.getSnapshot().project!.schematic },
     agentProject,
     agentSource,
     active,
@@ -58,7 +60,7 @@ function fixture(active: boolean) {
         return {
           status: 'completed',
           circuitId: schematicId,
-          basis: circuitFingerprint(core.getSnapshot().project!.schematic),
+          basis: projectSchematicFingerprint(core.getSnapshot().project!),
           result: includeResult ? { sampleCount: 20 } : null,
         };
       },
@@ -98,7 +100,7 @@ function fixture(active: boolean) {
       captures++;
       return presentation;
     },
-    circuitFingerprint,
+    projectSchematicFingerprint,
   }) as (
     signal?: AbortSignal,
     purpose?: 'query' | 'submission' | 'progressive',

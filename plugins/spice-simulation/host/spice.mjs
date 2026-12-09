@@ -4,9 +4,10 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, stat, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { parseProject } from '../../../server/project-format.mjs';
+import { parseProject, projectSchematicPages } from '../../../server/project-format.mjs';
 import {
   buildSpiceDeck,
+  spiceCircuitForPages,
   validatedSimulationResult,
   validateSpiceAnalysisInput,
 } from './spice-format.mjs';
@@ -531,7 +532,10 @@ export function registerSpice(
     const project = parseProject(body.source);
     const config =
       body.config === undefined && loadOnly ? undefined : validateSpiceConfig(body.config);
-    const deck = config === undefined ? undefined : buildSpiceDeck(project.schematic, config);
+    const deck =
+      config === undefined
+        ? undefined
+        : buildSpiceDeck(spiceCircuitForPages(projectSchematicPages(project)), config);
     const store = (id, signal) =>
       (readOnly || project.simulationModels?.some((model) => model.id === id)
         ? offlineModelStore
@@ -558,7 +562,10 @@ export function registerSpice(
       if (!saved) return { result: null };
       config = saved.config;
       try {
-        deck = buildSpiceDeck(prepared.project.schematic, config);
+        deck = buildSpiceDeck(
+          spiceCircuitForPages(projectSchematicPages(prepared.project)),
+          config,
+        );
       } catch {
         return { result: null };
       }

@@ -283,9 +283,9 @@ try {
     });
   await page
     .getByRole('group', { name: 'Schematic tools', exact: true })
-    .getByRole('combobox', { name: 'Edit schematic', exact: true })
+    .getByRole('combobox', { name: 'Place electrical marker', exact: true })
     .click();
-  await page.getByRole('listbox', { name: 'Edit schematic', exact: true }).waitFor();
+  await page.getByRole('listbox', { name: 'Place electrical marker', exact: true }).waitFor();
   // Change view without an outside pointer event: hiding itself must deactivate
   // an open toolbar menu and remove its keyboard handling.
   await button('Layout').evaluate((element) => element.click());
@@ -598,7 +598,7 @@ try {
     'Editor switching keeps the original mounted Layout canvas.',
   );
   await page
-    .getByRole('listbox', { name: 'Edit schematic', exact: true })
+    .getByRole('listbox', { name: 'Place electrical marker', exact: true })
     .waitFor({ state: 'hidden' });
   const originalThickness = await page.evaluate(
     (id) => {

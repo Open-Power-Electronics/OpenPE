@@ -11,14 +11,142 @@ import {
   uid,
 } from '../lib/circuit';
 import { ownProject, isOwnedProject } from '../lib/immutable-project';
-import { createProject, serializeProject, validateProject, type Project } from '../lib/project';
-import { projectFromNativeFiles } from '../lib/kicad-project';
+import {
+  createProject,
+  parseProject,
+  serializeProject,
+  validateProject,
+  type Project,
+} from '../lib/project';
+import {
+  projectFromNativeFiles,
+  projectNativeFiles,
+  projectSchematicPages,
+  projectSchematicSymbols,
+} from '../lib/kicad-project';
 import { displayPartValue, partFields } from '../lib/library';
 import { PCBProjectSync, schematicPCBSourceFingerprint } from '../lib/pcb-project-sync';
 import { schematicPCBNets, updatePCBFromSchematic } from '../lib/pcb-sync';
 import { saveAnnotation } from '../lib/schematic-edit';
 import { child, children, parseSExpr, val } from '../lib/sexpr';
 import { runSchematicERC } from '../lib/schematic-erc';
+import { schematicSheetBlocks, schematicSheetPorts } from '../lib/schematic-hierarchy';
+import { spiceCircuitForPages, spiceNets } from '../plugins/spice-simulation/domain/spice';
+
+test('hierarchical PCB synchronization joins sheet ports, isolates local labels and retains child paths through Save and undo', () => {
+  const initial = fixture(true);
+  const sync = new PCBProjectSync(initial);
+  sync.sources.set(detail.id, detail);
+  const core = new ProjectCore(initial, {
+    prepare: (next, previous) => sync.prepare(next, previous)?.project ?? next,
+  });
+  const makeChild = (schematicId: string, name: string) =>
+    core.execute('schematic.sheet.create', {
+      schematicId,
+      name,
+      fileName: `${name}.kicad_sch`,
+      position: { x: name === 'Sibling' ? 100 : 50, y: 50 },
+      pins: [{ name: 'PORT', shape: 'passive' }],
+    }) as { schematicId: string; blockId: string };
+  const rootId = initial.schematic.id;
+  const parent = makeChild(rootId, 'Parent');
+  const leaf = makeChild(parent.schematicId, 'Leaf');
+  const other = makeChild(rootId, 'Sibling');
+  const current = () => core.getSnapshot().project!;
+  const sheet = (id: string) =>
+    projectSchematicPages(current()).find(({ circuit }) => circuit.id === id)!.circuit;
+  const link = (parentId: string, childBlock: string, start: { x: number; y: number }) => {
+    const circuit = sheet(parentId);
+    const { x, y } = schematicSheetBlocks(circuit).find(({ id }) => id === childBlock)!.pins[0];
+    const end = { x, y };
+    const corner = { x: end.x, y: start.y };
+    core.replaceSchematic({
+      ...circuit,
+      wires: [
+        ...circuit.wires,
+        { id: uid(), a: { x: start.x, y: start.y }, b: corner },
+        { id: uid(), a: corner, b: end },
+      ],
+    });
+  };
+  const root = { ...sheet(rootId), libraries: { ...sheet(rootId).libraries } };
+  const ground = createPart(root, 'GND', 25.4, 25.4);
+  core.replaceSchematic({ ...root, parts: [...root.parts, ground] });
+  link(rootId, parent.blockId, root.labels[0]);
+  link(parent.schematicId, leaf.blockId, schematicSheetPorts(sheet(parent.schematicId))[0]);
+  const addResistor = (id: string, ref: string) => {
+    const circuit = { ...sheet(id), libraries: { ...sheet(id).libraries } };
+    const part = createPart(circuit, 'R', 25.4, 25.4);
+    part.ref = ref;
+    part.fields = { Footprint: detail.id };
+    const [a, b] = pinPositions(part, circuit.libraries[part.libId]);
+    const port = schematicSheetPorts(circuit)[0];
+    const corner = { x: a.x, y: port.y };
+    core.replaceSchematic({
+      ...circuit,
+      parts: [...circuit.parts, part],
+      wires: [
+        { id: uid(), a, b: corner },
+        { id: uid(), a: corner, b: { x: port.x, y: port.y } },
+      ],
+      labels: [{ ...b, id: uid(), text: 'SENSE' }],
+    });
+    return part;
+  };
+  const r2 = addResistor(leaf.schematicId, 'R2');
+  const r3 = addResistor(other.schematicId, 'R3');
+  const board = current().pcb!;
+  const footprint = (id: string) => board.footprints.find(({ symbolId }) => symbolId === id)!;
+  const net = (id: string, number: string) =>
+    footprint(id).pads.find((p) => p.number === number)?.netId;
+  assert.equal(net(initial.schematic.parts[0].id, '1'), net(r2.id, '1'));
+  assert.ok(net(r2.id, '2'));
+  assert.ok(net(r3.id, '2'));
+  assert.notEqual(net(r2.id, '2'), net(r3.id, '2'));
+  const spice = spiceNets(spiceCircuitForPages(projectSchematicPages(current())));
+  assert.equal(spice.node(root.parts[0], '1'), spice.node(r2, '1'));
+  assert.notEqual(spice.node(r2, '2'), spice.node(r3, '2'));
+  const packet = projectNativeFiles(parseProject(serializeProject(current())), 'Renamed.kicad_pro');
+  const nativeBoard = parseSExpr(
+    packet.files.find(({ name }) => name.endsWith('.kicad_pcb'))!.source,
+  );
+  const nativeR2 = children(nativeBoard, 'footprint').find(
+    (node) => val(child(node, 'uuid')) === footprint(r2.id).id,
+  )!;
+  assert.equal(
+    val(child(nativeR2, 'path')),
+    `/${rootId}/${parent.blockId}/${leaf.blockId}/${r2.id}`,
+  );
+  const reopened = projectFromNativeFiles(packet);
+  assert.equal(
+    reopened.pcb!.footprints.find(({ id }) => id === footprint(r2.id).id)!.symbolId,
+    r2.id,
+  );
+  assert.equal(projectSchematicSymbols(reopened).parts.length, 4);
+  const nativePath = `/${rootId}/${parent.blockId}/${leaf.blockId}/${r2.id}`;
+  const relative = {
+    ...packet,
+    files: packet.files.map((file) =>
+      file.name.endsWith('.kicad_pcb')
+        ? { ...file, source: file.source.replace(nativePath, nativePath.slice(rootId.length + 1)) }
+        : file,
+    ),
+  };
+  const relativeBoard = projectFromNativeFiles(relative);
+  assert.equal(
+    relativeBoard.pcb!.footprints.find(({ id }) => id === footprint(r2.id).id)?.symbolId,
+    r2.id,
+  );
+  assert.deepEqual(projectNativeFiles(relativeBoard).files, relative.files);
+  core.execute('part.section', {
+    schematicId: leaf.schematicId,
+    partId: r2.id,
+    section: 'simulation',
+  });
+  assert.ok(current().pcb!.footprints.every(({ symbolId }) => symbolId !== r2.id));
+  assert.ok(core.undo());
+  assert.equal(current().pcb, board);
+});
 
 const detail = {
   id: 'Test:TwoPin',

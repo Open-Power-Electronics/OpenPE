@@ -144,9 +144,12 @@ try {
     if (url.pathname === '/')
       return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
     if (
-      ['/brand/openpe-mark.svg', '/brand/openpe-signal.svg', '/brand/site-circuit.svg'].includes(
-        url.pathname,
-      )
+      [
+        '/brand/openpe-mark.svg',
+        '/brand/openpe-loading-body.svg',
+        '/brand/openpe-signal.svg',
+        '/brand/site-circuit.svg',
+      ].includes(url.pathname)
     )
       return route.fulfill({
         contentType: 'image/svg+xml',

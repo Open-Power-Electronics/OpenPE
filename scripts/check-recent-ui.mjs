@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
+import { assertContextMenuGroups } from './canvas-context-menu-test-helpers.mjs';
 
 const bundle = await build({
   stdin: {
@@ -171,6 +172,7 @@ try {
   await page.keyboard.press('Shift+F10');
   const menu = page.getByRole('menu', { name: 'Recent project actions', exact: true });
   await menu.waitFor();
+  await assertContextMenuGroups(menu, [['Pin'], ['Remove']]);
   await menu.dispatchEvent('keydown', { key: 'Escape', isComposing: true, keyCode: 229 });
   assert.equal(await menu.isVisible(), true, 'IME cannot dismiss or activate the menu.');
   await page.keyboard.press('Escape');

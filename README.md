@@ -53,6 +53,7 @@ OpenPE bundles OpenCASCADE, ngspice, Gmsh and Elmer. Manual editing and supporte
 - **Native KiCad 10 files.** Edit `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` in Source and save a portable project with its supporting assets. Save retains the bytes of unchanged native files.
 - **Local checks and fabrication files.** Run read-only ERC, DRC and Assembly Rule Check (ARC) and export supported Gerber X2, Excellon and board-outline DXF files without installing KiCad. See the [design rules](docs/DESIGN-RULES.md) and [export coverage](docs/FORMAT.md#manufacturing-export).
 - **One project, four views.** Schematic, Layout, Assembly and Source share one native project. Applied design edits share one undo history.
+- **Hierarchical schematics.** Connect pages with sheet pins, navigate using the sheet path or tree, and synchronize packages and nets across sheets into Layout. [Native hierarchy limits](docs/FORMAT.md#schematic-hierarchy)
 - **Draw component.** Use Symbol for the schematic symbol, Footprint for pads and artwork, and Model for the component’s STEP geometry. Inspect the populated board in Assembly.
 - **Local Agents.** Discuss the open project and request edits from an Agent you already run.
 - **Built-in analysis.** Simulation, board temperature, parasitics, DC power integrity and EMC review run as plugins on the same project.
@@ -88,9 +89,9 @@ You can also install a local JavaScript plugin with declared inputs and optional
 
 | Platform | Installer | Status |
 | --- | --- | --- |
-| Windows x64 | `OpenPE-0.2.1-x64.exe` | v0.2.1 Beta, unsigned |
-| macOS arm64 | `OpenPE-0.2.1-arm64.dmg` | v0.2.1 Beta, ad hoc signed, not notarized |
-| Linux x64 | `OpenPE-0.2.1.AppImage` or `openpe_0.2.1_amd64.deb` | v0.2.1 Beta, Debian 13 or equivalent with glibc 2.41+ |
+| Windows x64 | `OpenPE-0.2.2-x64.exe` | v0.2.2 Beta, unsigned |
+| macOS arm64 | `OpenPE-0.2.2-arm64.dmg` | v0.2.2 Beta, ad hoc signed, not notarized |
+| Linux x64 | `OpenPE-0.2.2.AppImage` or `openpe_0.2.2_amd64.deb` | v0.2.2 Beta, Debian 13 or equivalent with glibc 2.41+ |
 
 Download the installer for your platform from [Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). All installers include ngspice, Gmsh and Elmer. See the [installation guide](docs/DEVELOPMENT.md#install-the-app) for first launch and host requirements, and [Desktop updates](docs/DEVELOPMENT.md#desktop-updates) for eligible installations.
 

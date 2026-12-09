@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Play, Plus, Square, Trash2 } from 'lucide-react';
+import { Plus, Square, Trash2 } from 'lucide-react';
 import EditorAnalysisHeader from '../../../components/EditorAnalysisHeader';
+import { RunIcon } from '../../../components/EditorIcons';
 import FooterAction from '../../../components/FooterAction';
 import PluginLogo from '../../../components/PluginLogo';
 import QuantityInput from '../../../components/QuantityInput';
@@ -694,7 +695,7 @@ export default function PowerIntegrityPanel({
         )}
         <FooterAction
           label={pending ? 'Stop' : 'Run'}
-          icon={pending ? Square : Play}
+          icon={pending ? Square : RunIcon}
           variant="quiet"
           disabled={!visible || isComposing || (!pending && !valid)}
           onClick={pending ? stop : () => void run()}

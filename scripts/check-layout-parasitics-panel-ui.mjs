@@ -20,7 +20,7 @@ execute:(id,args,options)=>new Promise((resolve,reject)=>window.imports.push({id
 function Fixture(){const [state,setState]=useState({board,schematic:{id:'schematic',parts:[],wires:[]},revision:1,
   mode:'net',terminalIds:[],selectedNetId:undefined,visible:true});const composing=useRef(false);
 window.updatePanel=patch=>setState(current=>({...current,...patch}));
-return state.visible&&<LayoutParasiticsPanel {...state} host={host} composing={composing}
+return state.visible&&<LayoutParasiticsPanel {...state} pages={[{ circuit: state.schematic, name: 'Root' }]} parentSchematicId={state.schematic.id} host={host} composing={composing}
   onSelectNet={({netId})=>window.updatePanel({selectedNetId:netId})}
   onModeChange={mode=>window.updatePanel({mode})}
   onClearSelection={()=>window.updatePanel(state.mode==='net'?{selectedNetId:undefined}:{terminalIds:[]})}
@@ -62,7 +62,7 @@ try {
   const netField = panel.getByRole('combobox', { name: 'PCB net' });
   const copy = panel.getByRole('button', { name: 'Copy SPICE subcircuits' });
   const clearSelection = panel.getByRole('button', { name: 'Clear selection' });
-  const importButton = panel.getByRole('button', { name: 'Import into Schematic' });
+  const importButton = panel.getByRole('button', { name: 'Import as Child Sheet' });
   const expectEvenFooterGaps = async () => {
     const [clear, clipboard, schematic] = await Promise.all(
       [clearSelection, copy, importButton].map((button) => button.boundingBox()),
@@ -312,7 +312,7 @@ try {
   await assertFooterActions(panel.locator('footer'), [
     'Clear selection',
     'Copy SPICE subcircuits',
-    { label: 'Import into Schematic', iconOnly: true },
+    { label: 'Import as Child Sheet', iconOnly: true },
   ]);
   await expectEvenFooterGaps();
   await copy.click();
@@ -353,16 +353,20 @@ try {
     const { id, args, options } = window.imports[0];
     return { id, args, revision: options.expectedRevision };
   });
-  assert.deepEqual(importRequest, { id: 'parasitics.importSchematic', args: input, revision: '2' });
+  assert.deepEqual(importRequest, {
+    id: 'parasitics.importSchematic',
+    args: { ...input, parentSchematicId: 'schematic' },
+    revision: '2',
+  });
   assert.equal(await importButton.isDisabled(), true);
-  await assertIconAction(importButton, 'Import into Schematic', { title: 'Importing…' });
+  await assertIconAction(importButton, 'Import as Child Sheet', { title: 'Importing…' });
   await importButton.dispatchEvent('click');
   assert.equal(await page.evaluate(() => window.imports.length), 1);
   await page.evaluate(() => window.imports[0].reject(new Error('Fixture import rejected.')));
   await panel.getByRole('alert').filter({ hasText: 'Fixture import rejected.' }).waitFor();
   await importButton.click();
   const importResponse = (revision) => ({
-    schematicId: 'schematic',
+    schematicId: 'imported-child',
     revision,
     bounds: { x: 20, y: 30, width: 90, height: 20 },
   });
@@ -542,7 +546,7 @@ try {
   });
   assert.deepEqual(terminalImport, {
     id: 'parasitics.importSchematic',
-    args: { ...terminalInput, frequencyHz: 250_000 },
+    args: { ...terminalInput, parentSchematicId: 'schematic', frequencyHz: 250_000 },
     revision: '2',
   });
   assert.equal(await importButton.isDisabled(), true);
@@ -563,7 +567,11 @@ try {
     const { id, args, options } = window.imports[3];
     return { id, args, revision: options.expectedRevision };
   });
-  assert.deepEqual(acImport, { id: 'parasitics.importSchematic', args: acInput, revision: '2' });
+  assert.deepEqual(acImport, {
+    id: 'parasitics.importSchematic',
+    args: { ...acInput, parentSchematicId: 'schematic' },
+    revision: '2',
+  });
   await resolveImport(3, 2);
 
   await frequency.fill('1000001');

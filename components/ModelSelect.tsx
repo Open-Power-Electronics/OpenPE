@@ -190,6 +190,11 @@ export function resetAgentModelCatalogs() {
   notifyCatalogListeners();
 }
 
+export function cachedAgentModel(provider: string, value: string) {
+  const catalog = catalogRequests.get(provider)?.catalog;
+  return catalog?.models.find(({ id }) => id === (value || catalog.defaultModel));
+}
+
 export function useAgentModelCatalog({
   provider,
   available,

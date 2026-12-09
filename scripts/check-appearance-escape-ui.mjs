@@ -60,7 +60,8 @@ try {
   await page.addScriptTag({
     content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
   });
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  const openSettings = page.getByRole('button', { name: 'Open settings', exact: true });
+  await openSettings.click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   const color = dialog.getByRole('textbox', { name: 'Background', exact: true });
   await page.waitForFunction(() => document.documentElement.dataset.motion === 'full');
@@ -111,7 +112,13 @@ try {
   );
   await color.fill('#abcdef');
   await color.press('Escape');
-  assert.equal(await color.inputValue(), '#123456', 'Escape restores the latest committed color.');
+  assert.equal(await color.inputValue(), '#123456', 'Escape restores the accepted dialog color.');
+  await dialog.getByRole('radio', { name: 'Dark', exact: true }).check();
+  assert.equal(await color.inputValue(), '#202020', 'Dark has its own draft.');
+  await color.fill('#314136');
+  await color.press('Enter');
+  await dialog.getByRole('radio', { name: 'Light', exact: true }).check();
+  assert.equal(await color.inputValue(), '#123456', 'Returning to Light restores that draft.');
   await dialog.getByText('Advanced', { exact: true }).click();
   for (const label of ['Reduce motion', 'Separate light and dark settings', 'Editing mode'])
     assert.equal(await dialog.getByText(label, { exact: true }).count(), 0);
@@ -126,6 +133,11 @@ try {
   assert.equal(await size.getAttribute('aria-invalid'), 'false');
   await size.fill('18');
   await size.press('Enter');
+  const savedProfiles = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('openpe.appearance.v1')).profiles,
+  );
+  assert.equal(savedProfiles.light.background, null, 'Live text size cannot save a light draft.');
+  assert.equal(savedProfiles.dark.background, null, 'Live text size cannot save a dark draft.');
   await size.fill('17');
   await size.press('Escape');
   assert.equal(await size.inputValue(), '18', 'Escape restores the latest committed numeric size.');
@@ -186,9 +198,82 @@ try {
     1,
     'Escape outside draft controls still closes Settings.',
   );
+
+  await page.evaluate(() => {
+    window.appearanceWrites = 0;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'openpe.appearance.v1') window.appearanceWrites++;
+      return setItem.call(this, key, value);
+    };
+  });
+  const readPalette = () =>
+    page.evaluate(() => ({
+      canvas: getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim(),
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--brand').trim(),
+      profile: JSON.parse(localStorage.getItem('openpe.appearance.v1')).profiles.shared,
+      writes: window.appearanceWrites,
+    }));
+  const applied = await readPalette();
+  await openSettings.click();
+  await dialog.getByRole('combobox', { name: 'Theme preset' }).click();
+  await page.getByRole('option', { name: 'Graphite', exact: true }).click();
+  assert.equal(await color.inputValue(), '#f4f6fa', 'The dialog previews the selected preset.');
+
+  const picker = dialog.getByLabel('Accent color picker', { exact: true });
+  for (const value of ['#75a540', '#76b550', '#73a540']) await picker.fill(value);
+  assert.equal(
+    await dialog.getByRole('textbox', { name: 'Accent color', exact: true }).inputValue(),
+    '#73a540',
+  );
+  await color.fill('#273132');
+  await color.dispatchEvent('keydown', {
+    key: 'Enter',
+    bubbles: true,
+    cancelable: true,
+    keyCode: 229,
+  });
+  assert.equal(await dialog.getByLabel('Background picker').inputValue(), '#f4f6fa');
+  await color.press('Enter');
+  assert.deepEqual(
+    await readPalette(),
+    applied,
+    'Picker and HEX edits leave the app palette and storage alone.',
+  );
+
+  const foreground = dialog.getByRole('textbox', { name: 'Foreground', exact: true });
+  await foreground.fill('#nope');
+  await done.click();
+  assert.equal(await dialog.isVisible(), true);
+  assert.equal(await foreground.inputValue(), '#nope');
+  assert.deepEqual(await readPalette(), applied, 'Done with invalid HEX does not apply any color.');
+  await foreground.fill('#e8ece8');
+  await dialog.getByRole('tab', { name: 'Workspace', exact: true }).click();
+  assert.deepEqual(await readPalette(), applied, 'Leaving Appearance retains the pending palette.');
+  await done.click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => window.appearanceWrites === 1);
+  const accepted = await readPalette();
+  assert.equal(accepted.canvas, '#273132');
+  assert.equal(accepted.accent, '#73a540');
+  assert.deepEqual(accepted.profile, {
+    ...applied.profile,
+    preset: 'graphite',
+    accent: '#73a540',
+    background: '#273132',
+    foreground: '#e8ece8',
+  });
+
+  await openSettings.click();
+  await color.fill('#ffffff');
+  await color.press('Enter');
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(await readPalette(), accepted, 'Closing Settings discards its pending palette.');
+
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: Settings color styles, Escape, removed settings, Reset scope, persistence, drafts and IME.',
+    'PASS: Settings color styles, Escape, Reset scope, palette drafts, Done, persistence and IME.',
   );
 } finally {
   await browser.close();

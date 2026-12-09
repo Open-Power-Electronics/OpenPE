@@ -1,6 +1,6 @@
 import type { AgentWorkspaceContext } from './agent-workspace-context';
 import type { LayoutAnnotationContext } from '../lib/agent-annotations';
-import { parseProject, type Project } from '../lib/project';
+import { parseProject, projectSchematicPages, projectSchematicSymbols, type Project } from '../lib/project';
 import { pinPositions, type Circuit } from '../lib/circuit';
 import { projectNetGroups } from '../lib/project-net-groups';
 import { unitGraphics } from '../lib/library';
@@ -159,13 +159,15 @@ export function agentPromptContext(
     board && padPlacement?.boardId === board.id
       ? {
           total: padPlacement.total,
-          items: describePadPlacementRules(board, padPlacement.items, project.schematic).map(
-            ({ padReference, targetReference, ...rule }) => ({
-              ...rule,
-              padReference: padReference?.slice(0, 96) ?? null,
-              targetReference: targetReference?.slice(0, 96) ?? null,
-            }),
-          ),
+          items: describePadPlacementRules(
+            board,
+            padPlacement.items,
+            projectSchematicSymbols(project),
+          ).map(({ padReference, targetReference, ...rule }) => ({
+            ...rule,
+            padReference: padReference?.slice(0, 96) ?? null,
+            targetReference: targetReference?.slice(0, 96) ?? null,
+          })),
           ...(padPlacement.total > padPlacement.items.length ? { truncated: true } : {}),
         }
       : undefined;
@@ -187,7 +189,10 @@ export function agentPromptContext(
         id: project.id,
         name: project.name,
         units: project.units,
-        schematics: [summarizeSheet(project.schematic)],
+        schematics: projectSchematicPages(project).map(({ circuit, name, parentId, blockId }) => ({
+          ...summarizeSheet(circuit),
+          ...(parentId && { name, parentId, blockId }),
+        })),
         nativeFileNames: project.nativeFiles?.files.map(({ name }) => name),
         pcb: board
           ? {

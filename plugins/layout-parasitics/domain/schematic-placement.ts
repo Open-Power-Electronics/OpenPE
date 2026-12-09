@@ -1,12 +1,4 @@
-import {
-  fmt,
-  materializedCircuitTree,
-  pinPositions,
-  snap,
-  uid,
-  type Circuit,
-  type Point,
-} from '../../../lib/circuit';
+import { pinPositions, snap, type Circuit, type Point } from '../../../lib/circuit';
 import { extraSymbolAnnotations, symbolAnnotation } from '../../../lib/library';
 import { schematicImageCorners } from '../../../lib/schematic-image';
 import {
@@ -14,7 +6,11 @@ import {
   schematicPolylines,
   schematicTexts,
 } from '../../../lib/schematic-text';
-import { quote, type SExpr } from '../../../lib/sexpr';
+import {
+  schematicInterfaceAnchors,
+  schematicSheetBlocks,
+  schematicSheetCorners,
+} from '../../../lib/schematic-hierarchy';
 import { symbolBodyBounds } from '../../../lib/symbol-bounds';
 
 export const parasiticBlockInset = 2.54;
@@ -73,10 +69,12 @@ function occupiedBounds(circuit: Circuit) {
   for (const note of schematicTexts(circuit.original)) includeText(note, note.text, note.size);
   for (const point of schematicNoteBoxCorners(circuit.original)) include(point);
   for (const point of schematicImageCorners(circuit.original)) include(point);
+  for (const point of schematicSheetCorners(schematicSheetBlocks(circuit))) include(point);
+  for (const pin of schematicInterfaceAnchors(circuit)) includeText(pin, pin.name, 1.6);
   return minX === Infinity ? null : { minX, minY, maxX, maxY };
 }
 
-/** Fit the complete block next to the drawing, including any earlier imports. */
+/** Place the child sheet block next to the drawing, including any earlier imports. */
 export function parasiticBlockOrigin(
   circuit: Circuit,
   { width, height }: { width: number; height: number },
@@ -102,37 +100,6 @@ export function parasiticBlockOrigin(
     if (x >= -limit && y >= -limit && x + width <= limit && y + height <= limit) return { x, y };
   }
   throw new Error(
-    'The copper R-L network does not fit beside the schematic within the supported coordinates.',
+    'The child sheet does not fit beside the drawing within the supported coordinates.',
   );
-}
-
-export function frameParasiticBlock(circuit: Circuit, start: Point, end: Point, title: string) {
-  const original =
-    circuit.original ??
-    materializedCircuitTree({
-      ...circuit,
-      parts: [],
-      wires: [],
-      junctions: [],
-      labels: [],
-      noConnects: [],
-      libraries: {},
-    });
-  const blockId = uid();
-  const rectangle: SExpr = [
-    'rectangle',
-    ['start', fmt(start.x), fmt(start.y)],
-    ['end', fmt(end.x), fmt(end.y)],
-    ['stroke', ['width', '0.254'], ['type', 'dash']],
-    ['fill', ['type', 'none']],
-    ['uuid', quote(blockId)],
-  ];
-  const caption: SExpr = [
-    'text',
-    quote(title),
-    ['at', fmt(start.x + parasiticBlockInset), fmt(start.y + parasiticBlockInset), '0'],
-    ['effects', ['font', ['size', '1.27', '1.27']], ['justify', 'left', 'top']],
-    ['uuid', quote(uid())],
-  ];
-  return { circuit: { ...circuit, original: [...original, rectangle, caption] }, blockId };
 }

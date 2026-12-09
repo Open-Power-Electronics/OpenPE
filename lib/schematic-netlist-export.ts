@@ -1,5 +1,9 @@
 import type { Part } from './circuit';
-import { projectNativeFiles } from './kicad-project';
+import {
+  projectNativeFiles,
+  projectSchematicPages,
+  projectSchematicSymbols,
+} from './kicad-project';
 import { partFields, propertyValue, unitGraphics } from './library';
 import { pcbPinKey, schematicPCBNets } from './pcb-sync';
 import type { Project } from './project';
@@ -62,12 +66,23 @@ function pinData(definition: SExpr) {
 
 /** KiCad intermediate XML for the project schematic. */
 export function exportSchematicNetlist(project: Project): string {
-  const circuit = project.schematic;
+  const pages = projectSchematicPages(project);
+  const circuit = projectSchematicSymbols(project);
+  const paths = new Map<string, { names: string; stamps: string }>();
+  const partPaths = new Map<string, { names: string; stamps: string }>();
+  for (const { circuit: sheet, name, parentId, blockId } of pages) {
+    const parent = parentId ? paths.get(parentId)! : undefined;
+    const path = parent
+      ? { names: `${parent.names}${name}/`, stamps: `${parent.stamps}${blockId}/` }
+      : { names: '/', stamps: '/' };
+    paths.set(sheet.id, path);
+    for (const part of sheet.parts) partPaths.set(part.id, path);
+  }
   const components = new Map<string, Part[]>();
   const references = new Map<string, string>();
   const libraries = new Map<string, { lib: string; name: string; definition: SExpr }>();
   for (const part of circuit.parts) {
-    const definition = circuit.libraries[part.libId];
+    const definition = circuit.symbolLibrary?.(part.id) ?? circuit.libraries[part.libId];
     if (
       child(definition, 'jumper_pin_groups') ||
       val(child(definition, 'duplicate_pin_numbers_are_jumpers')) === 'yes' ||
@@ -83,6 +98,15 @@ export function exportSchematicNetlist(project: Project): string {
     if (!components.has(part.ref)) components.set(part.ref, []);
     components.get(part.ref)!.push(part);
     const separator = part.libId.indexOf(':');
+    const previousLibrary = libraries.get(part.libId);
+    if (
+      previousLibrary &&
+      previousLibrary.definition !== definition &&
+      JSON.stringify(previousLibrary.definition) !== JSON.stringify(definition)
+    )
+      throw new Error(
+        `${part.libId}: schematic netlist requires one embedded definition for each library symbol ID.`,
+      );
     if (!libraries.has(part.libId))
       libraries.set(part.libId, {
         lib: separator === -1 ? '' : part.libId.slice(0, separator),
@@ -99,24 +123,31 @@ export function exportSchematicNetlist(project: Project): string {
     if (bytes > 32 * 1024 * 1024) throw new Error('Schematic netlist exceeds 32 MiB.');
     lines.push(line);
   };
-  const native = projectNativeFiles(project);
-  const sourceName = xml(native.files.find((file) => /\.kicad_sch$/i.test(file.name))!.name);
-  const titleBlock = child(circuit.original ?? [], 'title_block') ?? [];
+  const sourceFiles = projectNativeFiles(project).files.filter(({ name }) =>
+    /\.kicad_sch$/i.test(name),
+  );
+  const sourceName = xml(sourceFiles[0].name);
   write('<?xml version="1.0" encoding="UTF-8"?>');
   write('<export version="E">');
   write('  <design>');
   write(`    <source>${sourceName}</source>`);
   write('    <tool>OpenPE</tool>');
-  write('    <sheet number="1" name="/" tstamps="/">');
-  write('      <title_block>');
-  write(`        <title>${xml(circuit.title)}</title>`);
-  for (const key of ['company', 'rev', 'date']) {
-    const value = val(child(titleBlock, key));
-    if (value) write(`        <${key}>${xml(value)}</${key}>`);
+  for (const [index, { circuit: sheet }] of pages.entries()) {
+    const path = paths.get(sheet.id)!;
+    const titleBlock = child(sheet.original ?? [], 'title_block') ?? [];
+    write(
+      `    <sheet number="${index + 1}" name="${xml(path.names)}" tstamps="${xml(path.stamps)}">`,
+    );
+    write('      <title_block>');
+    write(`        <title>${xml(sheet.title)}</title>`);
+    for (const key of ['company', 'rev', 'date']) {
+      const value = val(child(titleBlock, key));
+      if (value) write(`        <${key}>${xml(value)}</${key}>`);
+    }
+    write(`        <source>${xml(sourceFiles[index].name)}</source>`);
+    write('      </title_block>');
+    write('    </sheet>');
   }
-  write(`        <source>${sourceName}</source>`);
-  write('      </title_block>');
-  write('    </sheet>');
   write('  </design>');
   write('  <components>');
 
@@ -187,7 +218,8 @@ export function exportSchematicNetlist(project: Project): string {
         write(`      <property name="${xml(name)}" value="${xml(value)}"/>`);
     }
     for (const flag of flags) write(`      <property name="${flag}"/>`);
-    write('      <sheetpath names="/" tstamps="/"/>');
+    const path = partPaths.get(first.id)!;
+    write(`      <sheetpath names="${xml(path.names)}" tstamps="${xml(path.stamps)}"/>`);
     write(`      <tstamps>${units.map((part) => part.id).join(' ')}</tstamps>`);
     write('    </comp>');
   }
@@ -218,7 +250,7 @@ export function exportSchematicNetlist(project: Project): string {
   write('  <libraries/>');
   write('  <nets>');
   let code = 0;
-  for (const net of schematicPCBNets(circuit)) {
+  for (const net of schematicPCBNets(circuit, pages)) {
     const nodes = net.pins.flatMap((key) => nodeElements.get(key) ?? []);
     if (!nodes.length) continue;
     write(`    <net code="${++code}" name="${xml(net.name)}">`);

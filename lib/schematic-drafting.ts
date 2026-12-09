@@ -2,6 +2,7 @@ import { pinPositions, type Circuit, type Part, type Point } from './circuit';
 import { symbolAnnotation, unitGraphics } from './library';
 import { documentPinKey, projectPhysicalNetGroups } from './project-net-groups';
 import { fieldId } from './schematic-edit';
+import { schematicSheetBlocks, schematicSheetPorts } from './schematic-hierarchy';
 import { child, children, val } from './sexpr';
 import { symbolBodyBounds } from './symbol-bounds';
 import { symbolRole } from './symbol-role';
@@ -51,6 +52,43 @@ function bodyBounds(part: Part, circuit: Circuit) {
     y: rounded(minY),
     width: rounded(Math.max(...corners.map((point) => point.x)) - minX),
     height: rounded(Math.max(...corners.map((point) => point.y)) - minY),
+  };
+}
+
+function boundedGeometry<T, Row>(source: readonly T[], budget: number, row: (item: T) => Row) {
+  const items: Row[] = [];
+  let remaining = budget;
+  for (const item of source) {
+    const entry = row(item);
+    remaining -= JSON.stringify(entry).length + 1;
+    if (remaining < 0) break;
+    items.push(entry);
+  }
+  return { items, total: source.length, truncated: items.length < source.length };
+}
+
+/** Compact geometry for the initial organization request. Native coordinates
+ * remain exact and every omitted collection discloses its full count. */
+export function schematicOrganizationGeometry(circuit: Circuit) {
+  const pin = ({ name, x, y }: Point & { name: string }) => [name, x, y];
+  return {
+    symbols: boundedGeometry(circuit.parts, 6100, (part) => {
+      const library = circuit.libraries[part.libId];
+      const definitions = unitGraphics(library, part.unit || 1).flatMap((group) => children(group, 'pin'));
+      const bounds = bodyBounds(part, circuit);
+      return [
+        part.id, part.ref, part.x, part.y,
+        bounds && [bounds.x, bounds.y, bounds.width, bounds.height],
+        pinPositions(part, library).map(({ x, y }, index) => [val(child(definitions[index], 'number')), x, y]),
+      ];
+    }),
+    sheets: boundedGeometry(schematicSheetBlocks(circuit), 1100, (block) => [
+      block.id, block.name, block.x, block.y, block.width, block.height, block.pins.map(pin),
+    ]),
+    ports: boundedGeometry(schematicSheetPorts(circuit), 600, pin),
+    wires: boundedGeometry(circuit.wires, 2500, ({ a, b }) => [a.x, a.y, b.x, b.y]),
+    labels: boundedGeometry(circuit.labels, 850, ({ text, x, y }) => [text, x, y]),
+    junctions: boundedGeometry(circuit.junctions, 550, ({ x, y }) => [x, y]),
   };
 }
 

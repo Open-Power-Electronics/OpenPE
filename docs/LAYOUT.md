@@ -1,6 +1,6 @@
 # Layout and Assembly
 
-Layout and Assembly share the native PCB linked to the primary schematic. Opening a
+Layout and Assembly share the native PCB linked to the schematic tree. Opening a
 view does not create board data or dirty the project. New projects already contain
 an empty PCB and empty Model CAD in their initial native file set. Layout displays
 two to 32 ordered copper layers in supported KiCad 10 boards. Manual stack
@@ -178,15 +178,31 @@ Every edit and accepted synchronization is a complete-project Core transaction.
 Entering Layout/Assembly validates pending Source first; invalid drafts remain
 editable and block entry/writes. Navigation alone creates no undo edit.
 
-Loaded boards stay authoritative until relevant primary-sheet inputs change.
+Automatic synchronization includes every sheet in the accepted native tree.
+Contacts are sheet-local. Matching parent pins and child ports connect through
+their containing sheet block. Global labels and global power symbols can join
+across sheets, while local labels are scoped to their sheet. Linked footprints
+retain the native instance path through each sheet block to the symbol UUID.
+The path resolves with or without a leading root schematic UUID. Layout and Assembly resolve captions and navigation through
+that association. A sheet block highlights the linked footprints across its
+subtree. Deleting a sheet block removes those packages in the same edit and
+retains existing copper under the schematic deletion rules. Connected sheet
+ports can supply alternate names for one net.
+Global names and names from higher sheets take precedence.
+
+Subsheet extraction updates the native footprint instance paths for moved
+symbols and retains accepted package placement, nets, tracks and fills. A
+synchronized board retains its authority through sheet property edits.
+
+Loaded boards stay authoritative until relevant schematic inputs change.
 Opening, saving and board-only edits do not refetch packages or normalize nets. Ordinary Value, simulation and custom captions retain PCB
 network names, fills and packages while updating linked captions.
 Participation-only edits retain PCB bytes. Isolated elements marked `on_board no`
 and their annotations do not change the physical source. Connectivity shared with
 board-included pins, power-symbol rail names, references, assignments, geometry
 and embedded libraries of board-included symbols remain synchronization inputs.
-The connectivity walk checks up to 30,000 physical anchors and five million
-indexed anchor/wire candidates. The spatial index filters candidates before
+The connectivity walk checks up to 2,000 symbols, 10,000 wires, 30,000 anchors
+and five million indexed anchor/wire candidates across the project. The spatial index filters candidates before
 the exact geometric contact check.
 
 Relevant edits automatically synchronize even while Layout is hidden; there is
@@ -902,7 +918,7 @@ deltas in millimetres, copies endpoints and rejects nonfinite/coincident complet
 An invalid surface hit clears the pending endpoint so Enter cannot fix an older
 preview. Two clicks complete a measurement; a new click replaces the prior result.
 Escape clears first and exits when empty, with composition barriers on canvas.
-Layout places the ruler in its own Measurement group before Edit/history; Assembly keeps it immediately before Undo. Its status-bar readout directly shows
+Layout and Assembly place the ruler in a Measurement group before History. Its status-bar readout directly shows
 distance, signed ΔX/ΔY and angle from native +X toward +Y. Assembly also shows ΔZ,
 XY angle and elevation from the XY plane; undefined angles show an em dash.
 Estimated bodies retain an Estimated suffix. The readout wraps in narrow editors.
@@ -1671,23 +1687,21 @@ import adds one series R/L pair for the shortest modeled path. Both imports
 store the native R/L Values rounded to two significant digits with engineering
 prefixes. The analysis and SPICE copy retain their calculated precision.
 
-The network appears beside existing drawing content on the project schematic,
-inside a native unfilled dashed rectangle titled **Parasites** followed by the
-net name. The caption identifies Terminal imports and adds **Copper equivalents**
-for models with separate R and L reductions. It records the evaluation
-frequency when it is positive. Local labels identify connected pads, real
-junctions or selected terminals and extend outward from each branch. The two end
-wires have the same length. A unique prefix isolates each block electrically,
-as in `RL1_L1.2` or `RL1_n1`. Suffixes distinguish separate terminals
-with the same name, and repeated labels join shared nodes within the block. The
-symbols are Virtual and initially excluded from simulation, so users can
-connect and enable the model when needed.
+Import creates a native child sheet and places an **Inherited R/L** block beside
+the drawing on its parent. The title identifies the PCB-derived values by net,
+with **Terminal** for a measured route or **Equiv.** for separate copper-equivalent
+reductions, and includes any positive evaluation frequency. Whole multiples use
+compact frequency units. The child contains the editable R/L network. Local labels
+identify pads, junctions or selected terminals. Suffixes distinguish duplicate
+names and repeated labels join shared nodes within the child. Sheet scope keeps
+the network independent of the parent circuit. Imported parts are Virtual and
+start excluded from simulation.
 
 Each branch uses two symbols and three wires. The available capacity is the
-minimum of 1,000 branches, the remaining symbol capacity under 2,000, and the
-remaining wire capacity under 10,000, converted to whole branches. Both tabs
-check this capacity before offering import. A successful import creates one
-whole-project undo entry. Completed results remain available for SPICE copy.
+minimum of 1,000 branches, the remaining project-wide symbol capacity under 2,000,
+and the remaining wire capacity under 10,000, converted to whole branches.
+Import also requires space for another native sheet. The parent block and
+child file share one undo entry. Completed results remain available for SPICE copy.
 [Capability contract](API.md#layout-parasitics-capabilities)
 
 ## Power Integrity

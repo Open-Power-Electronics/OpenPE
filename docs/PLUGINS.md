@@ -179,7 +179,7 @@ See [Agent tools](API.md#agent-tools) for provider transports.
 | `pcbDesign.guide`                    | Read a fixed, verified workflow/reference when enabled                                                                               |
 | `parasitics.extractNetwork`          | [Selected-net copper nodes, R/L branches, pad ports and SPICE subcircuits](LAYOUT.md#copper-rl-networks) |
 | `parasitics.measure`                 | [Measure equivalent resistance and shortest-route quantities between two copper terminals at the selected frequency](LAYOUT.md#two-terminal-measurement) |
-| `parasitics.importSchematic`         | [Add the reduced net or two-terminal route to the project schematic with one undo](LAYOUT.md#importing-a-copper-network-into-schematic) |
+| `parasitics.importSchematic`         | [Import the reduced net or two-terminal route as a child sheet with one undo](LAYOUT.md#importing-a-copper-network-into-schematic) |
 | `emc.inspectLayout` | Read-only selected-net routing evidence against a user segment-length budget; no regulatory assessment |
 | `emc.reviewLayout` | Read-only intent-driven geometric review with explicit evidence, confidence, remediation and per-check coverage; no regulatory assessment |
 | `emc.exportReport` | [Current PCB review with explicit checklist evidence and exceptions, downloaded as HTML or JSON](EMC.md#manual-review-exceptions-and-reports) |

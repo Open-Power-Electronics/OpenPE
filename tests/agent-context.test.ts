@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { emptyCircuit, createPart, circuitFingerprint } from '../lib/circuit';
 import { createProject, serializeProject } from '../lib/project';
+import { ProjectCore } from '../core/project-core';
 import { agentProviderIds } from '../lib/agent-providers';
 import {
   agentSimulationContext,
@@ -22,8 +23,38 @@ import { makePrompt } from '../server/agents.mjs';
 import { readFile } from 'node:fs/promises';
 import { parseProject } from '../lib/project';
 import { projectDatasheetContext } from '../lib/example-datasheets';
-import { agentProject } from '../lib/agent-project-access';
+import { agentProject, agentWorkspaceProject } from '../lib/agent-project-access';
 import { createDatasheetService } from '../server/datasheets.mjs';
+
+test('Agent Send validates the active child sheet and projects the hierarchy without native text', () => {
+  const root = emptyCircuit();
+  const core = new ProjectCore(createProject(root));
+  const { schematicId } = core.execute('schematic.sheet.create', {
+    schematicId: root.id,
+    name: 'Parasitics',
+    fileName: 'copper-rl.kicad_sch',
+    pins: [],
+    position: { x: 25.4, y: 25.4 },
+  }) as { schematicId: string };
+  const native = core.getNativeFiles();
+  const workspace: AgentWorkspaceContext = {
+    version: 1,
+    capturedAt: new Date().toISOString(),
+    project: agentWorkspaceProject(core.query('project.get'), {
+      ...native,
+      files: [...native.files, { name: 'models/private.lib', source: 'hidden-model-text' }],
+    }),
+    source: agentSource(null, ''),
+    ui: { activeSchematicId: schematicId, view: 'canvas' },
+    simulation: { status: 'not-opened' },
+  };
+  assert.doesNotMatch(JSON.stringify(workspace), /hidden-model-text/);
+  for (const validate of [validateAgentWorkspaceContext, validateNativeContext])
+    assert.equal(validate(workspace, schematicId)?.id, core.getSnapshot().project!.id);
+  const prompt = JSON.stringify(agentPromptContext({ workspace }, true));
+  assert.match(prompt, /"name":"Parasitics"/);
+  assert.doesNotMatch(prompt, /nativeFiles|kicad_sch \(version|hidden-model-text/);
+});
 
 function fixture() {
   const circuit = emptyCircuit();

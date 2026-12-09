@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { readSource } from './source-editor-test-helpers.mjs';
+import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 
 // Isolated real renderer: no Electron, native files, solver or Agent requests.
 const { emptyCircuit, createPart, pinPositions, parseCircuit, uid } = await tsImport(
@@ -27,6 +28,8 @@ d.wires = [
   { id: uid(), a: { x: a.x, y: 40.64 }, b: { x: b.x, y: 40.64 } },
   { id: uid(), a: { x: b.x, y: 40.64 }, b },
 ];
+const pinJunction = { id: uid(), x: a.x, y: a.y };
+d.junctions.push(pinJunction);
 d.labels.push({ id: uid(), x: 50.8, y: 40.64, text: 'SIGNAL' });
 d.labels.push({ id: uid(), ...b, text: 'OUTPUT', scope: 'global', shape: 'input' });
 const middleId = d.wires[1].id;
@@ -179,6 +182,15 @@ try {
     return circuit;
   }
   const baseline = await currentCircuit();
+  const junction = canvas.locator(`[data-selection-id="${pinJunction.id}"]`);
+  const lead = await at(a.x, (a.y + d.wires[0].b.y) / 2);
+  await page.mouse.click(lead.x, lead.y);
+  await canvas.locator(`[data-schematic-wire-highlight="${d.wires[0].id}"]`).waitFor({ state: 'attached' });
+  const junctionHighlight = junction.locator('..').locator('[data-selection-only] circle');
+  assert.equal(await junctionHighlight.getAttribute('r'), await junction.getAttribute('r'));
+  await canvas.press('Escape');
+  assert.equal(await junctionHighlight.count(), 0);
+
   // Grabbing either label's text preserves its electrical anchor and attached wires.
   for (const label of baseline.labels) {
     const target = {
@@ -258,11 +270,33 @@ try {
   assert.deepEqual(await geometry(d.wires[0].id), [a.x, a.y, a.x, 45.72]);
   assert.deepEqual(await geometry(d.wires[2].id), [b.x, 45.72, b.x, b.y]);
   const highlight = canvas.locator(
-    `[data-selection-id="${middleId}"] > g > [data-selection-only] > line`,
+    `[data-schematic-wire-highlight="${middleId}"]`,
   );
-  assert.equal(await highlight.getAttribute('stroke-linecap'), 'square');
+  assert.equal(await highlight.getAttribute('stroke-linecap'), 'round');
   assert.equal(await line(middleId).getAttribute('stroke-linecap'), 'square');
   assert.equal(Number(await highlight.getAttribute('stroke-width')), 0.28);
+  assert.deepEqual(await highlight.evaluate((node) =>
+    ['x1', 'y1', 'x2', 'y2'].map((name) => Number(node.getAttribute(name))),
+  ), await geometry(middleId));
+  const paint = await highlight.evaluate((node) => getComputedStyle(node).stroke);
+  assert.notEqual(paint, await line(middleId).evaluate((node) => getComputedStyle(node).stroke));
+  const endpoints = await highlight.locator('..').locator('[data-schematic-wire-endpoint]').evaluateAll(
+    (nodes) => nodes.map((node) => {
+      const { x, y, width, height } = node.getBBox();
+      return {
+        center: [x + width / 2, y + height / 2].map((value) => Number(value.toFixed(4))),
+        color: getComputedStyle(node).fill,
+      };
+    }),
+  );
+  assert.deepEqual(endpoints, [
+    { center: [25.4, 45.72], color: paint },
+    { center: [76.2, 45.72], color: paint },
+  ]);
+  assert.ok(await highlight.evaluate((node, id) => {
+    const adjacent = node.ownerSVGElement.querySelector(`[data-selection-id="${id}"] > g > line`);
+    return Boolean(adjacent.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }, d.wires[2].id), 'Selection paint sits above the neighboring wire at the bend.');
   await page.screenshot({ path: 'test-results/schematic-drag/preview.png' });
   await page.mouse.up();
   const moved = await currentCircuit();
@@ -339,18 +373,11 @@ try {
   assert.deepEqual(grouped.parts[1], baseline.parts[1]);
   await button('Undo').click();
   assert.deepEqual(await currentCircuit(), nudged);
-  // Menu commands must pick up only after Select restores focus to its trigger.
+  // Canvas menu commands return focus while starting the requested pickup.
   for (const connected of [false, true]) {
     const menuStart = await at(25.4, 25.4);
     await page.mouse.click(menuStart.x, menuStart.y);
-    if (connected) await canvas.press('w');
-    await page.getByRole('combobox', { name: 'Edit schematic', exact: true }).click();
-    await page
-      .getByRole('option', {
-        name: connected ? 'Drag with connections' : 'Move selection',
-        exact: true,
-      })
-      .click();
+    await runCanvasAction(page, connected ? 'Drag with connections' : 'Move');
     await page.waitForFunction(
       (expected) =>
         document
@@ -388,8 +415,7 @@ try {
 
   const moveStart = await at(25.4, 25.4);
   await page.mouse.click(moveStart.x, moveStart.y);
-  await page.getByRole('combobox', { name: 'Edit schematic', exact: true }).click();
-  await page.getByRole('option', { name: 'Move selection', exact: true }).click();
+  await runCanvasAction(page, 'Move');
   await page.waitForFunction(() =>
     document.querySelector('[data-testid="schematic-canvas"]')?.hasAttribute('data-move-preview'),
   );

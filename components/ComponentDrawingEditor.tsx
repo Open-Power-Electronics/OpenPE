@@ -27,11 +27,13 @@ import {
   Plus,
   Save,
   RefreshCw,
+  RotateCcw,
   LoaderCircle,
 } from 'lucide-react';
 import type { CapabilityHost } from '@/api/capabilities';
 import { pinPositions, type Circuit, type Point } from '@/lib/circuit';
 import type { Project } from '@/lib/project';
+import { projectSchematicPages, projectSchematicSymbols } from '@/lib/kicad-project';
 import type { BoardLine, CopperLayer, Footprint } from '@/lib/pcb';
 import type { FootprintSource } from '@/lib/pcb-sync';
 import { footprintModels } from '@/lib/pcb-models';
@@ -67,7 +69,7 @@ import {
 import GridDensityControl, { type GridDensitySettings, type GridView } from './GridDensityControl';
 import Select from './Select';
 import DeferredDialog from './DeferredDialog';
-import Dialog from './Dialog';
+import Dialog, { DialogSummary } from './Dialog';
 import FooterAction from './FooterAction';
 import { ProjectFootprintPreview } from './FootprintIdentity';
 import type { FootprintDetail } from './LibraryChooser';
@@ -78,6 +80,7 @@ import PCBGraphic from './PCBGraphic';
 import SidebarToggle from './SidebarToggle';
 import CanvasCoordinates, { createCanvasCoordinates } from './CanvasCoordinates';
 import CanvasPlanarScale from './CanvasPlanarScale';
+import { pointerGuideStroke } from './pointer-guide-stroke';
 import { PinStroke } from './SymbolGraphic';
 import {
   FootprintIcon,
@@ -219,8 +222,9 @@ function nextComponentNumber(project: Project) {
     const number = BigInt(match[1]);
     if (number > highest) highest = number;
   }
-  for (const id of Object.keys(project.schematic.libraries))
-    include(id.match(/^OpenPE:Comp([1-9]\d*)_[0-9a-f-]{36}$/i));
+  for (const { circuit } of projectSchematicPages(project))
+    for (const id of Object.keys(circuit.libraries))
+      include(id.match(/^OpenPE:Comp([1-9]\d*)_[0-9a-f-]{36}$/i));
   for (const footprint of project.pcb?.footprints ?? []) {
     include(footprint.libraryId.match(/^OpenPE:Comp([1-9]\d*)$/i));
     for (const model of footprint.models ?? [])
@@ -276,6 +280,8 @@ export default function ComponentDrawingEditor({
   savedRevision,
   onPendingChange,
   onSaveProject,
+  onRevertProject,
+  canRevertProject,
   onClose,
   onApplied,
 }: {
@@ -293,6 +299,8 @@ export default function ComponentDrawingEditor({
   savedRevision?: string;
   onPendingChange?: (pending: boolean) => void;
   onSaveProject: (saveAs?: boolean) => Promise<unknown>;
+  onRevertProject?: () => void;
+  canRevertProject?: boolean;
   sidebar?: {
     visible: boolean;
     onToggle: () => void;
@@ -446,7 +454,7 @@ export default function ComponentDrawingEditor({
     [basis.schematic],
   );
   const footprintOptions = useMemo(() => {
-    const references = new Map(basis.project.schematic.parts.map(({ id, ref }) => [id, ref]));
+    const references = new Map(projectSchematicSymbols(basis.project).parts.map(({ id, ref }) => [id, ref]));
     return (board?.footprints ?? []).map((footprint) => {
       const reference =
         footprint.reference || (footprint.symbolId && references.get(footprint.symbolId)) || '—';
@@ -459,7 +467,7 @@ export default function ComponentDrawingEditor({
         disabled: !!footprint.locked,
       };
     });
-  }, [basis.project.schematic, board]);
+  }, [basis.project, board]);
   const projectFootprints = useMemo(
     () => footprintOptions.map(({ value, reference, name, detail }) => ({
       id: value,
@@ -2068,6 +2076,26 @@ export default function ComponentDrawingEditor({
     });
   }
   const footprintReferencePoints = importedFootprint?.referencePoints ?? footprintTarget?.referencePoints;
+  const revertAction = onRevertProject && (
+    <button
+      type="button"
+      className={styles.toolButton}
+      aria-label="Revert project to last save"
+      title="Revert project to last save"
+      aria-haspopup="dialog"
+      disabled={!canRevertProject || busy || projectSaving || composing || setupOpen || step.gesture}
+      onKeyDown={chromeEvents.onKeyDownCapture}
+      onKeyUp={(event) => {
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+          event.preventDefault();
+      }}
+      onClick={() => {
+        if (!gesture.current) onRevertProject();
+      }}
+    >
+      <RotateCcw size={17} aria-hidden="true" />
+    </button>
+  );
   return (
     <section
       className={styles.panel}
@@ -2250,6 +2278,7 @@ export default function ComponentDrawingEditor({
               >
                 <ImportDrawingIcon size={17} aria-hidden="true" />
               </button>,
+              revertAction,
               sidebar?.sizing,
             )
           ) : (
@@ -2298,15 +2327,7 @@ export default function ComponentDrawingEditor({
                   </div>
 
                   <DrawingHistoryTools
-                    editLabel={tab === 'symbol' ? 'Edit symbol' : 'Edit footprint'}
-                    editActions={
-                      terminal && canTransform
-                        ? [
-                            { id: 'rotate', label: 'Rotate 90°', run: rotateTerminal },
-                            { id: 'duplicate', label: 'Duplicate', run: () => copyTerminals(1) },
-                          ]
-                        : []
-                    }
+                    revertAction={revertAction}
                     onUndo={
                       (!history.length && !anchor) || busy || composing || fieldsInvalid
                         ? undefined
@@ -2381,6 +2402,16 @@ export default function ComponentDrawingEditor({
                 selection && (
                   <div key={selection.kind + '/' + selection.index} className={styles.properties}>
                     {properties}
+                    {terminal && (
+                      <button
+                        type="button"
+                        className="dialog-button"
+                        disabled={!canTransform}
+                        onClick={rotateTerminal}
+                      >
+                        Rotate 90°
+                      </button>
+                    )}
                     {terminal && (
                       <details
                         className={styles.array}
@@ -2816,8 +2847,7 @@ export default function ComponentDrawingEditor({
                           points={[anchor, ...(arcMid ? [arcMid] : []), cursor]
                             .map((p) => `${p.x},${p.y}`)
                             .join(' ')}
-                          strokeWidth={unitsPerPixel * 1.5}
-                          strokeDasharray={`${unitsPerPixel * 4} ${unitsPerPixel * 3}`}
+                          {...pointerGuideStroke}
                         />
                       )}
                       {[anchor, ...(arcMid ? [arcMid] : []), cursor].map((p, index) => (
@@ -2911,7 +2941,7 @@ export default function ComponentDrawingEditor({
             </>
           }
         >
-          <p>Discard the unapplied symbol, footprint and model drafts.</p>
+          <DialogSummary>Discard symbol, footprint and model drafts.</DialogSummary>
         </Dialog>
       )}
     </section>

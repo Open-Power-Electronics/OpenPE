@@ -7,7 +7,9 @@ import {
   type SchematicRuleSeverities,
 } from './design-rule-checks';
 import { unitGraphics } from './library';
-import { documentPinKey, documentPhysicalPinKey, projectNetGroups } from './project-net-groups';
+import { documentPinKey } from './project-net-groups';
+import { pcbPinKey, schematicConnectivity } from './schematic-connectivity';
+import { schematicInterfaceAnchors, type SheetPage } from './schematic-hierarchy';
 import { child, children, val } from './sexpr';
 
 const pinTypes = new Set([
@@ -66,21 +68,34 @@ type Pin = {
   physical: string;
   marker: boolean;
   name?: string;
+  scope: string;
 };
 type IssueContext = {
   token?: string;
   components?: readonly { part: Pick<Part, 'ref'>; number?: string }[];
   nets?: readonly string[];
+  schematicId?: string;
 };
 
-/** Read-only ERC of one independent schematic. Connectivity is the same physical
- * topology used by native snapshots and PCB synchronization, not a SPICE netlist. */
+/** Read-only ERC over the accepted native sheet tree. */
 export function runSchematicERC(
   circuit: Circuit,
   severities: SchematicRuleSeverities = {},
+  pages: readonly SheetPage[] = [{ circuit, name: circuit.title }],
 ): RuleCheckResult {
-  if (circuit.parts.length > 2000 || circuit.wires.length > 10000)
-    throw new Error('ERC supports at most 2,000 components and 10,000 wires per schematic.');
+  const partCount = pages.reduce((count, { circuit }) => count + circuit.parts.length, 0);
+  const wireCount = pages.reduce((count, { circuit }) => count + circuit.wires.length, 0);
+  if (partCount > 2000 || wireCount > 10000)
+    throw new Error('ERC supports at most 2,000 components and 10,000 wires per project.');
+  const owners = new Map<string, string>();
+  for (const { circuit: sheet } of pages)
+    for (const item of [
+      ...sheet.parts,
+      ...sheet.labels,
+      ...sheet.wires,
+      ...(sheet.noConnects ?? []),
+    ])
+      owners.set(item.id, sheet.id);
   const checkedRules = schematicRuleIds.filter((id) => severities[id] !== 'ignore');
   const result: RuleCheckResult = {
     kind: 'erc',
@@ -99,7 +114,7 @@ export function runSchematicERC(
     message: string,
     ids: string[],
     location?: Point,
-    { token = '', components = [], nets = [] }: IssueContext = {},
+    { token = '', components = [], nets = [], schematicId = owners.get(ids[0]) }: IssueContext = {},
   ) => {
     const override = severities[ruleId];
     if (override === 'ignore') return;
@@ -120,6 +135,7 @@ export function runSchematicERC(
       severity: override ?? schematicRuleDefinitions[ruleId][1],
       message: message.slice(0, 2048),
       objectIds,
+      ...(pages.length > 1 && schematicId ? { schematicId } : {}),
       ...(location ? { location: { x: location.x, y: location.y } } : {}),
       ...(components.length || nets.length
         ? {
@@ -144,18 +160,20 @@ export function runSchematicERC(
       throw new Error('ERC requires finite schematic coordinates within ±100,000 mm.');
   };
   const references = new Map<string, Part[]>();
-  for (const part of circuit.parts) {
+  for (const part of pages.flatMap(({ circuit }) => circuit.parts)) {
     assertPoint(part);
     if (!Number.isFinite(part.rotation))
       throw new Error('ERC requires finite component rotations.');
-    const units = references.get(part.ref) ?? [];
+    const ref = part.ref.toUpperCase();
+    const units = references.get(ref) ?? [];
     units.push(part);
-    references.set(part.ref, units);
+    references.set(ref, units);
   }
   const conflicting = new Set<string>();
   for (const [ref, parts] of references) {
     if (parts.length === 1) continue;
     if (
+      new Set(parts.map((part) => part.ref)).size > 1 ||
       new Set(parts.map((part) => part.libId)).size > 1 ||
       new Set(
         parts.map((part) =>
@@ -170,74 +188,81 @@ export function runSchematicERC(
       conflicting.add(ref);
       report(
         'erc.reference-conflict',
-        `${ref} is assigned to unrelated symbols or repeated units. Assign unique component references.`,
+        `${parts[0].ref} is assigned to unrelated symbols or repeated units. Assign unique component references.`,
         parts.map((part) => part.id),
         parts[0],
         { components: [{ part: parts[0] }] },
       );
     }
   }
-  // A bad duplicate reference must not create fictitious physical pin joins.
-  const topology = conflicting.size
-    ? {
-        ...circuit,
-        parts: circuit.parts.map((part) =>
-          conflicting.has(part.ref) ? { ...part, ref: JSON.stringify([part.ref, part.id]) } : part,
-        ),
-      }
-    : circuit;
-  const pins: Pin[] = [];
   const unknown = new Set<string>();
-  for (let index = 0; index < circuit.parts.length; index++) {
-    const part = circuit.parts[index],
-      library = circuit.libraries[part.libId];
-    if (!library) throw new Error(`ERC cannot find embedded symbol ${part.libId}.`);
-    const definitions = unitGraphics(library, part.unit || 1).flatMap((unit) =>
-      children(unit, 'pin'),
-    );
-    const positions = pinPositions(part, library);
-    const marker = !!child(library, 'power');
-    for (let pinIndex = 0; pinIndex < definitions.length; pinIndex++) {
-      spend();
-      const definition = definitions[pinIndex],
-        point = positions[pinIndex];
-      assertPoint(point);
-      const type = val(definition),
-        number = val(child(definition, 'number'));
-      const hidden = definition.includes('hide') || val(child(definition, 'hide')) === 'yes';
-      pins.push({
-        part,
-        number,
-        type,
-        point,
-        marker,
-        physical: documentPhysicalPinKey(topology.parts[index].ref, number),
-        ...(type === 'power_in' && marker && definitions.length === 1
-          ? { name: part.value }
-          : type === 'power_in' && hidden
-            ? { name: val(child(definition, 'name')) }
-            : {}),
-      });
-      if (pins.length > 30000) throw new Error('ERC supports at most 30,000 physical anchors.');
-      if (!pinTypes.has(type)) {
-        unknown.add(type || '(missing)');
-        result.complete = false;
-        report(
-          'erc.pin-type-unsupported',
-          `${part.ref} pin ${number} has unsupported electrical type ${type || '(missing)'}. Driver and unconnected-pin checks cannot classify it.`,
-          [part.id],
+  const pinsBySheet = new Map<string, Pin[]>();
+  for (const { circuit } of pages) {
+    const pins: Pin[] = [];
+    pinsBySheet.set(circuit.id, pins);
+    for (const part of circuit.parts) {
+      const library = circuit.libraries[part.libId];
+      if (!library) throw new Error(`ERC cannot find embedded symbol ${part.libId}.`);
+      const definitions = unitGraphics(library, part.unit || 1).flatMap((unit) =>
+        children(unit, 'pin'),
+      );
+      const positions = pinPositions(part, library);
+      const power = child(library, 'power');
+      const marker = Boolean(power);
+      for (let pinIndex = 0; pinIndex < definitions.length; pinIndex++) {
+        spend();
+        const definition = definitions[pinIndex],
+          point = positions[pinIndex];
+        assertPoint(point);
+        const type = val(definition),
+          number = val(child(definition, 'number'));
+        const hidden = definition.includes('hide') || val(child(definition, 'hide')) === 'yes';
+        pins.push({
+          part,
+          number,
+          type,
           point,
-          { token: number, components: [{ part, number }] },
-        );
+          marker,
+          physical: pcbPinKey(
+            conflicting.has(part.ref.toUpperCase())
+              ? JSON.stringify([part.ref, part.id])
+              : part.ref,
+            number,
+          ),
+          scope: pages.length > 1 && val(power) === 'local' ? circuit.id : '',
+          ...(type === 'power_in' && marker && definitions.length === 1
+            ? { name: part.value }
+            : type === 'power_in' && hidden
+              ? { name: val(child(definition, 'name')) }
+              : {}),
+        });
+        if (pins.length > 30000) throw new Error('ERC supports at most 30,000 physical anchors.');
+        if (!pinTypes.has(type)) {
+          unknown.add(type || '(missing)');
+          result.complete = false;
+          report(
+            'erc.pin-type-unsupported',
+            `${part.ref} pin ${number} has unsupported electrical type ${type || '(missing)'}. Driver and unconnected-pin checks cannot classify it.`,
+            [part.id],
+            point,
+            { token: number, components: [{ part, number }] },
+          );
+        }
       }
     }
+    const anchors =
+      circuit.wires.length * 2 +
+      pins.length +
+      circuit.labels.length +
+      circuit.junctions.length +
+      schematicInterfaceAnchors(circuit).length;
+    if (anchors > 30000 || (circuit.noConnects?.length ?? 0) > 30000)
+      throw new Error(
+        'ERC supports at most 30,000 physical anchors and 30,000 no-connect markers.',
+      );
+    for (const point of [...circuit.labels, ...circuit.junctions, ...(circuit.noConnects ?? [])])
+      assertPoint(point);
   }
-  const anchors =
-    circuit.wires.length * 2 + pins.length + circuit.labels.length + circuit.junctions.length;
-  if (anchors > 30000 || (circuit.noConnects?.length ?? 0) > 30000)
-    throw new Error('ERC supports at most 30,000 physical anchors and 30,000 no-connect markers.');
-  for (const point of [...circuit.labels, ...circuit.junctions, ...(circuit.noConnects ?? [])])
-    assertPoint(point);
   if (unknown.size)
     result.notes.push(
       `Unchecked pin electrical types: ${[...unknown]
@@ -247,124 +272,179 @@ export function runSchematicERC(
         .join(', ')}${unknown.size > 16 ? ', …' : ''}.`,
     );
 
-  const wireBuckets = new Map<string, number[]>(),
-    longWires: number[] = [];
-  circuit.wires.forEach((wire, index) => {
-    assertPoint(wire.a);
-    assertPoint(wire.b);
-    const minX = Math.floor((Math.min(wire.a.x, wire.b.x) - 0.0001) / 10);
-    const maxX = Math.floor((Math.max(wire.a.x, wire.b.x) + 0.0001) / 10);
-    const minY = Math.floor((Math.min(wire.a.y, wire.b.y) - 0.0001) / 10);
-    const maxY = Math.floor((Math.max(wire.a.y, wire.b.y) + 0.0001) / 10);
-    if ((maxX - minX + 1) * (maxY - minY + 1) > 256) {
-      longWires.push(index);
-      return;
-    }
-    for (let x = minX; x <= maxX; x++)
-      for (let y = minY; y <= maxY; y++) {
-        spend();
-        const key = `${x},${y}`,
-          entries = wireBuckets.get(key) ?? [];
-        entries.push(index);
-        wireBuckets.set(key, entries);
-      }
-  });
-  const hasTouchingWire = (point: Point, except = -1) => {
-    const local = wireBuckets.get(`${Math.floor(point.x / 10)},${Math.floor(point.y / 10)}`);
-    for (const candidates of [local, longWires]) {
-      if (!candidates) continue;
-      for (const index of candidates) {
-        spend();
-        if (index !== except && onSegment(point, circuit.wires[index])) return true;
-      }
-    }
-    return false;
+  const topology = schematicConnectivity(pages, conflicting);
+  const groupByPin = new Map(
+    topology.pins.map((pin) => [documentPinKey(pin.part.id, pin.number), topology.root(pin.index)]),
+  );
+  type Named = { name: string; id: string; point: Point; scope: string };
+  type Group = { members: Pin[]; labels: Named[]; connected: boolean };
+  const networks = new Map<number, Group>();
+  const network = (key: number) => {
+    const current = networks.get(key);
+    if (current) return current;
+    const created: Group = { members: [], labels: [], connected: false };
+    networks.set(key, created);
+    return created;
   };
-  const pointBuckets = new Map<string, { point: Point; pin?: Pin; labelId?: string }[]>();
-  for (const entry of [
-    ...pins.map((pin) => ({ point: pin.point, pin })),
-    ...circuit.labels.map((label) => ({ point: label, labelId: label.id })),
-  ]) {
-    const key = `${Math.floor(entry.point.x)},${Math.floor(entry.point.y)}`;
-    const entries = pointBuckets.get(key) ?? [];
-    entries.push(entry);
-    pointBuckets.set(key, entries);
-  }
-  const touchingPoints = (point: Point) => {
-    const found: { point: Point; pin?: Pin; labelId?: string }[] = [];
-    const minX = Math.floor(point.x - pointTolerance);
-    const maxX = Math.floor(point.x + pointTolerance);
-    const minY = Math.floor(point.y - pointTolerance);
-    const maxY = Math.floor(point.y + pointTolerance);
-    for (let x = minX; x <= maxX; x++)
-      for (let y = minY; y <= maxY; y++)
-        for (const entry of pointBuckets.get(`${x},${y}`) ?? []) {
-          spend();
-          if (same(entry.point, point)) found.push(entry);
-        }
-    return found;
-  };
-  const groups = projectNetGroups(topology);
-  const groupByPin = new Map<string, number>();
-  groups.forEach((group, index) => group.pins.forEach((pin) => groupByPin.set(pin, index)));
-  const netPins = groups.map(() => [] as Pin[]);
-  for (const pin of pins) {
-    const index = groupByPin.get(documentPinKey(pin.part.id, pin.number));
-    if (index === undefined) throw new Error('ERC could not resolve a component pin network.');
-    netPins[index].push(pin);
+  for (const index of topology.wireAnchors) network(topology.root(index)).connected = true;
+  for (const { circuit } of pages) {
+    for (const label of circuit.labels) {
+      const group = network(topology.root(topology.anchors.get(label.id)!));
+      group.connected = true;
+      group.labels.push({
+        name: label.text,
+        id: label.id,
+        point: label,
+        scope: pages.length > 1 && label.scope !== 'global' ? circuit.id : '',
+      });
+    }
+    for (const anchor of schematicInterfaceAnchors(circuit))
+      network(topology.root(topology.anchors.get(anchor.id)!)).connected = true;
+    for (const pin of pinsBySheet.get(circuit.id)!) {
+      const index = groupByPin.get(documentPinKey(pin.part.id, pin.number));
+      if (index === undefined) throw new Error('ERC could not resolve a component pin network.');
+      const group = network(index);
+      if (group.members.length && group.members[0].physical !== pin.physical)
+        group.connected = true;
+      group.members.push(pin);
+    }
   }
   const noConnectPins = new Set<string>();
-  const connections = groups.map(
-    (group, index) =>
-      group.wires.length > 0 ||
-      group.labels.length > 0 ||
-      netPins[index].some((pin) => pin.physical !== netPins[index][0].physical),
-  );
-  const connected = (index: number) => connections[index];
-  for (const marker of circuit.noConnects ?? []) {
-    const nearby = touchingPoints(marker);
-    const attached = nearby.flatMap((entry) => (entry.pin ? [entry.pin] : []));
-    if (!nearby.length) {
-      report(
-        'erc.no-connect-misplaced',
-        'No-connect marker is not on a component pin or label.',
-        [marker.id],
-        marker,
-      );
-      continue;
-    }
-    const linked = attached.some((pin) =>
-      connected(groupByPin.get(documentPinKey(pin.part.id, pin.number))!),
-    );
-    if (linked)
-      report(
-        'erc.no-connect-connected',
-        'No-connect marker is on an electrically connected pin.',
-        [marker.id, ...attached.map((pin) => pin.part.id)],
-        marker,
-        { components: attached },
-      );
-    else attached.forEach((pin) => noConnectPins.add(pin.physical));
-  }
-  groups.forEach((group, index) => {
-    const members = netPins[index];
-    const explicitNames = [
-      ...group.labels.map((label) => ({
-        name: circuit.labels[label].text,
-        id: circuit.labels[label].id,
+  const connected = (index: number) => networks.get(index)!.connected;
+  for (const { circuit } of pages) {
+    const pins = pinsBySheet.get(circuit.id)!;
+    const wireBuckets = new Map<string, number[]>(),
+      longWires: number[] = [];
+    circuit.wires.forEach((wire, index) => {
+      assertPoint(wire.a);
+      assertPoint(wire.b);
+      const minX = Math.floor((Math.min(wire.a.x, wire.b.x) - 0.0001) / 10);
+      const maxX = Math.floor((Math.max(wire.a.x, wire.b.x) + 0.0001) / 10);
+      const minY = Math.floor((Math.min(wire.a.y, wire.b.y) - 0.0001) / 10);
+      const maxY = Math.floor((Math.max(wire.a.y, wire.b.y) + 0.0001) / 10);
+      if ((maxX - minX + 1) * (maxY - minY + 1) > 256) {
+        longWires.push(index);
+        return;
+      }
+      for (let x = minX; x <= maxX; x++)
+        for (let y = minY; y <= maxY; y++) {
+          spend();
+          const key = `${x},${y}`,
+            entries = wireBuckets.get(key) ?? [];
+          entries.push(index);
+          wireBuckets.set(key, entries);
+        }
+    });
+    const hasTouchingWire = (point: Point, except = -1) => {
+      const local = wireBuckets.get(`${Math.floor(point.x / 10)},${Math.floor(point.y / 10)}`);
+      for (const candidates of [local, longWires]) {
+        if (!candidates) continue;
+        for (const index of candidates) {
+          spend();
+          if (index !== except && onSegment(point, circuit.wires[index])) return true;
+        }
+      }
+      return false;
+    };
+    const pointBuckets = new Map<string, { point: Point; pin?: Pin; labelId?: string }[]>();
+    for (const entry of [
+      ...pins.map((pin) => ({ point: pin.point, pin })),
+      ...[...circuit.labels, ...schematicInterfaceAnchors(circuit)].map((label) => ({
+        point: label,
+        labelId: label.id,
       })),
-      ...members.flatMap((pin) =>
-        pin.marker && pin.name !== undefined ? [{ name: pin.name, id: pin.part.id }] : [],
-      ),
-    ];
-    // Hidden power pin names are defaults. The topology still joins their
-    // physical aliases, but an explicit net label/power marker owns the name.
-    const named = explicitNames.length
-      ? explicitNames
-      : members.flatMap((pin) =>
-          pin.name === undefined ? [] : [{ name: pin.name, id: pin.part.id }],
+    ]) {
+      const key = `${Math.floor(entry.point.x)},${Math.floor(entry.point.y)}`;
+      const entries = pointBuckets.get(key) ?? [];
+      entries.push(entry);
+      pointBuckets.set(key, entries);
+    }
+    const touchingPoints = (point: Point) => {
+      const found: { point: Point; pin?: Pin; labelId?: string }[] = [];
+      const minX = Math.floor(point.x - pointTolerance);
+      const maxX = Math.floor(point.x + pointTolerance);
+      const minY = Math.floor(point.y - pointTolerance);
+      const maxY = Math.floor(point.y + pointTolerance);
+      for (let x = minX; x <= maxX; x++)
+        for (let y = minY; y <= maxY; y++)
+          for (const entry of pointBuckets.get(`${x},${y}`) ?? []) {
+            spend();
+            if (same(entry.point, point)) found.push(entry);
+          }
+      return found;
+    };
+    for (const marker of circuit.noConnects ?? []) {
+      const nearby = touchingPoints(marker);
+      const attached = nearby.flatMap((entry) => (entry.pin ? [entry.pin] : []));
+      if (!nearby.length) {
+        report(
+          'erc.no-connect-misplaced',
+          'No-connect marker is not on a component pin or label.',
+          [marker.id],
+          marker,
         );
-    const names = [...new Set(named.map((item) => item.name))];
+        continue;
+      }
+      const linked = attached.some((pin) =>
+        connected(groupByPin.get(documentPinKey(pin.part.id, pin.number))!),
+      );
+      if (linked)
+        report(
+          'erc.no-connect-connected',
+          'No-connect marker is on an electrically connected pin.',
+          [marker.id, ...attached.map((pin) => pin.part.id)],
+          marker,
+          { components: attached },
+        );
+      else attached.forEach((pin) => noConnectPins.add(pin.physical));
+    }
+    circuit.wires.forEach((wire, index) => {
+      if (same(wire.a, wire.b))
+        report('erc.wire-zero-length', 'Wire has zero length.', [wire.id], wire.a);
+      else
+        for (const [end, point] of [wire.a, wire.b].entries())
+          if (!hasTouchingWire(point, index) && !touchingPoints(point).length)
+            report(
+              'erc.wire-dangling',
+              'Wire endpoint has no pin, label or continuing wire.',
+              [wire.id],
+              point,
+              { token: String(end) },
+            );
+    });
+    for (const label of circuit.labels)
+      if (
+        !hasTouchingWire(label) &&
+        !touchingPoints(label).some((entry) => entry.pin || entry.labelId !== label.id)
+      )
+        report(
+          'erc.label-dangling',
+          `Net label ${label.text} is not attached to a wire, component pin or another label.`,
+          [label.id],
+          label,
+          { nets: [label.text] },
+        );
+  }
+  networks.forEach((group, index) => {
+    const members = group.members;
+    const namesFor = (pins: Pin[]): Named[] =>
+      pins.flatMap((pin) =>
+        pin.name === undefined
+          ? []
+          : [{ name: pin.name, id: pin.part.id, point: pin.point, scope: pin.scope }],
+      );
+    const explicit = [...group.labels, ...namesFor(members.filter((pin) => pin.marker))];
+    const named = explicit.length ? explicit : namesFor(members);
+    const byScope = new Map<string, Named[]>();
+    for (const item of named) {
+      const group = byScope.get(item.scope) ?? [];
+      group.push(item);
+      byScope.set(item.scope, group);
+    }
+    const conflict = [...byScope.values()].find(
+      (items) => new Set(items.map(({ name }) => name)).size > 1,
+    );
+    const names = [...new Set((conflict ?? named).map(({ name }) => name))];
     const physicalPins = new Map<string, Pin[]>();
     for (const pin of members) {
       const declarations = physicalPins.get(pin.physical) ?? [];
@@ -430,12 +510,12 @@ export function runSchematicERC(
           { token: pin.number, components: [pin] },
         );
     }
-    if (names.length > 1)
+    if (conflict)
       report(
         'erc.net-name-conflict',
         `One connected network has conflicting names: ${names.slice(0, 8).join(', ')}.`,
-        named.map((item) => item.id),
-        members[0]?.point ?? circuit.labels[group.labels[0]],
+        conflict.map((item) => item.id),
+        conflict[0].point,
         { nets: names },
       );
     const byType = new Map<string, Pin[]>();
@@ -492,32 +572,6 @@ export function runSchematicERC(
       );
     }
   });
-  circuit.wires.forEach((wire, index) => {
-    if (same(wire.a, wire.b))
-      report('erc.wire-zero-length', 'Wire has zero length.', [wire.id], wire.a);
-    else
-      for (const [end, point] of [wire.a, wire.b].entries())
-        if (!hasTouchingWire(point, index) && !touchingPoints(point).length)
-          report(
-            'erc.wire-dangling',
-            'Wire endpoint has no pin, label or continuing wire.',
-            [wire.id],
-            point,
-            { token: String(end) },
-          );
-  });
-  for (const label of circuit.labels)
-    if (
-      !hasTouchingWire(label) &&
-      !touchingPoints(label).some((entry) => entry.pin || entry.labelId !== label.id)
-    )
-      report(
-        'erc.label-dangling',
-        `Net label ${label.text} is not attached to a wire, component pin or another label.`,
-        [label.id],
-        label,
-        { nets: [label.text] },
-      );
   if (result.truncated)
     result.notes.push(
       'The report is incomplete: at most 1,000 issues and 64 object links per issue are retained.',

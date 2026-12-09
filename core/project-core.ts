@@ -55,6 +55,7 @@ import {
   pasteSchematicSelection,
   prepareSchematicNoteProperties,
   removeSelection,
+  rerouteSelectionConnections,
   saveAnnotation,
   saveLabel,
   simplifyWires,
@@ -62,7 +63,15 @@ import {
 } from '../lib/schematic-edit';
 import { commitWireRoute, commitWireRoutes } from '../lib/wiring';
 import { schematicDrafting } from '../lib/schematic-drafting';
+import { schematicConnectivity } from '../lib/schematic-connectivity';
+import { assertSheetConnectivity } from '../lib/schematic-sheet-extract';
+import { maxSheetPins, schematicSheetBlocks, sheetPinShapes } from '../lib/schematic-hierarchy';
 import { previewSchematicMove } from '../lib/schematic-move';
+import {
+  moveSchematicSheetPin,
+  resizeSchematicSheet,
+  schematicSheetResizeDirections,
+} from '../lib/schematic-sheet-resize';
 import { child, val } from '../lib/sexpr';
 import {
   prepareSymbolDrawing,
@@ -105,8 +114,15 @@ import { extrudeModelCadSketch, modelCadSketchExtrusionSchema } from '../lib/mod
 import {
   getProjectComponentRules,
   getProjectPadPlacementRules,
+  prepareSchematicSheet,
+  extractSchematicSheet,
+  updateSchematicSheet,
+  type SchematicSheetUpdate,
+  otherSheetReferences,
   projectNativeFiles,
   projectPCBDesignRules,
+  projectSchematicPages,
+  projectSchematicSymbols,
   projectWithNativeFiles,
   setProjectComponentRules,
   setProjectPadPlacementRules,
@@ -159,7 +175,7 @@ type ProjectCoreOptions = {
   draft?: string | null;
   nativeEntryName?: string;
   /** Pure preparation of a validated immutable snapshot. Library I/O belongs to the host adapter. */
-  prepare?: (project: Project, previousProject: Project | null) => Project;
+  prepare?: (project: Project, previousProject: Project | null, retainSchematicPCB: boolean) => Project;
 };
 
 const text = { type: 'string', minLength: 1, maxLength: 4096 };
@@ -215,6 +231,18 @@ const object = (properties: Record<string, unknown> = {}, required: string[] = [
   required,
   additionalProperties: false,
 });
+export const schematicOrganizationInputSchema = object({
+  ...sheet,
+  moves: {
+    type: 'array',
+    maxItems: 32,
+    items: object({
+      ids: { ...ids, minItems: 1, maxItems: 256 },
+      delta: point,
+    }, ['ids', 'delta']),
+  },
+  simplify: { type: 'boolean' },
+}, ['schematicId', 'moves']);
 const componentRuleOwner = { fileId: identity, partId: identity };
 const componentDistance = { type: 'number', minimum: 0, maximum: MAX_COMPONENT_DISTANCE_MM };
 const optionalComponentDistance = { ...componentDistance, type: ['number', 'null'] };
@@ -380,6 +408,74 @@ const newFootprintDrawingProperties = {
 
 export const coreCommandDefinitions: CoreDefinition[] = [
   ...layoutCommandDefinitions,
+  objectCommand(
+    'schematic.sheet.create',
+    'Place a named hierarchical block in a parent sheet and create the corresponding native child file and matching ports in one undo edit.',
+    object(
+      {
+        ...sheet,
+        name: { type: 'string', minLength: 1, maxLength: 128 },
+        fileName: { type: 'string', minLength: 1, maxLength: 160 },
+        position: point,
+        pins: {
+          type: 'array',
+          maxItems: maxSheetPins,
+          items: object(
+            {
+              name: { type: 'string', minLength: 1, maxLength: 128 },
+              shape: { type: 'string', enum: sheetPinShapes },
+            },
+            ['name', 'shape'],
+          ),
+        },
+      },
+      ['schematicId', 'name', 'fileName', 'position', 'pins'],
+    ),
+  ),
+  operationCommand(
+    'schematic.sheet.extract',
+    'Extract selected components into a native child sheet. Preserve connections and infer its boundary pins in one undo edit.',
+    object({ ...sheet, ids: { ...ids, minItems: 1 } }, ['schematicId', 'ids']),
+  ),
+  objectCommand(
+    'schematic.sheet.update',
+    'Update a subsheet name and its paired pin and port names or shapes. Supply every existing pin ID and omit the ID for each new pin.',
+    object({
+      ...sheet,
+      blockId: identity,
+      name: { type: 'string', minLength: 1, maxLength: 128 },
+      pins: {
+        type: 'array',
+        maxItems: maxSheetPins,
+        items: object({
+          id: identity,
+          name: { type: 'string', minLength: 1, maxLength: 128 },
+          shape: { type: 'string', enum: sheetPinShapes },
+        }, ['name', 'shape']),
+      },
+    }, ['schematicId', 'blockId', 'name', 'pins']),
+  ),
+  objectCommand(
+    'schematic.sheet.resize',
+    'Resize a sheet block from an edge or corner, keeping the opposite edges fixed. Parent pins stay on the frame and retain their connections.',
+    object(
+      {
+        ...sheet,
+        blockId: identity,
+        width: { type: 'number', exclusiveMinimum: 0, maximum: 1e6 },
+        height: { type: 'number', exclusiveMinimum: 0, maximum: 1e6 },
+        handle: { type: 'string', enum: Object.keys(schematicSheetResizeDirections) },
+      },
+      ['schematicId', 'blockId', 'width', 'height'],
+    ),
+  ),
+  objectCommand(
+    'schematic.sheet.pin.move',
+    'Move one parent sheet pin to the nearest frame edge. Snap along the edge and lead attached parent wires outside the frame back to their existing route.',
+    object({ ...sheet, blockId: identity, pinId: identity, position: point }, [
+      'schematicId', 'blockId', 'pinId', 'position',
+    ]),
+  ),
   objectCommand(
     'layout.drc.settings',
     'Update native board-wide DRC minima and the optional inherited component clearance in one undo edit. Pass componentRuleBounds.clearanceMm in millimetres or an empty object to restore zero. Omitted settings retain their values. Refreshes affected saved pours without moving board objects.',
@@ -548,8 +644,13 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   ),
   operationCommand(
     'schematic.drag',
-    'Reposition selected components and objects while rerouting attached wires to retain original electrical connections. Use for connected component movement; delta is in millimetres. Commits one undo transaction.',
+    'Reposition selected components, child-sheet ports and other movable objects while rerouting attached wires to retain original electrical connections. Delta is in millimetres. Commits one undo transaction.',
     object({ ...sheet, ids, delta: point }, ['schematicId', 'ids', 'delta']),
+  ),
+  operationCommand(
+    'schematic.organize',
+    'Organize one schematic sheet in a single undo edit. Move groups of existing symbols or sheet blocks by millimetre deltas using connected drag and optionally simplify wires. Reject changes to electrical connectivity.',
+    schematicOrganizationInputSchema,
   ),
   objectCommand(
     'schematic.transform',
@@ -585,7 +686,7 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   ),
   operationCommand(
     'schematic.delete',
-    'Delete selected objects and complete attached component leads using the shared deletion rules.',
+    'Delete selected objects or parent sheet pins. Remove paired child ports and prune attached leads while preserving shared branches.',
     object({ ...sheet, ids }, ['schematicId', 'ids']),
   ),
   objectCommand(
@@ -680,7 +781,7 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   ),
   objectCommand(
     'schematic.text.position',
-    'Set a component Reference/Value/Sim.Params or annotation text position on the schematic grid.',
+    'Set a component Reference/Value/Sim.Params, sheet name or annotation position on the schematic grid.',
     object({ ...sheet, id: identity, position: point }, ['schematicId', 'id', 'position']),
   ),
   operationCommand(
@@ -791,6 +892,11 @@ export class ProjectCore {
   private editingBlocked: string | null = null;
   private previous: Project[] = [];
   private following: Project[] = [];
+  private saveBaseline: {
+    project: Project;
+    source: string;
+    recovery?: { entry: string | undefined; source: string };
+  } | null = null;
   private listeners = new Set<(event: ProjectCoreEvent) => void>();
   private preparedModelCadGeometry = new Map<string, ModelCadShape>();
   private preparedModelCadCharacters = 0;
@@ -931,15 +1037,72 @@ export class ProjectCore {
     this.sourceError = '';
     this.previous = [];
     this.following = [];
+    this.saveBaseline = null;
     this.preparedModelCadGeometry.clear();
     this.preparedModelCadCharacters = 0;
     this.publish('project.loaded');
   }
 
+  /** Record an accepted open/save snapshot, including one admitted from recovery. */
+  recordSaveBaseline(recovered?: Project): void {
+    this.requireEditing();
+    const current = this.requireProject();
+    const project = recovered ? ownProject(recovered, current) : current;
+    this.saveBaseline = {
+      project,
+      source: project === current ? this.source : serializeProject(project),
+    };
+  }
+
+  getSaveBaselineSource(): string | null {
+    return this.saveBaseline?.source ?? null;
+  }
+
+  getRecoverySaveBaselineSource(): string | null {
+    const baseline = this.saveBaseline;
+    if (!baseline) return null;
+    const entry = this.nativeEntryName;
+    if (baseline.recovery && baseline.recovery.entry === entry) return baseline.recovery.source;
+    try {
+      // Private projections can round-trip without preserving the bytes they
+      // generate. Retain the accepted destination-native files explicitly.
+      const nativeFiles = projectNativeFiles(baseline.project, entry);
+      const source = serializeProject({ ...baseline.project, nativeFiles });
+      baseline.recovery = { entry, source };
+      return source;
+    } catch {
+      // Optional baseline export must not prevent recovery of the edited design.
+      return null;
+    }
+  }
+
+  clearSaveBaseline(): void {
+    this.saveBaseline = null;
+  }
+
+  /** Restore an accepted snapshot, with the same geometry guarantees as undo. */
+  revertToSaveBaseline(): void {
+    this.requireEditing();
+    const baseline = this.saveBaseline;
+    if (!baseline) throw new Error('This project has no available save baseline.');
+    const previous = this.requireProject();
+    const changed = this.source !== baseline.source;
+    if (!changed && this.sourceDraft === null) return;
+    if (changed) {
+      this.previous = [...this.previous.slice(-59), previous];
+      this.following = [];
+      this.project = baseline.project;
+      this.source = baseline.source;
+    }
+    this.sourceDraft = null;
+    this.sourceError = '';
+    this.publish('history.changed');
+  }
+
   private commit(
     next: Project,
     type: ProjectCoreEvent['type'] = 'project.changed',
-    origin: 'edit' | 'footprint-position' | 'source' | 'history' = 'edit',
+    origin: 'edit' | 'footprint-position' | 'sheet-create' | 'sheet-structure' | 'source' | 'history' = 'edit',
   ): boolean {
     const applyDraft = origin === 'source';
     this.requireEditing();
@@ -948,7 +1111,7 @@ export class ProjectCore {
     if (
       origin === 'edit' &&
       previous?.schematic.id === next.schematic.id &&
-      previous.schematic.parts !== next.schematic.parts
+      (previous.schematic.parts !== next.schematic.parts || previous.nativeFiles !== next.nativeFiles)
     ) {
       const rules = getProjectComponentRules(next);
       const reconciled = reconcileComponentRuleParts(previous, next, rules);
@@ -956,7 +1119,7 @@ export class ProjectCore {
     }
     serializeProject(next);
     if (origin !== 'history') {
-      const prepared = this.options.prepare?.(next, this.project) ?? next;
+      const prepared = this.options.prepare?.(next, this.project, origin === 'sheet-structure') ?? next;
       next = ownProject(prepared, next);
       if (origin === 'edit') next = withReconciledPCBPlacementRules(previous, next);
       serializeProject(next);
@@ -964,7 +1127,7 @@ export class ProjectCore {
     if (origin !== 'source' && origin !== 'history') {
       assertImportedPCBCopperUnchanged(this.project?.pcb, next.pcb);
       assertPCBGroupLockEdits(this.project?.pcb, next.pcb);
-      assertNativePCBArtworkUnchanged(this.project, next);
+      assertNativePCBArtworkUnchanged(this.project, next, projectSchematicSymbols);
     }
     // Ordinary geometry edits refresh accepted copper in the same transaction.
     // Free footprint positioning, native Source and history restores retain their contours.
@@ -1018,14 +1181,25 @@ export class ProjectCore {
     this.requireAppliedSource();
     const latest = this.project;
     if (!latest) return this.commit(createProject(next));
-    let replacement = replaceSchematic(latest, next);
-    if (next.id === latest.schematic.id && latest.pcb) {
+    let replacement = replaceSchematic(nativeFiles ? { ...latest, nativeFiles } : latest, next);
+    if (latest.pcb) {
+      const oldSheet = findSchematic(latest, next.id)!;
+      const currentBlocks = new Set(schematicSheetBlocks(next).map(({ id }) => id));
+      const removedSheet = schematicSheetBlocks(oldSheet).some(({ id }) => !currentBlocks.has(id));
+      const was = removedSheet ? projectSchematicSymbols(latest).parts : oldSheet.parts;
+      const now = removedSheet ? projectSchematicSymbols(replacement).parts : next.parts;
+      const oldParts = new Map(was.map((part) => [part.id, part]));
+      const nextParts = new Map(now.map((part) => [part.id, part]));
+      let survivors: Circuit['parts'] | undefined;
       const footprints = latest.pcb.footprints.flatMap((footprint) => {
         if (!footprint.symbolId) return [footprint];
-        const old = latest.schematic.parts.find((part) => part.id === footprint.symbolId);
+        const old = oldParts.get(footprint.symbolId);
+        if (!old) return [footprint];
         const part =
-          next.parts.find((part) => part.id === footprint.symbolId) ??
-          (old && next.parts.find((part) => part.ref === old.ref && part.libId === old.libId));
+          nextParts.get(footprint.symbolId) ??
+          (survivors ??= projectSchematicSymbols(replacement).parts).find(
+            (part) => part.ref === old.ref && part.libId === old.libId,
+          );
         if (!part) return [];
         if (val(child(part.raw ?? [], 'on_board')) === 'no') return [];
         if (Object.hasOwn(partFields(part), 'Footprint') && !partFields(part).Footprint.trim())
@@ -1042,7 +1216,7 @@ export class ProjectCore {
         pcb: invalidatePCBFill(latest.pcb, board),
       };
     }
-    return this.commit(nativeFiles ? { ...replacement, nativeFiles } : replacement);
+    return this.commit(replacement);
   }
 
   replaceBoard(
@@ -1063,29 +1237,34 @@ export class ProjectCore {
     // the complete candidate still passes the normal commit validation.
     if (latest.pcb && board.footprints === latest.pcb.footprints) return { ...latest, pcb: board };
     const assignments = new Map<string, string>();
+    const parts = new Map(projectSchematicSymbols(latest).parts.map((part) => [part.id, part]));
     for (const footprint of board.footprints) {
       const old = latest.pcb?.footprints.find((item) => item.id === footprint.id);
       if (!old || old.libraryId !== footprint.libraryId) {
-        const part = latest.schematic.parts.find((part) => part.id === footprint.symbolId);
+        const part = parts.get(footprint.symbolId ?? '');
         if (part) assignments.set(part.ref, footprint.libraryId);
       }
     }
     for (const footprint of latest.pcb?.footprints ?? []) {
       if (board.footprints.some((item) => item.id === footprint.id)) continue;
-      const part = latest.schematic.parts.find((part) => part.id === footprint.symbolId);
+      const part = parts.get(footprint.symbolId ?? '');
       if (part) assignments.set(part.ref, '');
     }
-    const schematic = assignments.size
-      ? {
-          ...latest.schematic,
-          parts: latest.schematic.parts.map((part) =>
+    let updated = latest;
+    if (assignments.size) {
+      for (const { circuit } of projectSchematicPages(latest)) {
+        if (!circuit.parts.some((part) => assignments.has(part.ref))) continue;
+        updated = replaceSchematic(updated, {
+          ...circuit,
+          parts: circuit.parts.map((part) =>
             assignments.has(part.ref)
               ? { ...part, fields: { ...partFields(part), Footprint: assignments.get(part.ref)! } }
               : part,
           ),
-        }
-      : latest.schematic;
-    return { ...latest, schematic, pcb: board };
+        });
+      }
+    }
+    return { ...updated, pcb: board };
   }
 
   updateSource(draft: string | null): void {
@@ -1237,7 +1416,7 @@ export class ProjectCore {
     serializeProject(next);
     assertImportedPCBCopperUnchanged(basis.pcb, next.pcb);
     assertPCBGroupLockEdits(basis.pcb, next.pcb);
-    assertNativePCBArtworkUnchanged(basis, next);
+    assertNativePCBArtworkUnchanged(basis, next, projectSchematicSymbols);
     if (basis.pcb && next.pcb) {
       const pcb = refreshPCBFill(
         basis.pcb,
@@ -1276,7 +1455,7 @@ export class ProjectCore {
       const { runSchematicERC } = await import('../lib/schematic-erc');
       ready();
       return {
-        ...runSchematicERC(schematic, args.settings?.severities),
+        ...runSchematicERC(project.schematic, args.settings?.severities, projectSchematicPages(project)),
         revision: String(revision),
         schematicId: schematic.id,
       };
@@ -1305,7 +1484,7 @@ export class ProjectCore {
       ...runPCBDesignRules(
         project.pcb,
         settings,
-        project.schematic,
+        projectSchematicSymbols(project),
         sources,
         componentRules,
         padRules,
@@ -1465,7 +1644,11 @@ export class ProjectCore {
         boardId: board.id,
         total: rules.length,
         offset,
-        rules: describePadPlacementRules(board, rules.slice(offset, end), project.schematic),
+        rules: describePadPlacementRules(
+          board,
+          rules.slice(offset, end),
+          projectSchematicSymbols(project),
+        ),
         ...(end < rules.length ? { nextOffset: end } : {}),
       };
     }
@@ -1480,7 +1663,12 @@ export class ProjectCore {
       return id === 'layout.get' ? { ...result, project: JSON.parse(this.source) } : result;
     }
     if (id === 'schematic.list')
-      return [{ id: project.schematic.id, name: project.schematic.title, primary: true }];
+      return projectSchematicPages(project).map(({ circuit, name, parentId, blockId }) => ({
+        id: circuit.id,
+        name,
+        primary: !parentId,
+        ...(parentId ? { parentId, blockId } : {}),
+      }));
     const schematic = findSchematic(project, args.schematicId);
     if (!schematic) throw new Error('This schematic file is no longer in the project.');
     if (id === 'schematic.drafting')
@@ -1537,6 +1725,28 @@ export class ProjectCore {
       return this.query('project.snapshot');
     }
     const project = this.requireProject();
+    if (id === 'schematic.sheet.create') {
+      const {
+        project: next,
+        schematicId,
+        blockId,
+      } = prepareSchematicSheet(project, args as Parameters<typeof prepareSchematicSheet>[1]);
+      this.commit(next, 'project.changed', 'sheet-create');
+      return { revision: String(this.revision), schematicId, blockId };
+    }
+    if (id === 'schematic.sheet.extract') {
+      const { project: next, schematicId, blockId } = extractSchematicSheet(
+        project, args as Parameters<typeof extractSchematicSheet>[1],
+      );
+      this.commit(next, 'project.changed', 'sheet-structure');
+      return { revision: String(this.revision), schematicId, blockId };
+    }
+    if (id === 'schematic.sheet.update') {
+      const input = args as SchematicSheetUpdate;
+      const next = updateSchematicSheet(project, input);
+      if (next !== project) this.commit(next, 'project.changed', 'sheet-structure');
+      return { revision: String(this.revision), blockId: input.blockId };
+    }
     if (id === 'project.rename') {
       this.commitProject({ ...project, name: displayName(args.name) });
       return this.query('project.snapshot');
@@ -1586,7 +1796,10 @@ export class ProjectCore {
     if (id === 'layout.footprint.draw') {
       if (!project.pcb || project.pcb.id !== args.boardId)
         throw new Error('This PCB layout is no longer in the project.');
-      if (args.partId && !project.schematic.parts.some((part) => part.id === args.partId))
+      if (
+        args.partId &&
+        !projectSchematicSymbols(project).parts.some((part) => part.id === args.partId)
+      )
         throw new Error('Choose a component from the schematic.');
       const result = prepareFootprintDrawing(project.pcb, args as FootprintDrawingInput);
       this.replaceBoard(result.board);
@@ -1601,7 +1814,7 @@ export class ProjectCore {
       const result = executeLayout(project.pcb, id, args, {
         fillRules: pcbFillRuleContext(project),
         ...(id === 'layout.duplicate'
-          ? { reservedReferences: project.schematic.parts.map(({ ref }) => ref) }
+          ? { reservedReferences: projectSchematicSymbols(project).parts.map(({ ref }) => ref) }
           : {}),
       });
       // Explicit Fill also enables its target and supplies the requested minimum.
@@ -1619,11 +1832,26 @@ export class ProjectCore {
     let next: Circuit;
     let selection: string[] | undefined;
     switch (id) {
+      case 'schematic.sheet.resize':
+        next = resizeSchematicSheet(
+          schematic,
+          args.blockId,
+          { width: args.width, height: args.height },
+          args.handle,
+        );
+        selection = [args.blockId];
+        break;
+      case 'schematic.sheet.pin.move':
+        next = moveSchematicSheetPin(schematic, args.blockId, args.pinId, args.position);
+        selection = [args.blockId];
+        break;
       case 'schematic.symbol.draw': {
-        const result = prepareSymbolDrawing(schematic, args as SymbolDrawingInput);
+        const result = prepareSymbolDrawing(
+          schematic,
+          args as SymbolDrawingInput,
+          otherSheetReferences(project, schematic.id),
+        );
         if (args.footprint) {
-          if (schematic.id !== project.schematic.id)
-            throw new Error('A companion footprint requires a symbol on the primary sheet.');
           if (args.footprint.boardId !== project.pcb?.id)
             throw new Error('This PCB layout is no longer in the project.');
           const packageResult = prepareFootprintDrawing(project.pcb ?? createEmptyPCB(), {
@@ -1654,6 +1882,39 @@ export class ProjectCore {
       case 'schematic.drag':
         next = moveSelection(schematic, args.ids, args.delta, id === 'schematic.drag');
         break;
+      case 'schematic.organize': {
+        const moves = args.moves as { ids: string[]; delta: Point }[];
+        const movable = new Set([
+          ...schematic.parts.map(({ id }) => id),
+          ...schematicSheetBlocks(schematic).map(({ id }) => id),
+        ]);
+        if (moves.some(({ ids }) => ids.some((id) => !movable.has(id))))
+          throw new Error('Arrange moves symbols and sheet blocks on the specified schematic.');
+        const moved = new Set<string>();
+        next = schematic;
+        for (const { ids, delta } of moves) {
+          if (!delta.x && !delta.y) continue;
+          next = moveSelection(next, ids, delta, false, true);
+          for (const id of ids) moved.add(id);
+        }
+        // Route only the final positions against the accepted drawing, once.
+        if (moved.size)
+          next = rerouteSelectionConnections(schematic, next, [...moved], true, !args.simplify);
+        if (args.simplify) next = simplifyWires(next, [], true);
+        if (next !== schematic) {
+          const pages = projectSchematicPages(project);
+          const before = schematicConnectivity(pages);
+          const after = schematicConnectivity(pages.map((page) =>
+            page.circuit.id === schematic.id ? { ...page, circuit: next } : page,
+          ));
+          // Connected drag and simplification may replace local wire and junction records.
+          const replacedGeometry = new Set([...schematic.wires, ...schematic.junctions].map(({ id }) => id));
+          assertSheetConnectivity(before, after, [...before.anchors].filter(([id]) =>
+            !replacedGeometry.has(id) || after.anchors.has(id),
+          ));
+        }
+        break;
+      }
       case 'schematic.transform':
         next = transformSelection(schematic, args.ids, args.operation, args.pivot);
         break;
@@ -1671,7 +1932,12 @@ export class ProjectCore {
         next = removeSelection(schematic, args.ids);
         break;
       case 'schematic.duplicate': {
-        const result = duplicateSelection(schematic, args.ids, args.delta);
+        const result = duplicateSelection(
+          schematic,
+          args.ids,
+          args.delta,
+          otherSheetReferences(project, schematic.id),
+        );
         next = result.circuit;
         selection = result.selection;
         break;
@@ -1714,7 +1980,7 @@ export class ProjectCore {
           !args.id.startsWith('field/') &&
           !schematicTexts(schematic.original).some((text) => text.id === args.id)
         )
-          throw new Error('Select a component field or annotation text.');
+          throw new Error('Select a component field, sheet name or annotation text.');
         next = moveText(schematic, args.id, args.position);
         break;
       case 'schematic.simplify':

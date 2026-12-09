@@ -1,5 +1,5 @@
 import { Icon, createLucideIcon, type LucideProps } from 'lucide-react';
-import { useId } from 'react';
+import { useId, type SVGProps } from 'react';
 export { Cpu as FootprintIcon } from 'lucide-react';
 
 // Adapted from Microsoft VS Code Codicons source-control.svg.
@@ -13,9 +13,25 @@ export const GitIcon = createLucideIcon('Git', [
   ['circle', { cx: '18.5', cy: '8.5', r: '2.5', key: 'fork' }],
 ]);
 
+export const RunIcon = createLucideIcon('Run', [
+  [
+    'path',
+    {
+      d: 'M7 5.5Q7 3.2 9 4.4l11 6.7q1.5 0.9 0 1.8L9 19.6Q7 20.8 7 18.5Z',
+      fill: 'currentColor',
+      stroke: 'none',
+      key: 'play',
+    },
+  ],
+]);
+
 // KiCad 10 add_line.svg (Draw Wires), adapted to the shared monochrome palette.
 // Attribution and source: public/licenses/kicad-icons.txt (CC BY-SA 4.0).
 export const WireIcon = createLucideIcon('Wire', [['path', { d: 'M21 3 3 21', key: 'wire' }]]);
+
+export const GroundIcon = createLucideIcon('Ground', [
+  ['path', { d: 'M12 3v10M5 13h14l-7 8Z', key: 'ground' }],
+]);
 
 export const EuclideanDistanceIcon = createLucideIcon('EuclideanDistance', [
   ['line', { x1: '6.8', y1: '17.2', x2: '17.2', y2: '6.8', key: 'distance' }],
@@ -28,6 +44,27 @@ export const SchematicIcon = createLucideIcon('Schematic', [
   ['path', { d: 'M2 6h3m8 0h9m-4 0v6m-4 0h8m-8 4h8m-4 0v4', key: 'circuit' }],
   ['path', { d: 'M14 20h8l-4 3Z', key: 'ground' }],
 ]);
+
+export function SheetIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.05"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <path d="M3.25 1.75h6l3.5 3.5v9h-9.5zM9.25 1.75v3.5h3.5" />
+      <path d="M8 7v2.25m-2.25 2v-2h4.5v2" />
+      <circle cx="5.75" cy="11.5" r=".65" fill="currentColor" stroke="none" />
+      <circle cx="10.25" cy="11.5" r=".65" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
 
 // A broad IEC resistor body and two leads stay legible at toolbar sizes.
 export const SymbolIcon = createLucideIcon('Symbol', [

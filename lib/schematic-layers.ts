@@ -22,26 +22,20 @@ export const defaultSchematicLayers = Object.fromEntries(
 
 export const schematicTextColors = {
   light: {
-    '--wire': '#007106',
     '--schematic-reference': '#1d4ed8',
     '--schematic-value': '#7e22ce',
     '--schematic-field': '#576579',
     '--schematic-pin-name': '#1d4ed8',
     '--schematic-pin-number': '#1d4ed8',
-    '--schematic-net-label': '#007106',
-    '--schematic-global-label': '#007106',
     '--schematic-note': '#576579',
     '--schematic-guide': '#576579',
   },
   dark: {
-    '--wire': '#98d5a6',
     '--schematic-reference': '#93b4ff',
     '--schematic-value': '#d0a3ff',
     '--schematic-field': '#adb9cc',
     '--schematic-pin-name': '#93b4ff',
     '--schematic-pin-number': '#93b4ff',
-    '--schematic-net-label': '#98d5a6',
-    '--schematic-global-label': '#98d5a6',
     '--schematic-note': '#adb9cc',
     '--schematic-guide': '#adb9cc',
   },

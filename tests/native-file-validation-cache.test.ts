@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ownProjectData } from '../lib/immutable-project';
 import { MAX_PROJECT_BYTES } from '../lib/project';
+import { maxSchematicPages } from '../lib/schematic-hierarchy';
 import {
   validateKiCadProjectFiles,
   type KiCadProjectFile,
@@ -57,7 +58,9 @@ test('every bundle rechecks names, entry, supported counts and aggregate bytes a
     own({ name: 'parts.lib/child.lib', source: 'x' }),
     own({ name: 'Second.kicad_pro', source: '{}' }),
     ...Array.from({ length: 2 }, (_, index) => own({ name: `${index}.kicad_pcb`, source: '' })),
-    ...Array.from({ length: 2 }, (_, index) => own({ name: `${index}.kicad_sch`, source: '' })),
+    ...Array.from({ length: maxSchematicPages + 1 }, (_, index) =>
+      own({ name: `${index}.kicad_sch`, source: '' }),
+    ),
   ];
   for (const file of files)
     validateKiCadProjectFiles(
@@ -74,7 +77,8 @@ test('every bundle rechecks names, entry, supported counts and aggregate bytes a
   verify(bundle([files[0]], 'Missing.kicad_pro'), /entry file is missing/);
   verify(bundle([files[0], files[4]]), /one KiCad project/);
   verify(bundle([files[0], files[5], files[6]]), /one PCB/);
-  verify(bundle([files[0], files[7], files[8]]), /supports one schematic file/);
+  validateKiCadProjectFiles(bundle([files[0], files[7], files[8]]));
+  verify(bundle([files[0], ...files.slice(7)]), /supports up to 32 schematic files/);
   verify(bundle([]), /1–128 text files/);
   verify(
     bundle([

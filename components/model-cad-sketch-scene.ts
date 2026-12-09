@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ModelCadSketch, ModelCadSketchPlane } from './ModelCadSketchPanel';
 import { createModelGridScene } from './model-grid-scene';
+import { openpeGreen } from '@/lib/openpe-palette';
 import {
   modelCadSketchOutlines,
   modelCadSketchContourOutline,
@@ -199,11 +200,12 @@ export function createModelCadSketchScene(root: THREE.Group, extent: number) {
           ? sketch.contours[sketch.selectedContour]
           : null;
       if (selectedContour) {
+        const selectedColor = dark ? openpeGreen.base : openpeGreen.deep;
         const outline = modelCadSketchContourOutline(selectedContour);
         const highlight = new THREE.Line(
           new THREE.BufferGeometry().setFromPoints([...outline, outline[0]].map(world)),
           new THREE.LineBasicMaterial({
-            color: dark ? 0x82d0ac : 0x26734f,
+            color: selectedColor,
             depthTest: false,
             depthWrite: false,
           }),
@@ -222,7 +224,7 @@ export function createModelCadSketchScene(root: THREE.Group, extent: number) {
             ),
           ),
           new THREE.PointsMaterial({
-            color: dark ? 0x82d0ac : 0x26734f,
+            color: selectedColor,
             size: 7,
             sizeAttenuation: false,
             depthTest: false,
@@ -236,7 +238,7 @@ export function createModelCadSketchScene(root: THREE.Group, extent: number) {
           new THREE.Float32BufferAttribute(
             vertices.flatMap((_, index) => {
               const color = new THREE.Color(
-                selected.has(index) ? (dark ? 0x82d0ac : 0x26734f) : dark ? 0x777f83 : 0xa0a7a3,
+                selected.has(index) ? selectedColor : dark ? 0x777f83 : 0xa0a7a3,
               );
               return color.toArray();
             }),

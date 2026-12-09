@@ -5,15 +5,31 @@ import { createPortal, flushSync } from 'react-dom';
 import type { LucideIcon } from 'lucide-react';
 import { createCanvasContextGesture } from '@/lib/canvas-context-gesture';
 import { hasOpenOverlay } from './Dialog';
+import ContextMenuGroups from './ContextMenuGroups';
 
 export type CanvasMenuAction = {
   id: string;
   label: string;
   icon: LucideIcon;
+  group:
+    | 'candidate'
+    | 'navigate'
+    | 'hierarchy'
+    | 'transform'
+    | 'geometry'
+    | 'nets'
+    | 'copper'
+    | 'protection'
+    | 'view'
+    | 'orientation'
+    | 'export'
+    | 'selection'
+    | 'tool'
+    | 'organize'
+    | 'remove';
   run: () => void | Promise<void>;
   disabled?: boolean;
   description?: string;
-  separated?: boolean;
   destructive?: boolean;
 };
 
@@ -105,7 +121,7 @@ export default function CanvasContextMenu({
       open(
         bounds.left + Math.min(32, bounds.width / 2),
         bounds.top + Math.min(32, bounds.height / 2),
-        element,
+        e.target,
       );
     };
     const events = [
@@ -211,40 +227,42 @@ export default function CanvasContextMenu({
         ]?.focus();
       }}
     >
-      {actions.map(({ id, label, icon: Icon, disabled, description, separated, destructive }) => (
-        <button
-          key={id}
-          type="button"
-          role="menuitem"
-          className="select-option"
-          disabled={disabled}
-          title={description || label}
-          aria-description={description}
-          data-separated={separated || undefined}
-          data-destructive={destructive || undefined}
-          onClick={() => {
-            const action = current.current.actions.find((item) => item.id === id);
-            if (
-              !current.current.active ||
-              position.identity !== current.current.identity ||
-              !action ||
-              action.disabled
-            )
-              return;
-            dismiss();
-            try {
-              void Promise.resolve(action.run()).catch((error: unknown) =>
-                current.current.onError(error instanceof Error ? error.message : String(error)),
-              );
-            } catch (error) {
-              current.current.onError(error instanceof Error ? error.message : String(error));
-            }
-          }}
-        >
-          <Icon size={16} aria-hidden="true" />
-          <span>{label}</span>
-        </button>
-      ))}
+      <ContextMenuGroups
+        items={actions}
+        renderItem={({ id, label, icon: Icon, disabled, description, destructive }) => (
+          <button
+            key={id}
+            type="button"
+            role="menuitem"
+            className="select-option"
+            disabled={disabled}
+            title={description || label}
+            aria-description={description}
+            data-destructive={destructive || undefined}
+            onClick={() => {
+              const action = current.current.actions.find((item) => item.id === id);
+              if (
+                !current.current.active ||
+                position.identity !== current.current.identity ||
+                !action ||
+                action.disabled
+              )
+                return;
+              dismiss();
+              try {
+                void Promise.resolve(action.run()).catch((error: unknown) =>
+                  current.current.onError(error instanceof Error ? error.message : String(error)),
+                );
+              } catch (error) {
+                current.current.onError(error instanceof Error ? error.message : String(error));
+              }
+            }}
+          >
+            <Icon size={16} aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        )}
+      />
     </div>,
     document.body,
   );

@@ -1,7 +1,7 @@
 # Native KiCad 10 projects and Source
 
 KiCad 10's native file formats are OpenPE's design storage. A project uses JSON
-settings (`.kicad_pro`), one S-expression schematic (`.kicad_sch`), an optional
+settings (`.kicad_pro`), a root S-expression schematic and any supported child sheets (`.kicad_sch`), an optional
 S-expression PCB (`.kicad_pcb`) and supporting files. Source edits those files
 directly. Structured snapshots serve private IPC, recovery, fixtures and history.
 [KiCad file format reference](https://dev-docs.kicad.org/en/file-formats/)
@@ -153,18 +153,16 @@ back. Save, recovery and history consume the current validated native texts,
 including canvas edits. Unchanged files retain their bytes; edits preserve
 supported metadata and ordering. Unsupported electrical or geometry content
 fails before commit or write. Native acceptance is not complete KiCad parity,
-ERC/DRC or hierarchy simulation.
+ERC/DRC or general simulation model support.
 
-The project supports one schematic and an optional linked PCB. Native
-sets with multiple schematic files are unsupported and preserved at their
-original locations. Geometry determines connectivity. UUIDs, embedded libraries,
-fields, assignments, copper and model transforms survive round trips.
+Geometry determines connectivity. UUIDs, embedded libraries, fields,
+assignments, copper and model transforms survive supported round trips.
 
 The [Layout Parasitics import](LAYOUT.md#importing-a-copper-network-into-schematic)
-adds embedded passive symbols, wires, local connection labels and a dashed
-Notes rectangle to the project schematic. The native symbols use
-`on_board no` and `exclude_from_sim yes` initially. Save, Source, recovery
-and history retain the block as part of the existing file.
+adds a native child schematic and a block on its parent. The child contains
+embedded passive symbols, wires and local connection labels. The native symbols
+use `on_board no` and `exclude_from_sim yes` initially. Save, Source, recovery
+and history retain both files.
 
 New Untitled project starts with complete empty `untitled.kicad_pro`,
 `untitled.kicad_sch` and `untitled.kicad_pcb` native texts. Its empty Model CAD
@@ -307,6 +305,43 @@ geometry requires host preflight before one Core commit. CAD-only edits retain
 schematic/PCB bytes and unrelated settings. Meshes, STEP exports, solver data and
 local paths never enter these variables. [Layout and Assembly](LAYOUT.md) defines
 editing and geometry limits.
+
+## Schematic hierarchy
+
+Native projects admit one rooted tree of up to 32 schematic files and eight
+levels. Each child file has one parent block. Relative `Sheetfile` paths must
+resolve to a contained schematic in the file set. Unrelated files in a submitted
+native set, missing targets, repeated use of a child file, cycles and escaping
+paths fail admission. Desktop opening follows references from the root declared
+by KiCad 10's `schematic.top_level_sheets` or identified by the project filename.
+When deletion detaches a branch and the root has a different filename, Core
+records that root in the native setting if it was implicit. Detached sheet
+files stay on disk after a block is deleted, outside the project's native set.
+The native `sheet` record retains its UUID, geometry, pin shapes, properties and
+instances. A manually positioned name uses the native `Sheetname` property
+coordinates. Each named sheet pin requires a matching name and shape in a native
+`hierarchical_label` on its child. One block can have up to 32 distinct pins.
+
+The root remains the primary schematic. Child edits replace the corresponding
+native file through the same Core transaction. Creating a sheet writes its
+parent block and child file with matching labels in one edit. Existing sheet
+names and pin names or types can be edited with matching port records, and new
+pin/port pairs use fresh UUIDs. Moving a pin changes its parent `at` record
+while retaining the child port, pin UUID and electrical metadata. Deleting a
+pin removes its native record and matching child labels together. Sheet block
+poses and deletion update the parent native file and its referenced file set
+through Core. Source supports arbitrary
+geometry edits within the admitted native format.
+[Layout](LAYOUT.md#project-integrity-and-schematic-synchronization)
+owns synchronization and native PCB links across sheets. Private snapshots keep
+root footprints under their root components and carry explicit child symbol UUIDs
+with the corresponding PCB footprints. Schematic ERC and KiCad XML netlist
+export use the accepted sheet tree.
+
+Save retains the complete native tree. Save as updates project-owned instance
+names and preserves child filenames and sheet identities. Source, recovery and
+history retain the same file set.
+[KiCad hierarchical sheet format](https://dev-docs.kicad.org/en/file-formats/sexpr-schematic/#_hierarchical_sheet_section)
 
 ## Source transactions
 
@@ -458,7 +493,7 @@ Archives contain generated files only.
 
 ## Design exchange
 
-- Schematic netlist exports the project schematic as KiCad intermediate XML
+- Schematic netlist exports the project hierarchy as KiCad intermediate XML
   (`-netlist.xml`, up to 32 MiB).
   It includes component and library pin metadata and uses the same geometric
   connectivity as PCB synchronization. Unconnected pins remain in component

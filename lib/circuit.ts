@@ -5,6 +5,11 @@ import officialSymbols from './kicad-starter-symbols.json';
 import { schematicTexts, schematicTextBoxes, schematicPolylines } from './schematic-text';
 import { schematicImages } from './schematic-image';
 import { isOwnedCircuit, isOwnedProjectNode, ownProjectData } from './immutable-project';
+import {
+  hasSchematicHierarchy,
+  schematicSheetBlocks,
+  schematicSheetPorts,
+} from './schematic-hierarchy';
 export type Point = { x: number; y: number };
 export type Kind = 'R' | 'C' | 'L' | 'D' | 'NMOS' | 'GND' | 'Port';
 export type Part = Point & {
@@ -68,10 +73,16 @@ export const catalog: { kind: Kind; libId: string; value: string }[] = [
 ];
 // Generated from the pinned upstream release; retain its library license/exception.
 export const libraries: Record<string, SExpr> = officialSymbols;
-export function createPart(circuit: Circuit, kind: Kind, x: number, y: number): Part {
+export function createPart(
+  circuit: Circuit,
+  kind: Kind,
+  x: number,
+  y: number,
+  reservedReferences: readonly string[] = [],
+): Part {
   const meta = catalog.find((c) => c.kind === kind)!;
   const library = circuit.libraries[meta.libId] || libraries[meta.libId];
-  const part = createLibraryPart(circuit, library, x, y);
+  const part = createLibraryPart(circuit, library, x, y, 1, reservedReferences);
   circuit.libraries[meta.libId] = structuredClone(library);
   part.value = meta.value;
   return part;
@@ -388,7 +399,7 @@ export function parseCircuitTree(root: SExpr): Circuit {
   const version = num(child(root, 'version'));
   if (!Number.isInteger(version) || version < 20200100 || version > Number(KICAD_SCHEMATIC_VERSION))
     throw new Error(
-      'Unsupported schematic version. OpenPE supports the single-sheet subset through KiCad 10. The original file was not modified.',
+      'Unsupported schematic version. OpenPE supports a bounded subset through KiCad 10. The original file was not modified.',
     );
   const allowed = [
     'version',
@@ -405,6 +416,8 @@ export function parseCircuitTree(root: SExpr): Circuit {
     'no_connect',
     'symbol',
     'sheet_instances',
+    'sheet',
+    'hierarchical_label',
     'embedded_fonts',
     'text',
     'text_box',
@@ -586,5 +599,9 @@ export function parseCircuitTree(root: SExpr): Circuit {
       throw new Error('The schematic contains invalid coordinates.');
   if (d.parts.length > 2000 || d.wires.length > 10000)
     throw new Error('This schematic exceeds the preview size limit.');
+  if (hasSchematicHierarchy(d)) {
+    schematicSheetBlocks(d);
+    schematicSheetPorts(d);
+  }
   return d;
 }

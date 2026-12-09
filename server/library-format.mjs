@@ -705,14 +705,14 @@ function resolveSymbol(symbols, name, libraryName, chain = []) {
   }
   return result;
 }
-function createLibraryPart(d, library, x, y, unit = 1) {
+function createLibraryPart(d, library, x, y, unit = 1, reservedReferences = []) {
   const libId = val(library);
   const prefix = propertyValue(library, "Reference") || "U";
   let i = 1;
   const shared = d.parts.find(
     (p) => p.libId === libId && !d.parts.some((q) => q.ref === p.ref && (q.unit || 1) === unit)
   );
-  while (d.parts.some((p) => p.ref === prefix + i)) i++;
+  while (reservedReferences.includes(prefix + i) || d.parts.some((p) => p.ref === prefix + i)) i++;
   return {
     id: uid(),
     libId,

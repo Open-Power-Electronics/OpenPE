@@ -307,6 +307,7 @@ function pinNode(pin: SymbolDrawingPin, previous?: SExpr): SExpr {
 export function prepareSymbolDrawing(
   circuit: Circuit,
   input: SymbolDrawingInput,
+  reservedReferences: readonly string[] = [],
 ): { circuit: Circuit; partId: string } {
   if (
     typeof input.name !== 'string' ||
@@ -470,7 +471,7 @@ export function prepareSymbolDrawing(
     });
     next.parts = next.parts.map((p) => (p.id === partId ? part : p));
   } else {
-    const part = createLibraryPart(next, library, position.x, position.y);
+    const part = createLibraryPart(next, library, position.x, position.y, 1, reservedReferences);
     part.id = partId;
     next.parts.push(part);
   }

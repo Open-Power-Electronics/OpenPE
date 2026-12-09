@@ -1,5 +1,15 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type Ref,
+  type RefObject,
+} from 'react';
 import {
   appearanceKey,
   defaultAppearance,
@@ -242,30 +252,57 @@ function NumberSetting({
   );
 }
 
+const paletteFields = [
+  ['accent', 'Accent color'],
+  ['background', 'Background'],
+  ['foreground', 'Foreground'],
+] as const;
+type PaletteColor = (typeof paletteFields)[number][0];
+type ProfileTarget = keyof Appearance['profiles'];
+type ColorDraft = { value?: string | null; text?: string };
+type PaletteDraft = Partial<Record<PaletteColor, ColorDraft>> & {
+  preset?: VisualProfile['preset'];
+};
+export type AppearanceSettingsHandle = { applyPalette: () => boolean };
+
+const hexColor = /^#[\da-f]{6}$/i;
+
+function profileWithPalette(profile: VisualProfile, draft: PaletteDraft): VisualProfile {
+  const next = { ...profile, preset: draft.preset ?? profile.preset };
+  for (const [color] of paletteFields) {
+    const value = draft[color]?.value;
+    if (value !== undefined) next[color] = value;
+  }
+  return next;
+}
+
 function ColorSetting({
   label,
   value,
+  draft,
   disabled,
+  composing,
   onChange,
 }: {
   label: string;
   value: string;
+  draft: ColorDraft | undefined;
   disabled: boolean;
-  onChange: (value: string) => void;
+  composing: RefObject<boolean>;
+  onChange: (draft: ColorDraft) => void;
 }) {
-  const [draft, setDraft] = useState(value);
-  const [invalid, setInvalid] = useState(false);
-  useEffect(() => {
-    setDraft(value);
-    setInvalid(false);
-  }, [value]);
+  const [showError, setShowError] = useState(false);
+  const text = draft?.text;
+  const invalid = showError && text !== undefined && !hexColor.test(text);
+  function accept(next: string) {
+    if (disabled || composing.current) return;
+    setShowError(false);
+    onChange({ value: next === value ? draft?.value : next });
+  }
   function commit() {
-    if (!/^#[\da-f]{6}$/i.test(draft)) {
-      setInvalid(true);
-      return;
-    }
-    setInvalid(false);
-    onChange(draft.toLowerCase());
+    if (disabled || composing.current || text === undefined) return;
+    if (hexColor.test(text)) accept(text.toLowerCase());
+    else setShowError(true);
   }
   return (
     <div className="appearance-row">
@@ -277,7 +314,7 @@ function ColorSetting({
           aria-label={`${label} picker`}
           value={value}
           disabled={disabled}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => accept(e.target.value)}
         />
         <input
           className="color-field-value"
@@ -285,12 +322,17 @@ function ColorSetting({
           aria-label={label}
           spellCheck={false}
           maxLength={7}
-          value={draft}
+          value={text ?? value}
           disabled={disabled}
           aria-invalid={invalid}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setShowError(false);
+            onChange({ ...draft, text: e.target.value });
+          }}
           onBlur={commit}
           onKeyDown={(e) => {
+            if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+              return;
             if (e.key === 'Enter') {
               e.preventDefault();
               commit();
@@ -298,8 +340,7 @@ function ColorSetting({
             if (e.key === 'Escape') {
               e.preventDefault();
               e.stopPropagation();
-              setDraft(value);
-              setInvalid(false);
+              accept(value);
             }
           }}
         />
@@ -363,15 +404,62 @@ export function ToggleSetting({
 }
 
 export default function AppearanceSettings({
+  ref,
   settings,
 }: {
+  ref: Ref<AppearanceSettingsHandle>;
   settings: ReturnType<typeof useAppearance>;
 }) {
   const { appearance, update, error, ready, resolvedTheme } = settings;
+  const [paletteDrafts, setPaletteDrafts] = useState<Partial<Record<ProfileTarget, PaletteDraft>>>(
+    {},
+  );
+  const [paletteError, setPaletteError] = useState('');
+  const composingColor = useRef(false);
   const target = appearance.separateModes ? resolvedTheme : 'shared';
   const profile = appearance.profiles[target];
-  const colors = profileColors(profile, target === 'shared' ? resolvedTheme : target);
+  const paletteDraft = paletteDrafts[target] ?? {};
+  const paletteProfile = profileWithPalette(profile, paletteDraft);
+  const colors = profileColors(paletteProfile, resolvedTheme);
   const sizes = appearanceSizes(appearance);
+  useImperativeHandle(ref, () => ({
+    applyPalette() {
+      if (composingColor.current) return false;
+      const profiles = { ...appearance.profiles };
+      let changed = false;
+      for (const key of ['shared', 'light', 'dark'] as const) {
+        const draft = paletteDrafts[key];
+        if (!draft) continue;
+        const saved = profiles[key];
+        const next = profileWithPalette(saved, draft);
+        const resolved = profileColors(next, key === 'shared' ? resolvedTheme : key);
+        for (const [color, label] of paletteFields) {
+          const text = draft[color]?.text;
+          if (text === undefined) continue;
+          if (!hexColor.test(text)) {
+            const scope = key === 'shared' ? '' : ` in the ${key} profile`;
+            setPaletteError(`${label}${scope} must be a six-digit hex color.`);
+            return false;
+          }
+          const value = text.toLowerCase();
+          if (value !== resolved[color]) next[color] = value;
+        }
+        changed ||=
+          next.preset !== saved.preset ||
+          paletteFields.some(([color]) => next[color] !== saved[color]);
+        profiles[key] = next;
+      }
+      if (changed) update({ ...appearance, profiles });
+      return true;
+    },
+  }));
+  function editPalette(changes: PaletteDraft) {
+    setPaletteError('');
+    setPaletteDrafts((current) => ({
+      ...current,
+      [target]: { ...current[target], ...changes },
+    }));
+  }
   function changeProfile(changes: Partial<VisualProfile>) {
     update({
       ...appearance,
@@ -380,8 +468,7 @@ export default function AppearanceSettings({
   }
   function profileSelect(
     label: string,
-    key:
-      'preset' | 'uiFont' | 'contentFont' | 'codeFont' | 'uiStyle' | 'contentStyle' | 'codeStyle',
+    key: 'uiFont' | 'contentFont' | 'codeFont' | 'uiStyle' | 'contentStyle' | 'codeStyle',
     options: readonly { value: string; label: string }[],
   ) {
     const fontFamily = key === 'uiFont' || key === 'contentFont' || key === 'codeFont';
@@ -394,18 +481,7 @@ export default function AppearanceSettings({
           value={profile[key]}
           options={[...options]}
           popupClassName={fontFamily ? 'appearance-font-menu' : undefined}
-          onChange={(value) =>
-            changeProfile(
-              key === 'preset'
-                ? {
-                    preset: value as VisualProfile['preset'],
-                    accent: null,
-                    background: null,
-                    foreground: null,
-                  }
-                : { [key]: value },
-            )
-          }
+          onChange={(value) => changeProfile({ [key]: value })}
         />
       </div>
     );
@@ -437,28 +513,50 @@ export default function AppearanceSettings({
           ))}
         </div>
       </div>
-      <div className="appearance-card appearance-group">
-        {profileSelect('Theme preset', 'preset', presetOptions)}
-        <ColorSetting
-          label="Accent color"
-          value={colors.accent}
-          disabled={!ready}
-          onChange={(accent) => changeProfile({ accent })}
-        />
-        <ColorSetting
-          label="Background"
-          value={colors.background}
-          disabled={!ready}
-          onChange={(background) => changeProfile({ background })}
-        />
-        <ColorSetting
-          label="Foreground"
-          value={colors.foreground}
-          disabled={!ready}
-          onChange={(foreground) => changeProfile({ foreground })}
-        />
+      <div
+        className="appearance-card appearance-group"
+        onCompositionStart={() => {
+          composingColor.current = true;
+        }}
+        onCompositionEnd={() => {
+          composingColor.current = false;
+        }}
+      >
+        <div className="appearance-row">
+          <span>Theme preset</span>
+          <AppearanceSelect
+            label="Theme preset"
+            disabled={!ready}
+            value={paletteProfile.preset}
+            options={[...presetOptions]}
+            onChange={(preset) =>
+              editPalette({
+                preset: preset as VisualProfile['preset'],
+                accent: { value: null },
+                background: { value: null },
+                foreground: { value: null },
+              })
+            }
+          />
+        </div>
+        {paletteFields.map(([color, label]) => (
+          <ColorSetting
+            key={`${target}-${color}`}
+            label={label}
+            value={colors[color]}
+            draft={paletteDraft[color]}
+            disabled={!ready}
+            composing={composingColor}
+            onChange={(draft) => editPalette({ [color]: draft })}
+          />
+        ))}
         {profileSelect('Interface font', 'uiFont', fontOptions)}
       </div>
+      {paletteError && (
+        <p className="dialog-error" role="alert">
+          {paletteError}
+        </p>
+      )}
       <div className="appearance-card appearance-group">
         <NumberSetting
           label="Text size"

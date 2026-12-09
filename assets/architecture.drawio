@@ -37,7 +37,7 @@
                 <mxCell id="project-core" parent="core" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="ProjectCore&#xa;Native state / Source · Undo · Prepared CAD keys" vertex="1">
                     <mxGeometry height="60" width="520" x="20" y="60" as="geometry"/>
                 </mxCell>
-                <mxCell id="schematic" parent="core" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="Schematic&#xa;Drafting · Wires" vertex="1">
+                <mxCell id="schematic" parent="core" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="Schematic hierarchy&#xa;Sheet edits · nets · ERC" vertex="1">
                     <mxGeometry height="54" width="160" x="20" y="140" as="geometry"/>
                 </mxCell>
                 <mxCell id="pcb" parent="core" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="PCB Layout&#xa;Footprint / track drag&#xa;Shared Properties" vertex="1">
@@ -180,7 +180,7 @@
                         </Array>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="gui-project-files" edge="1" parent="1" source="gui" target="native-io" value="Directory text / PDF IPC" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;strokeColor=#848484;strokeWidth=1.5;endArrow=block;endFill=1;exitX=0;exitY=0.5;entryX=0;entryY=0.5;fontFamily=Arial;fontSize=12;fontColor=#5c5c5c;labelBackgroundColor=#fafafa;">
+                <mxCell id="gui-project-files" edge="1" parent="1" source="gui" target="native-io" value="Directory files and Home previews IPC" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;strokeColor=#848484;strokeWidth=1.5;endArrow=block;endFill=1;exitX=0;exitY=0.5;entryX=0;entryY=0.5;fontFamily=Arial;fontSize=12;fontColor=#5c5c5c;labelBackgroundColor=#fafafa;">
                     <mxGeometry relative="1" as="geometry">
                         <Array as="points">
                             <mxPoint x="55" y="235"/>

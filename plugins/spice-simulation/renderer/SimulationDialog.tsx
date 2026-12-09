@@ -2,13 +2,15 @@
 import QuantityInput from '../../../components/QuantityInput';
 import { quantityUnitFromLabel, quantityLabel } from '../../../components/quantity-units';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { X } from 'lucide-react';
+import { Square, X } from 'lucide-react';
+import { RunIcon } from '@/components/EditorIcons';
 import FooterAction from '@/components/FooterAction';
 import Select from '../../../components/Select';
 import { api } from '@/lib/bridge';
 import { serializeProject, type Project } from '@/lib/project';
 import {
   buildSpiceDeck,
+  spiceCircuitForPages,
   defaultTransient,
   simulationSupportError,
   SPICE_PORT,
@@ -42,7 +44,7 @@ import { isEmcFlyback } from '@/plugins/spice-simulation/domain/spice-emc-flybac
 import { participatesInSimulation, simulationParts } from '@/lib/simulation-participation';
 import { symbolRole } from '@/lib/symbol-role';
 import { validateSimulationModels, type SimulationModelReference } from '@/lib/simulation-models';
-import { circuitFingerprint } from '@/lib/circuit';
+import { projectSchematicFingerprint, projectSchematicPages } from '@/lib/kicad-project';
 import {
   agentSimulationContext,
   type AgentSimulationContext,
@@ -115,7 +117,22 @@ export default function SimulationDialog({
     }[]
   >([]);
   const [, refreshCapabilityState] = useState(0);
-  const basis = useMemo(() => circuitFingerprint(project.schematic), [project.schematic]);
+  const schematic = useMemo(() => spiceCircuitForPages(projectSchematicPages(project)), [project]);
+  const basis = useMemo(() => projectSchematicFingerprint(project), [project]);
+  const probeIds = useMemo(
+    () =>
+      new Set(
+        [
+          ...schematic.parts,
+          ...(schematic.pages?.flatMap(({ circuit }) => [
+            ...circuit.wires,
+            ...circuit.labels,
+            ...circuit.junctions,
+          ]) ?? [...schematic.wires, ...schematic.labels, ...schematic.junctions]),
+        ].map(({ id }) => id),
+      ),
+    [schematic],
+  );
   const waveformPresentation = useRef<AgentWaveformPresentation | null>({
     layout: 'auto',
     linked: true,
@@ -129,26 +146,26 @@ export default function SimulationDialog({
     delete circuit.simulationModels;
     return serializeProject(circuit);
   }, [project]);
-  const curatedExample =
-    isEmcFlyback(project.schematic) || !!exampleSimulationProfile(project.schematic);
+  const curatedExample = isEmcFlyback(schematic) || !!exampleSimulationProfile(schematic);
   const curatedCircuit = curatedExample;
-  const initial = useMemo(() => defaultTransient(project.schematic), [project.schematic]);
-  const supportError = useMemo(
-    () => simulationSupportError(project.schematic),
-    [project.schematic],
-  );
+  const initial = useMemo(() => defaultTransient(schematic), [schematic]);
+  const supportError = useMemo(() => simulationSupportError(schematic), [schematic]);
   const components = useMemo(
     () =>
       [
         ...new Map(
-          project.schematic.parts
+          schematic.parts
             .filter(
-              (part) => symbolRole(project.schematic.libraries[part.libId], part) !== 'marker',
+              (part) =>
+                symbolRole(
+                  schematic.symbolLibrary?.(part.id) ?? schematic.libraries[part.libId],
+                  part,
+                ) !== 'marker',
             )
             .map((part) => [part.ref, part]),
         ).values(),
       ].map((part) => ({ id: part.id, reference: part.ref, part })),
-    [project.schematic.parts, project.schematic.libraries],
+    [schematic.parts, schematic.libraries],
   );
   const [selection, setSelection] = useState(initial);
   const [drafts, setDrafts] = useState<Record<NumericKey, string>>(
@@ -241,11 +258,11 @@ export default function SimulationDialog({
     (config.stop !== initial.stop || config.step !== initial.step);
   const preview = useMemo(() => {
     try {
-      return { deck: buildSpiceDeck(project.schematic, config), error: '' };
+      return { deck: buildSpiceDeck(schematic, config), error: '' };
     } catch (e) {
       return { deck: null, error: (e as Error).message };
     }
-  }, [project.schematic, config]);
+  }, [schematic, config]);
   const settingsError = [
     sourcePending ? 'Apply Source edits before simulating.' : '',
     supportError || preview.error,
@@ -298,7 +315,7 @@ export default function SimulationDialog({
         numericFields.map(([key, , scale]) => [key, formatted(initial[key] / scale)]),
       ) as Record<NumericKey, string>,
     );
-  }, [project.schematic.id]);
+  }, [schematic.id]);
   useEffect(() => {
     restoreSuppressed.current = false;
     setResult(null);
@@ -358,7 +375,7 @@ export default function SimulationDialog({
         if (!received.result) return;
         if (!received.config) throw new Error('The saved simulation settings are missing.');
         const restoredConfig = received.config as TransientConfig;
-        const deck = buildSpiceDeck(project.schematic, restoredConfig);
+        const deck = buildSpiceDeck(schematic, restoredConfig);
         if (
           !discover &&
           Object.keys(config).some(
@@ -436,23 +453,15 @@ export default function SimulationDialog({
     handledProbe.current = probe;
     if (!probe || sourcePending) return;
     // A probe from another schematic must not attach itself to newly completed data.
-    if (
-      ![
-        ...project.schematic.parts,
-        ...project.schematic.wires,
-        ...project.schematic.labels,
-        ...project.schematic.junctions,
-      ].some((item) => item.id === probe.id)
-    )
-      return;
+    if (!probeIds.has(probe.id)) return;
     void host
       .execute('simulation.probes', { target: probe }, { actor: 'human' })
       .catch((failure) => setProbeMessage((failure as Error).message));
-  }, [probe, source, sourcePending]);
+  }, [probe, probeIds, source, sourcePending]);
   useEffect(() => {
     if (!requestedProbe || requestedProbe.source !== source || sourcePending) return;
     const probe = requestedProbe.target;
-    const part = project.schematic.parts.find((p) => p.id === probe.id);
+    const part = schematic.parts.find((p) => p.id === probe.id);
     if (part && !participatesInSimulation(part)) {
       setProbeMessage(
         'This component is excluded from simulation. Enable it under Components in SPICE Simulation to inspect it.',
@@ -477,7 +486,7 @@ export default function SimulationDialog({
     } else {
       const ground =
         probe.kind === 'voltage' &&
-        spiceNets(project.schematic)
+        spiceNets(schematic)
           .probeNodes()
           .some(
             (entry) =>
@@ -653,7 +662,7 @@ export default function SimulationDialog({
       setMeasuring(false);
     }
   }
-  const parts = simulationParts(project.schematic);
+  const parts = simulationParts(schematic);
   const options = (libId: string) =>
     parts
       .filter((p) => p.libId === libId)
@@ -664,7 +673,7 @@ export default function SimulationDialog({
   };
   const readSimulationContext = (includeResult = true) =>
     agentSimulationContext({
-      circuitId: project.schematic.id,
+      circuitId: schematic.id,
       basis,
       settingsVisible: visible,
       waveformsVisible: visible && waveformOpen,
@@ -743,7 +752,7 @@ export default function SimulationDialog({
       if (typeof updates[key] === 'number') nextDrafts[key] = String(updates[key]! / scale);
     }
     if (input.config && !input.drafts) {
-      buildSpiceDeck(project.schematic, {
+      buildSpiceDeck(schematic, {
         ...(curatedCircuit ? initial : nextSelection),
         ...Object.fromEntries(
           numericFields
@@ -775,15 +784,7 @@ export default function SimulationDialog({
     if (sourcePending) throw new Error('Apply Source edits before changing probes.');
     if (input.target) {
       const target = input.target;
-      if (
-        ![
-          ...project.schematic.parts,
-          ...project.schematic.wires,
-          ...project.schematic.labels,
-          ...project.schematic.junctions,
-        ].some((item) => item.id === target.id)
-      )
-        throw new Error('Choose a probe target in the active schematic.');
+      if (!probeIds.has(target.id)) throw new Error('Choose a probe target in this project.');
     }
     if (input.selected?.some((vector) => !result?.traces.some((trace) => trace.vector === vector)))
       throw new Error('Choose waveform vectors from the current simulation result.');
@@ -885,7 +886,7 @@ export default function SimulationDialog({
   );
   useEffect(() => {
     host.emit('simulation.changed', {
-      circuitId: project.schematic.id,
+      circuitId: schematic.id,
       basis,
       visible,
       running: solving,
@@ -896,7 +897,7 @@ export default function SimulationDialog({
     });
   }, [
     host,
-    project.schematic.id,
+    schematic.id,
     basis,
     visible,
     solving,
@@ -1085,6 +1086,7 @@ export default function SimulationDialog({
               {solving ? (
                 <FooterAction
                   label="Stop"
+                  icon={Square}
                   variant="quiet"
                   onClick={() => {
                     executeSimulation('simulation.cancel');
@@ -1093,6 +1095,7 @@ export default function SimulationDialog({
               ) : (
                 <FooterAction
                   label="Run"
+                  icon={RunIcon}
                   variant="quiet"
                   disabled={
                     !preview.deck ||

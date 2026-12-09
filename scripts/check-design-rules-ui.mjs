@@ -562,17 +562,13 @@ try {
     assert.equal(await checks.getByRole('spinbutton').count(), 0);
     await assertRuleHeadingIcon(checks, 'Severity levels', 'list-checks');
     assert.equal(await ruleSettings.locator('h3 svg').count(), 0);
-    if (category === 'Assembly') {
-      assert.equal(await numericalLimits.count(), 0);
-      return;
-    }
     await numericalLimits.waitFor();
     await assertRuleHeadingIcon(numericalLimits, 'Numerical limits', 'numerical-limits');
     assert.equal(
       await numericalLimits.getByRole('spinbutton').count(),
-      category === 'Schematic' ? 0 : 12,
+      category === 'Layout' ? 12 : 0,
     );
-    if (category === 'Schematic') {
+    if (category !== 'Layout') {
       const limitsHint = numericalLimits.getByText('No settings available.', { exact: true });
       await limitsHint.waitFor();
       assert.equal(await numericalLimits.getByRole('combobox').count(), 0);
@@ -722,7 +718,7 @@ try {
         assert.equal(
           await count.evaluate((element) => {
             const probe = document.createElement('span');
-            probe.style.color = 'var(--brand-ink)';
+            probe.style.color = 'var(--brand-text)';
             document.body.append(probe);
             const expectedColor = getComputedStyle(probe).color;
             probe.remove();
@@ -1462,7 +1458,7 @@ try {
     const cancelReset = confirmation.getByRole('button', { name: 'Cancel', exact: true });
     await cancelReset.waitFor();
     const description = confirmation.locator(':scope > .dialog-content');
-    assert.equal(await description.textContent(), 'This replaces the current rule settings with the defaults.');
+    assert.equal(await description.textContent(), 'Restore default rule settings.');
     assert.equal(await confirmation.getAttribute('aria-describedby'), await description.getAttribute('id'));
     assert.equal(await confirmation.locator('.dialog-header').getByRole('button').count(), 1);
     assert.equal(await confirmation.getByRole('button', { name: 'Close dialog' }).count(), 1);
@@ -1917,6 +1913,10 @@ try {
   await assertRuleCategory('Layout');
   const wideViewport = page.viewportSize();
   await page.setViewportSize({ width: 640, height: wideViewport.height });
+  await assertRuleColumns(true);
+  await assertRuleSettingsSingleLine();
+  await ruleCategory('Assembly').click();
+  await assertRuleCategory('Assembly');
   await assertRuleColumns(true);
   await assertRuleSettingsSingleLine();
   await ruleCategory('Schematic').click();

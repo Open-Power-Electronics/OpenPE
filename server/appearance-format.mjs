@@ -5707,8 +5707,8 @@ var require_equal2 = __commonJS3({
 var func32 = require_ucs2length2().default;
 var pattern02 = new RegExp("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "u");
 var pattern382 = new RegExp("^[0-9a-f]{64}$", "u");
-var pattern60 = new RegExp("^https?://[^\\s\\u0000-\\u001f]+$", "u");
-var pattern62 = new RegExp("^schematic:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "u");
+var pattern61 = new RegExp("^https?://[^\\s\\u0000-\\u001f]+$", "u");
+var pattern63 = new RegExp("^schematic:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "u");
 var pattern42 = new RegExp("^(?:\\s*[a-zA-Z][\\w.]*\\s*=\\s*)?\\$\\{VALUE\\}\\s*$", "u");
 var pattern43 = new RegExp("^Sim[.]", "u");
 var func02 = require_equal2().default;
@@ -6080,7 +6080,7 @@ var schematicRuleDefinitions = {
 };
 var schematicRuleIds = Object.keys(schematicRuleDefinitions);
 var assemblyRuleDefinitions = {
-  "model-unassigned": ["No 3D model assigned", "warning"]
+  "model-unassigned": ["No model assigned", "warning"]
 };
 var assemblyRuleIds = Object.keys(assemblyRuleDefinitions);
 var pcbDesignRuleLimitKeys = Object.keys(pcbDesignRuleLimits);
@@ -6564,6 +6564,12 @@ var placementDistanceDirections = [
   ["maximumMm", "maximumRoutedMm"]
 ];
 var placementDistanceKeys = placementDistanceDirections.flat();
+
+// lib/schematic-sheet-extract.ts
+var grid = 1.27;
+var lead = 2 * grid;
+var portClearance = 4 * grid;
+var pinSpacing = 2 * grid;
 
 // lib/kicad-project.ts
 var encoder = new TextEncoder();
@@ -11299,7 +11305,9 @@ var reference_simulation_default = {
 };
 
 // lib/simulation-model-source.ts
-var definitions = reference_simulation_default.profiles.flatMap((profile) => profile.parts);
+var definitions = reference_simulation_default.profiles.flatMap(
+  (profile) => profile.parts
+);
 
 // resources/example-catalog/footprints/manifest.json
 var models = {
@@ -11736,6 +11744,12 @@ var symbolRoleColors = {
   dark: { "--symbol-physical": "#f0f0f0", "--symbol-virtual": "#fbbf77" }
 };
 
+// lib/openpe-palette.ts
+var openpeGreen = {
+  base: "#4ba340",
+  deep: "#2e742a"
+};
+
 // lib/selection-drag.ts
 var leftButtonDragOptions = [
   { value: "drag-any", label: "Drag any object" },
@@ -11768,26 +11782,20 @@ var defaultSchematicLayers = Object.fromEntries(
 );
 var schematicTextColors = {
   light: {
-    "--wire": "#007106",
     "--schematic-reference": "#1d4ed8",
     "--schematic-value": "#7e22ce",
     "--schematic-field": "#576579",
     "--schematic-pin-name": "#1d4ed8",
     "--schematic-pin-number": "#1d4ed8",
-    "--schematic-net-label": "#007106",
-    "--schematic-global-label": "#007106",
     "--schematic-note": "#576579",
     "--schematic-guide": "#576579"
   },
   dark: {
-    "--wire": "#98d5a6",
     "--schematic-reference": "#93b4ff",
     "--schematic-value": "#d0a3ff",
     "--schematic-field": "#adb9cc",
     "--schematic-pin-name": "#93b4ff",
     "--schematic-pin-number": "#93b4ff",
-    "--schematic-net-label": "#98d5a6",
-    "--schematic-global-label": "#98d5a6",
     "--schematic-note": "#adb9cc",
     "--schematic-guide": "#adb9cc"
   }
@@ -11968,9 +11976,9 @@ function appearanceSizes(settings) {
 function profileColors(profile, mode) {
   const dark = mode === "dark";
   const palettes = {
-    openpe: dark ? ["#202020", "#f0f0f0", "#87ea5c"] : ["#ffffff", "#202020", "#87ea5c"],
+    openpe: dark ? ["#202020", "#f0f0f0", openpeGreen.base] : ["#ffffff", "#202020", openpeGreen.base],
     graphite: dark ? ["#191c21", "#e4e8ef", "#8aadeb"] : ["#f4f6fa", "#273244", "#3865a0"],
-    paper: dark ? ["#25221e", "#ebe5d8", "#b8c78d"] : ["#faf7ef", "#343328", "#5d742d"]
+    paper: dark ? ["#25221e", "#ebe5d8", openpeGreen.base] : ["#faf7ef", "#343328", openpeGreen.deep]
   };
   const [background, foreground, accent] = palettes[profile.preset];
   return {
@@ -12005,10 +12013,14 @@ function appearanceVariables(settings, mode) {
     (sum, offset, index) => sum + parseInt(background.slice(offset, offset + 2), 16) / 255 * [0.2126, 0.7152, 0.0722][index],
     0
   );
+  const defaultAccent = profile.preset === "openpe" && profile.accent === null;
+  const lightSurface = luminance >= 0.5;
   const vars = {
-    ...schematicTextColors[luminance < 0.5 ? "dark" : "light"],
-    ...symbolRoleColors[luminance < 0.5 ? "dark" : "light"],
-    "--agent-logo-filter": luminance < 0.5 ? "invert(1)" : "none",
+    ...schematicTextColors[lightSurface ? "light" : "dark"],
+    ...symbolRoleColors[lightSurface ? "light" : "dark"],
+    "--brand-ink": defaultAccent && lightSurface ? "var(--openpe-green-hover)" : "var(--brand)",
+    "--brand-text": defaultAccent && lightSurface ? "var(--openpe-green-deep)" : "var(--brand-ink)",
+    "--agent-logo-filter": lightSurface ? "none" : "invert(1)",
     "--font-step": `${size.ui - 15}px`,
     "--content-size": `${size.content}px`,
     "--code-size": `${size.code}px`,
@@ -12025,7 +12037,8 @@ function appearanceVariables(settings, mode) {
     vars[`--${target}-weight`] = style === "bold" ? "700" : style === "medium" ? "500" : "400";
     vars[`--${target}-style`] = style === "italic" ? "italic" : "normal";
   }
-  if (profile.preset !== "openpe" || profile.accent || profile.background || profile.foreground || settings.contrast !== 60) {
+  const customBrandPalette = profile.preset !== "openpe" || profile.accent !== null || profile.background !== null;
+  if (customBrandPalette || profile.foreground || settings.contrast !== 60) {
     const { background: bg, foreground: fg, accent } = profileColors(profile, mode);
     const c = settings.contrast / 100;
     Object.assign(vars, {
@@ -12046,10 +12059,12 @@ function appearanceVariables(settings, mode) {
       "--accent-strong": fg,
       "--on-accent": bg,
       "--brand": accent,
-      ...profile.preset !== "openpe" ? { "--brand-ink": accent } : {},
-      "--brand-soft": mix(bg, accent, 0.12),
-      "--brand-surface": mix(bg, accent, 0.08)
+      ...profile.preset === "openpe" && profile.accent ? { "--brand-ink": "color-mix(in srgb, var(--brand) 46%, #353535)" } : {}
     });
+    if (customBrandPalette) {
+      vars["--brand-soft"] = mix(bg, accent, 0.12);
+      vars["--brand-surface"] = mix(bg, accent, 0.08);
+    }
   }
   return vars;
 }

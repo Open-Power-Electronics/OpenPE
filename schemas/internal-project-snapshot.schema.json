@@ -4680,6 +4680,10 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 10000
+        },
+        "symbolId": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
         }
       },
       "required": [
@@ -5810,7 +5814,22 @@
         "footprints": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/footprint"
+            "allOf": [
+              {
+                "$ref": "#/$defs/footprint"
+              },
+              {
+                "not": {
+                  "type": "object",
+                  "properties": {
+                    "symbolId": {}
+                  },
+                  "required": [
+                    "symbolId"
+                  ]
+                }
+              }
+            ]
           },
           "maxItems": 2000
         }

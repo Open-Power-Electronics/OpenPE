@@ -220,20 +220,56 @@ validation and undo gates.
 | ------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `schematic.label`         | `{id?,text?,position?,scope?:'global',shape?}` | Create a local/global label or update an existing label. Creation requires position, defaults text to `NET` and global shape to `input`; updates preserve omitted properties and UUID. Positions snap to 1.27 mm. Shape is `input`, `output`, `bidirectional`, `tri_state` or `passive` and requires a global label. Names must be nonblank and at most 4,096 characters. |
 | `schematic.noConnect`     | `{position:Point}`                             | Place on an existing component pin; retain an existing marker without an undo edit.                                                                                                                                                                                                                                                                                       |
-| `schematic.text.position` | `{id,position:Point}`                          | Set a Reference/Value/Sim.Params field or annotation position through `moveText`. Component field IDs use `field/<component UUID>/<field name>`.                                                                                                                                                                                                                          |
+| `schematic.text.position` | `{id,position:Point}`                          | Set a component field, sheet name or annotation position through `moveText`. Component field IDs use `field/<component UUID>/<field name>` for Reference, Value and Sim.Params. Sheet name IDs use `field/<sheet block UUID>/Sheetname`. |
 | `schematic.simplify`      | `{}`                                           | Apply the canvas menu's topology-preserving wire simplification once.                                                                                                                                                                                                                                                                                                     |
 
 Owner is `core`; editing commands declare mutation `document`. `schematic.place` and `part.footprint` are host-backed object commands documented under [Library capabilities](#library-capabilities).
 
+`schematic.sheet.create` is an object command with closed input
+`{schematicId,name,fileName,position:Point,pins:{name,shape}[]}`. The command
+snaps the position to the schematic grid. The filename is relative to the
+parent file's directory. Up to 32 named pins may use `input`, `output`,
+`bidirectional`, `tri_state` or `passive`. The result
+`{revision,schematicId,blockId}` identifies the new child sheet and its block in
+the parent. Both files share one revision and undo step.
+
+`schematic.sheet.extract` is an operation command with input
+`{schematicId,ids:string[]}`. At least one ID must identify a component on the
+parent sheet. It creates a numbered native child and returns
+`{revision,schematicId,blockId}`. The [Core](CORE.md) defines the moved geometry
+and inferred pins. `schematic.sheet.update` is an object command with input
+`{schematicId,blockId,name,pins:{id?,name,shape}[]}`. `schematicId` identifies the
+parent sheet. Include every existing pin ID once and omit the ID for each added
+pin. The command keeps existing attachment coordinates and writes paired
+parent pins and child ports. It returns `{revision,blockId}`.
+
+`schematic.sheet.resize` is an object command with closed input
+`{schematicId,blockId,width,height,handle?}`. Dimensions are absolute millimetres.
+The handle is `nw`, `n`, `ne`, `e`, `se`, `s`, `sw` or `w` and defaults to `se`.
+Keep the current width for `n` or `s` and the current height for `e` or `w`.
+The command fixes opposite edges, moves pins on resized edges, and reroutes
+their attached parent wires. Sizes below the frame's pin clearance
+or poses that change existing connectivity are rejected. The result is
+`{revision,selection:[blockId]}`.
+
+`schematic.sheet.pin.move` is an object command with closed input
+`{schematicId,blockId,pinId,position:Point}`. Position is in parent-sheet
+millimetres. It projects onto the nearest frame edge and snaps along the edge.
+The replacement lead exits outward, clears the frame and rejoins the existing
+parent route. An occupied pin position, a blocked exterior route or a pose
+that changes existing connectivity is rejected. It returns
+`{revision,selection:[blockId]}`.
+
 | ID                     | Kind / level | Input                                                                                                            | Result and behaviour                                                                                                                                                                                                                   |
 | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schematic.list`       | query / —    | `{}`                                                                                                             | `{id,name,primary}[]` with one project schematic and `primary:true`.                                                                                                                                                                                      |
+| `schematic.list`       | query / —    | `{}`                                                                                                             | `{id,name,primary,parentId?,blockId?}[]` in hierarchy order. The root has `primary:true`. Children include the parent sheet and parent block UUIDs. |
 | `schematic.get`        | query / —    | `{schematicId:string}`                                                                                           | `CanonicalProject` for the current schematic.                                                                                                                                                                                                        |
 | `schematic.erc`        | query / —    | `{schematicId:string,settings?:{severities?:SchematicRuleSeverities}}`                                           | `RuleCheckResult & {revision:string, schematicId:string}`; checks the project schematic. See [Rule-check queries](#rule-check-queries).                                                                                            |
 | `schematic.drafting`   | query / —    | `{schematicId:string}`                                                                                           | Read-only `SchematicDraftingReport` with current revision, validated-sheet pin/body geometry and advisory label-linked physical islands. Pending Source is reported, never applied.                                                    |
 | `schematic.operations` | command / P  | `{schematicId, operations:Operation[]}`                                                                          | `EditResult`; 1–100 operations applied atomically.                                                                                                                                                                                     |
 | `schematic.move`       | command / O  | `{schematicId, ids:string[], delta:Point}`                                                                       | `EditResult`; leaves unselected wires in place.                                                                                                                                                                                        |
-| `schematic.drag`       | command / P  | `{schematicId, ids:string[], delta:Point}`                                                                       | `EditResult`; repositions components with attached wire rerouting and original pin connections in one undo transaction. Use for connected component movement.                                                                          |
+| `schematic.drag`       | command / P  | `{schematicId, ids:string[], delta:Point}`                                                                       | `EditResult`; repositions components and child-sheet ports with attached wire rerouting and original pin connections in one undo transaction.                                                                                           |
+| `schematic.organize`    | command / P  | `{schematicId, moves:{ids:string[],delta:Point}[], simplify?:boolean}` | `EditResult`; resolve up to 32 ordered group displacements of 1–256 symbols or blocks each, then reroute to the final poses once. Optional full-sheet wire simplification and net partition checks share the same edit. |
 | `schematic.transform`  | command / O  | `{schematicId, ids:string[], operation:'rotate'/'rotateReverse'/'mirrorX'/'mirrorY', pivot?:Point}`              | `EditResult`; one transform transaction.                                                                                                                                                                                               |
 | `schematic.pose`       | command / P  | `{schematicId,ids:string[],anchor:Point,target:Point,operations:SchematicMoveOperation[],connected:boolean}`     | `EditResult`; applies a complete canvas pickup pose in one undo transaction, including ordered rotations/mirrors and final translation. Connected mode reroutes attached networks; disconnected mode leaves unselected wires in place. |
 | `schematic.delete`     | command / P  | `{schematicId, ids:string[]}`                                                                                    | `EditResult`; shared deletion rules remove complete attached leads and orphan annotations while preserving surviving shared networks.                                                                                                  |
@@ -285,6 +321,14 @@ type SchematicMoveOperation = 'rotate' | 'rotateReverse' | 'mirrorX' | 'mirrorY'
 ```
 
 Selection-ID arrays are unique and bounded to 30,000. `Operation` component coordinates are bounded to ±1,000 mm and operation values to 200 characters. Properties accepts up to 200 field rows, with field names/values and text values bounded to 4,096 characters. Part participation does not add solver support. Geometry validates connectivity and preserves shared branches; an edit can fail even when it passes the input schema.
+
+The `schematic.move`, `schematic.drag`, `schematic.transform`,
+`schematic.pose` and `schematic.delete` commands accept sheet block IDs
+on the active target sheet. Connected drag follows parent pin connections.
+Deleting a block removes its descendants from the project in the same edit.
+The `schematic.delete` command also accepts parent sheet pin IDs. It removes
+the corresponding child ports and prunes attached leads on both sheets in
+the same edit.
 
 `schematic.wires` uses the same exact coordinates, deliberate splits and junction
 rules as repeated `schematic.wire` gestures. Routes are processed in input order
@@ -420,7 +464,7 @@ supported hidden native metadata. They create an instance-specific embedded
 libraries unchanged. Pins retain native metadata by number. Wired/labelled/marked
 terminal positions cannot move or disappear; disconnect them first. Existing pin
 numbers cannot be removed while `Sim.Pins`, `Sim.Device` or `Sim.Library` is
-nonblank. Normal project validation and primary-board synchronization still apply.
+nonblank. Normal project validation and project-wide PCB synchronization apply.
 
 ## Layout capabilities
 
@@ -816,7 +860,7 @@ type PadPlacementRuleState = {
 
 ## Rule-check queries
 
-`schematic.erc` and `layout.drc` are Core-owned queries with mutation `false`, review `none` and no abstraction level. The Schematic and Layout controls invoke the same capability handlers available to Agent `openpe_query`; both checks are independent of SPICE Simulation and Layout Thermal. Both schemas reject extra keys. `schematicId` and `boardId` are required current project identities, each 1–200 characters. ERC targets the project schematic. DRC targets its current PCB.
+`schematic.erc` and `layout.drc` are Core-owned queries with mutation `false`, review `none` and no abstraction level. The Schematic and Layout controls invoke the same capability handlers available to Agent `openpe_query`; both checks are independent of SPICE Simulation and Layout Thermal. Both schemas reject extra keys. `schematicId` and `boardId` are required current project identities, each 1–200 characters. ERC checks the entire schematic tree. Supply any current sheet identity. Multi-sheet issues include a `schematicId` for their location. DRC targets the current PCB.
 
 `workbench.rules.get` reads the applied `{erc,drc,arc}` severity maps for the
 mounted project. `workbench.rules.configure` accepts `{erc?,drc?,arc?}`, requires at
@@ -848,7 +892,7 @@ project data even while Source is pending and reports `editable:false` with the
 reason when edits are unavailable. `part.rules` takes the same IDs and replaces
 the component's complete rule list. An empty list clears the local rules. The
 owner and component targets are board-included components with assigned
-footprints on the primary schematic. A component can target another component
+footprints in the schematic tree. A component can target another component
 or a pad already on the accepted PCB, including before the owner is placed.
 The owner's own pads are unavailable. Obtain target IDs from the owner's
 query. Returned pads use the [placement target shape](#pad-placement-capabilities).
@@ -964,11 +1008,15 @@ DRC checks supported pads, tracks, native via spans, copper graphics, holes, sav
 
 Both reports cap issues at 1,000 and set `truncated:true` and `complete:false` when truncated. A DRC request on an admitted board returns a report with ordinary findings and any coverage limitations. Unsupported geometry skips the affected checks, preserves independent findings and reports the skipped coverage. `checkedRules` lists the enabled rule families that the checker can attempt for the current board. `notes` and coverage findings identify incomplete work. `complete:true` describes completion of the bounded checks, including reports that contain design errors. [Design rules](DESIGN-RULES.md) defines the coverage and limits.
 
-`pcb.courtyard-overlap` links both footprint IDs and returns a position at their shared area. `pcb.courtyard-malformed` links the affected footprint and leaves the report incomplete. `pcb.component-distance` links the two footprints involved. `pcb.pad-distance` links the owning pad and target pad or footprint. DRC resolves linked footprint references from the primary schematic on the same checked revision.
+`pcb.courtyard-overlap` links both footprint IDs and returns a position at their shared area. `pcb.courtyard-malformed` links the affected footprint and leaves the report incomplete. `pcb.component-distance` links the two footprints involved. `pcb.pad-distance` links the owning pad and target pad or footprint. DRC resolves linked footprint references across the schematic tree on the same checked revision.
 
 ## Workbench and history capabilities
 
 Owner is `host`, level is absent. Document and external commands have optional review unless otherwise specified. Session commands use no review.
+
+For a schematic, `workbench.state` reports the active `ui.selectionFilters`
+as `symbols`, `wires`, `labels`, `text` and `sheets` booleans. [Design](../DESIGN.md#schematic-canvas)
+defines the selection categories.
 
 | ID                                                                  | Kind / mutation                        | Input                                                | Result and behaviour                                                                                                                                                                                                                                              |
 | ------------------------------------------------------------------- | -------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -995,7 +1043,7 @@ Owner is `host`, level is absent. Document and external commands have optional r
 
 ```ts
 type ProjectExportFormat =
-  | 'netlist' // Primary schematic, KiCad intermediate XML
+  | 'netlist' // Schematic tree, KiCad intermediate XML
   | 'dxf' // PCB outline, AutoCAD 2000 DXF
   | 'gerber' // Full Gerber X2 and Excellon ZIP
   | 'drill' // Excellon drill ZIP
@@ -1022,7 +1070,7 @@ type HistoryPage = {
 };
 ```
 
-`WorkspaceContext` includes bounded layer/grid/viewport, Layout/Assembly presentation, visible controls/errors and resident simulation observations, scoped to its project. App header messages stay private to the renderer. It does not contain credentials, model bytes or solver logs. View/context capture is not a separate editable design model. Full context contracts are in [`context/`](../context/agent-workspace-context.ts).
+`WorkspaceContext` includes bounded layer/grid/viewport, Layout/Assembly presentation, visible controls/errors and resident simulation observations, scoped to its project. Workbench operation messages stay private to the renderer. It does not contain credentials, model bytes or solver logs. View/context capture is not a separate editable design model. Full context contracts are in [`context/`](../context/agent-workspace-context.ts).
 
 Layout's routing observation reports fixed `obstacleMode: "walk-around"`,
 `angle: "45"`, `clearance: 0.25` mm and `useExistingTrackWidth: false`, alongside
@@ -1357,7 +1405,7 @@ Seven resident capabilities belong to `plugin: 'pcb-thermal@openpe'`. All measur
 | --------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `thermal.status`      | `{}`                               | Bounded settings, `heatInput`, `presentation`, visibility, solver availability, run state, extrema, statistics, assumptions and selected node. Zero-based node indices share the result's 200,000-node limit. No full volume mesh. |
 | `thermal.configure`   | `{config?:Partial<ThermalConfig>,heatInput?:'manual'/'spice'}` | Updates settings or heat-input mode in the visible panel with applied Source. `heatSources` replaces the complete list of `{footprintId,powerW}`. |
-| `thermal.importSpice` | `{}`                               | Load supported signed average V·I heat inputs from full-resolution native SPICE output over the final 20% of a matching completed transient for the PCB-linked primary schematic. Both plugins must be enabled and the project saved. Session mutation; no solver/download. |
+| `thermal.importSpice` | `{}`                               | Load supported signed average V·I heat inputs from full-resolution native SPICE output over the final 20% of a matching completed transient for the PCB-linked schematic tree. Both plugins must be enabled and the project saved. Session mutation; no solver/download. |
 | `thermal.run`         | `{}`                               | Refreshes verified completed electrical losses in SPICE heat-input mode, then performs a Gmsh/Elmer steady solve; requires active visible Layout, applied Source, verified resources and a saved desktop project. Archives the complete result; external mutation.          |
 | `thermal.cancel`      | `{}`                               | `{cancelled:boolean}`; aborts owned work and discards incomplete fields.                                                                                                                                                                                                    |
 | `thermal.probe`       | `{point:{x,y,z?}/null}`            | Nearest actual solver node; omitted z uses the displayed front/back surface. Null clears it.                                                                                                                                                                                |
@@ -1428,16 +1476,17 @@ The numeric revision identifies the accepted PCB basis.
 
 `parasitics.importSchematic` is a Layout Parasitics document command at the
 operation level with optional review. It accepts exactly one of the closed
-extraction and measurement input schemas above and shares their project,
-Source, plugin and revision gates. It uses the accepted PCB to prepare a
-dashed block for the reduced Net connections between pads and physical copper
-junctions or the shortest Terminal route on the project schematic, then commits
-once through ProjectCore. Net `branchCount` matches the dock’s Branches value.
-Net `portCount` counts external pad ports. Terminal import returns
+extraction and measurement input schemas above, with optional `parentSchematicId`
+on either form. The command defaults to the root, while the dock supplies the
+current sheet. It shares the project, Source, plugin and revision gates. It
+creates a native child for the reduced Net connections or shortest Terminal route
+and commits the parent block in the same project transaction. Net `branchCount`
+matches the dock’s Branches value. Net `portCount` counts external pad terminals. Terminal returns
 `branchCount: 1` and `portCount: 2`.
 The result is `{schematicId,blockId,blockTitle,bounds,branchCount,portCount,frequencyHz,revision}`.
-`schematicId` identifies the existing schematic and `blockId` identifies the
-native rectangle UUID. `bounds` is `{x,y,width,height}` in millimetres.
+`schematicId` identifies the new child and `blockId` its native parent block.
+`blockTitle` gives the native sheet name.
+`bounds` describes the child artwork as `{x,y,width,height}` in millimetres.
 `frequencyHz` gives the evaluation frequency, and `revision` is the numeric
 revision after the successful import.
 [Schematic import](LAYOUT.md#importing-a-copper-network-into-schematic)
@@ -1646,7 +1695,11 @@ Workspace recovery accepts the current workspace and per-project envelopes,
 bundled Home identities and syntactically valid opaque local example identities.
 It retains stable project IDs, complete project Source, required dirty state and
 native Source drafts, filenames, conversations, active project/conversation IDs
-and shared Agent preferences. The model preference map requires one key for each
+and shared Agent preferences. A dirty project may include a validated canonical
+`saveBaseline` snapshot from its last accepted open or Save. Clean projects
+use their existing Source as the baseline. If adding baselines would exceed the
+workspace envelope, DesktopWorkspace omits them and retains the project edits
+and drafts. The model preference map requires one key for each
 of the four supported Agents. The required `effort` value stores the active Agent's
 generic preference. Optional `agentEfforts` stores supported effort values for
 inactive Codex, Claude Code and Pi entries. Optional `deepseekReasoning:{model,value}`
@@ -1762,7 +1815,7 @@ child's `CLAUDE_CODE_EFFORT_LEVEL`, without changing the parent environment or
 provider configuration. Its model-only `agent-info` does not claim an effective
 effort that the CLI has not reported.
 
-The provider prompt uses the validated workspace. With scoped tools, the initial overview includes sheet identities and counts, active view and selection, selected component identities and values, Source status, PCB and Assembly counts, analysis status and reviewed datasheet identity. Read the smallest current query for the task, including `core.state` for revisions, `schematic.get` for a sheet, `layout.get` or `modelCad.get` for geometry, and `workbench.state` for current presentation and analysis. Its optional `ui.schematicSection` is `hardware`, `simulation` or `all` for the active schematic's emphasis mode; it does not narrow canonical sheet queries or solver input. A Workbench prompt without a capability bridge retains the bounded active-sheet components, simulation fields, pin definitions and geometry-derived connections, selected-object geometry, view-specific PCB/Assembly summaries, reduced analysis observations and reviewed controller parameters. Connection pin tuples are `[reference,pinNumber]`. Bounded collections report `total`, `items` and optional `truncated:true` at 256 entries, with selections taking priority. The layout attachment context carries the board ID, linked sheet ID and fingerprint. Project navigation lists, duplicate design summaries, native and Source draft text, artwork, copper geometry and preservation metadata stay outside these prompt projections.
+For hierarchy or PCB group locks, Send supplies the current native design files to the local workspace validator. Only the semantic summary reaches the provider. With scoped tools, the initial overview includes sheet identities and counts, active view and selection, selected component identities and values, Source status, PCB and Assembly counts, analysis status and reviewed datasheet identity. Read the smallest current query for the task, including `core.state` for revisions, `schematic.get` for a sheet, `layout.get` or `modelCad.get` for geometry, and `workbench.state` for current presentation and analysis. Its optional `ui.schematicSection` is `hardware`, `simulation` or `all` for the active schematic's emphasis mode; it does not narrow canonical sheet queries or solver input. A Workbench prompt without a capability bridge retains the bounded active-sheet components, simulation fields, pin definitions and geometry-derived connections, selected-object geometry, view-specific PCB/Assembly summaries, reduced analysis observations and reviewed controller parameters. Connection pin tuples are `[reference,pinNumber]`. Bounded collections report `total`, `items` and optional `truncated:true` at 256 entries, with selections taking priority. The layout attachment context carries the board ID, linked sheet ID and fingerprint. Project navigation lists, duplicate design summaries, native and Source draft text, artwork, copper geometry and preservation metadata stay outside these prompt projections.
 
 The accepted PCB's pad placement overview includes up to 32 rules, prioritizes
 the current Layout selection and identifies truncated collections. Prompt labels
@@ -2002,13 +2055,17 @@ listed unpinned native ID. Pinned entries reject removal until unpinned. Removal
 native files, grants, open editors or Git history. Errors preserve the list;
 success emits `openpe:recent-changed`.
 
-`previewRecent(id)` invokes `openpe:preview-recent` with a listed Recent ID and
-returns its validated primary `Circuit` for read-only schematic thumbnails.
-The host resolves the ID and uses the ordinary bounded native reader without
-allocating a grant or staging an open. It rechecks the entry and trusted frame
-after reading, limits the serialized circuit to 8 MB, coalesces concurrent reads
-by ID and serializes at most 32 pending preview IDs. It never updates Recent,
-Core, native bytes, models, fills or history. Visible Home cards load lazily,
+`previewRecent(id)` invokes `openpe:preview-recent` with a listed Recent ID.
+`previewExample(id)` invokes `openpe:preview-example` with a listed
+`local-<SHA-256>` example ID. Both return the validated root `Circuit` for
+read-only schematic thumbnails, including native sheet blocks and ports.
+Example preview resolution requires an unlinked file inside the discovered
+example root. Both requests use the ordinary bounded native reader without
+allocating a grant or staging an open. The host rechecks the entry and trusted
+frame after reading, limits the serialized circuit to 8 MB, coalesces reads by
+renderer origin and ID, and serializes up to 32 pending previews across both
+routes. It never updates Recent, Core, native bytes, models, fills or history.
+Visible Home cards load lazily,
 retain only their current thumbnail and refresh on Home/list activation; hidden
 or replaced card responses cannot publish. Missing/unsupported files show a
 per-card preview error without blocking other cards or opening actions.

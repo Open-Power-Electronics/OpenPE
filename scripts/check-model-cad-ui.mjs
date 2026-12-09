@@ -1,4 +1,4 @@
-import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
+import { openCanvasContextMenu, runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {
   chooseModelTool,
@@ -830,6 +830,11 @@ try {
   );
   assert.deepEqual(await state(), beforeSidebar, 'Inspecting a component is presentation state.');
   if (deleteActionsOnly) {
+    const componentMenu = await openCanvasContextMenu(page);
+    await componentMenu.getByRole('menuitem', { name: 'Delete component', exact: true }).waitFor();
+    assert.equal(await componentMenu.getByRole('menuitem', { name: 'Properties', exact: true }).count(), 0);
+    await page.keyboard.press('Escape');
+    await componentMenu.waitFor({ state: 'hidden' });
     const native = await page.evaluate(() => window.cad.core.getNativeFiles());
     const id = project.pcb.footprints[0].id;
     const removeComponent = componentProperties.getByRole('button', {
@@ -891,6 +896,11 @@ try {
     });
     const removeSolid = solidPanel.getByRole('button', { name: 'Delete object', exact: true });
     await removeSolid.waitFor();
+    const solidMenu = await openCanvasContextMenu(page);
+    await solidMenu.getByRole('menuitem', { name: 'Delete solid', exact: true }).waitFor();
+    assert.equal(await solidMenu.getByRole('menuitem', { name: 'Properties', exact: true }).count(), 0);
+    await page.keyboard.press('Escape');
+    await solidMenu.waitFor({ state: 'hidden' });
     const solidActions = solidPanel.locator('.property-tabs-row');
     const applySolid = solidActions.getByRole('button', { name: 'Apply', exact: true });
     assert.equal(await solidActions.getByRole('button', { name: 'Delete object' }).count(), 1);
@@ -1174,12 +1184,8 @@ try {
     'Assembly uses one compact CAD group with dividers at Canvas modes and Measurement.',
   );
   await toolbar.screenshot({ path: 'test-results/model-toolbar-categories.png' });
-  for (const name of ['Modify solids', 'Edit assembly'])
-    assert.equal(
-      await toolbar.getByRole('combobox', { name, exact: true }).count(),
-      1,
-      `Assembly groups related commands in ${name}.`,
-    );
+  assert.equal(await toolbar.getByRole('combobox', { name: 'Modify solids', exact: true }).count(), 1);
+  assert.equal(await toolbar.getByRole('combobox', { name: 'Edit assembly', exact: true }).count(), 0);
   assert.equal(
     await page
       .getByRole('combobox', { name: 'Selection type', exact: true, includeHidden: true })
@@ -1752,15 +1758,9 @@ try {
     duplicated.position.x.toFixed(2),
   );
   assert.equal(
-    await page
-      .getByRole('combobox', { name: 'Edit assembly', exact: true })
-      .evaluate(
-        (element) =>
-          document.activeElement === element ||
-          document.activeElement === document.querySelector('.pcb-model-canvas'),
-      ),
+    await canvas.evaluate((element) => document.activeElement === element),
     true,
-    'Revealing duplicate Properties retains keyboard focus on the action or canvas.',
+    'Revealing duplicate Properties returns keyboard focus to the canvas.',
   );
   assert.equal((await state()).revision, beforeDuplicate.revision + 1);
   assert.equal(

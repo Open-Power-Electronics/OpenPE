@@ -46,6 +46,7 @@ test('live schematic drafting guidance works without the optional PCB guide and 
   assert.match(guidance, /schematic\.drafting/);
   assert.match(guidance, /canonical field IDs for schematic\.text\.position/);
   assert.match(guidance, /schematic\.wires/);
+  assert.match(guidance, /schematic\.organize, submit the connected group moves as one arrangement for that sheet/);
   assert.doesNotMatch(guidance, /schematic\.(position|connections|arrange|batch)/);
   assert.match(guidance, /explicit polylines/);
   assert.match(guidance, /wire command creates the junction/);

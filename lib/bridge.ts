@@ -63,6 +63,7 @@ declare global {
       acceptOpen(openId: number): Promise<string>;
       newFile(): Promise<string>;
       listExamples(): Promise<{ entries: DiscoveredExample[]; warnings: string[] }>;
+      previewExample(id: string): Promise<Circuit>;
       openDefaultExample(key: string): Promise<{
         id: string;
         source: string;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { assertContextMenuGroups } from './canvas-context-menu-test-helpers.mjs';
 
 const bundle = await build({
   stdin: {
@@ -83,15 +84,12 @@ try {
     window.menuEvents = [];
   });
   await first.click({ button: 'right' });
-  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), [
-    'New session',
-    'Pin',
-    'Rename',
-    'Save',
-    'Save as',
-    'Show in File Explorer',
-    'Close project',
-    'Restore Archived conversation',
+  await assertContextMenuGroups(menu, [
+    ['New session'],
+    ['Pin', 'Rename'],
+    ['Save', 'Save as', 'Show in File Explorer'],
+    ['Close project'],
+    ['Restore Archived conversation'],
   ]);
   await menu.getByRole('menuitem', { name: 'New session', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => window.menuEvents), [{ kind: 'session', id: 'a' }]);
@@ -131,6 +129,11 @@ try {
   assert.equal(await menu.count(), 0);
   assert.equal(await first.evaluate((element) => element === document.activeElement), true);
   await page.locator('[data-session-id="session-a"]').click({ button: 'right' });
+  const conversationMenu = page.getByRole('menu', { name: 'Conversation actions' });
+  await assertContextMenuGroups(conversationMenu, [
+    ['Rename', 'Unpin'],
+    ['Archive', 'Delete conversation'],
+  ]);
   assert.equal(
     await page
       .getByRole('menu', { name: 'Conversation actions' })
@@ -168,7 +171,10 @@ try {
   await page.evaluate(() => {
     document.documentElement.dataset.theme = 'dark';
   });
-  await page.screenshot({ path: 'test-results/project-session-menu/dark.png' });
+  await page.screenshot({
+    path: 'test-results/project-session-menu/dark.png',
+    animations: 'disabled',
+  });
   assert.deepEqual(errors, []);
   console.log(
     'PASS: Project folders select the latest unarchived session without creating one; New session stays explicit, with keyboard/IME, focus and narrow-layout coverage.',

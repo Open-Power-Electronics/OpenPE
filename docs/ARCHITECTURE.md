@@ -38,6 +38,15 @@ flowchart TB
 
 Arrows describe calls/responsibility, not processes. Core events and validated reads return through the shared host. Local GUI previews commit through the same transaction owner; the catalog advertises supported automation, not every pointer or camera movement.
 
+Workbench navigates the sheet tree from the accepted native file set. Core
+prepares both files for sheet commands through `lib/kicad-project.ts`.
+`lib/schematic-sheet-extract.ts` partitions the selection and checks connectivity.
+`lib/schematic-hierarchy.ts` projects the native interface
+geometry used by the canvas and wire tools.
+`lib/schematic-connectivity.ts` compiles sheet-local contacts and cross-sheet
+links for PCB synchronization, ERC, KiCad XML and hierarchical SPICE. Native PCB paths use the
+project-wide symbol index from `lib/kicad-project.ts`.
+
 | Layer               | Implementation                                                                              | Boundary                                                                        |
 | ------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | GUI                 | `app/`, `components/`; DesktopWorkspace/Workbench                                           | Presentation, gestures, Source text history and retained editors and Git window |
@@ -190,7 +199,7 @@ Simulation participation, model mappings and portable model references remain na
 
 Model CAD parameters belong to Core and native `.kicad_pro` settings. Sketches on the shared Assembly canvas and local tool/property previews belong to presentation. `lib/model-cad.ts` owns bounded profiles, semantic base-edge catalogues, extrusion/edge-treatment/Boolean recipes, conservative envelopes and canonical geometry keys. `lib/model-cad-selection.ts` owns pure typed selection, geometry eligibility filters and stale-entity pruning; `components/model-cad-edges.ts` and `components/model-cad-faces.ts` own visible analytic topology picking and disposable highlights. These adapters store no document mutations. Boolean operand roles remain presentation until the existing two-body Core command commits. `core/register-project.ts` wraps human/Agent commands with asynchronous host preflight; `ProjectCore` remains pure and rejects changed advanced geometry without an exact privately retained prepared key. Unchanged geometry permits pose/material edits; Source apply and whole-project replacement use the same gate. Native admission remains structural so imported data is preserved before lazy preview.
 
-File Export selects an exchange or manufacturing format independently of native Save. `lib/manufacturing-export.ts` dispatches pure exporters for the primary schematic (`lib/schematic-netlist-export.ts`), native PCB outline (`lib/pcb-dxf.ts`), PCB fabrication and assembly, and OpenSCAD (`lib/model-cad-scad.ts`). Full fabrication and standalone stencil/drill archives share layer and drill generation. `server/manufacturing-format.mjs` is the generated host facade and shares the project validator. `electron/native-export.cjs` validates requests, protects open sources and linked destinations, and writes one compiled file after a format-specific picker. Browser downloads use the same compiler. Source application remains a Core transaction. [Design exchange](FORMAT.md#design-exchange) · [Manufacturing export](FORMAT.md#manufacturing-export)
+File Export selects an exchange or manufacturing format independently of native Save. `lib/manufacturing-export.ts` dispatches pure exporters for the schematic tree (`lib/schematic-netlist-export.ts`), native PCB outline (`lib/pcb-dxf.ts`), PCB fabrication and assembly, and OpenSCAD (`lib/model-cad-scad.ts`). Full fabrication and standalone stencil/drill archives share layer and drill generation. `server/manufacturing-format.mjs` is the generated host facade and shares the project validator. `electron/native-export.cjs` validates requests, protects open sources and linked destinations, and writes one compiled file after a format-specific picker. Browser downloads use the same compiler. Source application remains a Core transaction. [Design exchange](FORMAT.md#design-exchange) · [Manufacturing export](FORMAT.md#manufacturing-export)
 
 Drawing PNG export uses the mounted renderer's capture callback for both the
 canvas menu and the scoped Agent command. `components/useDrawingImageExport.ts`
@@ -455,8 +464,9 @@ writes and returns opaque IDs plus display paths. Listing never reads project
 contents or creates grants. Recent opens resolve those IDs in the host and
 reuse the native reader/acceptance flow. [API](API.md) defines the protocol and
 bounds; [Design](../DESIGN.md#home-projects-and-recovery) owns presentation.
-`recent-pins.json` stores pinned native locations and the default EMC shortcut preference separately from the native-use index. Pin/Unpin and removal write only these private Recent stores. Thumbnail IPC uses the same bounded
-native reader without granting or staging a project. `HomeProjectCard` retains
+`recent-pins.json` stores pinned native locations and the default EMC shortcut preference separately from the native-use index. Pin/Unpin and removal write only these private Recent stores. Recent and discovered
+Example thumbnails share one bounded IPC read queue and use the native reader
+without granting or staging a project. `HomeProjectCard` retains
 one schematic thumbnail per mounted card and reuses `CanvasContextMenu` for
 keyboard/IME-safe Pin/Unpin and removal from the list.
 
@@ -491,7 +501,7 @@ transport, not Core or Uniform API permissions.
 
 Recovery retains optional `pinned: true` on each project and optional `pinned: true` and `archived: true` conversation flags; other flag values and an archived active conversation are rejected. DesktopWorkspace owns project pinning, while ProjectNavigation presents pinned project groups first without reordering mounted editors or selecting another project. Workbench updates preserve that workspace-owned flag. Archive retains conversation content, Delete removes only that conversation, and removing the last visible conversation creates an empty one. These GUI operations remain outside Core/undo/native dirty state.
 
-Recovery validates the full current envelope; a private LRU retains up to 24 successfully validated exact Source strings and eight million characters. Envelope, session and draft checks still run on every write. Malformed current recovery is preserved; retired `workspace.json` is deleted without migration. Replacement waits for grant release; quit pauses ordinary writes and removes discarded revisions only after all decisions succeed.
+Recovery validates the full current envelope; a private LRU retains up to 24 successfully validated exact project and save-baseline strings and eight million characters. Envelope, session and draft checks still run on every write. Malformed current recovery is preserved; retired `workspace.json` is deleted without migration. Replacement waits for grant release; quit pauses ordinary writes and removes discarded revisions only after all decisions succeed.
 
 `scripts/example-native-files.ts` publishes the example converters' output to
 the Home catalog's explicit roots, directories and filenames. [Examples](EXAMPLES.md#regeneration-and-resource-preparation)

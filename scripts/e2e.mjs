@@ -235,7 +235,7 @@ async function checkHome(page) {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
   }, rejectedPath);
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
-  await page.locator('.app-header').getByRole('alert').waitFor();
+  await page.locator('.workbench-operation-notice').getByRole('alert').waitFor();
   assert.equal(await home.isVisible(), true);
   assert.equal(await state(), null);
   assert.equal(await readFile(rejectedPath, 'utf8'), 'not a KiCad schematic');
@@ -1521,8 +1521,7 @@ async function checkSelectionEdits(page) {
   for (const action of ['Rotate', 'Mirror horizontally', 'Mirror vertically']) {
     await canvas.focus();
     await page.keyboard.press('Control+a');
-    await page.getByRole('combobox', { name: 'Edit schematic', exact: true }).click();
-    await page.getByRole('option', { name: action, exact: true }).click();
+    await runCanvasAction(page, action === 'Rotate' ? 'Rotate selection' : action);
     assert.notEqual(await source(), before);
     await button('Undo').click();
     assert.equal(await source(), before);

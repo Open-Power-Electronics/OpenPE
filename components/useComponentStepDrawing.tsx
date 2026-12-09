@@ -38,6 +38,7 @@ import { ModelIcon } from './EditorIcons';
 import ModelSketchCoordinates, { createModelSketchCoordinates } from './ModelSketchCoordinates';
 import Select from './Select';
 import QuantityInput from './QuantityInput';
+import WorkspaceLoading from './WorkspaceLoading';
 import { PropertyGrid } from './LayoutPropertyFields';
 import type { ComponentModelReference, ComponentStepPreviewHandle } from './ComponentStepPreview';
 import {
@@ -407,6 +408,7 @@ export function useComponentStepDrawing({
     actions: React.ReactNode,
     propertiesVisible: boolean,
     importControl: React.ReactNode,
+    revertAction: React.ReactNode,
     dockSizing?: DrawingDockSizing,
   ) => (
     <DrawingWorkspace
@@ -438,25 +440,7 @@ export function useComponentStepDrawing({
           </div>
 
           <DrawingHistoryTools
-            editLabel="Edit model"
-            editActions={
-              body && !disabled
-                ? [
-                    {
-                      id: 'mirror-x',
-                      label: 'Mirror X',
-                      run: () => operate({ kind: 'mirrorX' }),
-                    },
-                    {
-                      id: 'mirror-y',
-                      label: 'Mirror Y',
-                      run: () => operate({ kind: 'mirrorY' }),
-                    },
-                    { id: 'seat', label: 'Seat on Z = 0', run: () => operate({ kind: 'seat' }) },
-                    { id: 'duplicate', label: 'Duplicate solid', run: duplicate, disabled: full },
-                  ]
-                : []
-            }
+            revertAction={revertAction}
             onUndo={disabled || !past.length ? undefined : () => undo()}
             onRedo={disabled || !future.length ? undefined : () => undo(true)}
           />
@@ -627,13 +611,7 @@ export function useComponentStepDrawing({
           </button>
         </div>
       )}
-      <Suspense
-        fallback={
-          <span className={styles.empty} role="status">
-            Loading 3D model…
-          </span>
-        }
-      >
+      <Suspense fallback={<WorkspaceLoading panel label="Loading 3D model" />}>
         <Preview
           ref={preview}
           key={target + '-' + slot}

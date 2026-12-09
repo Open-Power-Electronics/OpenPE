@@ -8,6 +8,11 @@ and [CORE.md](CORE.md) shared validation/review.
 
 ## Plugin lifecycle and design inputs
 
+Enabled plugins remain available on hierarchical projects. SPICE compiles the full
+accepted sheet tree with the [shared hierarchy connectivity](LAYOUT.md#project-integrity-and-schematic-synchronization).
+Voltage and current targets retain their native object IDs. Existing model,
+profile, timing and saved-destination requirements still apply.
+
 Real / Virtual / All in the Schematic footer are
 [native section views](../DESIGN.md#real-and-virtual-sections), not solver
 participation controls. Run continues to use the complete accepted circuit and

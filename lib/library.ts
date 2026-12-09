@@ -148,7 +148,8 @@ export function searchLibrary(entries: LibraryEntry[], query: string, library = 
     if (library && entry.library !== library) continue;
     const id = entry.id.toLowerCase();
     const name = entry.name.toLowerCase();
-    const keywords = `${entry.keywords} ${entry.package ?? ''} ${entry.footprint ?? ''}`.toLowerCase();
+    const keywords =
+      `${entry.keywords} ${entry.package ?? ''} ${entry.footprint ?? ''}`.toLowerCase();
     const description = entry.description.toLowerCase();
     const libraryName = entry.library.toLowerCase();
     const searchable = `${id} ${name} ${description} ${keywords}`;
@@ -285,6 +286,7 @@ export function createLibraryPart(
   x: number,
   y: number,
   unit = 1,
+  reservedReferences: readonly string[] = [],
 ): Part {
   const libId = val(library);
   const prefix = propertyValue(library, 'Reference') || 'U';
@@ -292,7 +294,7 @@ export function createLibraryPart(
   const shared = d.parts.find(
     (p) => p.libId === libId && !d.parts.some((q) => q.ref === p.ref && (q.unit || 1) === unit),
   );
-  while (d.parts.some((p) => p.ref === prefix + i)) i++;
+  while (reservedReferences.includes(prefix + i) || d.parts.some((p) => p.ref === prefix + i)) i++;
   return {
     id: uid(),
     libId,

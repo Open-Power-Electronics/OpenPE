@@ -573,7 +573,7 @@ try {
           !element.classList.contains('editor-tool-group-end'),
         followsHistory:
           element.previousElementSibling?.lastElementChild?.getAttribute('aria-label') ===
-          'Edit and history',
+          'History',
         rightInset:
           element.parentElement.getBoundingClientRect().right -
           element.getBoundingClientRect().right,
@@ -740,7 +740,7 @@ try {
     await schematicFilters
       .getByRole('checkbox')
       .evaluateAll((inputs) => inputs.map((input) => input.getAttribute('aria-label'))),
-    ['All', 'Symbols', 'Wires', 'Labels', 'Text', 'No-connects'],
+    ['All', 'Symbols', 'Wires', 'Labels', 'Text', 'Sheets'],
     'The compact Selection retains only Schematic categories and their original order.',
   );
   await schematicFilters.getByText('Symbols', { exact: true }).click({ button: 'right' });

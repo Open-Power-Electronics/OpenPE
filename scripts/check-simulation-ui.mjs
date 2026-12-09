@@ -571,7 +571,9 @@ async function checkSimulationUi() {
   assert.equal(await settings.getByText('Ideal switching · Buck', { exact: true }).count(), 0);
   assert.equal(await button('Check bundled ngspice').count(), 0);
   await settings.waitFor();
-  await assertFooterActions(settings.locator('.simulation-settings-footer'), ['Run']);
+  await assertFooterActions(settings.locator('.simulation-settings-footer'), [
+    { label: 'Run', iconOnly: true },
+  ]);
   assert.equal(
     await button('Simulate').count(),
     0,
@@ -1115,7 +1117,9 @@ async function checkSimulationUi() {
   await button('Run').click();
   await button('Stop').waitFor();
   await requested;
-  await assertFooterActions(settings.locator('.simulation-settings-footer'), ['Stop']);
+  await assertFooterActions(settings.locator('.simulation-settings-footer'), [
+    { label: 'Stop', iconOnly: true },
+  ]);
   await button('Stop').click();
   await button('Run').waitFor();
   await button('Interaction mode').click();

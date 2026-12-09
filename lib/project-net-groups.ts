@@ -2,6 +2,7 @@ import { pinPositions, type Circuit, type Point } from './circuit';
 import { unitGraphics } from './library';
 import { child, children, val } from './sexpr';
 import { isOwnedCircuit } from './immutable-project';
+import { schematicInterfaceAnchors } from './schematic-hierarchy';
 
 type ProjectNetGroup = {
   wires: number[];
@@ -25,7 +26,8 @@ export const documentPhysicalPinKey = (reference: string, pin: string) =>
 /** Organize existing geometry without creating electrical connections. Crossings
  * join only at explicit anchors. Conflicting names and unfinished wiring remain
  * editable; this is neither an ERC nor a solver support check. */
-export function projectNetGroups(circuit: Circuit): Group[] {
+export function projectNetGroups(circuit: Circuit, includeInterfaces = false): Group[] {
+  if (includeInterfaces) return groupCircuit(circuit, true, true);
   const owned = isOwnedCircuit(circuit);
   const cached = owned ? ownedGroups.get(circuit) : undefined;
   if (cached) return copyGroups(cached);
@@ -43,7 +45,7 @@ export function projectPhysicalNetGroups(circuit: Circuit): ProjectNetGroup[] {
   return groupCircuit(circuit, false);
 }
 
-function groupCircuit(circuit: Circuit, joinNames = true): Group[] {
+function groupCircuit(circuit: Circuit, joinNames = true, includeInterfaces = false): Group[] {
   const points: Point[] = [],
     parent: number[] = [];
   const add = (p: Point) => {
@@ -98,6 +100,8 @@ function groupCircuit(circuit: Circuit, joinNames = true): Group[] {
         names.push({ name: val(child(pin, 'name')), index });
     });
   }
+  if (includeInterfaces)
+    for (const pin of schematicInterfaceAnchors(circuit)) pins.push({ key: pin.id, index: add(pin) });
   const labels = circuit.labels.map((label) => {
     const index = add(label);
     names.push({ name: label.text, index });

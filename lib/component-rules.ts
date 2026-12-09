@@ -6,7 +6,7 @@ import {
   type PlacementDistances,
 } from './placement-distance';
 import { placementPadTargets, type PlacementPadTarget } from './placement-rule-targets';
-import type { Project } from './project';
+import { projectSchematicPages, projectSchematicSymbols, type Project } from './project';
 import { partSchematicSection } from './schematic-section';
 
 export const MAX_COMPONENT_DISTANCE_MM = 1000;
@@ -254,10 +254,11 @@ export function componentRuleState(
   fileId: string,
   partId: string,
 ): ComponentRuleState {
-  const { schematic } = project;
-  if (schematic.id !== fileId || !schematic.parts.some((part) => part.id === partId))
+  const sheet = projectSchematicPages(project).find(({ circuit }) => circuit.id === fileId)?.circuit;
+  if (!sheet?.parts.some((part) => part.id === partId))
     throw new Error('Choose a component on the current schematic.');
-  const parts = componentRuleParts(project.schematic);
+  const schematic = projectSchematicSymbols(project);
+  const parts = componentRuleParts(schematic);
   const owner = parts.get(partId);
   const bounds = { clearanceMm: componentClearance(document.bounds) };
   if (!owner)
@@ -274,7 +275,7 @@ export function componentRuleState(
     .map(({ id, ref, value }) => ({ id, reference: ref, value }));
   const padFootprints = componentPadTargetFootprints(project.pcb, parts, owner.id);
   if (padFootprints.length) {
-    const schematicParts = new Map(project.schematic.parts.map((part) => [part.id, part]));
+    const schematicParts = new Map(schematic.parts.map((part) => [part.id, part]));
     for (const footprint of padFootprints) {
       const part = footprint.symbolId ? schematicParts.get(footprint.symbolId) : undefined;
       const parentId = part ? parts.get(part.id)?.id : undefined;
@@ -282,7 +283,7 @@ export function componentRuleState(
     }
   }
   targets.sort((a, b) => a.reference.localeCompare(b.reference, 'en', { numeric: true }));
-  const rules = canonicalComponentRules(project.schematic, document)
+  const rules = canonicalComponentRules(schematic, document)
     .filter((rule) => rule.componentId === owner.id)
     .map(({ componentId: _owner, ...rule }) => rule);
   return { bounds, rules, targets, editable: true };
@@ -295,8 +296,10 @@ export function replaceComponentRules(
   partId: string,
   rules: readonly ComponentRule[],
 ): ComponentRuleDocument {
-  const parts = componentRuleParts(project.schematic);
-  const owner = fileId === project.schematic.id ? parts.get(partId) : undefined;
+  const schematic = projectSchematicSymbols(project);
+  const parts = componentRuleParts(schematic);
+  const sheet = projectSchematicPages(project).find(({ circuit }) => circuit.id === fileId)?.circuit;
+  const owner = sheet?.parts.some((part) => part.id === partId) ? parts.get(partId) : undefined;
   if (!owner)
     throw new Error(
       'Placement rules require a board-included component with a footprint assignment.',
@@ -311,7 +314,7 @@ export function replaceComponentRules(
       componentId: owner.id,
     })),
   });
-  const previous = canonicalComponentRules(project.schematic, document);
+  const previous = canonicalComponentRules(schematic, document);
   const owned = previous.filter((rule) => rule.componentId === owner.id);
   const targetKey = ({ targetId, targetKind }: ComponentRule) =>
     JSON.stringify([targetKind ?? null, targetId]);
@@ -344,7 +347,7 @@ export function replaceComponentRules(
       ...rows,
     ],
   });
-  validateComponentRuleParts(project.schematic, result);
+  validateComponentRuleParts(schematic, result);
   return result;
 }
 
@@ -356,7 +359,7 @@ export function replaceComponentRuleBounds(
   const next = validateComponentRuleDocument({ ...document, bounds });
   if (componentClearance(document.bounds) === componentClearance(next.bounds)) return document;
   if (componentClearance(next.bounds) === DEFAULT_COMPONENT_CLEARANCE_MM) next.bounds = {};
-  validateComponentRuleParts(project.schematic, next);
+  validateComponentRuleParts(projectSchematicSymbols(project), next);
   return next;
 }
 
@@ -366,10 +369,13 @@ export function reconcileComponentRuleParts(
   next: Project,
   document: ComponentRuleDocument,
 ): ComponentRuleDocument {
-  if (!document.rules.length || previous.schematic === next.schematic) return document;
-  const previousParts = new Map(previous.schematic.parts.map((part) => [part.id, part]));
-  const nextIds = new Set(next.schematic.parts.map((part) => part.id));
-  const representatives = componentRuleParts(next.schematic);
+  if (!document.rules.length) return document;
+  const previousSchematic = projectSchematicSymbols(previous);
+  const nextSchematic = projectSchematicSymbols(next);
+  if (previousSchematic === nextSchematic) return document;
+  const previousParts = new Map(previousSchematic.parts.map((part) => [part.id, part]));
+  const nextIds = new Set(nextSchematic.parts.map((part) => part.id));
+  const representatives = componentRuleParts(nextSchematic);
   const survivingUnits = new Map<string, Part>();
   for (const part of previousParts.values()) {
     const replacement = representatives.get(part.id);

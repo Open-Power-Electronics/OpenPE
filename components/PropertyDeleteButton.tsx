@@ -5,17 +5,19 @@ export default function PropertyDeleteButton({
   disabled,
   onClick,
   text = false,
+  label = 'Delete object',
 }: {
   disabled?: boolean;
   onClick: () => void;
   text?: boolean;
+  label?: string;
 }) {
   return (
     <button
       type="button"
       className={`icon-button property-delete-action${text ? ' dialog-footer-text' : ''}`}
-      aria-label="Delete object"
-      title="Delete object"
+      aria-label={label}
+      title={label}
       data-edit-action
       disabled={disabled}
       onKeyDown={(event) => {

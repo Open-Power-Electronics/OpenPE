@@ -2,6 +2,7 @@ import { pinPositions, snap, type Circuit, type Point, type SchematicSymbolPose 
 import { unitGraphics } from './library';
 import { edgeBounds, makeBoundsIndex, queryBoundsIndex } from './pcb-collision';
 import { child, children, val, type SExpr } from './sexpr';
+import { schematicInterfaceAnchors } from './schematic-hierarchy';
 
 /** Visible terminal geometry with original pin indexes retained for probing. */
 export function visibleSchematicPins(
@@ -107,7 +108,7 @@ export function createSchematicWireTargetResolver(doc: Circuit, visibleIds: Read
         searchMaxY: Math.max(wire.a.y, wire.b.y, wire.a.y + dy),
       };
     });
-  for (const point of [...doc.labels, ...doc.junctions])
+  for (const point of [...doc.labels, ...doc.junctions, ...schematicInterfaceAnchors(doc)])
     if (visibleIds.has(point.id)) copyAnchor(point);
 
   return (raw: Point, tolerance: number, magnetic = true): Point => {

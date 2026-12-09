@@ -1,13 +1,19 @@
-import type { Circuit, Part, Point } from './circuit';
+import type { Circuit, Point } from './circuit';
 import { isCommandModifier } from './command-modifier';
 import { unitGraphics } from './library';
 import { selectedField } from './schematic-edit';
 import { schematicPolylines, schematicTextBoxes } from './schematic-text';
 import { child, children, num } from './sexpr';
-import { symbolBodyBounds } from './symbol-bounds';
+import { symbolBodyBounds, symbolPointOnSheet } from './symbol-bounds';
+import { schematicSheetBlocks } from './schematic-hierarchy';
 
 export type SelectionMode = 'replace' | 'add' | 'toggle' | 'subtract';
 export type SchematicSelectionBounds = { x: number; y: number; width: number; height: number };
+type SchematicSelectionMeasurements = {
+  text?: ReadonlyMap<string, SchematicSelectionBounds>;
+  sheetCaptions?: ReadonlyMap<string, readonly SchematicSelectionBounds[]>;
+  outlineIds?: ReadonlySet<string>;
+};
 type SelectionModifiers = { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean };
 
 export function selectionMode(modifiers: SelectionModifiers): SelectionMode {
@@ -130,16 +136,6 @@ function shapeMatches(shape: Shape, rectangle: Rectangle, contained: boolean) {
   );
 }
 
-function transform(part: Part, point: Point): Point {
-  const angle = (-part.rotation * Math.PI) / 180,
-    cosine = Math.cos(angle),
-    sine = Math.sin(angle);
-  return {
-    x: part.x + (part.mirror === 'y' ? -1 : 1) * (point.x * cosine - point.y * sine),
-    y: part.y + (part.mirror === 'x' ? -1 : 1) * (point.x * sine + point.y * cosine),
-  };
-}
-
 function boundsPolygon(bounds: SchematicSelectionBounds) {
   return corners({
     minX: bounds.x,
@@ -147,6 +143,15 @@ function boundsPolygon(bounds: SchematicSelectionBounds) {
     maxX: bounds.x + bounds.width,
     maxY: bounds.y + bounds.height,
   });
+}
+
+function validBounds({ x, y, width, height }: SchematicSelectionBounds) {
+  return (
+    [x, y, width, height].every(Number.isFinite) &&
+    width >= 0 &&
+    height >= 0 &&
+    (width > 0 || height > 0)
+  );
 }
 
 /**
@@ -160,8 +165,7 @@ export function schematicIdsInRectangle(
   visibleIds: ReadonlySet<string>,
   start: Point,
   end: Point,
-  measuredBounds: ReadonlyMap<string, SchematicSelectionBounds> = new Map(),
-  outlineIds?: ReadonlySet<string>,
+  { text, sheetCaptions, outlineIds }: SchematicSelectionMeasurements = {},
 ): string[] {
   if (![start.x, start.y, end.x, end.y].every(Number.isFinite)) return [];
   const rectangle = {
@@ -178,7 +182,7 @@ export function schematicIdsInRectangle(
     if (!library) continue;
     const shape = emptyShape(),
       bounds = symbolBodyBounds(library, part.unit || 1);
-    if (bounds) shape.polygons.push(boundsPolygon(bounds).map((p) => transform(part, p)));
+    if (bounds) shape.polygons.push(boundsPolygon(bounds).map((p) => symbolPointOnSheet(part, p)));
     for (const group of unitGraphics(library, part.unit || 1)) {
       for (const pin of children(group, 'pin')) {
         if (pin.includes('hide') || child(pin, 'hide')?.[1] === 'yes') continue;
@@ -187,10 +191,28 @@ export function schematicIdsInRectangle(
           length = num(child(pin, 'length')),
           a = { x: num(at), y: -num(at, 2) },
           b = { x: a.x + length * Math.cos(angle), y: a.y - length * Math.sin(angle) };
-        shape.segments.push([transform(part, a), transform(part, b)]);
+        shape.segments.push([symbolPointOnSheet(part, a), symbolPointOnSheet(part, b)]);
       }
     }
     shapes.set(part.id, shape);
+  }
+  const captionHits = new Set<string>();
+  for (const block of schematicSheetBlocks(doc)) {
+    if (!visibleIds.has(block.id)) continue;
+    shapes.set(block.id, { ...emptyShape(), polygons: [boundsPolygon(block)] });
+    const captions = sheetCaptions?.get(block.id);
+    if (
+      captions?.some(
+        (bounds) =>
+          validBounds(bounds) &&
+          shapeMatches(
+            { ...emptyShape(), polygons: [boundsPolygon(bounds)] },
+            rectangle,
+            contained,
+          ),
+      )
+    )
+      captionHits.add(block.id);
   }
   for (const wire of doc.wires)
     if (visibleIds.has(wire.id))
@@ -232,19 +254,12 @@ export function schematicIdsInRectangle(
       });
     }
   }
-  for (const [id, bounds] of measuredBounds) {
-    if (!visibleIds.has(id) || shapes.has(id)) continue;
-    if (
-      ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) ||
-      bounds.width < 0 ||
-      bounds.height < 0 ||
-      (bounds.width === 0 && bounds.height === 0)
-    )
-      continue;
-    shapes.set(id, { ...emptyShape(), polygons: [boundsPolygon(bounds)] });
-  }
+  text?.forEach((bounds, id) => {
+    if (visibleIds.has(id) && !shapes.has(id) && validBounds(bounds))
+      shapes.set(id, { ...emptyShape(), polygons: [boundsPolygon(bounds)] });
+  });
   return [...visibleIds].filter((id) => {
     const shape = shapes.get(id);
-    return shape && shapeMatches(shape, rectangle, contained);
+    return captionHits.has(id) || (shape && shapeMatches(shape, rectangle, contained));
   });
 }

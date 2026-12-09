@@ -1,4 +1,4 @@
-/* Palette mapped from Open Design apps/web/src/styles/tokens.css. */
+/* OpenPE colour roles. Keep the fixed green swatches in sync with lib/openpe-palette.ts. */
 :root {
   --dock-width: 52px;
   --dock-control-size: 36px;
@@ -48,12 +48,17 @@
   --field-border: var(--line);
   --shadow-panel: 0 1px 2px rgb(32 32 32 / 3%), 0 4px 12px rgb(32 32 32 / 2%);
   --shadow-floating: 0 8px 28px rgb(32 32 32 / 9%), 0 2px 6px rgb(32 32 32 / 4%);
-  --brand: #87ea5c;
-  --brand-soft: #ebffde;
-  --brand-ink: color-mix(in srgb, var(--brand) 46%, #353535);
-  --brand-surface: #f2fff2;
-  --send-ground: #00ff08;
-  --send-ink: #202020;
+  --openpe-green: #4ba340;
+  --openpe-green-deep: #2e742a;
+  --openpe-green-hover: #46943b;
+  --brand: var(--openpe-green);
+  --brand-ink: var(--openpe-green-hover);
+  --brand-text: var(--openpe-green-deep);
+  --brand-soft: #e9f4e8;
+  --brand-surface: #f1f8f0;
+  --send-background: var(--openpe-green);
+  --send-hover: var(--openpe-green-hover);
+  --send-foreground: #101b13;
   --selection-shadow: rgb(102 179 255 / 80%);
   --selection-area: rgb(102 179 255 / 12%);
   --selection-edge: #66b3ff;
@@ -66,16 +71,16 @@
   --schematic-field: var(--schematic-note);
   --schematic-pin-name: var(--schematic-reference);
   --schematic-pin-number: var(--schematic-reference);
-  --schematic-net-label: var(--wire);
-  --schematic-global-label: var(--wire);
+  --schematic-net-label: var(--brand-text);
+  --schematic-global-label: var(--brand-text);
   --schematic-note: #576579;
   --schematic-guide: var(--schematic-note);
   --grid-dot: color-mix(in srgb, var(--border-strong) 45%, transparent);
-  --waveform-1: #178347;
+  --waveform-1: var(--openpe-green-hover);
   --waveform-2: #2563bf;
   --waveform-3: #a65c17;
   --waveform-4: #8854bf;
-  --wire: #007106;
+  --wire: var(--brand-ink);
   --symbol: var(--symbol-physical);
   --symbol-physical: #202020;
   --symbol-virtual: #b45309;
@@ -90,20 +95,20 @@
   --preview-light-ink: #353535;
   --preview-dark-surface: #202020;
   --preview-dark-ink: #ededed;
-  --preview-wire: #63b843;
+  --preview-wire: var(--openpe-green-hover);
   --source-key: #0451a5;
   --source-string: #a31515;
-  --source-number: #098658;
+  --source-number: var(--openpe-green-deep);
   --source-literal: #0000ff;
   --source-keyword: #af00db;
   --source-function: #795e26;
-  --source-comment: #008000;
+  --source-comment: var(--openpe-green-deep);
   --source-bracket-0: #795e26;
   --source-bracket-1: #6f42c1;
   --source-bracket-2: #007a7a;
   --source-whitespace: #b5b5b5;
   --source-indent-0: #a38200;
-  --source-indent-1: #228b22;
+  --source-indent-1: var(--openpe-green-hover);
   --source-indent-2: #b044a7;
   --source-indent-3: #008b99;
   --source-selection: #d8e9fa;
@@ -128,13 +133,12 @@
 :root[data-theme='dark'] {
   --symbol-physical: #f0f0f0;
   --symbol-virtual: #fbbf77;
-  --waveform-1: #87d9a4;
+  --waveform-1: var(--openpe-green);
   --waveform-2: #89b8ff;
   --waveform-3: #ecc17e;
   --waveform-4: #c5a1ef;
   --schematic-reference: #93b4ff;
   --schematic-value: #d0a3ff;
-  --wire: #98d5a6;
   --schematic-note: #adb9cc;
   --agent-logo-filter: invert(1);
   color-scheme: dark;
@@ -156,23 +160,25 @@
   --tint: #353535;
   --shadow-panel: 0 1px 2px rgb(0 0 0 / 16%), 0 4px 12px rgb(0 0 0 / 10%);
   --shadow-floating: 0 8px 28px rgb(0 0 0 / 30%), 0 2px 6px rgb(0 0 0 / 18%);
-  --brand-soft: #243421;
-  --brand-surface: #253222;
+  --brand-ink: var(--brand);
+  --brand-text: var(--brand-ink);
+  --brand-soft: color-mix(in srgb, var(--brand) 12%, var(--surface));
+  --brand-surface: color-mix(in srgb, var(--brand) 8%, var(--surface));
   --error-ink: #ff9696;
   --overlay: rgb(0 0 0 / 55%);
   --source-key: #9cdcfe;
   --source-string: #ce9178;
-  --source-number: #b5cea8;
+  --source-number: var(--openpe-green);
   --source-literal: #569cd6;
   --source-keyword: #c586c0;
   --source-function: #dcdcaa;
-  --source-comment: #6a9955;
+  --source-comment: var(--openpe-green);
   --source-bracket-0: #ffd700;
   --source-bracket-1: #da70d6;
   --source-bracket-2: #4fc1ff;
   --source-whitespace: #626262;
   --source-indent-0: #ffff40;
-  --source-indent-1: #7fff7f;
+  --source-indent-1: var(--openpe-green);
   --source-indent-2: #ff7fff;
   --source-indent-3: #4fecec;
   --source-selection: #264f78;
@@ -488,6 +494,7 @@ p {
   cursor: grabbing;
 }
 .tool-place,
+.tool-place-sheet,
 .tool-wire,
 .tool-label {
   cursor: crosshair;
@@ -681,49 +688,92 @@ p {
   text-align: center;
   overflow-wrap: anywhere;
 }
-.loading-status {
+.loading-message {
+  display: grid;
+  gap: var(--space-1);
   max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.loading-message > .loading-caption {
   overflow: hidden;
-  color: var(--text-strong);
-  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.loading-status {
+  color: var(--text-strong);
+  font-size: var(--font-heading);
+  font-weight: 600;
+  line-height: 1.3;
 }
 .loading-mark {
   position: relative;
   width: 80px;
   height: 80px;
+  background: url('/brand/openpe-loading-body.svg') center / contain no-repeat;
 }
 .loading-mark > img {
   display: block;
+  visibility: hidden;
 }
 .loading-signal {
+  /* Start and end outside the 64 px master's signal path. */
+  --scan-start: 14%;
+  --scan-end: 91%;
+  --scan-gap: 4%;
   position: absolute;
   inset: 0;
   mask: url('/brand/openpe-signal.svg') center / contain no-repeat;
 }
+.loading-signal::before,
 .loading-signal::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent 35%, #fafafa 50%, transparent 65%);
-  background-size: 300% 100%;
-  background-position: 50% 0;
-  animation: loading-signal-flow 1.6s ease-in-out infinite;
+  background: var(--openpe-green);
+  animation: 1.6s linear infinite;
 }
-@keyframes loading-signal-flow {
+.loading-signal::before {
+  opacity: 0.4;
+  animation-name: loading-signal-persistence;
+}
+.loading-signal::after {
+  animation-name: loading-signal-scan;
+}
+@keyframes loading-signal-persistence {
   from {
-    background-position: 100% 0;
+    clip-path: inset(0 0 0 calc(var(--scan-start) + var(--scan-gap)));
   }
+  92%,
   to {
-    background-position: 0% 0;
+    clip-path: inset(0 0 0 calc(var(--scan-end) + var(--scan-gap)));
   }
 }
-:root[data-motion='reduced'] .loading-signal::after {
+@keyframes loading-signal-scan {
+  from {
+    clip-path: inset(0 calc(100% - var(--scan-start)) 0 0);
+  }
+  92%,
+  to {
+    clip-path: inset(0 calc(100% - var(--scan-end)) 0 0);
+  }
+}
+:root[data-motion='reduced'] .loading-mark {
+  background-image: none;
+}
+:root[data-motion='reduced'] .loading-mark > img {
+  visibility: visible;
+}
+:root[data-motion='reduced'] .loading-signal {
   display: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion='full']) .loading-signal::after {
+  :root:not([data-motion='full']) .loading-mark {
+    background-image: none;
+  }
+  :root:not([data-motion='full']) .loading-mark > img {
+    visibility: visible;
+  }
+  :root:not([data-motion='full']) .loading-signal {
     display: none;
   }
 }
@@ -774,7 +824,7 @@ p {
     font-size: var(--font-caption);
   }
 }
-/* Base workspace layout — Open Design neutral palette (DESIGN.md). */
+/* Shared workspace controls (DESIGN.md). */
 button:where(:hover:not(:disabled)) {
   background-color: var(--surface-hover);
 }
@@ -871,7 +921,7 @@ button:where(:hover:not(:disabled)) {
   }
 }
 
-/* Neutral actions and sparse green feedback match the Open Design palette. */
+/* Neutral actions and sparse brand feedback. */
 .app-header,
 .editor-toolbar {
   background: var(--surface);
@@ -891,7 +941,7 @@ button:where(:hover:not(:disabled)) {
   color: var(--accent);
 }
 .green {
-  color: var(--brand-ink);
+  color: var(--brand-text);
 }
 .proposal-invalid {
   color: var(--error);

@@ -1,4 +1,5 @@
-import { uid, type Circuit, type Point } from './circuit';
+import { uid, type Point } from './circuit';
+import type { SchematicSymbols } from './schematic-hierarchy';
 import type { BoardLine, BoardText, CopperLayer, Footprint, Pad, PCB } from './pcb';
 import { child, children, val, type SExpr } from './sexpr';
 import {
@@ -783,13 +784,13 @@ export function readLibraryFootprint(detail: {
 
 export function createPCBFootprint(
   detail: { id: string; footprint: SExpr },
-  circuit: Circuit,
+  circuit: SchematicSymbols,
   symbolId: string,
   at: Point,
 ): Footprint {
   const symbol = circuit.parts.find((p) => p.id === symbolId);
   if (!symbol) fail('Choose a component in the schematic before placing a footprint.');
-  const library = circuit.libraries[symbol.libId];
+  const library = circuit.symbolLibrary?.(symbol.id) ?? circuit.libraries[symbol.libId];
   if (!library) fail('The schematic component has no embedded symbol.');
   const geometry = readLibraryFootprint(detail);
   const electrical = geometry.pads.filter(padHasElectricalPin);

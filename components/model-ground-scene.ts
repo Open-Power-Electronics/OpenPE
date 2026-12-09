@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { openpeGreen } from '@/lib/openpe-palette';
 
 type ReferencePlaneDisplay = {
   spacing: number;
@@ -78,7 +79,7 @@ export function createModelReferencePlane(root: THREE.Group) {
       materials[0].color.set(dark ? 0xa0adb8 : 0x667783);
       materials[1].color.copy(materials[0].color);
       axes[0].material.color.set(dark ? 0xc77c7c : 0xa75555);
-      axes[1].material.color.set(dark ? 0x74af90 : 0x478264);
+      axes[1].material.color.set(dark ? openpeGreen.base : openpeGreen.deep);
       const step =
         spacing *
         2 **

@@ -1,0 +1,207 @@
+(kicad_sch
+  (version 20260306)
+  (generator "openpe")
+  (uuid "f5c251d0-2737-493b-b4a9-10b00d71ad34")
+  (title_block
+    (title "Hierarchy")
+    (rev "0.1"))
+  (sheet_instances
+    (path "/"
+      (page "1")))
+  (generator_version "0.1")
+  (sheet
+    (at 39.37 25.4)
+    (size 38.1 17.78)
+    (stroke
+      (width 0)
+      (type default))
+    (fill
+      (color 0 0 0 0))
+    (uuid "ffe0efae-07cc-4150-95fb-ff91d838c658")
+    (property "Sheetname" "Input Filter"
+      (at 58.42 23.3 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Sheetfile" "input-filter.kicad_sch"
+      (at 39.37 44.45 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VIN" input
+      (at 39.37 30.48 180)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left))
+      (uuid "da8799da-2579-42f6-9d81-e17094e397ae"))
+    (pin "VBUS" output
+      (at 77.47 30.48 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right))
+      (uuid "3f0315d6-ca65-441e-ab46-08a7d998b830"))
+    (pin "PGND" passive
+      (at 39.37 33.02 180)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left))
+      (uuid "dacf04f7-7ebe-4252-b229-d6eaaeebce5d"))
+    (instances
+      (project "hierarchy"
+        (path "/f5c251d0-2737-493b-b4a9-10b00d71ad34"
+          (page "2")))))
+  (sheet
+    (at 99.06 25.4)
+    (size 38.1 17.78)
+    (stroke
+      (width 0)
+      (type default))
+    (fill
+      (color 0 0 0 0))
+    (uuid "384b1afc-2ef6-4359-98c2-8818fdd7b2a1")
+    (property "Sheetname" "Load Stage"
+      (at 118.11 23.3 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Sheetfile" "load-stage.kicad_sch"
+      (at 99.06 44.45 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VBUS" input
+      (at 99.06 30.48 180)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left))
+      (uuid "1aa0cbf2-7bd1-41c0-8a58-d8d1f74ebd4c"))
+    (pin "VSENSE" output
+      (at 137.16 30.48 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right))
+      (uuid "c28bfdda-6048-470e-b262-116afcc45ea7"))
+    (pin "PGND" passive
+      (at 99.06 33.02 180)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left))
+      (uuid "6fa2cc33-f612-4521-beb7-738f728689ea"))
+    (instances
+      (project "hierarchy"
+        (path "/f5c251d0-2737-493b-b4a9-10b00d71ad34"
+          (page "3")))))
+  (text "24 V input, filtering and load sensing"
+    (at 39.37 16.51 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left top))
+    (uuid "ce510803-c7c9-494a-be27-e00f32c85044"))
+  (lib_symbols)
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0ab056e8-149f-4701-8b3b-e0f258ca93c0")
+    (pts
+      (xy 22.86 30.48)
+      (xy 39.37 30.48)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8098a2fb-9011-4ca8-9de2-64ce0ac87f51")
+    (pts
+      (xy 77.47 30.48)
+      (xy 99.06 30.48)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8e901c96-869a-463b-bb09-57820b1f2dbb")
+    (pts
+      (xy 137.16 30.48)
+      (xy 154.94 30.48)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0f1f7833-ada0-4529-b548-84190853c60a")
+    (pts
+      (xy 22.86 50.8)
+      (xy 33.02 50.8)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "63dab143-d051-4c86-a8e0-921ac028ef7e")
+    (pts
+      (xy 33.02 50.8)
+      (xy 91.44 50.8)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2e417082-a1f2-4e24-abbe-4753d97cea40")
+    (pts
+      (xy 91.44 50.8)
+      (xy 91.44 33.02)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "216c9a0c-dcb2-478f-a38f-6b5b0987ddcd")
+    (pts
+      (xy 91.44 33.02)
+      (xy 99.06 33.02)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6f0fceeb-025d-4278-87a6-24b64fe858c4")
+    (pts
+      (xy 39.37 33.02)
+      (xy 33.02 33.02)))
+  (wire
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a9b78a82-b5cd-452d-b06f-d345949ca966")
+    (pts
+      (xy 33.02 33.02)
+      (xy 33.02 50.8)))
+  (junction
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "bda6b2f9-0bc0-4a97-bc1d-06e88e0c4d6a")
+    (at 33.02 50.8))
+  (label "VIN"
+    (at 22.86 30.48 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left bottom))
+    (uuid "2502f9ee-d690-486f-b324-85f0f2711e8d"))
+  (label "PGND"
+    (at 22.86 50.8 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left bottom))
+    (uuid "2608286f-ed43-41d5-b82e-cc717cf3bfcf"))
+  (label "VSENSE"
+    (at 154.94 30.48 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left bottom))
+    (uuid "a885421c-5eee-4a0f-8f4d-82e5c54fd025")))

@@ -18,7 +18,7 @@ Reports, rechecks and locating are read-only and use the applied rules. Edit pro
 
 ## Assembly checks
 
-ARC reports model assignment and preview diagnostics for the exact current board and primary schematic. **Rules → Assembly** sets the severity for **No model assigned**, including mounting holes. The default is Warning. Error changes the report severity. Off hides those findings and leaves the report partial. Workspace-specific model availability and renderer limitations retain fixed severities. Unavailable model resources and omitted visual details are Warnings. Model loading or parsing failures, copper rendering exceptions, fatal board-preview failures and CAD geometry failures are Errors.
+ARC reports model assignment and preview diagnostics for the exact current board and its linked schematic symbols. **Rules → Assembly** sets the severity for **No model assigned**, including mounting holes. The default is Warning. Error changes the report severity. Off hides those findings and leaves the report partial. Workspace-specific model availability and renderer limitations retain fixed severities. Unavailable model resources and omitted visual details are Warnings. Model loading or parsing failures, copper rendering exceptions, fatal board-preview failures and CAD geometry failures are Errors.
 
 Normal Assembly loading gathers the observations. ARC shows Checking during loading and Check failed if the preview fails. The footer displays unknown counts while loading and retains the known count on failure. Recheck ARC reloads the current Assembly preview through its existing retry path. Recheck is available once the preview settles or fails and while Assembly is active with no conflicting draft, tool, measurement, annotation or pending Source. Opening the report uses the current preview observations.
 
@@ -27,6 +27,10 @@ Assembly preview errors retain their existing Retry actions. Read-only history r
 Clicking a component row, or pressing Enter/Space, keeps Rule open, reveals Assembly through the existing navigation guards, centers and zooms to the footprint, selects it and reveals Properties. An Agent can locate a reported footprint through the same path after opening Assembly. Camera orientation is retained; holes without a component mesh use their native footprint bounds. Source, project close, changed preview basis, CAD drafts/tools, selection filters, inactive projects and IME composition block inapplicable locating. Issues without a component target remain plain read-only rows. Read-only history retains its own retryable preview Error/Warning summary and camera-only locating.
 
 ## Schematic ERC
+
+ERC checks the accepted schematic tree. Local geometry is checked on its owning
+sheet. Matching parent pins and child ports, global labels and power nets join
+across sheets. Selecting a finding displays its owning sheet.
 
 ERC uses transformed embedded-library pin geometry, physical pin identity and the same net grouping as the editor. Intentional junctions, attached labels, wire endpoints and shared physical pins connect; incidental wire crossings do not. Simulation exclusion and an absent footprint never remove physical ERC participation.
 

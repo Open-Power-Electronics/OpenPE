@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import {
   createPart,
   emptyCircuit,
@@ -15,6 +16,26 @@ import { exportSchematicNetlist } from '../lib/schematic-netlist-export';
 import { child, children, parseSExpr, quote, val } from '../lib/sexpr';
 
 const pins = (circuit: Circuit, part: Part) => pinPositions(part, circuit.libraries[part.libId]);
+
+test('KiCad XML includes native child paths and pin networks crossing nested sheets', () => {
+  const directory = 'tests/fixtures/schematic-hierarchy';
+  const project = projectFromNativeFiles({
+    entry: 'hierarchy.kicad_pro',
+    files: readdirSync(directory)
+      .filter((name) => /\.kicad_(pro|sch)$/.test(name))
+      .map((name) => ({ name, source: readFileSync(`${directory}/${name}`, 'utf8') })),
+  });
+  const xml = exportSchematicNetlist(project);
+  assert.match(
+    xml,
+    /<sheet number="4" name="\/Load Stage\/Sense Divider\/" tstamps="\/[a-f0-9-]+\/[a-f0-9-]+\/">/,
+  );
+  assert.match(xml, /<comp ref="R3">[\s\S]*?<sheetpath names="\/Load Stage\/Sense Divider\/"/);
+  assert.match(
+    xml,
+    /<net code="\d+" name="\/Input Filter\/VBUS">[\s\S]*?<node ref="R1" pin="2"[^\n]*\n[^\n]*<node ref="R2" pin="1"[^\n]*\n[^\n]*<node ref="R3" pin="1"/,
+  );
+});
 
 test('schematic XML carries canonical nets, escaped metadata and flags without a PCB', () => {
   const circuit = emptyCircuit();

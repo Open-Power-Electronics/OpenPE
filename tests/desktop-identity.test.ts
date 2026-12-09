@@ -85,6 +85,7 @@ test('desktop preload forwards every operation to a registered main channel and 
     ['newFile', 'new', []],
     ['openDefaultExample', 'open-default-example', ['example-id']],
     ['listExamples', 'list-examples', []],
+    ['previewExample', 'preview-example', ['local-example-id']],
     ['releaseFile', 'release-file', ['opaque-project-id']],
     ['revealFile', 'reveal-file', ['opaque-project-id']],
     ['projectDirectory', 'project-directory', ['opaque-project-id']],

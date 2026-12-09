@@ -14,11 +14,13 @@ import {
   SaveAll,
   Trash2,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 import type { SessionAction } from '@/lib/chat-sessions';
 import { scrollMovesAnchor } from '@/lib/popup-scroll';
 import NavigationButton from './NavigationButton';
 import DockNamePopup, { type DockNameTarget } from './DockNamePopup';
+import ContextMenuGroups from './ContextMenuGroups';
 import { emptyWorkspaceProjects, useWorkspaceProjects } from './WorkspacePresentation';
 
 export type ProjectNavigationItem = {
@@ -31,12 +33,21 @@ export type ProjectNavigationItem = {
 export type ProjectFileAction = 'rename' | 'save' | 'save-as' | 'reveal' | 'close';
 export type ProjectAction = ProjectFileAction | 'pin' | 'unpin';
 const projectFileActions = [
-  { id: 'rename', label: 'Rename', icon: Pencil },
-  { id: 'save', label: 'Save', icon: Save },
-  { id: 'save-as', label: 'Save as', icon: SaveAll },
-  { id: 'reveal', label: 'Show in File Explorer', icon: FolderSearch },
-  { id: 'close', label: 'Close project', icon: X },
+  { id: 'rename', group: 'organize', label: 'Rename', icon: Pencil },
+  { id: 'save', group: 'file', label: 'Save', icon: Save },
+  { id: 'save-as', group: 'file', label: 'Save as', icon: SaveAll },
+  { id: 'reveal', group: 'file', label: 'Show in File Explorer', icon: FolderSearch },
+  { id: 'close', group: 'close', label: 'Close project', icon: X },
 ] as const;
+type ProjectMenuAction = {
+  id: string;
+  group: string;
+  label: string;
+  icon: LucideIcon;
+  destructive?: boolean;
+  requiresDesktop?: boolean;
+  run: () => void;
+};
 export default function ProjectNavigation({
   projects: fallbackProjects = emptyWorkspaceProjects,
   active = true,
@@ -134,6 +145,63 @@ export default function ProjectNavigation({
     };
   }, [menu, menuActive]);
   if (!projects.length) return null;
+  const menuActions: ProjectMenuAction[] = [];
+  if (menu && menuProject && menuActive) {
+    if (menuSession && onSessionAction) {
+      const actions = [
+        { id: 'rename', group: 'organize', label: 'Rename', icon: Pencil },
+        {
+          id: menuSession.pinned ? 'unpin' : 'pin',
+          group: 'organize',
+          label: menuSession.pinned ? 'Unpin' : 'Pin',
+          icon: menuSession.pinned ? PinOff : Pin,
+        },
+        { id: 'archive', group: 'lifecycle', label: 'Archive', icon: Archive },
+        { id: 'delete', group: 'lifecycle', label: 'Delete conversation', icon: Trash2 },
+      ] as const;
+      menuActions.push(
+        ...actions.map((action) => ({
+          ...action,
+          destructive: action.id === 'delete',
+          run: () => onSessionAction(menu.id, menuSession.id, action.id),
+        })),
+      );
+    } else {
+      const actions = [
+        { id: 'new-session', group: 'conversation', label: 'New session', icon: MessageSquarePlus },
+        {
+          id: menuProject.pinned ? 'unpin' : 'pin',
+          group: 'organize',
+          label: menuProject.pinned ? 'Unpin' : 'Pin',
+          icon: menuProject.pinned ? PinOff : Pin,
+        },
+        ...projectFileActions,
+      ] as const;
+      menuActions.push(
+        ...actions.map((action) => ({
+          ...action,
+          destructive: action.id === 'close',
+          requiresDesktop: action.id === 'reveal',
+          run: () => {
+            if (!active || !projects.some((project) => project.id === menu.id)) return;
+            if (action.id === 'new-session') onNewSession(menu.id);
+            else onAction(menu.id, action.id);
+          },
+        })),
+      );
+      if (!menuSession && onSessionAction)
+        for (const session of menuProject.sessions ?? []) {
+          if (!session.archived) continue;
+          menuActions.push({
+            id: session.id,
+            group: 'archived',
+            label: `Restore ${session.title}`,
+            icon: ArchiveRestore,
+            run: () => onSessionAction(menu.id, session.id, 'restore'),
+          });
+        }
+    }
+  }
   return (
     <>
       <div className="project-navigation" role="group" aria-label="Open projects">
@@ -303,84 +371,29 @@ export default function ProjectNavigation({
               }
             }}
           >
-            {menuSession && onSessionAction
-              ? [
-                  { id: 'rename', label: 'Rename', icon: Pencil },
-                  {
-                    id: menuSession.pinned ? 'unpin' : 'pin',
-                    label: menuSession.pinned ? 'Unpin' : 'Pin',
-                    icon: menuSession.pinned ? PinOff : Pin,
-                  },
-                  { id: 'archive', label: 'Archive', icon: Archive },
-                  { id: 'delete', label: 'Delete conversation', icon: Trash2 },
-                ].map(({ id, label, icon: Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="menuitem"
-                    className="select-option"
-                    data-destructive={id === 'delete' || undefined}
-                    data-separated={id === 'delete' || undefined}
-                    onClick={() => {
-                      dismiss(true);
-                      onSessionAction(menu.id, menuSession.id, id as SessionAction);
-                    }}
-                  >
-                    <Icon size={16} aria-hidden="true" />
-                    <span>{label}</span>
-                  </button>
-                ))
-              : [
-                  { id: 'new-session' as const, label: 'New session', icon: MessageSquarePlus },
-                  {
-                    id: menuProject?.pinned ? ('unpin' as const) : ('pin' as const),
-                    label: menuProject?.pinned ? 'Unpin' : 'Pin',
-                    icon: menuProject?.pinned ? PinOff : Pin,
-                  },
-                  ...projectFileActions,
-                ].map(({ id, label, icon: Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="menuitem"
-                    className="select-option"
-                    data-separated={id === 'close' || undefined}
-                    data-destructive={id === 'close' || undefined}
-                    disabled={id === 'reveal' && !window.openpe}
-                    aria-description={
-                      id === 'reveal' && !window.openpe ? 'Requires the desktop app.' : undefined
-                    }
-                    onClick={() => {
-                      if (!active || !projects.some((project) => project.id === menu.id)) return;
-                      dismiss(true);
-                      if (id === 'new-session') onNewSession(menu.id);
-                      else onAction(menu.id, id);
-                    }}
-                  >
-                    <Icon size={16} aria-hidden="true" />
-                    <span>{label}</span>
-                  </button>
-                ))}
-            {!menuSession &&
-              onSessionAction &&
-              menuProject?.sessions
-                ?.filter((session) => session.archived)
-                .map((session, index) => (
-                  <button
-                    key={session.id}
-                    type="button"
-                    role="menuitem"
-                    className="select-option"
-                    data-separated={index === 0 || undefined}
-                    onClick={() => {
-                      dismiss(true);
-                      onSessionAction(menu.id, session.id, 'restore');
-                    }}
-                  >
-                    <ArchiveRestore size={16} aria-hidden="true" />
-                    <span title={`Restore ${session.title}`}>Restore {session.title}</span>
-                  </button>
-                ))}
+            <ContextMenuGroups
+              items={menuActions}
+              renderItem={({ id, label, icon: Icon, destructive, requiresDesktop, run }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="menuitem"
+                  className="select-option"
+                  data-destructive={destructive || undefined}
+                  disabled={requiresDesktop && !window.openpe}
+                  aria-description={
+                    requiresDesktop && !window.openpe ? 'Requires the desktop app.' : undefined
+                  }
+                  onClick={() => {
+                    dismiss(true);
+                    run();
+                  }}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  <span title={label}>{label}</span>
+                </button>
+              )}
+            />
           </div>,
           document.body,
         )}

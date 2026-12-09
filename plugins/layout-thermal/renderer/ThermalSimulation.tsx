@@ -1,4 +1,5 @@
 'use client';
+import { projectSchematicSymbols } from '@/lib/kicad-project';
 import QuantityInput from '../../../components/QuantityInput';
 
 import {
@@ -11,8 +12,9 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { Crosshair, Download, Eye, Layers2, Play, Square } from 'lucide-react';
+import { Crosshair, Download, Eye, Layers2, Square } from 'lucide-react';
 import EditorAnalysisHeader from '@/components/EditorAnalysisHeader';
+import { RunIcon } from '@/components/EditorIcons';
 import FooterAction from '@/components/FooterAction';
 import PluginLogo from '@/components/PluginLogo';
 import { createCapabilityHost, type CapabilityHost } from '@/api/capabilities';
@@ -136,13 +138,15 @@ export default function ThermalSimulation({
   const components = useMemo(
     () =>
       (project.pcb?.footprints ?? []).map((footprint) => {
-        const part = project.schematic.parts.find((part) => part.id === footprint.symbolId);
+        const part = projectSchematicSymbols(project).parts.find(
+          (part) => part.id === footprint.symbolId,
+        );
         return {
           id: footprint.id,
           reference: footprint.reference || part?.ref || footprint.id.slice(0, 8),
         };
       }),
-    [project.pcb?.footprints, project.schematic.parts],
+    [project.pcb?.footprints, projectSchematicSymbols(project).parts],
   );
   const source = useMemo(() => serializeProject(project), [project]);
   const initial = useMemo(
@@ -1362,7 +1366,7 @@ export default function ThermalSimulation({
         )}
         <FooterAction
           label={canStop ? 'Stop' : 'Run'}
-          icon={canStop ? Square : Play}
+          icon={canStop ? Square : RunIcon}
           variant="quiet"
           disabled={
             !canStop &&

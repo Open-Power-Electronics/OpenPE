@@ -28,9 +28,9 @@ type BasicDefinition = {
   modelId: string;
   modelName: string;
 };
-const definitions = (
-  references.profiles as { parts: BasicDefinition[] }[]
-).flatMap((profile) => profile.parts);
+const definitions = (references.profiles as { parts: BasicDefinition[] }[]).flatMap(
+  (profile) => profile.parts,
+);
 
 /** Current native KiCad bindings define the mode unless an explicit override is stored. */
 export function simulationModelSource(fields: Record<string, string>): SimulationModelSource {
@@ -70,7 +70,10 @@ export function basicSimulationAvailable(part: Pick<Part, 'libId'>): boolean {
   return basicSimulationKind(part) !== null;
 }
 
-export function canSelectPassiveSimulationModel(part: Part, circuit?: Circuit): boolean {
+export function canSelectPassiveSimulationModel(
+  part: Part,
+  circuit?: Pick<Circuit, 'libraries'>,
+): boolean {
   if ((part.unit || 1) !== 1) return false;
   if (!isPassiveSimulationModel(basicSimulationKind(part)) && part.libId !== passiveConnectorSymbol)
     return false;

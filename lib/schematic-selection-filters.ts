@@ -1,15 +1,16 @@
 import type { Circuit } from './circuit';
-import { selectedField } from './schematic-edit';
+import { fieldId, selectedField } from './schematic-edit';
 import type { SchematicLayers } from './schematic-layers';
 import { schematicOutlineIds, visibleSchematicIds } from './schematic-view';
 import type { SchematicSectionView } from './schematic-section';
+import { schematicSheetBlocks, schematicSheetPorts } from './schematic-hierarchy';
 
 export const schematicSelectionFilterOptions = [
   { id: 'symbols', label: 'Symbols' },
   { id: 'wires', label: 'Wires' },
   { id: 'labels', label: 'Labels' },
   { id: 'text', label: 'Text' },
-  { id: 'noConnects', label: 'No-connects' },
+  { id: 'sheets', label: 'Sheets' },
 ] as const;
 export type SchematicSelectionFilter = (typeof schematicSelectionFilterOptions)[number]['id'];
 export type SchematicSelectionFilters = Record<SchematicSelectionFilter, boolean>;
@@ -18,7 +19,7 @@ export const defaultSchematicSelectionFilters: SchematicSelectionFilters = {
   wires: true,
   labels: true,
   text: true,
-  noConnects: true,
+  sheets: true,
 };
 
 export function selectableSchematicOutlineIds(
@@ -37,18 +38,25 @@ export function selectableSchematicIds(
   sectionView: SchematicSectionView = 'all',
 ): Set<string> {
   const visible = visibleSchematicIds(doc, layers, sectionView);
+  const ports = layers.labels ? schematicSheetPorts(doc) : [];
+  for (const { id } of ports) visible.add(id);
+  const sheets = layers.symbols ? schematicSheetBlocks(doc) : [];
+  for (const { id } of sheets) {
+    visible.add(id);
+    if (filters.sheets && filters.text) visible.add(fieldId(id, 'Sheetname'));
+  }
   if (schematicSelectionFilterOptions.every(({ id }) => filters[id])) return visible;
-  const parts = new Set(doc.parts.map((part) => part.id));
+  const symbols = new Set([...doc.parts, ...(doc.noConnects ?? [])].map(({ id }) => id));
+  const sheetIds = new Set(sheets.map(({ id }) => id));
   const wires = new Set([...doc.wires, ...doc.junctions].map((item) => item.id));
-  const labels = new Set(doc.labels.map((label) => label.id));
-  const noConnects = new Set((doc.noConnects || []).map((marker) => marker.id));
+  const labels = new Set([...doc.labels, ...ports].map(({ id }) => id));
   return new Set(
     [...visible].filter((id) => {
       if (selectedField(id)) return filters.text;
-      if (parts.has(id)) return filters.symbols;
+      if (symbols.has(id)) return filters.symbols;
       if (wires.has(id)) return filters.wires;
       if (labels.has(id)) return filters.labels;
-      if (noConnects.has(id)) return filters.noConnects;
+      if (sheetIds.has(id)) return filters.sheets;
       return filters.text;
     }),
   );

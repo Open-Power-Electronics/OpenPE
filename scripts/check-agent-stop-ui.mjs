@@ -519,10 +519,8 @@ try {
   assert.ok(await thinking.evaluate((element) => document.activeElement === element));
   assert.equal(await toolReply.locator('.agent-tool-call').count(), 0);
   assert.equal(await toolReply.locator('.agent-tool-history > summary').innerText(), '1 tool call');
-  await visibleChat
-    .locator('.chat-progress')
-    .getByText('Using OpenPE tools…', { exact: true })
-    .waitFor();
+  const toolProgress = visibleChat.locator('.chat-progress');
+  await toolProgress.getByText('Running project.snapshot', { exact: true }).waitFor();
   await mkdir('test-results/agent-stop', { recursive: true });
   await visibleChat.screenshot({ path: 'test-results/agent-stop/running-tools.png' });
   const liveToolSummary = toolReply.locator('.agent-tool-history > summary');
@@ -542,6 +540,7 @@ try {
       token: 'private-tool-token',
     });
   anotherTool('slow-query-two');
+  await toolProgress.getByText('Running core.state', { exact: true }).waitFor();
   await liveToolSummary.getByText('2 tool calls', { exact: true }).waitFor();
   assert.equal(await toolReply.locator('.agent-tool-history[open]').count(), 0);
   assert.equal(
@@ -580,8 +579,10 @@ try {
   assert.doesNotMatch(await toolCard.innerText(), /private-tool-token|tool-run|slow-query/);
   await button('Show session 2').click();
   assert.equal(await visibleChat.locator('.agent-tool-call').count(), 0);
+  assert.equal(await toolProgress.count(), 0);
   await button('Show session 1').click();
   await stop(toolRun);
+  assert.equal(await toolProgress.count(), 0);
   await toolReply.locator('.agent-live-work').waitFor({ state: 'detached' });
   assert.equal(
     await visibleChat.getByRole('status', { name: 'Running tool calls', exact: true }).count(),
@@ -591,7 +592,8 @@ try {
   const stopped = summary.getByText('Stopped', { exact: true });
   await stopped.waitFor();
   assert.equal(await summary.getAttribute('aria-describedby'), await stopped.getAttribute('id'));
-  assert.equal(await summary.locator('svg').count(), 0);
+  assert.equal(await summary.locator('.agent-process-chevron').count(), 1);
+  assert.equal(await summary.locator('svg.spin, .chat-tool-scope').count(), 0);
   assert.equal(await toolReply.locator('.message-author .message-timing').count(), 1);
   await summary.getByLabel('Elapsed time', { exact: true }).waitFor();
   assert.doesNotMatch(await summary.innerText(), /Work details/);

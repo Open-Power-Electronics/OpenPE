@@ -1,13 +1,15 @@
 # Regression fixtures
 
 The native projects under [examples/](../../examples/) are OpenPE's sole maintained
-example collection. Tests use those projects, their generated snapshots and small
-programmatic fixtures. Test inputs do not establish general import/model support,
-complete KiCad ERC/DRC parity or production qualification.
+example collection. Tests use those projects, their generated snapshots, native
+test fixtures and small programmatic fixtures. Test inputs do not establish
+general import/model support, complete KiCad ERC/DRC parity or production
+qualification.
 
 | Location | Purpose and source | Generation and checks |
 | --- | --- | --- |
 | `reference/` | Derived private snapshots of the nine native Home reference projects | `npm run examples`; reference fidelity, assets, native portability and simulation checks |
+| [Schematic hierarchy](schematic-hierarchy/README.md) | Native project with wired nested sheets | Discovery, netlist export and isolated schematic browser checks |
 | `lib/project-example.ts` | Small programmatic RC project for document/PCB format tests; no separate native example files | Imported by unit tests; `scripts/format-test-project.mjs` exposes serialized fixtures to isolated browser checks |
 | `switching-stage.ts` | Programmatic ideal high-side Buck for bounded compiler, timing and heat tests | SPICE unit checks and explicitly opted-in native solver checks |
 | `model-parameters.ts` | Parameterized copies of the current LM2598 Home project for field editing and presentation tests | Unit tests and isolated browser checks; no independent example catalog |

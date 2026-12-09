@@ -7355,7 +7355,7 @@ function readLibraryFootprint(detail) {
 function createPCBFootprint(detail, circuit, symbolId, at) {
   const symbol = circuit.parts.find((p) => p.id === symbolId);
   if (!symbol) fail("Choose a component in the schematic before placing a footprint.");
-  const library = circuit.libraries[symbol.libId];
+  const library = circuit.symbolLibrary?.(symbol.id) ?? circuit.libraries[symbol.libId];
   if (!library) fail("The schematic component has no embedded symbol.");
   const geometry = readLibraryFootprint(detail);
   const electrical = geometry.pads.filter(padHasElectricalPin);

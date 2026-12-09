@@ -26,7 +26,10 @@ import { child, children, val } from '../../../lib/sexpr';
 import { schematicTexts } from '../../../lib/schematic-text';
 import {
   passiveValue,
+  spiceHasNoConnects,
+  spiceLibrary,
   spiceNets,
+  type SpiceCircuit,
   type SpiceDeck,
   type SpiceTrace,
   type TransientConfig,
@@ -34,11 +37,7 @@ import {
 import referenceSnapshot from '../../../lib/reference-simulation.json';
 import { transientOutputStep, validateTransientTiming } from './spice-timing';
 import { lm2596AdjustableDerivedModel } from '../../../lib/reference-models';
-import {
-  participatesInSimulation,
-  simulationParts,
-  hasSimulationNoConnects,
-} from '../../../lib/simulation-participation';
+import { participatesInSimulation, simulationParts } from '../../../lib/simulation-participation';
 
 type Definition = {
   ref: string;
@@ -81,8 +80,9 @@ const profiles: Profile[] = referenceSnapshot.profiles.map((profile) => ({
   })),
 }));
 function signature(d: Circuit, p: Part) {
-  if (!d.libraries[p.libId]) return '';
-  return unitGraphics(d.libraries[p.libId], p.unit || 1)
+  const definition = spiceLibrary(d, p);
+  if (!definition) return '';
+  return unitGraphics(definition, p.unit || 1)
     .flatMap((s) => children(s, 'pin'))
     .map((pin) =>
       JSON.stringify([
@@ -104,7 +104,7 @@ function fields(
     p,
     {
       ...Object.fromEntries(
-        children(d.libraries[p.libId] ?? [], 'property').map((v) => [val(v), val(v, 2)]),
+        children(spiceLibrary(d, p) ?? [], 'property').map((v) => [val(v), val(v, 2)]),
       ),
       ...partFields(p),
     },
@@ -280,7 +280,12 @@ function source(d: Circuit, p: Part) {
     type = f['Sim.Type'];
   return simulationSourceExpression(type, f['Sim.Params'] || '', p.value, p.ref);
 }
-function validate(d: Circuit, profile: Profile) {
+const annotations = (d: SpiceCircuit) =>
+  (d.pages?.map(({ circuit }) => circuit) ?? [d]).flatMap((sheet) =>
+    schematicTexts(sheet.original),
+  );
+
+function validate(d: SpiceCircuit, profile: Profile) {
   for (const p of simulationParts(d)) {
     assertSimulationModelConfiguration(p);
     const original = profile.parts.find((v) => v.ref === p.ref)!;
@@ -291,7 +296,7 @@ function validate(d: Circuit, profile: Profile) {
       throw new Error(`${p.ref}: the example requires its original simulation device.`);
     if (def.kind === 'unsupported')
       throw new Error(`${p.ref}: unsupported model identity or simulation field for ${p.libId}.`);
-    const signature = unitGraphics(d.libraries[p.libId], p.unit || 1)
+    const signature = unitGraphics(spiceLibrary(d, p), p.unit || 1)
       .flatMap((s) => children(s, 'pin'))
       .map((pin) =>
         JSON.stringify([
@@ -421,7 +426,7 @@ function validate(d: Circuit, profile: Profile) {
           );
       }
   }
-  for (const t of schematicTexts(d.original))
+  for (const t of annotations(d))
     if (
       /(^|\n)\s*(?:\.|K\d+\s)/i.test(t.text) &&
       !profile.directives.some((directive) => directive === t.text)
@@ -455,7 +460,7 @@ export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
       'Electrical settings are read from the schematic. Only Duration and Max. time step can be changed.',
     );
   validateTransientTiming(c);
-  if (hasSimulationNoConnects(d))
+  if (spiceHasNoConnects(d))
     throw new Error('The simulation circuit contains unsupported no-connect markers.');
   const nets = spiceNets(d);
   const connections = new Map<string, Set<string>>();
@@ -611,7 +616,7 @@ export function buildExampleSpice(d: Circuit, c: TransientConfig): SpiceDeck {
   });
   // Only verified upstream coupling declarations are compiled, using current component identities.
   for (const annotation of profile.directives) {
-    if (!schematicTexts(d.original).some((t) => t.text === annotation)) {
+    if (!annotations(d).some((t) => t.text === annotation)) {
       if (/^K\d+\s/i.test(annotation))
         throw new Error('The transformer coupling annotation is missing.');
       continue;

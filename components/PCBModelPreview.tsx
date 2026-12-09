@@ -43,7 +43,6 @@ import {
   Minus,
   Plus,
   RotateCw,
-  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -274,6 +273,7 @@ function PCBModelPreview({
   errorTarget,
   statusBar,
   rulePanel,
+  revertAction,
   fileId,
   projectTitle,
   projectSource,
@@ -309,6 +309,7 @@ function PCBModelPreview({
   fileId?: string;
   projectTitle?: string;
   projectSource?: string;
+  revertAction?: ReactNode;
   getRevision?: () => number;
   onPickRuleTarget?: StartComponentRuleTargetPick;
   ruleTargetPicker?: ComponentRuleTargetPicker;
@@ -408,7 +409,7 @@ function PCBModelPreview({
   const resumeLoading = useRef(() => {});
   const host = useRef<HTMLDivElement>(null),
     fit = useRef(() => {});
-  const locateFootprint = useRef<(_: string) => void>(() => {});
+  const locateFootprint = useRef<(_: string | readonly string[]) => void>(() => {});
   const locateSolid = useRef<(_: string) => boolean>(() => false);
   const searchableSolids = useRef<() => Set<string>>(() => new Set());
   const searchableFootprints = useRef<() => Set<string>>(() => new Set());
@@ -629,6 +630,7 @@ function PCBModelPreview({
     annotating,
     undoDepth,
     redoDepth,
+    revertAction,
     sidebarVisible,
     onShowSidebar: showProperties,
     onToggleSidebar,
@@ -2120,22 +2122,28 @@ function PCBModelPreview({
         saveView();
         render();
       };
-      locateFootprint.current = (id) => {
-        const footprint = board.footprints.find((item) => item.id === id);
-        if (!footprint || !activeRef.current) return;
+      locateFootprint.current = (target) => {
+        if (!activeRef.current) return;
+        const wanted = new Set(typeof target === 'string' ? [target] : target);
+        const footprints = board.footprints.filter(({ id }) => wanted.has(id));
+        if (!footprints.length) return;
         const bounds = new THREE.Box3();
+        const framed = new Set<string>();
         if (components.visible)
           for (const child of components.children)
-            if (child.visible && child.userData.footprintId === id)
-              bounds.union(modelVisibleBounds(child));
+            if (child.visible && wanted.has(child.userData.footprintId)) {
+              const modelBounds = modelVisibleBounds(child);
+              if (!modelBounds.isEmpty()) {
+                framed.add(child.userData.footprintId);
+                bounds.union(modelBounds);
+              }
+            }
         // Mounting holes can have neither a STEP model nor a package estimate.
-        if (bounds.isEmpty()) {
+        for (const footprint of footprints) if (!framed.has(footprint.id)) {
           const box = pcbBounds({ ...createEmptyPCB(), footprints: [footprint] });
           const { z } = modelPlacement(footprint, board.thickness);
-          bounds.set(
-            new THREE.Vector3(box.minX, -box.maxY, z),
-            new THREE.Vector3(box.maxX, -box.minY, z),
-          );
+          bounds.expandByPoint(new THREE.Vector3(box.minX, -box.maxY, z));
+          bounds.expandByPoint(new THREE.Vector3(box.maxX, -box.minY, z));
         }
         focusBounds(bounds);
       };
@@ -3091,15 +3099,17 @@ function PCBModelPreview({
       setExportStatus('Finish the current Assembly tool or draft before highlighting a component.');
       return;
     }
-    if (!board.footprints.some((footprint) => footprint.id === componentFocus.footprintId)) return;
+    const assigned = new Set(board.footprints.map(({ id }) => id));
+    const ids = (componentFocus.footprintIds ?? [componentFocus.footprintId]).filter((id) => assigned.has(id));
+    if (!ids.length) return;
     cad.select(null);
     setBoardSelected(false);
-    if (modelsVisible && modelsSelectable) setSelection([componentFocus.footprintId]);
+    if (modelsVisible && modelsSelectable) setSelection(ids);
     else
       setExportStatus(
         'Component located. Show models and enable component selection to display its highlight.',
       );
-    locateFootprint.current(componentFocus.footprintId);
+    locateFootprint.current(ids);
     host.current?.focus({ preventScroll: true });
   }, [
     componentFocus,
@@ -3292,17 +3302,10 @@ function PCBModelPreview({
   const contextActions: CanvasMenuAction[] = measuring || annotating ? [] : [...cad.contextActions];
   if (interacting && selectedFootprint && selection.length === 1 && getComponentActions)
     contextActions.push(...getComponentActions(selectedFootprint.id));
-  if (interacting && (boardSelected || (selectedFootprint && selection.length === 1)))
-    contextActions.push({
-      id: 'properties',
-      label: 'Properties',
-      icon: SlidersHorizontal,
-      disabled: sourcePending || !ready || failed || cad.selectionBlocked,
-      run: showProperties,
-    });
   if (interacting && selectedFootprint && selection.length === 1)
     contextActions.push({
       id: 'delete-component',
+      group: 'remove',
       label: 'Delete component',
       icon: Trash2,
       destructive: true,
@@ -3312,6 +3315,7 @@ function PCBModelPreview({
   if (measuring || annotating)
     contextActions.push({
       id: 'cancel',
+      group: 'tool',
       label: 'Cancel tool',
       icon: X,
       run: () => {
@@ -3761,9 +3765,10 @@ function PCBModelPreview({
                 actions={[
                   ...contextActions,
                   ...(!contextToolActive && !contextHasSelection
-                    ? [
+                    ? ([
                         {
                           id: 'fit',
+                          group: 'view',
                           label: 'Fit 3D board',
                           icon: Maximize,
                           disabled: !ready || failed,
@@ -3771,6 +3776,7 @@ function PCBModelPreview({
                         },
                         {
                           id: 'actual-size',
+                          group: 'view',
                           label: 'Actual size (100%)',
                           icon: Maximize,
                           disabled: !ready || failed,
@@ -3778,6 +3784,7 @@ function PCBModelPreview({
                         },
                         {
                           id: 'zoom-in',
+                          group: 'view',
                           label: 'Zoom in',
                           icon: Plus,
                           disabled: !ready || failed,
@@ -3785,6 +3792,7 @@ function PCBModelPreview({
                         },
                         {
                           id: 'zoom-out',
+                          group: 'view',
                           label: 'Zoom out',
                           icon: Minus,
                           disabled: !ready || failed,
@@ -3792,6 +3800,7 @@ function PCBModelPreview({
                         },
                         {
                           id: 'export',
+                          group: 'export',
                           label: 'Export image',
                           icon: ImageDown,
                           disabled: !ready || exporting || failed,
@@ -3805,20 +3814,21 @@ function PCBModelPreview({
                         },
                         {
                           id: 'isometric',
+                          group: 'orientation',
                           label: 'Isometric view',
                           icon: Box,
-                          separated: true,
                           disabled: !ready || failed,
                           run: () => orient.current('isometric'),
                         },
                         {
                           id: 'top',
+                          group: 'orientation',
                           label: 'Top view',
                           icon: Box,
                           disabled: !ready || failed,
                           run: () => orient.current('top'),
                         },
-                      ]
+                      ] satisfies CanvasMenuAction[])
                     : []),
                 ]}
               />

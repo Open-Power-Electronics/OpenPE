@@ -220,18 +220,6 @@
   opacity: 0.45;
   cursor: default;
 }
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-4);
-  font-size: var(--font-control);
-  color: var(--muted);
-  text-align: center;
-}
 .desktopNote {
   min-width: 0;
   max-width: 18cqw;
@@ -277,7 +265,8 @@
 }
 .toolbarScroll {
   overflow-x: auto;
-  scrollbar-width: thin;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
 }
 .toolbar {
   display: flex;

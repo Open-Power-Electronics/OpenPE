@@ -30,6 +30,19 @@ async function assertFullMenuLabels(menu) {
   assert.deepEqual(clipped, [], 'Menu labels fit without truncation.');
 }
 
+async function assertMenuGroups(menu, expected) {
+  await menu.waitFor();
+  const groups = await menu.getByRole('option').evaluateAll((rows) => {
+    const groups = [[]];
+    for (const row of rows) {
+      if (row.hasAttribute('data-separated')) groups.push([]);
+      groups.at(-1).push(row.querySelector('strong').textContent);
+    }
+    return groups;
+  });
+  assert.deepEqual(groups, expected);
+}
+
 async function checkEditMenu(page) {
   const edit = page.getByRole('combobox', { name: 'Edit', exact: true });
   const menu = page.getByRole('listbox', { name: 'Edit', exact: true });
@@ -68,6 +81,12 @@ async function checkEditMenu(page) {
   );
   await file.press('Escape');
   await edit.click();
+  const editGroups = [
+    ['Undo', 'Redo'],
+    ['Cut', 'Copy', 'Paste', 'Delete'],
+    ['Select all', 'Find'],
+  ];
+  await assertMenuGroups(menu, [...editGroups, ['Settings']]);
   assert.equal(await action('Find').getAttribute('aria-keyshortcuts'), 'Control+F');
   assert.doesNotMatch(await menu.textContent(), /\b(?:Ctrl|Cmd|Control|Meta)\+/);
   const label = await menuTypography(action('Find'));
@@ -85,6 +104,11 @@ async function checkEditMenu(page) {
   );
   await canvas.press('Control+c');
   await edit.click();
+  await assertMenuGroups(menu, [
+    ...editGroups,
+    ['Duplicate', 'Move', 'Rotate', 'Mirror horizontally', 'Mirror vertically'],
+    ['Settings'],
+  ]);
   assert.notEqual(await action('Paste').getAttribute('aria-disabled'), 'true');
   await edit.press('Escape');
   assert.equal(await page.getByText('Selection copied.', { exact: true }).count(), 0);
@@ -108,6 +132,12 @@ async function checkEditMenu(page) {
   await count(cutCount);
   await canvas.press('Control+z');
   await count(initialCount);
+  await canvas.press('Shift+F10');
+  const canvasMenu = page.getByRole('menu', { name: 'Canvas actions', exact: true });
+  await canvasMenu.waitFor();
+  for (const name of ['Drag with connections', 'Simplify wires'])
+    assert.equal(await canvasMenu.getByRole('menuitem', { name, exact: true }).count(), 1);
+  await page.keyboard.press('Escape');
   await canvas.press('Control+y');
   await count(cutCount);
   await choose('Undo');
@@ -295,16 +325,44 @@ try {
     });
     assert.equal(await fileMenu.count(), 1, 'File is available with or without a native caption.');
     if (editOnly) {
+      const menus = page.getByRole('navigation', { name: 'Application menus', exact: true });
+      assert.deepEqual(await menus.getByRole('combobox').allTextContents(), [
+        'File',
+        'Edit',
+        'View',
+        'Help',
+      ]);
+      for (const [label, groups] of [
+        [
+          'View',
+          [
+            ['Home', 'Plugins'],
+            ['Schematic', 'Layout', 'Assembly', 'Source'],
+            ['Hide left panel', 'Hide right panel'],
+          ],
+        ],
+        ['Help', [['About OpenPE']]],
+      ]) {
+        const trigger = menus.getByRole('combobox', { name: label, exact: true });
+        await trigger.press('Enter');
+        await assertMenuGroups(page.getByRole('listbox', { name: label, exact: true }), groups);
+        await trigger.press('Escape');
+      }
       await checkEditMenu(page);
       assert.deepEqual(errors, []);
       await page.close();
       continue;
     }
     const fileOptions = page.getByRole('listbox', { name: 'File', exact: true });
+    const fileGroups = [
+      ['New project', 'Open project'],
+      ['Save', 'Save as', 'Export', 'Revert project to last save'],
+    ];
     const viewport = page.viewportSize();
     for (const width of [viewport.width, 640]) {
       await page.setViewportSize({ width, height: viewport.height });
       await fileMenu.click();
+      await assertMenuGroups(fileOptions, [...fileGroups, ['Close project']]);
       await assertFullMenuLabels(fileOptions);
       const bounds = await fileOptions.boundingBox();
       assert.ok(bounds.width >= 140 && bounds.x >= 7 && bounds.x + bounds.width <= width - 7);
@@ -320,13 +378,45 @@ try {
     await fileMenuAction(page, 'Save');
     await page.waitForFunction(() => typeof window.fileCalls.finishSave === 'function');
     await fileMenuAction(page, ['Export', 'BOM']);
-    const headerError = page.locator('.app-header').getByRole('alert');
-    await headerError
+    const operationNotice = page.locator('.editor > .workbench-operation-notice');
+    const operationError = operationNotice.getByRole('alert');
+    await operationError
       .filter({ hasText: 'A project file operation is already in progress.' })
       .waitFor();
+    assert.equal(await page.locator('.app-header').getByRole('alert').count(), 0);
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    await operationNotice.evaluate((notice) =>
+      Promise.all(notice.getAnimations().map((animation) => animation.finished)),
+    );
+    const expectNoticeAtFooter = async () => {
+      const notice = await operationNotice.boundingBox();
+      const footer = await page.locator('.editor footer.status-bar:visible').boundingBox();
+      const right = notice.x + notice.width;
+      assert.ok(Math.abs(footer.x + footer.width - right - 8) < 1);
+      assert.ok(Math.abs(footer.y - notice.y - notice.height - 8) < 1);
+      assert.ok(notice.x >= footer.x, 'The popup fits the drawing area.');
+      return right;
+    };
+    await page.setViewportSize({ width: 640, height: viewport.height });
+    await expectNoticeAtFooter();
+    assert.equal(await fileMenu.evaluate((element) => element === document.activeElement), true);
+    await page.setViewportSize(viewport);
+    const rightWithSidebar = await expectNoticeAtFooter();
+    const sidebar = page.getByTestId('schematic-properties-panel');
+    const resize = sidebar.locator('..').getByRole('button', { name: 'Resize properties width' });
+    await resize.press('ArrowLeft');
+    assert.ok(Math.abs(rightWithSidebar - (await expectNoticeAtFooter()) - 16) < 1);
+    await resize.press('Home');
+    const toggleSidebar = page.getByRole('button', { name: 'Toggle right sidebar' });
+    await toggleSidebar.click();
+    await sidebar.waitFor({ state: 'hidden' });
+    assert.ok((await expectNoticeAtFooter()) > rightWithSidebar);
+    await toggleSidebar.click();
+    await sidebar.waitFor();
+    assert.ok(Math.abs((await expectNoticeAtFooter()) - rightWithSidebar) < 1);
     assert.equal(await page.evaluate(() => window.fileCalls.exports.length), 0);
     await page.evaluate(() => window.fileCalls.finishSave());
-    await headerError.waitFor({ state: 'hidden' });
+    await operationError.waitFor({ state: 'hidden' });
     await fileMenuAction(page, 'Save as');
     await page.waitForFunction(() => window.fileCalls.saves.length === 2);
     const saves = await page.evaluate(() => window.fileCalls.saves);
@@ -347,10 +437,16 @@ try {
     );
     await page.getByRole('button', { name: 'Source', exact: true }).click();
     const exportBaseline = await readNativeFiles(page);
+    await fileMenu.click();
+    await assertMenuGroups(fileOptions, [
+      ...fileGroups,
+      ['Discard changes', 'Refresh project files'],
+      ['Close project'],
+    ]);
+    await fileMenu.press('Escape');
     await page.getByRole('button', { name: 'Schematic', exact: true }).click();
     await fileMenu.click();
-    await fileMenu.press('End');
-    await fileMenu.press('ArrowUp');
+    await fileMenu.press('e');
     await fileMenu.press('ArrowRight');
     const formats = page.getByRole('listbox', { name: 'Export', exact: true });
     await assertFullMenuLabels(formats);
@@ -405,7 +501,7 @@ try {
       window.fileCalls.exportOutcome = 'error';
     });
     await fileMenuAction(page, ['Export', 'BOM']);
-    await headerError.filter({ hasText: 'Export fixture failed' }).waitFor();
+    await operationError.filter({ hasText: 'Export fixture failed' }).waitFor();
     await page.evaluate(() => {
       window.fileCalls.exportOutcome = 'success';
     });
@@ -427,11 +523,18 @@ try {
     );
     await fillSource(page, '{invalid');
     await fileMenuAction(page, 'Save');
-    await headerError.filter({ hasText: 'Fix the source errors before saving' }).waitFor();
+    await operationError.filter({ hasText: 'Fix the source errors before saving' }).waitFor();
     await fileMenuAction(page, ['Export', 'Schematic netlist (XML)']);
-    await headerError.filter({ hasText: 'Fix the source errors before exporting' }).waitFor();
-    await page.getByRole('button', { name: 'Dismiss message', exact: true }).click();
-    await headerError.waitFor({ state: 'hidden' });
+    await operationError.filter({ hasText: 'Fix the source errors before exporting' }).waitFor();
+    await expectNoticeAtFooter();
+    const dismissMessage = operationNotice.getByRole('button', { name: 'Dismiss message' });
+    await dismissMessage.focus();
+    await dismissMessage.dispatchEvent('compositionstart');
+    await dismissMessage.press('Enter');
+    assert.equal(await operationError.isVisible(), true);
+    await dismissMessage.dispatchEvent('compositionend');
+    await dismissMessage.press('Enter');
+    await operationError.waitFor({ state: 'hidden' });
     assert.equal(await panel.count(), 0, 'Invalid Source cannot open export.');
     assert.equal(await page.evaluate(() => window.fileCalls.saves.length), 2);
     assert.equal(await page.evaluate(() => window.fileCalls.exports.length), 4);

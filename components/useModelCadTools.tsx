@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Box,
   Check,
@@ -19,7 +19,6 @@ import {
   Redo2,
   Ruler,
   RotateCw,
-  SlidersHorizontal,
   Trash2,
   Undo2,
   X,
@@ -78,6 +77,7 @@ export function useModelCadTools({
   annotating,
   undoDepth,
   redoDepth,
+  revertAction,
   onInteraction,
   onCameraInteraction,
   sidebarVisible = true,
@@ -100,6 +100,7 @@ export function useModelCadTools({
   annotating: boolean;
   undoDepth: number;
   redoDepth: number;
+  revertAction?: ReactNode;
   onInteraction: (selectedId?: string) => void;
   onCameraInteraction: () => void;
   sidebarVisible?: boolean;
@@ -593,60 +594,31 @@ export function useModelCadTools({
   ];
   const modifying = tool === 'chamfer' || tool === 'fillet' || tool === 'boolean';
   const canEdit = !blocked && object && singleBody && !tool && !staged;
-  const editActions = [
-    ...(canEdit
-      ? [
-          { value: 'move', label: 'Move solid', icon: <Move3d size={16} />, run: move },
-          {
-            value: 'rotate',
-            label: 'Rotate solid 90°',
-            icon: <RotateCw size={16} />,
-            run: () => rotate(),
-          },
-          {
-            value: 'duplicate',
-            label: 'Duplicate solid',
-            icon: <Copy size={16} />,
-            run: duplicate,
-          },
-          { value: 'delete', label: 'Delete solid', icon: <Trash2 size={16} />, run: remove },
-        ]
-      : []),
-    {
-      value: 'pan',
-      label: 'Pan 3D view',
-      icon: <Hand size={16} />,
-      separatorBefore: Boolean(canEdit),
-      run: () => {
-        if (!active) return;
-        if (tool) cancel();
-        onCameraInteraction();
-        setPan((value) => !value);
-      },
-    },
-  ];
   const drawingSketch = tool === 'sketch' && sketchPhase === 'sketch';
   const contextActions: CanvasMenuAction[] = [];
-  if (object && selection.length && !tool && !pan && !baseBlocked)
+  if (active && !tool && !annotating)
     contextActions.push({
-      id: 'cad-properties',
-      label: 'Properties',
-      icon: SlidersHorizontal,
+      id: 'cad-pan',
+      group: 'view',
+      label: pan ? 'Exit pan mode' : 'Pan 3D view',
+      icon: Hand,
       run: () => {
-        setOpened(true);
-        onShowSidebar?.();
+        onCameraInteraction();
+        setPan((value) => !value);
       },
     });
   if (canTreat && !pan)
     contextActions.push(
       {
         id: 'cad-fillet',
+        group: 'geometry',
         label: 'Fillet edges',
         icon: Radius,
         run: () => startFeature('fillet'),
       },
       {
         id: 'cad-chamfer',
+        group: 'geometry',
         label: 'Chamfer edges',
         icon: CornerDownRight,
         run: () => startFeature('chamfer'),
@@ -655,27 +627,30 @@ export function useModelCadTools({
   if (canCombine && !pan && solidOperandsOnly && selectedBodyIds.length >= 2)
     contextActions.push({
       id: 'cad-boolean',
+      group: 'geometry',
       label: 'Boolean solids',
       icon: Combine,
       run: () => startFeature('boolean'),
     });
   if (canEdit && !pan)
     contextActions.push(
-      { id: 'cad-move', label: 'Move solid', icon: Move3d, run: move },
-      { id: 'cad-rotate', label: 'Rotate solid 90°', icon: RotateCw, run: () => rotate() },
-      { id: 'cad-duplicate', label: 'Duplicate solid', icon: Copy, run: duplicate },
-      { id: 'cad-delete', label: 'Delete solid', icon: Trash2, destructive: true, run: remove },
+      { id: 'cad-move', group: 'transform', label: 'Move solid', icon: Move3d, run: move },
+      { id: 'cad-rotate', group: 'transform', label: 'Rotate solid 90°', icon: RotateCw, run: () => rotate() },
+      { id: 'cad-duplicate', group: 'transform', label: 'Duplicate solid', icon: Copy, run: duplicate },
+      { id: 'cad-delete', group: 'remove', label: 'Delete solid', icon: Trash2, destructive: true, run: remove },
     );
   if (drawingSketch && !blocked && sketchReady)
     contextActions.push(
       {
         id: 'sketch-fillet',
+        group: 'geometry',
         label: 'Fillet sketch corners',
         icon: Radius,
         run: () => sketchInput.current?.modify('fillet'),
       },
       {
         id: 'sketch-chamfer',
+        group: 'geometry',
         label: 'Chamfer sketch corners',
         icon: CornerDownRight,
         run: () => sketchInput.current?.modify('chamfer'),
@@ -684,6 +659,7 @@ export function useModelCadTools({
   if (tool || pan)
     contextActions.push({
       id: 'cad-cancel',
+      group: 'tool',
       label: 'Cancel tool',
       icon: X,
       disabled: busy,
@@ -857,50 +833,33 @@ export function useModelCadTools({
           )}
         </div>
       )}
-      {tool !== 'sketch' && (
+      {(tool !== 'sketch' || revertAction) && (
         <div
           className="editor-tool-group editor-history-actions"
           role="group"
-          aria-label="Edit and history"
+          aria-label="History"
         >
-          <div className={`tool-menu${pan || tool === 'move' ? ' active' : ''}`}>
-            <Select
-              label="Edit assembly"
-              value={pan ? 'pan' : tool === 'move' ? 'move' : ''}
-              icon={<RotateCw size={17} />}
-              compact
-              iconOnly
-              showChevron={false}
-              active={active}
-              placeholder={tool === 'move' ? 'Move solid' : 'Edit assembly'}
-              options={editActions}
-              onChange={(value) => {
-                const action = editActions.find((item) => item.value === value);
-                if (action)
-                  void Promise.resolve()
-                    .then(action.run)
-                    .catch(() => {});
-              }}
-            />
-          </div>
-          {button(
-            'Undo',
-            Undo2,
-            async () => {
-              cancel();
-              await execute('history.undo', {});
-            },
-            baseBlocked || undoDepth === 0,
-          )}
-          {button(
-            'Redo',
-            Redo2,
-            async () => {
-              cancel();
-              await execute('history.redo', {});
-            },
-            baseBlocked || redoDepth === 0,
-          )}
+          {revertAction}
+          {tool !== 'sketch' &&
+            button(
+              'Undo',
+              Undo2,
+              async () => {
+                cancel();
+                await execute('history.undo', {});
+              },
+              baseBlocked || undoDepth === 0,
+            )}
+          {tool !== 'sketch' &&
+            button(
+              'Redo',
+              Redo2,
+              async () => {
+                cancel();
+                await execute('history.redo', {});
+              },
+              baseBlocked || redoDepth === 0,
+            )}
         </div>
       )}
     </>

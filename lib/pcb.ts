@@ -1,4 +1,5 @@
-import { type Circuit, type Point } from './circuit';
+import type { Circuit, Point } from './circuit';
+import type { SchematicSymbols } from './schematic-hierarchy';
 import {
   child,
   parseOwnedSExpr,
@@ -850,7 +851,7 @@ type PCBSourceChunk = { source: string; tree?: SExpr };
 type PCBSource = { symbols: string; source: string; chunks: PCBSourceChunk[]; tree?: SExpr };
 const ownedBoardSources = new WeakMap<PCB, PCBSource>();
 const ownedBoardChunks = new WeakMap<object, { context: string; chunk: PCBSourceChunk }>();
-function boardSource(board: PCB, schematic: Circuit): PCBSource {
+function boardSource(board: PCB, schematic: SchematicSymbols): PCBSource {
   // PCB export observes only these schematic fields. A schematic pose or wire
   // edit keeps the owned board and its complete native copper bytes reusable.
   const owned = isOwnedPCB(board);
@@ -861,7 +862,7 @@ function boardSource(board: PCB, schematic: Circuit): PCBSource {
         schematic.title,
         board.footprints.map((footprint) => {
           const part = footprint.symbolId ? parts.get(footprint.symbolId) : undefined;
-          return part ? [part.id, part.ref, part.value] : null;
+          return part ? [part.id, part.ref, part.value, schematic.symbolPath?.(part.id)] : null;
         }),
       ])
     : '';
@@ -877,13 +878,13 @@ function boardSource(board: PCB, schematic: Circuit): PCBSource {
   return result;
 }
 
-export function serializePCB(board: PCB, schematic: Circuit): string {
+export function serializePCB(board: PCB, schematic: SchematicSymbols): string {
   return boardSource(board, schematic).source;
 }
 
 /** Private native assembly shares exact immutable record trees. Mutable callers
  * receive a fresh tree; public export continues to return the same text bytes. */
-export function materializedPCBTree(board: PCB, schematic: Circuit): SExpr {
+export function materializedPCBTree(board: PCB, schematic: SchematicSymbols): SExpr {
   const snapshot = boardSource(board, schematic);
   if (snapshot.tree) return snapshot.tree;
   const owned = isOwnedPCB(board);
@@ -905,7 +906,7 @@ export function materializedPCBTree(board: PCB, schematic: Circuit): SExpr {
 
 function serializePCBContent(
   board: PCB,
-  schematic: Circuit,
+  schematic: SchematicSymbols,
   parts: Map<string, Circuit['parts'][number]>,
 ): PCBSourceChunk[] {
   const reusable = isOwnedPCB(board);
@@ -1090,7 +1091,8 @@ function serializePCBContent(
   const netContext = JSON.stringify(board.nets);
   for (const f of board.footprints) {
     const p = f.symbolId ? parts.get(f.symbolId) : undefined;
-    const context = JSON.stringify([schematic.id, p?.id, p?.ref, p?.value, netContext]);
+    const path = p && (schematic.symbolPath?.(p.id) ?? `/${schematic.id}/${p.id}`);
+    const context = JSON.stringify([schematic.id, path, p?.ref, p?.value, netContext]);
     chunks.push(
       retain(f, context, () => {
         const lines: string[] = [];
@@ -1108,7 +1110,7 @@ function serializePCBContent(
           ).flatMap(([key, native]) =>
             f[key] === undefined ? [] : [`    (${native} ${fmt(f[key]!)})`],
           ),
-          ...(p ? [`    (path ${q('/' + schematic.id + '/' + p.id)})`] : []),
+          ...(path ? [`    (path ${q(path)})`] : []),
           `    (attr ${f.pads.some((pad) => pad.type === 'thru_hole') ? 'through_hole' : 'smd'})`,
           ...(f.netTiePadGroups
             ? [`    (net_tie_pad_groups ${f.netTiePadGroups.map(q).join(' ')})`]

@@ -100,7 +100,10 @@ const preferences = {
   models: { ...defaultAgentPreferences.models },
 };
 async function mount(recover) {
-  const page = await browser.newPage({ viewport: { width: 1480, height: 920 } });
+  const page = await browser.newPage({
+    viewport: { width: 1480, height: 920 },
+    colorScheme: recover === 'example' ? 'dark' : 'light',
+  });
   page.setDefaultTimeout(45000);
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(
@@ -117,7 +120,7 @@ async function mount(recover) {
         },
         connection: async () => ({ base: 'http://localhost', token: 'test' }),
         newFile: async () => {
-          if (recover)
+          if (recover === 'saved')
             await new Promise((resolve) => {
               window.finishRecoveredOpen = resolve;
             });
@@ -175,6 +178,10 @@ async function mount(recover) {
             sourceDraft: null,
             dirty: false,
             filename: 'project.kicad_pro',
+            ...(recover === 'example' && {
+              exampleKey: 'example:emc-flyback-demo',
+              localExample: true,
+            }),
             sessions: [{ id: 'first', messages: [], draft: '' }],
             activeSessionId: 'first',
           },
@@ -208,7 +215,58 @@ async function mount(recover) {
   });
   return page;
 }
+async function expectLoadingLines(loading, stage, detail) {
+  const lines = loading.locator('.loading-message > .loading-caption');
+  const detailLine = lines.nth(1);
+  await detailLine.waitFor();
+  assert.deepEqual(await lines.allInnerTexts(), [stage, detail]);
+  assert.equal(await lines.first().getAttribute('title'), stage);
+  assert.equal(await detailLine.getAttribute('title'), detail);
+  assert.equal(await loading.getAttribute('aria-description'), detail);
+  const [first, second] = await Promise.all([lines.first().boundingBox(), detailLine.boundingBox()]);
+  assert.ok(first && second && first.y + first.height <= second.y);
+  const [headingStyle, detailStyle] = await lines.evaluateAll((elements) =>
+    elements.map((element) => {
+      const { color, fontSize, fontWeight } = getComputedStyle(element);
+      return { color, size: parseFloat(fontSize), weight: Number(fontWeight) };
+    }),
+  );
+  assert.ok(headingStyle.size > detailStyle.size);
+  assert.ok(headingStyle.weight > detailStyle.weight);
+  assert.notEqual(headingStyle.color, detailStyle.color);
+}
+
 try {
+  const recovered = await mount('saved');
+  const restoreStage = 'Restoring saved project 1 of 1';
+  await expectLoadingLines(
+    recovered.getByRole('status', { name: restoreStage, exact: true }),
+    restoreStage,
+    'project.kicad_pro',
+  );
+  await recovered.evaluate(() => window.finishRecoveredOpen());
+  await recovered.getByTestId('schematic-canvas').waitFor();
+  const fallback = await recovered.evaluate(() => window.admissionMetrics);
+  assert.equal(fallback.imports, 0);
+  assert.equal(fallback.stages, 0);
+  assert.equal(fallback.reads, 2);
+  assert.equal(fallback.hits, 0);
+  assert.equal(fallback.fallbacks, 2);
+  assert.equal(await recovered.locator('.project-navigation .dirty-dot').count(), 0);
+  await recovered.close();
+
+  const reopened = await mount('example');
+  const reopenStage = 'Reopening project 1 of 1';
+  await expectLoadingLines(
+    reopened.getByRole('status', { name: reopenStage, exact: true }),
+    reopenStage,
+    'project.kicad_pro',
+  );
+  await reopened.evaluate(() => window.finishExampleOpen());
+  await reopened.getByTestId('schematic-canvas').waitFor();
+  await reopened.close();
+  console.log('Saved and bundled project recovery shows separate status and filename lines.');
+
   const page = await mount(false);
   const example = page.getByRole('button', { name: 'Open EMC Flyback example', exact: true });
   const loading = page.locator('.loading-screen[role="status"]');
@@ -259,12 +317,7 @@ try {
         Math.abs(headerBox.width - loadingBox.width) <= 1,
       'The full application header stays visible above the project loader.',
     );
-    const caption = loading.locator('.loading-caption');
-    await caption.waitFor();
-    assert.equal(await caption.count(), 1);
-    assert.equal(await caption.innerText(), `${stage} · ${target}`);
-    assert.equal(await caption.getAttribute('title'), `${stage} · ${target}`);
-    assert.equal(await loading.getAttribute('aria-description'), target);
+    await expectLoadingLines(loading, stage, target);
     const backdrop = loading.locator('.home-backdrop');
     await backdrop.waitFor();
     assert.deepEqual(
@@ -281,12 +334,12 @@ try {
     (name) => window.emitNativeOpenProgress({ stage: 'reading', name }),
     nativeFilename,
   );
-  await expectOpeningBackdrop('Reading native KiCad files', nativeFilename);
+  await expectOpeningBackdrop('Reading project files', nativeFilename);
   await page.evaluate(
     (name) => window.emitNativeOpenProgress({ stage: 'validating', name }),
     nativeFilename,
   );
-  await expectOpeningBackdrop('Validating native KiCad files', nativeFilename);
+  await expectOpeningBackdrop('Validating project files', nativeFilename);
   const narrowWidth = 360;
   await page.setViewportSize({ width: narrowWidth, height: 920 });
   const longFilename = `${'long-project-name-'.repeat(10)}.kicad_pro`;
@@ -308,10 +361,7 @@ try {
     }, narrowWidth),
     'Long filenames ellipsize without wrapping in a narrow loader.',
   );
-  assert.equal(
-    await longCaption.getAttribute('title'),
-    `Validating native KiCad files · ${longFilename}`,
-  );
+  assert.equal(await longCaption.getAttribute('title'), longFilename);
   await page.setViewportSize({ width: 1480, height: 920 });
   assert.ok(await nativeOpen.evaluate((button) => button.closest('[inert]') !== null));
   await page.evaluate(() => window.cancelNativeOpen());
@@ -324,7 +374,7 @@ try {
   const beginExampleOpen = async () => {
     await example.click();
     await page.waitForFunction(() => typeof window.finishExampleOpen === 'function');
-    await expectOpeningBackdrop('Loading the bundled KiCad example', 'EMC Flyback');
+    await expectOpeningBackdrop('Opening project', 'EMC Flyback');
     assert.equal(await canvas.isVisible(), false);
   };
   const failure = 'Example temporarily unavailable.';
@@ -367,6 +417,8 @@ try {
         const backdrop = stage.querySelector('.home-backdrop');
         stages.push({
           status: stage.querySelector('.loading-status')?.textContent,
+          detail: stage.querySelector('.loading-message > .loading-caption:nth-child(2)')
+            ?.textContent,
           mask: backdrop && getComputedStyle(backdrop, '::before').maskImage,
           visible:
             bounds.width > 0 &&
@@ -384,9 +436,10 @@ try {
       const stages = await capture.evaluate(({ stages }) => stages);
       assert.ok(
         stages.some(
-          ({ status, mask, visible }) =>
+          ({ status, detail, mask, visible }) =>
             visible &&
-            status === `Preparing the ${mode} editor · ${projectName}` &&
+            status === `Preparing the ${mode} editor` &&
+            detail === projectName &&
             mask === homeBackdrop.mask,
         ),
         `Switching to the ${mode} editor shows the named circuit-texture loader.`,
@@ -443,7 +496,7 @@ try {
     (name) => window.emitNativeOpenProgress({ stage: 'reading', name }),
     nativeFilename,
   );
-  await expectOpeningBackdrop('Reading native KiCad files', nativeFilename);
+  await expectOpeningBackdrop('Reading project files', nativeFilename);
   await page.evaluate(() => window.cancelNativeOpen());
   await loading.waitFor({ state: 'hidden' });
   await nativeSource.waitFor();
@@ -458,22 +511,6 @@ try {
   await fillSource(page, opened.files.find((file) => file.name === opened.entry).source);
   assert.deepEqual(await readNativeFiles(page), opened);
   await page.close();
-  const recovered = await mount(true);
-  const recoveryStatus = recovered.getByRole('status', { name: 'Restoring saved project 1 of 1' });
-  await recoveryStatus.waitFor();
-  assert.equal(
-    await recoveryStatus.locator('.loading-caption').innerText(),
-    'Restoring saved project 1 of 1 · project.kicad_pro',
-  );
-  await recovered.evaluate(() => window.finishRecoveredOpen());
-  await recovered.getByTestId('schematic-canvas').waitFor();
-  const fallback = await recovered.evaluate(() => window.admissionMetrics);
-  assert.equal(fallback.imports, 0);
-  assert.equal(fallback.stages, 0);
-  assert.equal(fallback.reads, 2);
-  assert.equal(fallback.hits, 0);
-  assert.equal(fallback.fallbacks, 2);
-  assert.equal(await recovered.locator('.project-navigation .dirty-dot').count(), 0);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ admitted, fallback }));
   console.log(

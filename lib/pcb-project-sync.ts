@@ -1,10 +1,12 @@
 import type { Project } from './project';
+import type { Circuit } from './circuit';
 import { serializeProject } from './project';
 import { isOwnedProject, ownProject } from './immutable-project';
 import { onlineFootprintLibrary, partFields, unitGraphics } from './library';
 import { toProjectDocument } from './project-document';
 import { child, children, val } from './sexpr';
 import { partSchematicSection } from './schematic-section';
+import { projectSchematicPages, projectSchematicSymbols } from './kicad-project';
 import { attachOnlineFootprint, projectFootprintSource } from './library-project-assets';
 import {
   pcbUpdateFootprintIds,
@@ -19,12 +21,15 @@ import {
 export type LayoutSyncStatus = { pending: boolean; error: string; warnings: string[] };
 export type SyncedProject = { project: Project; warnings: string[] };
 
-function pcbSourceDocument(project: Project) {
-  const document = toProjectDocument({ ...project, pcb: null }, true);
+function pcbSourceDocument(project: Project, circuit: Project['schematic']) {
+  const document = toProjectDocument(
+    { ...project, schematic: circuit, pcb: null, nativeFiles: undefined },
+    true,
+  );
   // Captions and simulation fields do not change physical packages or pin nets.
   // Keep a loaded board's native net aliases authoritative for these edits.
   const schematic = { ...document.schematic };
-  const parts = new Map(project.schematic.parts.map((part) => [part.id, part]));
+  const parts = new Map(circuit.parts.map((part) => [part.id, part]));
   if (schematic.components)
     schematic.components = schematic.components.map((source) => {
       const component = { ...source };
@@ -32,7 +37,7 @@ function pcbSourceDocument(project: Project) {
       const footprint = (partFields(part).Footprint || '').trim();
       // Physical power symbols name rails with the working Value, independently
       // of the private snapshot's normalized simulation value representation.
-      component.value = child(project.schematic.libraries[part.libId], 'power') ? part.value : '';
+      component.value = child(circuit.libraries[part.libId], 'power') ? part.value : '';
       delete component.simulation;
       delete component.fields;
       if (footprint) component.fields = { Footprint: footprint };
@@ -48,8 +53,9 @@ function pcbSourceDocument(project: Project) {
 }
 
 export function schematicPCBSourceFingerprint(project: Project): string {
-  const { schematic, libraries } = pcbSourceDocument(project);
-  return JSON.stringify([schematic, libraries]);
+  return JSON.stringify(
+    projectSchematicPages(project).map(({ circuit }) => pcbSourceDocument(project, circuit)),
+  );
 }
 
 /** An optional, conservative equivalence check after the structural guard misses.
@@ -57,48 +63,52 @@ export function schematicPCBSourceFingerprint(project: Project): string {
  * already-loaded board depend on a successful schematic-to-PCB compilation. */
 function physicalSourceFingerprint(project: Project): string | null {
   try {
-    const { schematic } = pcbSourceDocument(project);
-    const primaryParts = new Map(project.schematic.parts.map((part) => [part.id, part]));
+    const pages = projectSchematicPages(project);
+    const symbols = projectSchematicSymbols(project);
+    const parts = new Map(symbols.parts.map((part) => [part.id, part]));
     const assignedReferences = new Set(
-      project.schematic.parts
+      symbols.parts
         .filter((part) => (partFields(part).Footprint || '').trim())
         .map((part) => part.ref),
     );
     const linkedReferences = new Set<string>();
     for (const footprint of project.pcb?.footprints ?? []) {
-      const part = primaryParts.get(footprint.symbolId ?? '');
+      const part = parts.get(footprint.symbolId ?? '');
       if (part) linkedReferences.add(part.ref);
     }
     const included = new Set(
-      pcbIncludedParts(project.schematic)
+      pcbIncludedParts(symbols)
         .filter((part) => assignedReferences.has(part.ref) || linkedReferences.has(part.ref))
         .map((part) => part.id),
     );
     // An imported board may retain a linked package whose symbol is excluded
     // from board output. Its source metadata must still guard loaded authority.
-    for (const part of project.schematic.parts)
-      if (linkedReferences.has(part.ref)) included.add(part.id);
-    const components = schematic.components?.filter((part) => included.has(part.id));
-    const libraries = [
-      ...new Set(
-        project.schematic.parts.filter((part) => included.has(part.id)).map((part) => part.libId),
+    for (const part of symbols.parts) if (linkedReferences.has(part.ref)) included.add(part.id);
+    const components = pages.flatMap(({ circuit }) =>
+      (pcbSourceDocument(project, circuit).schematic.components ?? []).filter((part) =>
+        included.has(part.id),
       ),
-    ]
-      .sort()
-      .map((id) => [id, project.schematic.libraries[id]]);
+    );
+    const library = (part: Project['schematic']['parts'][number]) =>
+      symbols.symbolLibrary?.(part.id) ?? symbols.libraries[part.libId];
+    const libraries = pages.flatMap(({ circuit }) =>
+      [...new Set(circuit.parts.filter((part) => included.has(part.id)).map((part) => part.libId))]
+        .sort()
+        .map((id) => [circuit.id, id, circuit.libraries[id]]),
+    );
     const physicalPins = new Set(
-      project.schematic.parts
+      symbols.parts
         .filter((part) => included.has(part.id))
         .flatMap((part) =>
-          unitGraphics(project.schematic.libraries[part.libId], part.unit || 1).flatMap((unit) =>
+          unitGraphics(library(part), part.unit || 1).flatMap((unit) =>
             children(unit, 'pin').map((pin) => pcbPinKey(part.ref, val(child(pin, 'number')))),
           ),
         ),
     );
-    const nets = schematicPCBPhysicalNets(project.schematic)
+    const nets = schematicPCBPhysicalNets(symbols, pages)
       .map((net) => ({ ...net, pins: net.pins.filter((pin) => physicalPins.has(pin)) }))
       .filter((net) => net.pins.length > 0);
-    return JSON.stringify([schematic.id, components, libraries, nets]);
+    return JSON.stringify([symbols.id, components, libraries, nets]);
   } catch {
     return null;
   }
@@ -110,6 +120,7 @@ export class PCBProjectSync {
   readonly sources = new Map<string, FootprintSource>();
   private snapshots = new Map<string, SyncedProject>();
   private prepared = new WeakMap<Project, SyncedProject>();
+  private retainedSheetPCB = new WeakSet<Circuit>();
   private boardSources = new WeakMap<Project['schematic'], string>();
   private requiredPackages = new WeakMap<Project, Set<string>>();
   private loadedSchematic?: {
@@ -126,7 +137,7 @@ export class PCBProjectSync {
       fingerprint: this.boardSourceFingerprint(initial),
       physicalFingerprint: physicalSourceFingerprint(initial),
     };
-    const parts = new Map(initial.schematic.parts.map((part) => [part.id, part]));
+    const parts = new Map(projectSchematicSymbols(initial).parts.map((part) => [part.id, part]));
     for (const footprint of initial.pcb.footprints) {
       const part = footprint.symbolId ? parts.get(footprint.symbolId) : undefined;
       const assignment = part && (partFields(part).Footprint || '').trim();
@@ -139,10 +150,11 @@ export class PCBProjectSync {
     // Only Core-owned snapshots guarantee that every nested object is immutable.
     // Their schematic can also be shared by board edits.
     if (!isOwnedProject(project)) return schematicPCBSourceFingerprint(project);
-    const cached = this.boardSources.get(project.schematic);
+    const symbols = projectSchematicSymbols(project);
+    const cached = this.boardSources.get(symbols);
     if (cached !== undefined) return cached;
     const fingerprint = schematicPCBSourceFingerprint(project);
-    this.boardSources.set(project.schematic, fingerprint);
+    this.boardSources.set(symbols, fingerprint);
     return fingerprint;
   }
 
@@ -159,6 +171,12 @@ export class PCBProjectSync {
     this.remember(project, { project, warnings: [] });
   }
 
+  retainSchematicPCB(project: Project, previous: Project | null): SyncedProject | null {
+    if (!isOwnedProject(project) || !previous || !project.pcb || this.prepared.get(previous)?.project !== previous) return null;
+    this.retainedSheetPCB.add(projectSchematicSymbols(project));
+    return this.remember(project, { project, warnings: [] });
+  }
+
   private footprintSources(project: Project, ids: readonly string[]) {
     const sources = new Map(this.sources);
     for (const id of ids) {
@@ -172,7 +190,8 @@ export class PCBProjectSync {
 
   private requiredPackageIds(project: Project, previous?: Project | null): Set<string> {
     if (!previous && !this.requiredPackages.has(project)) return new Set();
-    const parts = new Map(project.schematic.parts.map((part) => [part.id, part]));
+    const symbols = projectSchematicSymbols(project);
+    const parts = new Map(symbols.parts.map((part) => [part.id, part]));
     const linkedReferences = new Set(
       (project.pcb?.footprints ?? []).flatMap((footprint) => {
         const part = parts.get(footprint.symbolId ?? '');
@@ -180,7 +199,7 @@ export class PCBProjectSync {
       }),
     );
     const assignedReferences = new Set(
-      project.schematic.parts
+      symbols.parts
         .filter((part) => (partFields(part).Footprint || '').trim())
         .map((part) => part.ref),
     );
@@ -189,8 +208,10 @@ export class PCBProjectSync {
       ...(previous ? (this.requiredPackages.get(previous) ?? []) : []),
     ]);
     if (previous) {
-      const before = new Map(previous.schematic.parts.map((part) => [part.id, part]));
-      for (const part of project.schematic.parts) {
+      const before = new Map(
+        projectSchematicSymbols(previous).parts.map((part) => [part.id, part]),
+      );
+      for (const part of symbols.parts) {
         const old = before.get(part.id);
         if (
           old &&
@@ -205,7 +226,7 @@ export class PCBProjectSync {
       if (
         !part ||
         partSchematicSection(part) !== 'hardware' ||
-        child(project.schematic.libraries[part.libId], 'power') ||
+        child(symbols.symbolLibrary?.(part.id) ?? symbols.libraries[part.libId], 'power') ||
         !assignedReferences.has(part.ref) ||
         linkedReferences.has(part.ref)
       )
@@ -219,7 +240,7 @@ export class PCBProjectSync {
   }
 
   private fulfillsPackages(project: Project, ids: ReadonlySet<string>): boolean {
-    const parts = new Map(project.schematic.parts.map((part) => [part.id, part]));
+    const parts = new Map(projectSchematicSymbols(project).parts.map((part) => [part.id, part]));
     const linkedReferences = new Set(
       (project.pcb?.footprints ?? []).flatMap((footprint) => {
         const part = parts.get(footprint.symbolId ?? '');
@@ -242,6 +263,8 @@ export class PCBProjectSync {
       this.requiredPackages.delete(project);
       return prepared;
     }
+    if (isOwnedProject(project) && project.pcb && !required.size && this.retainedSheetPCB.has(projectSchematicSymbols(project)))
+      return this.remember(project, { project, warnings: [] });
     const source = serializeProject(project);
     const cached = this.snapshots.get(source);
     if (cached && (!required.size || this.fulfillsPackages(cached.project, required))) {
@@ -259,16 +282,18 @@ export class PCBProjectSync {
           this.loadedSchematic.physicalFingerprint === physicalSourceFingerprint(project)))
     )
       return this.remember(project, { project, warnings: [] });
-    const ids = pcbUpdateFootprintIds(project.schematic, project.pcb ?? undefined, this.embedded);
+    const symbols = projectSchematicSymbols(project);
+    const ids = pcbUpdateFootprintIds(symbols, project.pcb ?? undefined, this.embedded);
     const sources = this.footprintSources(project, ids);
     if (ids.some((id) => !sources.has(id))) return null;
     // Schematics without assigned packages do not manufacture an empty board.
     if (!project.pcb && !ids.length) return this.remember(project, { project, warnings: [] });
     const result = updatePCBFromSchematic(
-      project.schematic,
+      symbols,
       project.pcb ?? undefined,
       sources,
       this.embedded,
+      projectSchematicPages(project),
     );
     let candidate = result.changed ? { ...project, pcb: result.board } : project;
     for (const id of ids) candidate = attachOnlineFootprint(candidate, sources.get(id)!);
@@ -297,7 +322,7 @@ export class PCBProjectSync {
     const ready = this.prepare(project);
     if (ready) return ready;
     const needed = pcbUpdateFootprintIds(
-      project.schematic,
+      projectSchematicSymbols(project),
       project.pcb ?? undefined,
       this.embedded,
     );

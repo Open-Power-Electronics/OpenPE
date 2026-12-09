@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CapabilityHost } from '../../api/capabilities';
 import type { PluginCommand } from '../../api/plugins';
 import Dialog from '../../components/Dialog';
+import { RunIcon } from '../../components/EditorIcons';
 import FooterAction from '../../components/FooterAction';
 
 export default function PluginCommandDialog({
@@ -32,6 +33,7 @@ export default function PluginCommandDialog({
       footer={
         <FooterAction
           label={running ? 'Running…' : 'Run'}
+          leadingIcon={<RunIcon size={18} />}
           busy={running}
           disabled={running}
           onClick={async () => {

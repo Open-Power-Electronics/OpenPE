@@ -1107,7 +1107,7 @@ try {
   await button('Visualization').click();
   await choose('Pin shape', 'Inverted clock');
   assert.equal(await objects('pin').last().locator('path').count(), 1);
-  await choose('Edit symbol', 'Rotate 90°');
+  await button('Rotate 90°').click();
   assert.equal(await selected('Pin direction (°)'), '90°');
   await canvas.press('ArrowUp');
   assert.equal(Number(await drawing.getByLabel('Pin Y', { exact: true }).inputValue()), -1.27);
@@ -1312,6 +1312,12 @@ try {
   await choose('Footprint grid', '0.25 mm');
   await button('Arc').click();
   await clickDrawing(-3, 0);
+  const arcGuidePoint = await screenPoint(0, -3);
+  await page.mouse.move(arcGuidePoint.x, arcGuidePoint.y);
+  const arcGuide = canvas.locator('[data-drawing-arc-preview] polyline');
+  assert.equal(await arcGuide.getAttribute('stroke-width'), '0.8');
+  assert.equal(await arcGuide.getAttribute('stroke-dasharray'), '2 1.5');
+  assert.equal(await arcGuide.getAttribute('vector-effect'), 'non-scaling-stroke');
   await clickDrawing(0, -3);
   assert.equal(await fpGrid.isDisabled(), true);
   await clickDrawing(3, 0);
@@ -1368,7 +1374,7 @@ try {
   assert.equal(await objects('pad').count(), 2);
   assert.equal(await inspector.getByLabel('Pad number').inputValue(), '2');
   assert.equal(Number(await inspector.getByLabel('Pad X', { exact: true }).inputValue()), 2.5);
-  await choose('Edit footprint', 'Rotate 90°');
+  await button('Rotate 90°').click();
   await button('Rectangle').click();
   await dragDrawing([-4, -2], [4, 2]);
   assert.equal(await linkedSymbol.count(), 0, 'Drawing never selects a component.');
@@ -1789,7 +1795,7 @@ try {
   await solidField('Bore').fill('0.35');
   await solidField('Rotation X').fill('30');
   await solidField('Rotation Y').fill('15');
-  await choose('Edit model', 'Mirror X');
+  await button('Mirror X').click();
   assert.equal(Number(await centerX.inputValue()), -1.5);
   assert.equal(Number(await solidField('Rotation Y').inputValue()), -15);
   await button('Undo drawing').click();

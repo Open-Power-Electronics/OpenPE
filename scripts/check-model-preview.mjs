@@ -55,7 +55,13 @@ try {
   });
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
-    if (['/brand/openpe-mark.svg', '/brand/openpe-signal.svg'].includes(url.pathname))
+    if (
+      [
+        '/brand/openpe-mark.svg',
+        '/brand/openpe-loading-body.svg',
+        '/brand/openpe-signal.svg',
+      ].includes(url.pathname)
+    )
       return route.fulfill({
         contentType: 'image/svg+xml',
         body: await readFile('public' + url.pathname),
@@ -113,11 +119,12 @@ try {
   await page.evaluate(() => window.preview('Test:Pending'));
   const loading = preview.getByRole('status', { name: 'Loading 3D model…', exact: true });
   await loading.waitFor();
-  const logo = loading.locator('img');
+  const mark = loading.locator('.loading-mark');
+  const logo = mark.locator('img');
   assert.equal(await logo.getAttribute('src'), '/brand/openpe-mark.svg');
   const indicator = loading.locator('.loading-signal');
   const animation = () => indicator.evaluate((el) => getComputedStyle(el, '::after').animationName);
-  assert.equal(await animation(), 'loading-signal-flow');
+  assert.equal(await animation(), 'loading-signal-scan');
   const panelBounds = await preview.boundingBox();
   const markBounds = await loading.locator('.loading-content').boundingBox();
   assert.ok(
@@ -127,19 +134,61 @@ try {
     Math.abs(markBounds.y + markBounds.height / 2 - panelBounds.y - panelBounds.height / 2) < 1,
   );
   await page.evaluate(() => {
-    document.documentElement.dataset.motion = 'reduced';
-  });
-  assert.equal(await animation(), 'none');
-  await page.evaluate(() => {
-    document.documentElement.dataset.motion = 'full';
     document.documentElement.dataset.theme = 'dark';
   });
-  assert.equal(await logo.getAttribute('src'), '/brand/openpe-mark.svg');
+  const sampleSweep = async (time) => {
+    assert.equal(
+      await indicator.evaluate(async (element, time) => {
+        const animations = element.getAnimations({ subtree: true });
+        await Promise.all(
+          animations.map(async (animation) => {
+            animation.pause();
+            await animation.ready;
+            animation.currentTime = time;
+          }),
+        );
+        return animations.length;
+      }, time),
+      2,
+    );
+    const png = await mark.screenshot({ scale: 'css' });
+    const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const pixel = (x, y) => {
+      const offset = (y * info.width + x) * info.channels;
+      return [...data.subarray(offset, offset + 3)];
+    };
+    return { body: pixel(14, 33), written: pixel(27, 41), gap: pixel(60, 41), ahead: pixel(64, 41) };
+  };
+  const start = await sampleSweep(0);
+  const scan = await sampleSweep(1120);
+  assert.deepEqual(scan.body, start.body, 'The E stays still during the sweep.');
+  assert.equal(scan.written[1], 163, 'The fresh trace uses leaf green.');
+  assert.deepEqual(scan.ahead, start.ahead, 'The previous sweep persists faintly ahead.');
+  assert.ok(scan.gap[1] < scan.ahead[1] && scan.ahead[1] < scan.written[1]);
   await mkdir('test-results', { recursive: true });
   await preview.screenshot({ path: 'test-results/model-loading-dark.png' });
+  const hold = await sampleSweep(1530);
+  assert.deepEqual(hold.ahead, scan.written, 'The complete waveform holds at the end of the sweep.');
+  assert.deepEqual(await sampleSweep(1600), start, 'The next sweep begins at the left edge.');
+
+  const expectStatic = async () => {
+    await logo.waitFor({ state: 'visible' });
+    await indicator.waitFor({ state: 'hidden' });
+    assert.equal(await animation(), 'none');
+  };
   await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'reduced';
+  });
+  await expectStatic();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => delete document.documentElement.dataset.motion);
+  await expectStatic();
+  await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'full';
     document.documentElement.dataset.theme = 'light';
   });
+  await indicator.waitFor({ state: 'visible' });
+  assert.equal(await animation(), 'loading-signal-scan');
   assert.equal(await logo.getAttribute('src'), '/brand/openpe-mark.svg');
   releasePending();
   await ready();

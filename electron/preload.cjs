@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('openpe', {
   newFile: () => ipcRenderer.invoke('openpe:new'),
   openDefaultExample: (key) => ipcRenderer.invoke('openpe:open-default-example', key),
   listExamples: () => ipcRenderer.invoke('openpe:list-examples'),
+  previewExample: (id) => ipcRenderer.invoke('openpe:preview-example', id),
   releaseFile: (fileId) => ipcRenderer.invoke('openpe:release-file', fileId),
   revealFile: (fileId) => ipcRenderer.invoke('openpe:reveal-file', fileId),
   projectDirectory: (fileId) => ipcRenderer.invoke('openpe:project-directory', fileId),

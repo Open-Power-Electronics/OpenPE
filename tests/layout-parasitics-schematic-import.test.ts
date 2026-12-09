@@ -5,13 +5,15 @@ import { pinPositions, uid } from '../lib/circuit';
 import { PCBProjectSync } from '../lib/pcb-project-sync';
 import { pcbPinKey, schematicPCBNets } from '../lib/pcb-sync';
 import {
+  findSchematic,
   parseProject,
+  projectSchematicPages,
   projectFromNativeFiles,
   projectNativeFiles,
   type Project,
 } from '../lib/project';
 import sources from '../lib/reference-examples.json';
-import { schematicPolylines, schematicTexts } from '../lib/schematic-text';
+import { schematicSheetBlocks } from '../lib/schematic-hierarchy';
 import { schematicLabelPose } from '../lib/schematic-view';
 import { child, val } from '../lib/sexpr';
 import { reduceCopperNetwork } from '../plugins/layout-parasitics/domain/connection-simplification';
@@ -37,7 +39,7 @@ function expectRoundedValue(actual: string, modeled: number, kind: 'R' | 'L') {
   assert.ok(Math.abs(passiveValue(actual, kind) / rounded - 1) < 1e-12, `${actual} at ${modeled}`);
 }
 
-test('the original native schematic gains one framed R/L pair per reduced branch and undoes in one step', () => {
+test('one native child sheet holds every R/L branch and undoes with its parent block', () => {
   const project = parseProject(sources[fixture]);
   const sync = new PCBProjectSync(project);
   const core = new ProjectCore(project, {
@@ -56,63 +58,56 @@ test('the original native schematic gains one framed R/L pair per reduced branch
   assert.equal(prepared.branchCount, reduced.branches.length);
   assert.equal(prepared.portCount, 4);
   assert.equal(prepared.frequencyHz, 0);
-  assert.equal(prepared.blockTitle, 'Parasites · /VOUT');
-  assert.equal(prepared.schematicId, before.schematic.id);
+  assert.equal(prepared.blockTitle, 'Inherited R/L · /VOUT');
+  assert.notEqual(prepared.schematicId, before.schematic.id);
   assert.equal(prepared.project.schematic.title, before.schematic.title);
   assert.equal(prepared.project.pcb, pcb);
   assert.equal(core.commitProject(prepared.project), true);
   assert.equal(core.getSnapshot().undoDepth, 1);
   const native = projectNativeFiles(core.getSnapshot().project!);
   assert.deepEqual(
-    native.files.map(({ name }) => name),
-    originalFiles.files.map(({ name }) => name),
+    native.files.map(({ name }) => name).sort(),
+    [...originalFiles.files.map(({ name }) => name), 'copper-rl.kicad_sch'].sort(),
   );
   const otherFiles = (files: typeof native) =>
     files.files.filter(({ name }) => !name.endsWith('.kicad_sch'));
   assert.deepEqual(otherFiles(native), otherFiles(originalFiles));
 
   const restored = projectFromNativeFiles(native);
-  const originalParts = before.schematic.parts.length;
-  const sheet = restored.schematic;
-  const added = sheet.parts.slice(originalParts);
-  const appendedLabels = sheet.labels.slice(before.schematic.labels.length);
-  assert.deepEqual(
-    sheet.parts.slice(0, originalParts),
-    projectFromNativeFiles(originalFiles).schematic.parts,
-  );
+  assert.deepEqual(restored.schematic.parts, projectFromNativeFiles(originalFiles).schematic.parts);
+  const parentBlock = schematicSheetBlocks(restored.schematic).find(
+    ({ id }) => id === prepared.blockId,
+  )!;
+  assert.equal(parentBlock.file, 'copper-rl.kicad_sch');
+  assert.equal(parentBlock.name, prepared.blockTitle);
+  const sheet = findSchematic(restored, prepared.schematicId)!;
+  const { parts: added, labels: appendedLabels, wires: appendedWires } = sheet;
   assert.equal(added.length, reduced.branches.length * 2);
   assert.deepEqual(
     added.map(({ value }) => value),
     ['3.2 mΩ', '3.1 nH', '5.6 mΩ', '5.9 nH', '49 mΩ', '21 nH'],
   );
-  const appendedWires = sheet.wires.slice(before.schematic.wires.length);
   assert.equal(appendedWires.length, reduced.branches.length * 3);
   assert.ok(appendedLabels.every(({ scope }) => scope === undefined));
   assert.deepEqual(
     appendedLabels.map(({ text }) => text),
-    ['RL1_L1.2', 'RL1_C2.1', 'RL1_J2.1', 'RL1_C2.1', 'RL1_C2.1', 'RL1_R1.1'],
+    ['L1.2', 'C2.1', 'J2.1', 'C2.1', 'C2.1', 'R1.1'],
   );
-  assert.ok(schematicTexts(sheet.original).some(({ text }) => text === prepared.blockTitle));
-  const frame = schematicPolylines(sheet.original).find(({ id }) => id === prepared.blockId)!;
   const { x, y, width, height } = prepared.bounds;
   assert.ok(
     width < 49.53 && height <= 35,
     `Expected a compact frame, received ${width} × ${height} mm.`,
   );
-  assert.equal(frame.type, 'dash');
-  assert.deepEqual(frame.points[0], { x, y });
   const inside = (point: { x: number; y: number }) =>
     point.x > x && point.x < x + width && point.y > y && point.y < y + height;
   assert.ok(added.every(inside));
   assert.ok(appendedLabels.every(inside));
   assert.ok(appendedWires.every(({ a, b }) => inside(a) && inside(b)));
-  assert.ok(before.schematic.parts.every((part) => part.x < x));
+  assert.ok(before.schematic.parts.every((part) => part.x < parentBlock.x));
   const byPin = new Map(
     schematicPCBNets(sheet).flatMap((net) => net.pins.map((pin) => [pin, net] as const)),
   );
-  for (const net of schematicPCBNets(before.schematic)) {
-    for (const pin of net.pins) assert.deepEqual(byPin.get(pin), net);
-  }
+  assert.deepEqual(schematicPCBNets(restored.schematic), schematicPCBNets(before.schematic));
   for (const [index] of reduced.branches.entries()) {
     const [resistor, inductor] = added.slice(index * 2, index * 2 + 2);
     const [start, end] = appendedLabels.slice(index * 2, index * 2 + 2);
@@ -170,19 +165,22 @@ test('the original native schematic gains one framed R/L pair per reduced branch
   }
   const originalRefs = new Set(before.schematic.parts.map(({ ref }) => ref));
   assert.ok(added.every(({ ref }) => !originalRefs.has(ref)));
-  const again = prepareParasiticsSchematicImport(core.getSnapshot().project!, input);
-  assert.equal(again.schematicId, prepared.schematicId);
+  const again = prepareParasiticsSchematicImport(core.getSnapshot().project!, {
+    ...input,
+    parentSchematicId: prepared.schematicId,
+  });
+  assert.notEqual(again.schematicId, prepared.schematicId);
   assert.notEqual(again.blockId, prepared.blockId);
-  assert.ok(again.bounds.x > x + width);
-  const { schematic: repeated } = projectFromNativeFiles(projectNativeFiles(again.project));
+  const reopened = projectFromNativeFiles(projectNativeFiles(again.project, 'Renamed.kicad_pro'));
+  const nested = projectSchematicPages(reopened).find(
+    ({ circuit }) => circuit.id === again.schematicId,
+  )!;
+  assert.equal(nested.parentId, prepared.schematicId);
   assert.deepEqual(
-    repeated.labels.slice(sheet.labels.length).map(({ text }) => text),
-    appendedLabels.map(({ text }) => text.replace(/^RL1_/, 'RL2_')),
+    nested.circuit.labels.map(({ text }) => text),
+    appendedLabels.map(({ text }) => text),
   );
-  const repeatedByPin = new Map(
-    schematicPCBNets(repeated).flatMap((net) => net.pins.map((pin) => [pin, net] as const)),
-  );
-  for (const [pin, net] of byPin) assert.deepEqual(repeatedByPin.get(pin), net);
+  assert.ok(nested.circuit.parts.every(({ ref }) => !added.some((part) => part.ref === ref)));
   core.execute('history.undo');
   assert.deepEqual(projectNativeFiles(core.getSnapshot().project!), originalFiles);
 });
@@ -194,10 +192,13 @@ test('frequency-specific SPICE retains precision and native schematic values rou
   const input = { boardId: pcb.id, netId, frequencyHz: 25_000_000 };
   const network = extractLayoutParasiticsNetwork(pcb, project.schematic, input);
   const prepared = prepareParasiticsSchematicImport(project, input);
-  const { schematic } = projectFromNativeFiles(projectNativeFiles(prepared.project));
-  const added = schematic.parts.slice(project.schematic.parts.length);
+  const schematic = findSchematic(
+    projectFromNativeFiles(projectNativeFiles(prepared.project)),
+    prepared.schematicId,
+  )!;
+  const added = schematic.parts;
   assert.equal(prepared.frequencyHz, input.frequencyHz);
-  assert.equal(prepared.blockTitle, 'Parasites · /VOUT · 25000000 Hz');
+  assert.equal(prepared.blockTitle, 'Inherited R/L · /VOUT · 25 MHz');
   assert.match(network.spice, /^\* R\/L values evaluated at 25000000 Hz$/m);
   assert.equal(added[0].value, '4.0 mΩ');
   for (const [index, { resistanceOhm, inductanceNh }] of reduceCopperNetwork(
@@ -230,29 +231,27 @@ test('terminal import writes the measured AC route as one virtual native R/L pai
   assert.equal(prepared.branchCount, 1);
   assert.equal(prepared.portCount, 2);
   assert.equal(prepared.frequencyHz, input.frequencyHz);
-  assert.equal(prepared.blockTitle, 'Parasites · GND · Terminal · 100000000 Hz');
-  assert.equal(prepared.schematicId, before.schematic.id);
+  assert.equal(prepared.blockTitle, 'Inherited R/L · GND · Terminal · 100 MHz');
+  assert.notEqual(prepared.schematicId, before.schematic.id);
   assert.equal(prepared.project.pcb, pcb);
   assert.equal(core.commitProject(prepared.project), true);
   assert.equal(core.getSnapshot().undoDepth, 1);
   const native = projectNativeFiles(core.getSnapshot().project!);
-  assert.equal(native.files.length, originalFiles.files.length);
+  assert.equal(native.files.length, originalFiles.files.length + 1);
   assert.deepEqual(
     native.files.filter(({ name }) => !name.endsWith('.kicad_sch')),
     originalFiles.files.filter(({ name }) => !name.endsWith('.kicad_sch')),
   );
 
-  const { schematic: sheet } = projectFromNativeFiles(native);
-  const [resistor, inductor] = sheet.parts.slice(before.schematic.parts.length);
-  assert.equal(sheet.parts.length - before.schematic.parts.length, 2);
-  assert.equal(sheet.wires.length - before.schematic.wires.length, 3);
+  const sheet = findSchematic(projectFromNativeFiles(native), prepared.schematicId)!;
+  const [resistor, inductor] = sheet.parts;
+  assert.equal(sheet.parts.length, 2);
+  assert.equal(sheet.wires.length, 3);
   assert.deepEqual(
-    sheet.labels.slice(before.schematic.labels.length).map(({ text }) => text),
-    ['RL1_J1.2', 'RL1_J2.2'],
+    sheet.labels.map(({ text }) => text),
+    ['J1.2', 'J2.2'],
   );
-  assert.ok(
-    sheet.labels.slice(before.schematic.labels.length).every(({ scope }) => scope === undefined),
-  );
+  assert.ok(sheet.labels.every(({ scope }) => scope === undefined));
   assert.equal(resistor.libId, 'Device:R');
   assert.equal(inductor.libId, 'Device:L');
   assert.equal(val(child(resistor.raw!, 'on_board')), 'no');
@@ -267,14 +266,12 @@ test('terminal import writes the measured AC route as one virtual native R/L pai
   assert.equal(nets.length, 3);
   assert.ok(
     nets.some(
-      ({ name, pins }) =>
-        name === 'RL1_J1.2' && pins.length === 1 && resistorPins.includes(pins[0]),
+      ({ name, pins }) => name === 'J1.2' && pins.length === 1 && resistorPins.includes(pins[0]),
     ),
   );
   assert.ok(
     nets.some(
-      ({ name, pins }) =>
-        name === 'RL1_J2.2' && pins.length === 1 && inductorPins.includes(pins[0]),
+      ({ name, pins }) => name === 'J2.2' && pins.length === 1 && inductorPins.includes(pins[0]),
     ),
   );
   assert.ok(
@@ -300,11 +297,14 @@ test('terminal import labels a via in board millimetres and defaults to DC', () 
     endId: pad.id,
   });
   assert.equal(prepared.frequencyHz, 0);
-  assert.equal(prepared.blockTitle, 'Parasites · GND · Terminal');
-  const { schematic } = projectFromNativeFiles(projectNativeFiles(prepared.project));
+  assert.equal(prepared.blockTitle, 'Inherited R/L · GND · Terminal');
+  const schematic = findSchematic(
+    projectFromNativeFiles(projectNativeFiles(prepared.project)),
+    prepared.schematicId,
+  )!;
   assert.deepEqual(
-    schematic.labels.slice(project.schematic.labels.length).map(({ text }) => text),
-    [`RL1_Via_${via.x}_${via.y}`, 'RL1_J2.2'],
+    schematic.labels.map(({ text }) => text),
+    [`Via_${via.x}_${via.y}`, 'J2.2'],
   );
 });
 
@@ -325,7 +325,7 @@ test('both import modes reject exhausted schematic capacity without changing the
       })),
     },
   };
-  assert.equal(parasiticsSchematicBranchCapacity(limited.schematic), 0);
+  assert.equal(parasiticsSchematicBranchCapacity(projectSchematicPages(limited)), 0);
   for (const selection of [
     { netId: net.id },
     { startId: nativePad(project, 'J1', '2').id, endId: nativePad(project, 'J2', '2').id },

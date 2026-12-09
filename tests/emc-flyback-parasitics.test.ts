@@ -6,8 +6,8 @@ import { createCapabilityHost } from '../api/capabilities';
 import { ProjectCore } from '../core/project-core';
 import { PCBProjectSync } from '../lib/pcb-project-sync';
 import { pcbPinKey, schematicPCBNets } from '../lib/pcb-sync';
-import { projectFromNativeFiles } from '../lib/project';
-import { schematicPolylines, schematicTexts } from '../lib/schematic-text';
+import { findSchematic, projectFromNativeFiles } from '../lib/project';
+import { schematicSheetBlocks } from '../lib/schematic-hierarchy';
 import { child, val } from '../lib/sexpr';
 import { registerWorkbenchPluginCapabilities } from '../lib/workbench-plugins';
 import { reduceCopperNetwork } from '../plugins/layout-parasitics/domain/connection-simplification';
@@ -219,43 +219,48 @@ test('EMC Flyback verifies Net and Terminal parasitics for every native PCB net'
         { boardId: pcb.id, ...input },
         { actor: 'human', expectedRevision: String(before.revision) },
       )) as ImportResult;
-      assert.equal(imported.schematicId, original.id);
+      assert.notEqual(imported.schematicId, original.id);
       assert.equal(imported.branchCount, branches.length);
       assert.equal(imported.portCount, portCount);
       const frequencyHz = input.frequencyHz ?? 0;
       assert.equal(imported.frequencyHz, frequencyHz);
-      assert.match(imported.blockTitle, /^Parasites · /);
+      assert.match(imported.blockTitle, /^Inherited R\/L · /);
       assert.equal(
-        imported.blockTitle.includes(' · Copper equivalents'),
+        imported.blockTitle.includes(' · Equiv.'),
         !!net?.model.approximatedIslands.size,
       );
       assert.equal(imported.blockTitle.includes(' · Terminal'), 'startId' in input);
-      if (frequencyHz > 0) assert.ok(imported.blockTitle.endsWith(` · ${frequencyHz} Hz`));
+      if (frequencyHz > 0) assert.ok(imported.blockTitle.endsWith(' · 100 kHz'));
       assert.equal(imported.revision, core.getSnapshot().revision);
       assert.equal(core.getSnapshot().project!.pcb, before.project!.pcb);
       assert.equal(core.getSnapshot().undoDepth, before.undoDepth + 1);
 
       const current = core.getNativeFiles();
       const currentFiles = sourceFiles(current);
-      assert.deepEqual([...currentFiles.keys()], [...baseline.keys()]);
+      assert.deepEqual(
+        [...currentFiles.keys()].sort(),
+        [...baseline.keys(), 'copper-rl.kicad_sch'].sort(),
+      );
       for (const [name, file] of currentFiles) {
+        if (name === 'copper-rl.kicad_sch') continue;
         if (name.endsWith('.kicad_sch')) assert.notEqual(file.source, baseline.get(name)?.source);
-        else assert.deepEqual(file, baseline.get(name));
+        else
+          assert.ok(
+            file.source === baseline.get(name)?.source &&
+              file.encoding === baseline.get(name)?.encoding,
+            `${name} must retain its native bytes.`,
+          );
       }
 
-      const { schematic } = projectFromNativeFiles(current);
-      assert.equal(schematic.id, original.id);
-      assert.deepEqual(schematic.parts.slice(0, original.parts.length), original.parts);
+      const restored = projectFromNativeFiles(current);
+      assert.deepEqual(restored.schematic.parts, original.parts);
       assert.ok(
-        schematicTexts(schematic.original).some(({ text }) => text === imported.blockTitle),
+        schematicSheetBlocks(restored.schematic).some(
+          ({ id, name }) => id === imported.blockId && name === imported.blockTitle,
+        ),
       );
-      assert.equal(
-        schematicPolylines(schematic.original).find(({ id }) => id === imported.blockId)?.type,
-        'dash',
-      );
-      const parts = schematic.parts.slice(original.parts.length);
-      const labels = schematic.labels.slice(original.labels.length);
-      const wires = schematic.wires.slice(original.wires.length);
+      const schematic = findSchematic(restored, imported.schematicId)!;
+      const { parts, labels, wires } = schematic;
       assert.equal(parts.length, branches.length * 2);
       assert.equal(labels.length, branches.length * 2);
       assert.equal(wires.length, branches.length * 3);
@@ -301,13 +306,13 @@ test('EMC Flyback verifies Net and Terminal parasitics for every native PCB net'
           ] as const) {
             const pad = net.nodes.get(endpoint)?.pad;
             if (pad) {
-              const basename = `RL1_${padLabelPart(pad.reference)}.${padLabelPart(pad.number)}`;
+              const basename = `${padLabelPart(pad.reference)}.${padLabelPart(pad.number)}`;
               assert.ok(label.startsWith(basename), `${label} must name ${basename}`);
               assert.match(label.slice(basename.length), /^(?:_\d+)?$/);
             } else {
               const junction = net.model.junctions.get(endpoint);
               assert.ok(junction);
-              assert.equal(label, `RL1_${junction.name}`);
+              assert.equal(label, `${junction.name}`);
             }
             if (endpointLabels.has(endpoint)) assert.equal(label, endpointLabels.get(endpoint));
             endpointLabels.set(endpoint, label);

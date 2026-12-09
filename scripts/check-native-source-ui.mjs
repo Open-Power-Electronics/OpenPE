@@ -186,10 +186,13 @@ try {
       return route.fulfill({ body: await readFile('public' + url.pathname) });
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
-  await page.goto('http://localhost');
-  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const loadWorkspace = async () => {
+    await page.goto('http://localhost');
+    for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
+      await page.addStyleTag({ content: await readFile(file, 'utf8') });
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  };
+  await loadWorkspace();
   const button = (name) => page.getByRole('button', { name, exact: true });
   const files = page.getByRole('navigation', { name: 'Project files', exact: true });
   const selectFile = async (name) => {
@@ -316,6 +319,7 @@ try {
 
   // One native schematic is available, and its Source selection survives view changes.
   await button('Source').click();
+  await files.getByRole('button', { name: /\.kicad_sch$/ }).waitFor();
   assert.equal(await files.getByRole('button', { name: /\.kicad_sch$/ }).count(), 1);
   await selectFile('circuit.kicad_sch');
   await button('Schematic').click();
@@ -574,9 +578,51 @@ try {
   );
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/native-source-ui.png' });
+
+  const saved = await page.evaluate(() => ({
+    source: window.nativeSourceCore.getSnapshot().source,
+    files: window.nativeSourceCore.getNativeFiles(),
+  }));
+  await button('Schematic').click();
+  const dirtyRecovery = page.waitForResponse((response) =>
+    response.url().endsWith('/api/state') &&
+    response.request().method() === 'POST' &&
+    response.request().postDataJSON().documents[0]?.dirty === true,
+  );
+  await page.getByTestId('symbol-hit-R1').click();
+  await canvas.press('ArrowRight');
+  await dirtyRecovery;
+  const edited = recovery.documents[0].source;
+  assert.notEqual(edited, saved.source);
+  assert.deepEqual(
+    projectNativeFiles(importDocument(recovery.documents[0].saveBaseline), native.entry),
+    saved.files,
+  );
+  recovery.documents[0].exampleKey = 'example:reference-lm2596-to220-5-buck';
+  recovery.documents[0].localExample = true;
+  await loadWorkspace();
+  await canvas.waitFor().catch(async (error) => {
+    console.error(await page.locator('body').innerText());
+    throw error;
+  });
+  const revert = button('Revert project to last save');
+  assert.equal(await revert.isEnabled(), true);
+  const confirmation = page.getByRole('dialog', { name: 'Revert project changes?', exact: true });
+  await revert.click();
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.nativeSourceCore.getSnapshot().source), edited);
+  await revert.click();
+  await confirmation.getByRole('button', { name: 'Revert', exact: true }).click();
+  await confirmation.waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.nativeSourceCore.getNativeFiles()), saved.files);
+  assert.equal(await revert.isDisabled(), true);
+  assert.equal(await page.evaluate(() => window.nativeSaveRequests.length), 0);
+  await button('Undo').click();
+  assert.equal(await page.evaluate(() => window.nativeSourceCore.getSnapshot().source), edited);
+
   assert.deepEqual(errors, []);
   console.log(
-    'Native Source UI passed: native files, exact copy, per-file drafts, atomic Apply/Undo, schematic removal and Agent PNG export.',
+    'Native Source UI passed: exact files, per-file drafts, atomic Apply/Undo, recovered example Revert and Agent PNG export.',
   );
 } finally {
   await browser.close();

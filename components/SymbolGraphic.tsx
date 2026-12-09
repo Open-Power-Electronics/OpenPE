@@ -4,7 +4,7 @@ import { partFields, unitGraphics } from '@/lib/library';
 import type { Part } from '@/lib/circuit';
 import { symbolRole, symbolRoles } from '@/lib/symbol-role';
 import SchematicSelectionPaint from './SchematicSelectionPaint';
-import { schematicStrokeDasharray } from './schematic-stroke';
+import { schematicStrokeDasharray, schematicSymbolStrokeWidth } from './schematic-stroke';
 export function arcPath(n: SExpr) {
   const start = child(n, 'start'),
     mid = child(n, 'mid'),
@@ -125,7 +125,7 @@ function symbolGraphic({
       color={`var(${symbolRoles[role].color})`}
       fill="none"
       stroke="currentColor"
-      strokeWidth="0.26"
+      strokeWidth={schematicSymbolStrokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
     >

@@ -1,5 +1,6 @@
 'use client';
 
+import { projectSchematicSymbols } from '@/lib/kicad-project';
 import { memo, useMemo } from 'react';
 import type { Footprint } from '@/lib/pcb';
 import { prepareThermalModel } from '@/plugins/layout-thermal/domain/thermal';
@@ -42,7 +43,7 @@ export default memo(function ThermalComponentReadout({
   }, [readouts, result, footprint, surface]);
   const reference =
     footprint.reference ||
-    project.schematic.parts.find((part) => part.id === footprint.symbolId)?.ref ||
+    projectSchematicSymbols(project).parts.find((part) => part.id === footprint.symbolId)?.ref ||
     footprint.id.slice(0, 8);
   return (
     <output

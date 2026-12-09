@@ -234,6 +234,7 @@ try {
   await page.getByText('Enabled', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Uninstall', exact: true }).click();
   const nativeDialog = page.getByRole('dialog', { name: 'Uninstall plugin?' });
+  await nativeDialog.getByText('Remove the plugin and stop simulations.', { exact: true }).click();
   assert.match(await nativeDialog.innerText(), /Project design data and model files are kept/);
   await nativeDialog.getByRole('button', { name: 'Uninstall', exact: true }).click();
   await page.getByRole('button', { name: 'Install', exact: true }).waitFor();
@@ -295,6 +296,11 @@ try {
   await page.getByRole('button', { name: 'Uninstall', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Uninstall plugin?' });
   assert.match(await dialog.innerText(), /shared Claude Code setup/);
+  const details = dialog.locator('summary.dialog-summary');
+  const cacheNotice = dialog.getByText('This also removes the plugin’s local cache.', { exact: true });
+  assert.equal(await cacheNotice.isVisible(), false);
+  await details.press('Enter');
+  await cacheNotice.waitFor();
   await dialog.getByRole('button', { name: 'Uninstall', exact: true }).click();
   await category('OpenPE').getByRole('button', { name: 'View Circuit notes' }).waitFor();
   assert.deepEqual(mutations[1], { provider: 'claude', id: 'notes@fixture', action: 'uninstall' });

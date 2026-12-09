@@ -12,6 +12,7 @@ import EditorAnalysisHeader from '@/components/EditorAnalysisHeader';
 import FooterAction from '@/components/FooterAction';
 import type { CapabilityHost } from '@/api/capabilities';
 import type { Circuit } from '@/lib/circuit';
+import type { SheetPage } from '@/lib/schematic-hierarchy';
 import {
   PARASITICS_DEFAULTS,
   PARASITICS_FREQUENCY_RANGE,
@@ -65,6 +66,8 @@ type ImportedBlock = {
 export default function LayoutParasiticsPanel({
   board,
   schematic,
+  pages,
+  parentSchematicId,
   host,
   revision,
   mode,
@@ -80,6 +83,8 @@ export default function LayoutParasiticsPanel({
 }: {
   board: PCB;
   schematic: Pick<Circuit, 'parts' | 'wires'>;
+  pages: readonly SheetPage[];
+  parentSchematicId: string;
   host: CapabilityHost;
   revision: number;
   mode: LayoutParasiticsMode;
@@ -168,7 +173,7 @@ export default function LayoutParasiticsPanel({
     }
   }, [network]);
   const reduced = reduction?.reduced;
-  const importCapacity = parasiticsSchematicBranchCapacity(schematic);
+  const importCapacity = parasiticsSchematicBranchCapacity(pages);
   const importTooLarge = (measurement ? 1 : (reduced?.branches.length ?? 0)) > importCapacity;
   const importAnalysis =
     !importTooLarge &&
@@ -247,7 +252,14 @@ export default function LayoutParasiticsPanel({
     try {
       const result = (await host.execute(
         'parasitics.importSchematic',
-        { boardId: board.id, ...target, copperThicknessMm, viaPlatingMm, frequencyHz },
+        {
+          boardId: board.id,
+          parentSchematicId,
+          ...target,
+          copperThicknessMm,
+          viaPlatingMm,
+          frequencyHz,
+        },
         { signal: controller.signal, expectedRevision: String(revision) },
       )) as ImportedBlock;
       if (!controller.signal.aborted) onImported(result);
@@ -256,7 +268,7 @@ export default function LayoutParasiticsPanel({
         setImportFailure({
           analysis: importAnalysis,
           message:
-            error instanceof Error ? error.message : 'Could not add copper R/L to the schematic.',
+            error instanceof Error ? error.message : 'Could not create the copper R/L sheet.',
         });
     } finally {
       importingRequest.current = null;
@@ -475,7 +487,7 @@ export default function LayoutParasiticsPanel({
           label="Copy SPICE subcircuits"
         />
         <FooterAction
-          label="Import into Schematic"
+          label="Import as Child Sheet"
           icon={FileInput}
           variant="quiet"
           busy={importing}
