@@ -39,4 +39,21 @@ test('a discovery hint cannot approve the wrong orderable package or swapped phy
   assert.equal(checkedCatalogBinding(p, pins).model?.id, 'catalog-opa197');
   assert.equal(checkedCatalogBinding({ ...p, package: 'DIP-14' }, pins).code, 'PACKAGE_UNVERIFIED');
   assert.equal(checkedCatalogBinding(p, { ...pins, '2': 'V+' }).code, 'PIN_MAP_MISMATCH');
+  // The exposed pad is the ninth physical contact of TI's eight-lead DGN package.
+  assert.equal(
+    checkedCatalogBinding(
+      { ...p, mpn: 'TPS7A1650DGNR', package: 'SOP9' },
+      {
+        '1': 'OUT',
+        '2': 'DNC',
+        '3': 'PG',
+        '4': 'GND',
+        '5': 'EN',
+        '7': 'DELAY',
+        '8': 'IN',
+        '9': 'EP',
+      },
+    ).model?.id,
+    'catalog-tps7a1650',
+  );
 });

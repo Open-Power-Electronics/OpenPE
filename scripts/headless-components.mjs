@@ -198,7 +198,7 @@ const packagePatterns = {
   'catalog-ina240a1': /^(?:SOP8|SOIC-?8|SO-?8)$/i,
   'catalog-mc33063a': /^(?:SOP8|SOIC-?8|SO-?8)$/i,
   'catalog-tps7a1650':
-    /^(?:MSOP-?8(?:-?EP)?|HVSSOP-?8|VSSOP-?8|DGN(?:8)?|SOP8(?:-?EP)?|SOP-?8-?EP)$/i,
+    /^(?:MSOP-?8(?:-?EP)?|HVSSOP-?8|VSSOP-?8|DGN(?:8)?|SOP9|SOP8(?:-?EP)?|SOP-?8-?EP)$/i,
   'catalog-lm4040a25': /^(?:SOT3|SOT-?23(?:-?3)?)$/i,
   'catalog-mmbt5551': /^(?:SOT3|SOT-?23(?:-?3)?)$/i,
   'catalog-irf5210': /^(?:TO[-_ ]?220(?:AB|-?3)?|TO_THD3,10\.4X4\.4)$/i,

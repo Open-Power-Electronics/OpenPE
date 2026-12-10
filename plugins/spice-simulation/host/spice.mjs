@@ -195,7 +195,17 @@ export async function checkSpiceLoad(deck, signal, modelStore, root) {
         maxBuffer: 512 * 1024,
         windowsHide: true,
       },
-    );
+    ).catch((error) => {
+      signal.throwIfAborted();
+      if (
+        typeof error.code === 'number' &&
+        /(?:^|\n)\s*(?:fatal|error)\b/im.test((error.stdout ?? '') + '\n' + (error.stderr ?? ''))
+      )
+        throw Object.assign(new Error('ngspice rejected the compiled circuit.'), {
+          code: 'SPICE_LOAD_REJECTED',
+        });
+      throw error;
+    });
     if (
       !stdout.includes('OPENPE_LOADED') ||
       /(?:^|\n)\s*(?:fatal|error)\b/im.test(stdout + '\n' + stderr) ||
