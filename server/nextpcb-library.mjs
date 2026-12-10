@@ -402,6 +402,7 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
           return {
             id,
             name: text(row.mpn, 200),
+            ...(row.category ? { category: text(row.category, 200) } : {}),
             library: 'NextPCB',
             description: description(row.Description ?? ''),
             keywords: [

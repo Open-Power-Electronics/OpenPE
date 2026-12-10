@@ -23,7 +23,7 @@ const manufacturerPaths = new Map([
 ]);
 const nextPcbHosts = new Set(['file.elecfans.com', 'file1.elecfans.com', 'file.eda.cn']);
 
-function catalogPdfUrl({ value, code }, source) {
+export function catalogPdfUrl({ value, code }, source) {
   if (
     typeof value !== 'string' ||
     value.length > 4096 ||

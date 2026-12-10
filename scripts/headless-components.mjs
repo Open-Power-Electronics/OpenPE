@@ -8,6 +8,8 @@ import {
 import { createPart, emptyCircuit, pinPositions } from '../lib/circuit.ts';
 import { createReferenceExample, referenceExamples } from '../lib/reference-examples.ts';
 import { datasheetRecord } from '../lib/example-datasheets.ts';
+import { partFields } from '../lib/library.ts';
+import { simulationModelDefinitions } from '../server/simulation-model-format.mjs';
 import { familyMeasurementEvidence } from '../server/simulation-model-evidence.mjs';
 
 const sheets = new Map();
@@ -190,6 +192,79 @@ export function reviewedResistorRating(product, resistanceOhms, listedPowerW) {
   };
 }
 
+// Package envelopes for the exact orderable variants in the shared model registry.
+const packagePatterns = {
+  'catalog-opa197': /^(?:SOT5|SOT-?23-?5|DBV)$/i,
+  'catalog-ina240a1': /^(?:SOP8|SOIC-?8|SO-?8)$/i,
+  'catalog-mc33063a': /^(?:SOP8|SOIC-?8|SO-?8)$/i,
+  'catalog-tps7a1650':
+    /^(?:MSOP-?8(?:-?EP)?|HVSSOP-?8|VSSOP-?8|DGN(?:8)?|SOP8(?:-?EP)?|SOP-?8-?EP)$/i,
+  'catalog-lm4040a25': /^(?:SOT3|SOT-?23(?:-?3)?)$/i,
+  'catalog-mmbt5551': /^(?:SOT3|SOT-?23(?:-?3)?)$/i,
+  'catalog-irf5210': /^(?:TO[-_ ]?220(?:AB|-?3)?|TO_THD3,10\.4X4\.4)$/i,
+  'catalog-tip122': /^(?:TO[-_ ]?220(?:AB|-?3)?|TO_THD3,10\.4X4\.4)$/i,
+  'catalog-tip127': /^(?:TO[-_ ]?220(?:AB|-?3)?|TO_THD3,10\.4X4\.4)$/i,
+};
+export function checkedCatalogBinding(product, pins) {
+  const candidate = catalogModelFor(product.mpn, product.manufacturer);
+  if (!candidate) return { model: null };
+  if (!packagePatterns[candidate.id]?.test(product.package ?? ''))
+    return { model: null, code: 'PACKAGE_UNVERIFIED' };
+  if (!catalogPinsMatch(candidate, pins) || candidate.pins.some((n) => !Object.hasOwn(pins, n)))
+    return { model: null, code: 'PIN_MAP_MISMATCH' };
+  return { model: candidate };
+}
+// This is a discovery hint. Only resolveHeadlessComponent verifies physical pins.
+export function manufacturerProduct(product) {
+  if (!/^Texas Instruments(?:\s*\(TI\))?$/i.test(product.manufacturer)) return null;
+  const sku = product.mpn.toUpperCase(),
+    known = controllerBinding(product);
+  const groups = [
+    [/^INA240A[1-4](?:D|PW)[RT]?$/, 'INA240'],
+    [/^LM5146RGY[RT]$/, 'LM5146'],
+    [/^LM4040AIM3X?-2\.5\/NOPB$/, 'LM4040-N'],
+    [/^TPS7A1650DGN[RT]?$/, 'TPS7A16'],
+  ];
+  return (
+    groups.find(([pattern]) => pattern.test(sku))?.[1] ??
+    known?.ic.family ??
+    catalogModelFor(sku, product.manufacturer)?.family ??
+    null
+  );
+}
+export function transientSupportHint(product) {
+  const binding = catalogModelFor(product.mpn, product.manufacturer);
+  const controller = controllerBinding(product);
+  const primitive = passiveBinding(product);
+  if (binding || controller || primitive)
+    return {
+      status: 'binding_candidate',
+      origin: binding
+        ? binding.bundled
+          ? 'openpe_approximation'
+          : 'manufacturer_file'
+        : controller
+          ? 'reviewed_controller'
+          : 'parameter_rule',
+      family: binding?.family ?? controller?.ic.family,
+    };
+  return { status: 'no_registered_binding', scope: 'installed OpenPE resolver' };
+}
+
+export function componentModelReference(component) {
+  const library = partFields(component.template.part)['Sim.Library'];
+  if (!component.binding && !library) return null;
+  const id =
+    component.binding?.id ??
+    (library === 'OpenPE:lm2596-adj-derived' ? 'lm2596-5' : library?.replace(/^TI:/, ''));
+  const ref = simulationModelDefinitions.find((m) => m.id === id || m.file === library);
+  if (!ref)
+    throw Object.assign(new Error('No executable transient binding for ' + component.product.mpn), {
+      code: 'UNSUPPORTED_MODEL',
+    });
+  return ref;
+}
+
 export async function resolveHeadlessComponent(product, readSymbol, signal) {
   const id = product.id;
   const known = controllerBinding(product);
@@ -249,8 +324,8 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
     anchors.get(key).add(val(child(definitions[i], 'number')));
   }
   const stackedPins = [...anchors.values()].filter((p) => p.size > 1).map((p) => [...p]);
-  const candidate = catalogModelFor(product.mpn, product.manufacturer);
-  const binding = candidate && catalogPinsMatch(candidate, pins) ? candidate : null;
+  const qualified = checkedCatalogBinding(product, pins);
+  const binding = qualified.model;
   if (binding) {
     template.part.fields = {
       ...template.part.fields,
@@ -293,6 +368,7 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
     product,
     pins,
     stackedPins,
+    ...(qualified.code && { modelIssue: qualified.code }),
     model,
     ...familyMeasurementEvidence(known?.ic.family ?? binding?.family),
     value,

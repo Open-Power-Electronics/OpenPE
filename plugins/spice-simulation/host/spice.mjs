@@ -159,6 +159,61 @@ async function readPreparedResult(prepared, resultFiles, signal) {
   });
 }
 
+// Load the same adapted model bytes as Run, then ask ngspice to list the circuit.
+// The trusted control block performs no operating-point or transient analysis.
+export async function checkSpiceLoad(deck, signal, modelStore, root) {
+  const prepared = await prepareSimulation(deck, signal, modelStore, root);
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-spice-load-'));
+  try {
+    const live = prepared.deck,
+      runtime = spiceRuntime(root);
+    if (live.modelId)
+      await writeFile(path.join(dir, 'ti-model.lib'), prepared.modelBytes.get(live.modelId));
+    for (const [i, id] of (live.modelIds ?? []).entries())
+      await writeFile(path.join(dir, 'example-model-' + i + '.lib'), prepared.modelBytes.get(id));
+    const split = live.netlist.indexOf('.control\n');
+    if (split < 0) throw new Error('Missing trusted analysis block');
+    const body =
+      live.netlist.slice(0, split) +
+      '.control\nlisting e > loaded.txt\necho OPENPE_LOADED\nquit\n.endc\n.end\n';
+    await writeFile(path.join(dir, 'load.cir'), body);
+    const { stdout, stderr } = await exec(
+      prepared.solver.executable,
+      [
+        '-n',
+        ...(live.modelId || live.compatibility
+          ? ['-D', 'ngbehavior=' + (live.compatibility || 'ps')]
+          : []),
+        '-b',
+        'load.cir',
+      ],
+      {
+        cwd: dir,
+        env: runtime.env,
+        signal,
+        timeout: 15000,
+        maxBuffer: 512 * 1024,
+        windowsHide: true,
+      },
+    );
+    if (
+      !stdout.includes('OPENPE_LOADED') ||
+      /(?:^|\n)\s*(?:fatal|error)\b/im.test(stdout + '\n' + stderr) ||
+      (await stat(path.join(dir, 'loaded.txt'))).size === 0
+    )
+      throw Object.assign(new Error('ngspice could not load the compiled circuit.'), {
+        code: 'SPICE_LOAD_REJECTED',
+      });
+    return {
+      loaded: true,
+      solverSha256: prepared.identity.solverSha256,
+      deckSha256: createHash('sha256').update(body).digest('hex'),
+    };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 /** A lookup verifies the same inputs as Run and can never start a transient analysis. */
 export async function findSimulationResult(deck, signal, modelStore, root, resultFiles) {
   if (!resultFiles) return null;

@@ -1,5 +1,5 @@
 import { createNextPcbLibrary } from '../server/nextpcb-library.mjs';
-import { readNextpcbSupplyPrices } from '../server/nextpcb-prices.mjs';
+import { readNextpcbSupplyEvidence, readNextpcbSupplyPrices } from '../server/nextpcb-prices.mjs';
 import {
   searchTiModels,
   tiProductNumber,
@@ -113,6 +113,25 @@ export function createHeadlessCatalog({
   };
 
   return Object.freeze({
+    categories: (signal) =>
+      nextpcb.request({ action: 'categories', kind: 'symbols', signal: requestSignal(signal) }),
+    async searchPage({ query = '', category = '', offset = 0, signal }) {
+      const page = await nextpcb.request({
+        action: 'search',
+        kind: 'symbols',
+        query,
+        category,
+        offset,
+        signal: requestSignal(signal),
+      });
+      return {
+        items: page.entries.map((p) => ({ ...p, ...parseNextPcbIdentity(p.id) })),
+        nextOffset: page.nextOffset,
+        total: page.total,
+      };
+    },
+    quoteEvidence: (products, signal) =>
+      readNextpcbSupplyEvidence(fetcher, products, requestSignal(signal)),
     /** Read the live NextPCB product identified by a previously observed catalog ID.
      * @param {{identity:string,signal?:AbortSignal}} input */
     async describeNextPcb({ identity, signal }) {

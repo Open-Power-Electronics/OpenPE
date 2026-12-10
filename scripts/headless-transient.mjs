@@ -44,7 +44,7 @@ class HeadlessTransientError extends Error {
  *   stop: number, step: number, riseTime?: number
  * }} TransientBench
  * @typedef {{
- *   signal?: AbortSignal, resourceRoot?: string, projectFile?: string,
+ *   signal?: AbortSignal, fetcher?: typeof fetch, resourceRoot?: string, projectFile?: string,
  *   modelCacheDirectory?: string, modelSearchDirectories?: readonly string[],
  *   allowModelDownload?: boolean, requireProjectModels?: boolean, packedSamples?: boolean
  * }} HostOptions
@@ -115,14 +115,14 @@ async function resolveModel(reference, options, signal) {
           reference.id,
           cache,
           signal,
-          fetch,
+          options.fetcher ?? fetch,
           options.allowModelDownload === true,
         )
       : emc
         ? await readProjectModelFile(bundledEmcProject, reference)
         : cache &&
           (options.allowModelDownload
-            ? await createTiModelStore(cache)(reference.id, signal)
+            ? await createTiModelStore(cache, options.fetcher)(reference.id, signal)
             : await readCachedTiModel(cache, reference.id));
     signal.throwIfAborted();
     if (!bytes) throw new Error(`Verified simulation model ${reference.id} is unavailable.`);

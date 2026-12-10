@@ -181,7 +181,22 @@ export function compileInstrumentBench(project, bench) {
       const trace = deck.traces.find(
         (t) => t.unit === 'A' && t.targets?.some((x) => x.kind === 'current' && x.id === p.id),
       );
-      if (trace) channel(probe.name, trace.vector, 'A');
+      if (probe.directed) {
+        // A branch sign can only be assigned to a specified physical terminal
+        // when the verified compiler stamp identifies the corresponding node.
+        const element =
+          /^@([rcld][0-9]+)\[(?:i|id)\]$/i.exec(trace?.vector)?.[1] ??
+          /^i\(([vl][0-9]+)\)$/i.exec(trace?.vector)?.[1];
+        const stamp =
+          element &&
+          lines
+            .find((l) => l.split(/\s+/)[0].toLowerCase() === element.toLowerCase())
+            ?.split(/\s+/);
+        const node = nets.node(p, probe.pin);
+        if (!stamp || stamp[1] === stamp[2] || !stamp.slice(1, 3).includes(node))
+          throw new Error('No verified signed branch current at ' + p.ref + '.' + probe.pin);
+        channel(probe.name, trace.vector, 'A', node === stamp[1] ? 1 : -1);
+      } else if (trace) channel(probe.name, trace.vector, 'A');
     } else throw new Error('Unknown stress probe kind.');
   }
   const traces = [...channels.values()];

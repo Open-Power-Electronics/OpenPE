@@ -56,15 +56,15 @@ function readUsdOffer(row) {
  * @param {{manufacturer_id: string, mpn: string}[]} parts
  * @param {AbortSignal} signal
  */
-export async function readNextpcbSupplyPrices(fetcher, parts, signal) {
+export async function readNextpcbSupplyEvidence(fetcher, parts, signal) {
   if (!Array.isArray(parts) || !parts.length || parts.length > nextpcbSupplyBatchLimit)
     throw new Error('Invalid Huaqiu pricing batch size.');
-  const requests = new Map();
+  const requests = new Set();
   for (const part of parts) {
     const key = supplyKey(part?.manufacturer_id, part?.mpn);
     if (!key || requests.has(key))
       throw new Error('Invalid or duplicate NextPCB pricing identity.');
-    requests.set(key, { offers: new Map(), invalid: false });
+    requests.add(key);
   }
 
   const bytes = await readCatalogBytes(
@@ -93,7 +93,15 @@ export async function readNextpcbSupplyPrices(fetcher, parts, signal) {
   )
     throw invalidResponse();
 
-  for (const row of response.result) {
+  return { rows: response.result, checkedAt: new Date().toISOString(), endpoint };
+}
+
+export async function readNextpcbSupplyPrices(fetcher, parts, signal) {
+  const raw = await readNextpcbSupplyEvidence(fetcher, parts, signal);
+  const requests = new Map(
+    parts.map((p) => [supplyKey(p.manufacturer_id, p.mpn), { offers: new Map(), invalid: false }]),
+  );
+  for (const row of raw.rows) {
     const manufacturerId = Number.isSafeInteger(row?.mfgId) ? String(row.mfgId) : row?.mfgId;
     const key = supplyKey(manufacturerId, row?.mpn);
     if (!key || typeof row.vendor !== 'string') throw invalidResponse();
@@ -106,7 +114,7 @@ export async function readNextpcbSupplyPrices(fetcher, parts, signal) {
       request.invalid = true;
     }
   }
-  const checkedAt = Date.now();
+  const checkedAt = Date.parse(raw.checkedAt);
   return [...requests.values()].map(({ offers, invalid }) => ({
     quote: { currency: 'USD', checkedAt, offers: [...offers.values()] },
     ...(invalid && !offers.size ? { error: invalidResponse().message } : {}),
