@@ -11,7 +11,7 @@ Update the diagram and contract together when implemented boundaries change. `np
 The images under `readme/` come from the OpenPE website repository
 (`Open-Power-Electronics/open-power-electronics.github.io`).
 
-- `readme/workspace.webp` comes from `public/media/workspace.webp`. It shows the EMC Flyback layout with transformer T1 selected. The status-bar text "Could not load models." was masked in the pixels.
+- `readme/workspace.webp` is a byte-for-byte copy of the website's `public/media/workspace.webp`. It shows the EMC Flyback layout with transformer T1 selected.
 
 - `readme/schematic-simulation.jpg` comes from `public/media/clips/spice.jpg`. It shows an optocoupler and shunt-reference feedback schematic beside a VOUT transient chart comparing Baseline and Tuned traces inside a ±1% band.
 

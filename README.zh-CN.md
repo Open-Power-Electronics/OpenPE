@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="public/brand/openpe-lockup-dark.png">
-    <img src="public/brand/openpe-lockup.png" alt="OpenPE" width="236">
+    <img src="public/brand/openpe-lockup.png" alt="OpenPE" width="300">
   </picture>
 </p>
 
