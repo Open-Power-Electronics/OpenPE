@@ -46,7 +46,8 @@ class HeadlessTransientError extends Error {
  * @typedef {{
  *   signal?: AbortSignal, fetcher?: typeof fetch, resourceRoot?: string, projectFile?: string,
  *   modelCacheDirectory?: string, modelSearchDirectories?: readonly string[],
- *   allowModelDownload?: boolean, requireProjectModels?: boolean, packedSamples?: boolean
+ *   allowModelDownload?: boolean, requireProjectModels?: boolean, packedSamples?: boolean,
+ *   convergenceProfile?: string
  * }} HostOptions
  * @typedef {{id: string, sha256: string, file: string}} ModelReference
  */
@@ -400,21 +401,39 @@ export async function runHeadlessTransient(project, bench, options = {}) {
             measurement,
             { signal: runSignal, packedSamples: options.packedSamples === true },
           );
+          let timing;
+          if (identity.solverPolicy) {
+            const tran = /^tran\s+(\S+)\s+\S+\s+0\s+(\S+)/m.exec(executedDeck.netlist);
+            if (!tran || !(Number(tran[1]) > 0 && Number(tran[2]) > 0))
+              throw new Error('Missing reference transient timing.');
+            timing = { output_step_s: Number(tran[1]), max_internal_step_s: Number(tran[2]) };
+          }
           captured = {
             time,
+            ...(timing && { timing }),
             ...(bench.instruments ? { signals } : signals),
             solverVersion: result.version,
             solverSha256: identity.solverSha256,
+            ...(identity.solverPolicy && {
+              solverPolicy: identity.solverPolicy,
+              attempts: identity.attempts,
+            }),
             deckSha256: sha256(await readFile(path.join(directory, 'circuit.cir'))),
             executionKey: key,
           };
         },
       },
       config,
+      options.convergenceProfile,
     );
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof HeadlessTransientError) throw error;
+    if (error.code === 'OPENPE_SPICE_POLICY_EXHAUSTED' && options.convergenceProfile)
+      throw Object.assign(new HeadlessTransientError(error.code, error), {
+        attempts: error.attempts,
+        solverSha256: error.solverSha256,
+      });
     const message = String(error?.message);
     const infrastructure =
       typeof error?.errno === 'number' ||

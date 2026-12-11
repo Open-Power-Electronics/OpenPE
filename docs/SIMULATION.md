@@ -91,6 +91,8 @@ record the successful attempt. Failed previews are cleared through a `retry`
 stream event before new samples start at offset zero. Stop retains only samples
 from the current attempt; failed attempts cannot supply heat or saved results.
 Completed runs do not establish control-loop stability.
+Headless clients can select the published `ngspice-gear200-gear1000-trap1000-v1` profile for comparable measurements. It tries Gear at 200 iterations per time point, Gear at 1,000, then trapezoidal at 1,000. The first completed, validated waveform is used. Each attempt shares the same circuit, model files, timing, tolerances and initial conditions. Explicit nonconvergence or exhaustion of the per-attempt work budget advances to the next method. The POSIX worker allows 480 CPU seconds and four million native points per attempt and detects 100,000 accepted native points in one requested step. Reports retain the chosen method, iteration limit, deck digests and failure evidence. Invalid waveforms, cancellation, host resource and file errors are reported separately. The caller controls the wall time for the complete job. Desktop simulations use their standard convergence policy by default.
+
 This policy follows the supported model binding through ordinary native import,
 including renamed files and controller references. No filename, example-opening
 route or LM27761-only option selects it. Existing numerical shunts, model bytes,

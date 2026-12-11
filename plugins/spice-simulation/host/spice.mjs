@@ -28,6 +28,8 @@ import {
   runSpiceAttempts,
   convergenceProgress,
   convergencePolicy,
+  referenceDecks,
+  referenceTransient,
 } from './spice-convergence.mjs';
 
 const exec = promisify(execFile);
@@ -64,7 +66,7 @@ export async function detectSpice(signal, root) {
 }
 
 /** Internal host preparation shared with offline maintenance; never a renderer capability. */
-export async function prepareSimulation(deck, signal, modelStore, root) {
+export async function prepareSimulation(deck, signal, modelStore, root, profile) {
   const solver = await detectSpice(signal, root);
   if (!solver.available) throw new Error(solver.error);
   const executable = await stat(solver.executable);
@@ -93,7 +95,7 @@ export async function prepareSimulation(deck, signal, modelStore, root) {
   // Adapt only verified, pinned vendor models in this private solver deck.
   // Include the derived deck in the identity before looking up completed results.
   deck = adaptSpiceModels(deck, modelBytes);
-  const decks = spiceConvergenceDecks(deck);
+  const decks = profile ? referenceDecks(deck, profile) : spiceConvergenceDecks(deck);
   // Revalidate model files before reuse, including missing/changed files beside a grant.
   // Probe targets are rebound through the current compiler after loading. They
   // describe editor objects, not solver inputs, and must not invalidate samples
@@ -108,7 +110,7 @@ export async function prepareSimulation(deck, signal, modelStore, root) {
     return identity
       .update(
         JSON.stringify([
-          convergencePolicy,
+          profile ? referenceTransient : convergencePolicy,
           decks.map(({ netlist }) => netlist),
           deck.compatibility,
         ]),
@@ -240,8 +242,9 @@ export async function runSimulation(
   onSamples,
   resultFiles,
   config,
+  profile,
 ) {
-  const prepared = await prepareSimulation(deck, signal, modelStore, root);
+  const prepared = await prepareSimulation(deck, signal, modelStore, root, profile);
   const { solver, key, modelBytes } = prepared;
   deck = prepared.deck;
   const cached = resultFiles
@@ -268,16 +271,29 @@ export async function runSimulation(
         }
         await writeFile(path.join(directory, 'circuit.cir'), liveSpiceNetlist(deck), 'utf8');
         return new Promise((resolve, reject) => {
+          const solverArgs = [
+            '-n',
+            ...(deck.modelId || deck.compatibility
+              ? ['-D', `ngbehavior=${deck.compatibility || 'ps'}`]
+              : []),
+            '-b',
+            'circuit.cir',
+          ];
+          if (profile && process.platform === 'win32')
+            throw new Error('Reference transient requires a host with per-process CPU accounting.');
           const child = spawn(
-            solver.executable,
-            [
-              '-n',
-              ...(deck.modelId || deck.compatibility
-                ? ['-D', `ngbehavior=${deck.compatibility || 'ps'}`]
-                : []),
-              '-b',
-              'circuit.cir',
-            ],
+            profile ? '/bin/sh' : solver.executable,
+            profile
+              ? [
+                  '-c',
+                  'ulimit -S -t "$1" && ulimit -H -t "$2" || exit 125; shift 2; exec "$@"',
+                  'spice',
+                  String(referenceTransient.cpuSecondsPerAttempt),
+                  String(referenceTransient.cpuSecondsPerAttempt + 1),
+                  solver.executable,
+                  ...solverArgs,
+                ]
+              : solverArgs,
             {
               cwd: directory,
               env: runtime.env,
@@ -296,7 +312,9 @@ export async function runSimulation(
           };
           const cancel = () => stop('Simulation cancelled.');
           const inspect =
-            index === 0 && prepared.decks.length > 1 ? convergenceProgress(deck) : undefined;
+            profile || (index === 0 && prepared.decks.length > 1)
+              ? convergenceProgress(deck, Boolean(profile))
+              : undefined;
           const samples =
             onSamples || inspect
               ? createSpiceRawReader(
@@ -326,13 +344,28 @@ export async function runSimulation(
           child.on('error', (error) => {
             failure ||= error.message;
           });
-          child.on('close', async (code) => {
+          child.on('close', async (code, term) => {
             clearInterval(samplePoll);
             signal.removeEventListener('abort', cancel);
             try {
-              await samples?.close();
+              if (profile && code === 0 && !failure && !solverFailed && !signal.aborted) {
+                // Finish any in-flight read, then account for the final bytes after exit.
+                await samples.poll();
+                await samples.poll();
+              }
             } catch (error) {
               failure ||= error.message;
+              failureCode ||= error.code;
+            } finally {
+              try {
+                await samples?.close();
+              } catch (error) {
+                failure ||= error.message;
+              }
+            }
+            if (profile && term === 'SIGXCPU' && !failure) {
+              failure = 'Transient solver exhausted its per-attempt CPU budget.';
+              failureCode = 'OPENPE_SPICE_WORK_LIMIT';
             }
             if (failure || code !== 0 || solverFailed)
               reject(
@@ -346,7 +379,12 @@ export async function runSimulation(
         });
       },
       () => onSamples?.({ reset: true }),
-    );
+      profile,
+    ).catch((error) => {
+      if (error.code === 'OPENPE_SPICE_POLICY_EXHAUSTED')
+        error.solverSha256 = prepared.identity.solverSha256;
+      throw error;
+    });
     deck = attempt.deck;
     const log = attempt.log;
     if (signal.aborted) throw new Error('Simulation cancelled.');
@@ -371,7 +409,17 @@ export async function runSimulation(
     if (resultFiles) {
       await writeFile(path.join(directory, 'solver.log'), String(log), 'utf8');
       try {
-        await resultFiles.write(key, directory, result, signal, deck, config, prepared.identity);
+        await resultFiles.write(
+          key,
+          directory,
+          result,
+          signal,
+          deck,
+          config,
+          profile
+            ? { ...prepared.identity, solverPolicy: profile, attempts: attempt.attempts }
+            : prepared.identity,
+        );
       } catch (error) {
         signal.throwIfAborted();
         throw new Error(

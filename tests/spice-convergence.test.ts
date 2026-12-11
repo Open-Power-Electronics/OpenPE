@@ -4,6 +4,8 @@ import {
   spiceConvergenceDecks,
   runSpiceAttempts,
   convergenceProgress,
+  referenceDecks,
+  referenceTransient,
 } from '../plugins/spice-simulation/host/spice-convergence.mjs';
 import { spiceFailure } from '../plugins/spice-simulation/host/spice-errors.mjs';
 
@@ -14,6 +16,59 @@ const deck = {
   traces: [],
 };
 const convergence = () => spiceFailure('Timestep too small; time = 0.001');
+
+test('opt-in reference plan preserves non-numerical deck bytes and stops on the first complete attempt', async () => {
+  const plan = referenceDecks(deck, referenceTransient.id);
+  const options = plan.map((p: typeof deck) =>
+    /itl4=(\d+).*method=(\w+)/.exec(p.netlist)?.slice(1),
+  );
+  assert.deepEqual(options, [
+    ['200', 'gear'],
+    ['1000', 'gear'],
+    ['1000', 'trap'],
+  ]);
+  assert.equal(plan[2].netlist.replace('method=trap', 'method=gear'), plan[1].netlist);
+  const signal = new AbortController().signal;
+  const result = await runSpiceAttempts(
+    plan,
+    signal,
+    async (_p: typeof deck, i: number) => {
+      if (i < 2) throw convergence();
+      return 'completed';
+    },
+    undefined,
+    referenceTransient.id,
+  );
+  assert.equal(result.attempts?.length, 3);
+  assert.equal(result.attempts?.at(-1)?.method, 'trap');
+  await assert.rejects(
+    runSpiceAttempts(
+      plan,
+      signal,
+      async () => {
+        throw convergence();
+      },
+      undefined,
+      referenceTransient.id,
+    ),
+    { code: 'OPENPE_SPICE_POLICY_EXHAUSTED' },
+  );
+  let count = 0;
+  await assert.rejects(
+    runSpiceAttempts(
+      plan,
+      signal,
+      async () => {
+        count++;
+        throw new Error('missing executable');
+      },
+      undefined,
+      referenceTransient.id,
+    ),
+    /missing executable/,
+  );
+  assert.equal(count, 1);
+});
 
 test('accepted solver work detects collapsed steps without a runtime deadline or rejecting normal progress', () => {
   const normal = convergenceProgress(deck);
