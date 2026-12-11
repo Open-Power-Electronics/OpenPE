@@ -17,16 +17,20 @@ import { ProjectCore } from '../core/project-core';
 import { projectSchematicPages } from '../lib/kicad-project';
 import { schematicSheetBlocks, schematicSheetPorts } from '../lib/schematic-hierarchy';
 import { fieldId, objectPosition } from '../lib/schematic-edit';
-import { previewSchematicMove } from '../lib/schematic-move';
+import { previewSchematicMove, previewSchematicSheetDrag } from '../lib/schematic-move';
+import { schematicPolylines } from '../lib/schematic-text';
 import {
   createSchematicSheetResizePreview,
   moveSchematicSheetPin,
   resizeSchematicSheet,
+  schematicSheetPinPose,
 } from '../lib/schematic-sheet-resize';
+import { planSheetExtraction } from '../lib/schematic-sheet-extract';
+import { routeSchematicSheetPinLead } from '../lib/schematic-sheet-pin-route';
 import { snapSchematicWireTarget } from '../lib/schematic-wire-target';
 import { schematicPCBNets } from '../lib/pcb-sync';
 import { schematicConnectivity } from '../lib/schematic-connectivity';
-import { onWire, samePoint } from '../lib/wiring';
+import { onWire, orthogonalWiresOverlap, samePoint } from '../lib/wiring';
 import {
   buildSpiceDeck, defaultTransient, spiceCircuitForPages, spiceNets,
 } from '../plugins/spice-simulation/domain/spice';
@@ -185,6 +189,80 @@ test('single-component extraction creates a compact block near the original pose
     assert.ok(Math.abs(block.y + block.height / 2 - part.y) <= 7.62);
     if (obstructed) assert.ok(block.y > part.y || block.y + block.height < part.y);
   }
+});
+
+test('EMC Flyback gate resistors extract inside their original polyline outline', () => {
+  const stem = 'emc-flyback';
+  const files = ['pro', 'sch', 'pcb'].map((extension) => {
+    const name = `${stem}.kicad_${extension}`;
+    const source = readFileSync(new URL(`../examples/project/${stem}/${name}`, import.meta.url), 'utf8');
+    return { name, source };
+  });
+  const core = new ProjectCore(projectFromNativeFiles({ entry: files[0].name, files }));
+  const before = core.getNativeFiles();
+  const project = core.getSnapshot().project!;
+  const { schematic } = project;
+  const outlines = schematicPolylines(schematic.original);
+  const references = ['R5', 'R6', 'R7'];
+  const ids = schematic.parts.filter(({ ref }) => references.includes(ref)).map(({ id }) => id);
+  const plan = planSheetExtraction(projectSchematicPages(project), schematic.id, ids);
+  const parentLength = plan.parentRoutes.reduce((sum, route) =>
+    sum + route.slice(1).reduce((length, point, index) =>
+      length + Math.hypot(point.x - route[index].x, point.y - route[index].y), 0), 0);
+  assert.ok(parentLength < 61, 'Short connections avoid returning to distant or obstructed cuts.');
+  assert.ok(plan.childRoutes.every((route) => route.length === 2), 'Aligned child leads need one native segment.');
+  core.execute('schematic.sheet.extract', { schematicId: schematic.id, ids });
+
+  const reopened = projectFromNativeFiles(core.getNativeFiles());
+  const [block] = schematicSheetBlocks(reopened.schematic);
+  const pages = projectSchematicPages(reopened);
+  const outline = outlines.find(({ id }) => id === '8a7019e2-c857-454c-b3ad-403b80149493')!;
+  const [topLeft, , bottomRight] = outline.points;
+  assert.ok(block.x > topLeft.x && block.x + block.width < bottomRight.x);
+  assert.ok(block.y > topLeft.y && block.y + block.height < bottomRight.y);
+  assert.deepEqual(schematicPolylines(reopened.schematic.original), outlines);
+  assert.deepEqual(pages[1].circuit.parts.map(({ ref }) => ref).sort(), references);
+  assert.equal(block.pins.length, 4);
+  assert.deepEqual(schematicPCBNets(reopened.schematic, pages), schematicPCBNets(schematic));
+  assert.equal(core.getSnapshot().undoDepth, 1);
+  const extractedFiles = core.getNativeFiles();
+  const childAndBoard = (files: typeof extractedFiles) => files.files.filter(({ name }) =>
+    name === block.file || name.endsWith('.kicad_pcb'));
+  const geometry = (drawing: typeof schematic) => drawing.wires.map(({ a, b }) => [a, b]);
+  for (const delta of [{ x: -1.27, y: 0 }, { x: 0, y: 3.81 }]) {
+    const source = core.getSnapshot().project!.schematic;
+    const target = { x: snap(block.x + delta.x), y: snap(block.y + delta.y) };
+    const preview = previewSchematicMove(source, [block.id], block, target, [], true);
+    assert.deepEqual(core.getNativeFiles(), extractedFiles);
+    assert.equal(core.replaceSchematic(preview), true);
+    const moved = projectFromNativeFiles(core.getNativeFiles());
+    assert.ok(samePoint(schematicSheetBlocks(moved.schematic)[0], target));
+    assert.deepEqual(schematicPCBNets(moved.schematic, projectSchematicPages(moved)), schematicPCBNets(schematic));
+    assert.deepEqual(childAndBoard(core.getNativeFiles()), childAndBoard(extractedFiles));
+    assert.equal(core.getSnapshot().undoDepth, 2);
+    assert.equal(core.undo(), true);
+    assert.deepEqual(core.getNativeFiles(), extractedFiles);
+
+    core.execute('schematic.drag', { schematicId: schematic.id, ids: [block.id], delta });
+    assert.deepEqual(geometry(core.getSnapshot().project!.schematic), geometry(moved.schematic));
+    assert.equal(core.undo(), true);
+    assert.deepEqual(core.getNativeFiles(), extractedFiles);
+  }
+  assert.throws(() => core.execute('schematic.drag', {
+    schematicId: schematic.id, ids: [block.id], delta: { x: 20.32, y: -2.54 },
+  }), /would join another net/);
+  assert.deepEqual(core.getNativeFiles(), extractedFiles);
+  const source = core.getSnapshot().project!.schematic;
+  const requested = { x: snap(block.x + 20.32), y: snap(block.y - 2.54) };
+  const nearest = { x: snap(requested.x - 1.27), y: requested.y };
+  const held = previewSchematicSheetDrag(source, [block.id], block, requested, []);
+  assert.equal(held.blocked, true);
+  assert.deepEqual(held.position, nearest);
+  assert.ok(samePoint(schematicSheetBlocks(held.preview)[0], nearest));
+  assert.deepEqual(geometry(held.preview), geometry(previewSchematicMove(source, [block.id], block, nearest, [], true)));
+  assert.deepEqual(core.getNativeFiles(), extractedFiles);
+  assert.equal(core.undo(), true);
+  assert.deepEqual(core.getNativeFiles(), before);
 });
 
 test('extraction retains connections, moves internal wires and supports later sheet properties', () => {
@@ -709,7 +787,118 @@ test('dragging a child-sheet port previews and commits its connected lead', () =
   assertPose(childPage(core.getSnapshot().project!));
 });
 
-test('moving a wired sheet pin to other edges keeps its lead outside and retains the original bends', () => {
+for (const withJog of [false, true]) test(`moving a sheet pin along its edge ${withJog ? 'collapses an aligned jog' : 'slides the free bend'}`, () => {
+  const project = createBlankProject();
+  const core = new ProjectCore(project);
+  const schematicId = project.schematic.id;
+  const { blockId } = core.execute('schematic.sheet.create', {
+    schematicId,
+    name: 'Stage',
+    fileName: 'stage.kicad_sch',
+    position: { x: 25.4, y: 38.1 },
+    pins: [{ name: 'OUT', shape: 'output' }],
+  }) as { blockId: string };
+  const [frame] = schematicSheetBlocks(core.getSnapshot().project!.schematic);
+  const [pin] = frame.pins;
+  const elbow = { x: snap(pin.x + 7.62), y: withJog ? snap(pin.y + 2.54) : pin.y };
+  const lead: Point[] = [elbow];
+  if (withJog) {
+    const jogX = snap(pin.x + 1.27);
+    lead.push({ x: jogX, y: elbow.y }, { x: jogX, y: pin.y });
+  }
+  lead.push({ x: pin.x, y: pin.y });
+  const contact = { x: elbow.x, y: snap(frame.y - 7.62) };
+  const end = { x: snap(contact.x + 10.16), y: contact.y };
+  core.execute('schematic.wires', {
+    schematicId,
+    routes: [[end, contact, ...lead], [contact, { x: contact.x, y: snap(contact.y - 5.08) }]],
+  });
+  const source = core.getSnapshot().project!.schematic;
+  const before = core.getNativeFiles();
+  const undoDepth = core.getSnapshot().undoDepth;
+  const position = { x: pin.x, y: withJog ? elbow.y : snap(pin.y - 2.54) };
+  const geometry = (drawing: typeof source) => drawing.wires.map(({ id, a, b }) => ({ id, a, b }));
+  const advance = (point: Point) => lead.some((vertex) => samePoint(point, vertex))
+    ? { x: point.x, y: position.y }
+    : point;
+  const expected = geometry(source).flatMap((wire) => {
+    if (!withJog) return [{ ...wire, a: advance(wire.a), b: advance(wire.b) }];
+    if (samePoint(wire.a, lead[1]) || samePoint(wire.a, lead[2])) return [];
+    return [samePoint(wire.b, lead[1]) ? { ...wire, b: position } : wire];
+  });
+  const preview = moveSchematicSheetPin(source, blockId, pin.id, position);
+  assert.deepEqual(geometry(preview), expected);
+  assert.deepEqual(core.getNativeFiles(), before);
+  assert.equal(core.replaceSchematic(preview), true);
+  const committed = core.getNativeFiles();
+  assert.deepEqual(geometry(projectFromNativeFiles(committed).schematic), expected);
+  assert.equal(core.getSnapshot().undoDepth, undoDepth + 1);
+  assert.equal(core.undo(), true);
+  assert.deepEqual(core.getNativeFiles(), before);
+
+  core.execute('schematic.sheet.pin.move', { schematicId, blockId, pinId: pin.id, position });
+  assert.deepEqual(core.getNativeFiles(), committed);
+
+  if (!withJog) {
+    const obstructed = structuredClone(source);
+    const obstruction = {
+      id: uid(),
+      a: { x: snap(pin.x + 2.54), y: position.y },
+      b: { x: snap(elbow.x + 2.54), y: position.y },
+    };
+    obstructed.wires.push(obstruction);
+    const detour = moveSchematicSheetPin(obstructed, blockId, pin.id, position);
+    assert.deepEqual(detour.wires.find(({ id }) => id === obstruction.id), obstruction);
+    assert.ok(reachesByWire(detour.wires, position, end));
+    assert.ok(!reachesByWire(detour.wires, position, obstruction.a));
+  }
+});
+
+test('moving a sheet pin along its edge slides a T contact along its stationary trunk', () => {
+  const core = new ProjectCore(createBlankProject());
+  const sheet = () => core.getSnapshot().project!.schematic;
+  const schematicId = sheet().id;
+  const { blockId } = core.execute('schematic.sheet.create', {
+    schematicId,
+    name: 'Stage',
+    fileName: 'stage.kicad_sch',
+    position: { x: 25.4, y: 38.1 },
+    pins: [{ name: 'OUT', shape: 'output' }],
+  }) as { blockId: string };
+  const [pin] = schematicSheetBlocks(sheet())[0].pins;
+  const x = snap(pin.x + 7.62);
+  core.execute('schematic.wires', {
+    schematicId,
+    routes: [
+      [{ x, y: snap(pin.y - 7.62) }, { x, y: snap(pin.y + 7.62) }],
+      [{ x: pin.x, y: pin.y }, { x, y: pin.y }],
+    ],
+  });
+  const [junction] = sheet().junctions;
+  const trunk = sheet().wires.filter(({ a, b }) => a.x === x && b.x === x);
+  const lead = sheet().wires.find(({ a }) => samePoint(a, pin))!;
+  const position = { x: pin.x, y: snap(pin.y - 2.54) };
+  core.execute('schematic.sheet.pin.move', { schematicId, blockId, pinId: pin.id, position });
+  const contact = { x, y: position.y };
+  assert.deepEqual(sheet().junctions, [{ ...junction, ...contact }]);
+  assert.deepEqual(sheet().wires.filter(({ id }) => trunk.some((wire) => wire.id === id)), trunk);
+  const movedLead = sheet().wires.find(({ id }) => id === lead.id)!;
+  assert.deepEqual([movedLead.a, movedLead.b], [position, contact]);
+});
+
+test('moving an exterior lead across adjacent grid positions keeps its detour lane', () => {
+  const frame = { x: 25.4, y: 25.4, width: 25.4, height: 25.4 };
+  const from = { x: 50.8, y: 38.1, angle: 0 };
+  const contact = { x: 57.15, y: 38.1 };
+  for (const x of [44.45, 45.72, 46.99]) {
+    const to = { x, y: 25.4, angle: 90 };
+    assert.deepEqual(routeSchematicSheetPinLead({ frame, from, to }, contact, () => true), [
+      { x, y: 25.4 }, { x, y: 24.765 }, { x: contact.x, y: 24.765 }, contact,
+    ]);
+  }
+});
+
+test('moving a wired sheet pin through a corner keeps its edge stable and preserves fixed leads', () => {
   const project = createBlankProject();
   const core = new ProjectCore(project);
   const schematicId = project.schematic.id;
@@ -724,6 +913,13 @@ test('moving a wired sheet pin to other edges keeps its lead outside and retains
   const [pin] = frame.pins;
   const right = Number((frame.x + frame.width).toFixed(4));
   const bottom = Number((frame.y + frame.height).toFixed(4));
+  for (const offset of [0.1, 0.3])
+    assert.deepEqual(
+      schematicSheetPinPose(frame, pin, { x: right - offset, y: frame.y + 0.4 - offset }),
+      { x: right, y: frame.y, angle: pin.angle },
+    );
+  const top = { x: snap(right - 1.27), y: frame.y };
+  assert.deepEqual(schematicSheetPinPose(frame, pin, top), { ...top, angle: 90 });
   const elbow = { x: right + 5.08, y: pin.y };
   const branch = { x: elbow.x, y: frame.y - 7.62 };
   const end = { x: branch.x + 10.16, y: branch.y };
@@ -736,11 +932,12 @@ test('moving a wired sheet pin to other edges keeps its lead outside and retains
   const withJunction = structuredClone(core.getSnapshot().project!.schematic);
   const junction = { id: uid(), x: snap(right + 2.54), y: pin.y };
   withJunction.junctions.push(junction);
-  withJunction.wires.push({
+  const junctionTrunk = {
     id: uid(),
     a: { x: junction.x, y: snap(junction.y - 2.54) },
     b: { x: junction.x, y: snap(junction.y + 2.54) },
-  });
+  };
+  withJunction.wires.push(junctionTrunk);
   core.replaceSchematic(withJunction);
   const source = core.getSnapshot().project!;
   const original = projectNativeFiles(source);
@@ -785,7 +982,8 @@ test('moving a wired sheet pin to other edges keeps its lead outside and retains
     }
     for (const wire of untouched) assert.deepEqual(wires.find(({ id }) => id === wire.id), wire);
     const horizontalLead = wires.filter(({ a, b }) => a.y === pin.y && b.y === pin.y);
-    assert.ok(reachesByWire(horizontalLead, { x: snap(right + 1.27), y: pin.y }, elbow));
+    assert.ok(reachesByWire(horizontalLead, junction, elbow));
+    assert.ok(wires.every((wire) => wire.id === junctionTrunk.id || !orthogonalWiresOverlap(wire, junctionTrunk)));
     assert.ok(reachesByWire(wires, moved, end));
     assert.deepEqual(
       projectNativeFiles(changed).files.find(({ name }) => name === 'stage.kicad_sch'),

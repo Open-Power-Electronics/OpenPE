@@ -224,8 +224,6 @@ async function readNativeProject(file) {
         belongsToOtherProject(item.name)
       )
         continue;
-      if (files.length >= maxFiles)
-        throw new Error('The KiCad project has too many source files (maximum 128).');
       files.push({ name, ...(await readSource(name)) });
     }
   };

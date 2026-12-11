@@ -6,6 +6,8 @@ import { logicalSuffixOfCanonical } from './host-path.cjs';
 import { footprintModels, parseProject, projectFootprintSource, projectPackageModelPaths } from './project-format.mjs';
 import { children, onlineFootprintLibrary, quote, val } from './library-format.mjs';
 import { isOmittableJlcpcbStep } from './jlcpcb-library.mjs';
+import { LibraryAssetUnavailable } from './library-asset-error.mjs';
+import { CatalogHttpError } from './online-library-fetch.mjs';
 import { portableExampleModelBytes } from './example-footprints.mjs';
 import { componentStepGeometry } from './model-cad-kernel.mjs';
 import { componentStepNamePattern } from './component-step-format.mjs';
@@ -197,7 +199,11 @@ export async function prepareLibraryPackage(libraries, store, id, signal) {
       bytes = await libraries.componentModelBytes(id, index, signal);
     } catch (error) {
       signal.throwIfAborted();
-      if (library === 'JLCPCB' && isOmittableJlcpcbStep(error)) {
+      if (
+        error instanceof LibraryAssetUnavailable ||
+        (error instanceof CatalogHttpError && error.status === 404) ||
+        (library === 'JLCPCB' && isOmittableJlcpcbStep(error))
+      ) {
         missing.add(models[index]);
         continue;
       }

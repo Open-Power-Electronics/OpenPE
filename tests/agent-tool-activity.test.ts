@@ -92,7 +92,7 @@ test('pending reviews and cancelled results cannot appear as completed host edit
   assert.doesNotMatch(html, /Completed|Applied/);
 });
 
-test('tool result markup is literal and delivery failures preserve the execution outcome', () => {
+test('delivery failures preserve the execution outcome while tool details stay deferred', () => {
   const html = renderToStaticMarkup(
     createElement(AgentToolCall, {
       activity: {
@@ -104,9 +104,7 @@ test('tool result markup is literal and delivery failures preserve the execution
   );
   assert.match(html, /data-tool-status="completed"/);
   assert.match(html, /Completed\. Result delivery failed\./);
-  assert.match(html, /Result delivery failed: disconnected/);
-  assert.ok(html.indexOf('Result delivery failed: disconnected') < html.indexOf('</details>'));
+  assert.match(html, /Delivery failed/);
   assert.doesNotMatch(html, /1.2s|tool-duration/);
-  assert.doesNotMatch(html, /<img/);
-  assert.match(html, /&lt;img/);
+  assert.doesNotMatch(html, /tool-details|disconnected|example\.com/);
 });

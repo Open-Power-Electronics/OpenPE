@@ -48,12 +48,18 @@ function prepareSheetGeometry(
   const owned = isOwnedCircuit(source);
   if (!movingIds.length) return owned ? posed : structuredClone(posed);
 
-  // Keep the original segment IDs so the partition check covers unnamed nets as well.
-  const next = rerouteSelectionConnections(source, posed, movingIds, owned, false, pinRoute);
-  assertSheetConnectivity(
-    schematicConnectivity([{ circuit: source, name: '' }]),
-    schematicConnectivity([{ circuit: next, name: '' }]),
-  );
+  const simplify = !!pinRoute && pinRoute.from.angle === pinRoute.to.angle;
+  const next = rerouteSelectionConnections(source, posed, movingIds, owned, simplify, pinRoute);
+  const before = schematicConnectivity([{ circuit: source, name: '' }]);
+  const after = schematicConnectivity([{ circuit: next, name: '' }]);
+  // Only same-edge connected drag can collapse or merge redundant local segments.
+  const removedWires = simplify
+    ? new Set(source.wires.filter(({ id }) => !after.anchors.has(id)).map(({ id }) => id))
+    : undefined;
+  const retained = removedWires?.size
+    ? [...before.anchors].filter(([id]) => !removedWires.has(id))
+    : before.anchors;
+  assertSheetConnectivity(before, after, retained);
   return next;
 }
 
@@ -67,6 +73,11 @@ export function schematicSheetPinPose(block: SheetBlock, pin: SheetPin, target: 
     if (edge.y !== pin.y) edge.y = Math.max(block.y, Math.min(block.y + block.height, snap(edge.y)));
   } else if (edge.x !== pin.x) {
     edge.x = Math.max(block.x, Math.min(block.x + block.width, snap(edge.x)));
+  }
+  if (edge.angle !== pin.angle) {
+    // Both sides can snap to the very same corner. Keep its original orientation.
+    const snappedEdge = nearestSchematicSheetEdge(block, edge, pin.angle);
+    if (snappedEdge.angle === pin.angle) return snappedEdge;
   }
   return edge;
 }
@@ -94,11 +105,20 @@ export function moveSchematicSheetPin(source: Circuit, blockId: string, pinId: s
     const horizontal = justify.findIndex((value) => value === 'left' || value === 'right');
     if (horizontal >= 0) justify[horizontal] = pose.angle === 0 || pose.angle === 270 ? 'right' : 'left';
   }
-  return prepareSheetGeometry(source, blockId, moved, [pinId], {
+  const route: SheetPinRoute = {
     frame: block,
     from: pin,
     to: { x: num(at), y: num(at, 2), angle: pose.angle },
-  });
+  };
+  if (pin.angle === pose.angle) {
+    try {
+      return prepareSheetGeometry(source, blockId, moved, [pinId], route);
+    } catch (error) {
+      if (!(error instanceof SchematicConnectionConflict)) throw error;
+    }
+    return prepareSheetGeometry(source, blockId, moved, [pinId], { ...route, keepBends: true });
+  }
+  return prepareSheetGeometry(source, blockId, moved, [pinId], route);
 }
 
 /** Leave room for existing pins without expanding a tight imported frame. */

@@ -36,6 +36,7 @@ import type { BoardLine, BoardZone } from '@/lib/pcb';
 import { padCopperLayers } from '@/lib/pcb-connectivity';
 import type { Project } from '@/lib/project';
 import BottomPanelResize from './BottomPanelResize';
+import LoadingSignal from './LoadingSignal';
 import styles from './RuleCheckPanel.module.css';
 
 function ruleLabel(id: string) {
@@ -334,7 +335,6 @@ export default function RuleCheckPanel({
   const closeButton = useRef<HTMLButtonElement>(null);
   const composing = useRef(false);
   const restoreRunFocus = useRef(false);
-  const [refreshCount, setRefreshCount] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const isModel = kind === 'model';
   const checking = isModel ? modelReport?.state === 'loading' : busy;
@@ -438,10 +438,10 @@ export default function RuleCheckPanel({
               type="button"
               className="tool-button"
               aria-label={runLabel}
+              aria-busy={showProgress}
               title={runLabel}
               onClick={() => {
                 if (composing.current || !canRun) return;
-                setRefreshCount((count) => count + 1);
                 restoreRunFocus.current = document.activeElement === runButton.current;
                 onRun();
               }}
@@ -449,13 +449,7 @@ export default function RuleCheckPanel({
               onKeyDown={blockComposingActivation}
               onKeyUp={blockComposingActivation}
             >
-              <RefreshCw
-                key={refreshCount}
-                size={15}
-                className={showProgress || refreshCount ? `spin ${styles.refresh}` : undefined}
-                data-busy={showProgress}
-                aria-hidden="true"
-              />
+              <RefreshCw size={15} aria-hidden="true" />
             </button>
             <button
               ref={fullscreenButton}
@@ -501,7 +495,12 @@ export default function RuleCheckPanel({
           tabIndex={hasIssues ? 0 : undefined}
         >
           <div className={styles.runStatus} role="status">
-            {showProgress ? `Checking ${code}…` : !current ? 'Not checked' : ''}
+            {showProgress ? (
+              <>
+                <LoadingSignal />
+                <span>Checking {code}…</span>
+              </>
+            ) : !current ? 'Not checked' : ''}
           </div>
           {clean && (
             <p className={styles.clearResult} role="status">

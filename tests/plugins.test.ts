@@ -14,6 +14,7 @@ import {
 import { startServer } from '../server/index.mjs';
 import { setCodexPluginEnabled } from '../server/plugin-toggle.mjs';
 import { waitForProcessStopped } from '../scripts/process-test-helpers.mjs';
+import type { WorkbenchPlugin } from '../lib/workbench-plugins';
 
 const installed = {
   pluginId: 'docs@official',
@@ -65,8 +66,53 @@ test('marketplace display metadata stays within its package and never exposes ex
     '<svg><image href="https://example.com/tracker"/></svg>',
   );
   assert.equal((await readPluginMetadata(root)).icon, undefined);
+  const largeIcon = `<svg xmlns="http://www.w3.org/2000/svg"><!--${'x'.repeat(1_000_000)}--></svg>`;
+  await writeFile(path.join(root, 'logo.svg'), largeIcon);
+  const codexMetadata = await readPluginMetadata(root, { provider: 'codex' });
+  assert.equal(
+    codexMetadata.icon,
+    `data:image/svg+xml;base64,${Buffer.from(largeIcon).toString('base64')}`,
+  );
   await writeFile(file, 'x'.repeat(128_001));
-  assert.deepEqual(await readPluginMetadata(root), {});
+  assert.deepEqual(await readPluginMetadata(root, { provider: 'codex' }), {});
+});
+
+test('Claude listing reads the complete declared icon from each installed scope', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-claude-icons-'));
+  const user = path.join(dir, 'user');
+  const project = path.join(dir, 'project');
+  const logo = `<svg xmlns="http://www.w3.org/2000/svg"><!--${'x'.repeat(1_000_000)}--></svg>`;
+  for (const [root, icon] of [
+    [user, './logo.svg'],
+    [project, './../user/logo.svg'],
+  ]) {
+    const config = path.join(root, '.claude-plugin');
+    await mkdir(config, { recursive: true });
+    await writeFile(path.join(config, 'plugin.json'), JSON.stringify({ name: 'docs', icon }));
+  }
+  await mkdir(path.join(user, '.codex-plugin'));
+  await writeFile(path.join(user, '.codex-plugin', 'plugin.json'), JSON.stringify({ name: 'docs' }));
+  await writeFile(path.join(user, 'logo.svg'), logo);
+  const service = createPluginService('.', {
+    run: async (_provider: string, args: string[]) =>
+      args[0] === '--help'
+        ? { stdout: '  list  List', stderr: '' }
+        : {
+            stdout: JSON.stringify([
+              { ...installed, scope: 'user', installPath: user },
+              { ...installed, scope: 'project', installPath: project },
+            ]),
+            stderr: '',
+          },
+  });
+  const { plugins } = await service.list('claude', signal());
+  assert.deepEqual(
+    plugins.map(({ scope, icon }: WorkbenchPlugin) => ({ scope, icon })),
+    [
+      { scope: 'user', icon: `data:image/svg+xml;base64,${Buffer.from(logo).toString('base64')}` },
+      { scope: 'project', icon: undefined },
+    ],
+  );
 });
 
 test('configured Codex marketplaces load independently of the online directory and retain partial failures', async () => {
@@ -96,6 +142,70 @@ test('configured Codex marketplaces load independently of the online directory a
   assert.equal(configured.plugins[0].origin, 'agent');
   assert.match(configured.warning, /offline: Source unavailable/);
   assert.ok(!calls.some((args) => args.includes('--available')));
+});
+
+test('Pi and DeepSeek Harness display bounded, read-only configured plugin inventories', async () => {
+  const deepSeekHome = await mkdtemp(path.join(os.tmpdir(), 'openpe-dsh-profiles-'));
+  const profile = async (name: string, content: unknown) => {
+    const root = path.join(deepSeekHome, 'profiles', name);
+    await mkdir(root, { recursive: true });
+    await writeFile(path.join(root, 'package.json'), JSON.stringify(content));
+  };
+  await profile('acp', {
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', 'workbench-bundle'] } },
+    dependencies: { 'workbench-bundle': '1.0.0', 'private-dependency': 'file:/private/directory' },
+  });
+  await profile('web', {
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+  });
+  await profile('broken', { dsh: { profile: { bundles: ['../../outside'] } } });
+  await profile('node_modules', { dsh: { profile: { bundles: ['not-a-profile'] } } });
+  const calls: string[] = [];
+  let stdout = [
+    'User packages:',
+    '  npm:@example/pi-tools@1.2.3 (filtered)',
+    '    C:\\private\\installed\\pi-tools',
+    '  git:https://private-token@example.com/org/pi-git#v1',
+    '  /private/local/pi-local',
+  ].join('\r\n');
+  const service = createPluginService('.', {
+    deepSeekHome,
+    run: async (provider: string, args: string[]) => {
+      calls.push(provider);
+      assert.deepEqual(args, ['list', '--no-approve']);
+      return { stdout, stderr: 'A private CLI diagnostic' };
+    },
+  });
+  const pi = await service.list('pi', signal());
+  const deepseek = await service.list('deepseek', signal());
+  assert.deepEqual(calls, ['pi']);
+  assert.deepEqual(
+    pi.plugins.map((plugin: WorkbenchPlugin) => plugin.name),
+    ['@example/pi-tools', 'pi-git', 'pi-local'],
+  );
+  assert.deepEqual(
+    deepseek.plugins.map((plugin: WorkbenchPlugin) => `${plugin.scope} ${plugin.id}`).sort(),
+    ['acp workbench-bundle'],
+  );
+  assert.match(deepseek.warning, /Some DeepSeek Harness profile manifests/);
+  for (const [provider, catalog] of [
+    ['pi', pi],
+    ['deepseek', deepseek],
+  ] as const) {
+    assert.equal(catalog.browse, true);
+    assert.deepEqual(catalog.actions, []);
+    assert.ok(
+      catalog.plugins.every((plugin: WorkbenchPlugin) => plugin.enabled === null && plugin.managed),
+    );
+    assert.doesNotMatch(JSON.stringify(catalog), /private|not-a-profile/);
+    await assert.rejects(service.change(provider, 'enable', 'plugin@fixture', signal()));
+  }
+  assert.deepEqual(calls, ['pi']);
+  stdout = 'Unexpected Pi output';
+  assert.deepEqual(await service.list('pi', signal()), pi);
+  await assert.rejects(service.list('pi', signal(), true), /unsupported package list/);
+  stdout = 'No packages installed.\n';
+  assert.deepEqual((await service.list('pi', signal(), true)).plugins, []);
 });
 
 test('provider mutations refresh scope and policy instead of trusting a stale installed list', async () => {
@@ -436,6 +546,8 @@ test('plugin API enforces token, origin, bounded actions, concurrency and shutdo
     );
     for (const payload of [
       { provider: 'cmd', action: 'install', id: 'x@y' },
+      { provider: 'pi', action: 'install', id: 'x@y' },
+      { provider: 'deepseek', action: 'install', id: 'x@y' },
       { provider: 'codex', action: 'install', id: '../x@y' },
       { provider: 'codex', action: 'install', id: 'x@y', path: '/tmp' },
     ])

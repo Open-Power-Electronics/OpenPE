@@ -125,10 +125,11 @@ function categoryTree(rows) {
   return { categories: rows.map((row) => entry(row)), filters };
 }
 
-export function createJlcpcbLibrary({ fetcher = fetch } = {}) {
+export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = true } = {}) {
   const shutdown = new AbortController();
   const pages = new Map();
-  const availability = new Map();
+  const footprintEvidence = new Map();
+  const stepAvailability = new Map();
   const details = new Map();
   let categories;
   let nextCadReadAt = 0;
@@ -203,7 +204,18 @@ export function createJlcpcbLibrary({ fetcher = fetch } = {}) {
     return page;
   }
 
-  async function search({ query = '', category = '', offset = 0, scanLimit = pageSize }, signal) {
+  async function search(
+    {
+      kind,
+      query = '',
+      category = '',
+      offset = 0,
+      scanLimit = pageSize,
+      includeAssetStatus = false,
+      terminalCount,
+    },
+    signal,
+  ) {
     if (
       typeof query !== 'string' ||
       query.length > 200 ||
@@ -230,13 +242,17 @@ export function createJlcpcbLibrary({ fetcher = fetch } = {}) {
     while (cursor < end && matches.length < scanLimit) {
       const entry = entries[cursor++];
       if (!entry) continue;
-      const available = recall(availability, entry.id);
+      const evidence = recall(footprintEvidence, entry.id);
       if (
-        available !== 'unavailable' &&
+        (includeAssetStatus ||
+          evidence !== null ||
+          (kind === 'symbols' && terminalCount !== undefined)) &&
         (packageQuery === undefined || matchesLibraryPackage(entry.package, packageQuery)) &&
-        (available || entry.package?.trim() || entry.id === `JLCPCB:${keyword}`)
-      )
-        matches.push(entry);
+        (evidence || entry.package?.trim() || entry.id === `JLCPCB:${keyword}`)
+      ) {
+        const footprintPreview = includeAssetStatus ? knownAssetStatus(evidence) : undefined;
+        matches.push(footprintPreview ? { ...entry, footprintPreview } : entry);
+      }
     }
     const next = offset - start + cursor;
     return {
@@ -248,12 +264,18 @@ export function createJlcpcbLibrary({ fetcher = fetch } = {}) {
   }
 
   async function readCad(code, signal) {
-    const response = await readJson(
-      cadProvider,
-      `${cadOrigin}/api/products/${code}/components`,
-      { headers: { Accept: 'application/json' } },
-      signal,
-    );
+    let response;
+    try {
+      response = await readJson(
+        cadProvider,
+        `${cadOrigin}/api/products/${code}/components`,
+        { headers: { Accept: 'application/json' } },
+        signal,
+      );
+    } catch (error) {
+      if (error instanceof CatalogHttpError && error.status === 404) return;
+      throw error;
+    }
     if (response?.success === false && response.code === 404) return;
     if (response?.success !== true || response?.code !== 0)
       throw new Error('EasyEDA could not verify CAD availability. Retry shortly.');
@@ -334,7 +356,7 @@ export function createJlcpcbLibrary({ fetcher = fetch } = {}) {
     signal.throwIfAborted();
     const { id } = entry;
     if (!cad) {
-      remember(availability, id, 'unavailable', 1024);
+      remember(footprintEvidence, id, null, 1024);
       throw new LibraryAssetUnavailable(
         'No EasyEDA CAD data is available for this JLCPCB component.',
       );
@@ -342,9 +364,8 @@ export function createJlcpcbLibrary({ fetcher = fetch } = {}) {
     const converted = convertJlcpcbComponent(entry, cad);
     signal.throwIfAborted();
     if (!converted.footprintError) remember(details, id, converted, 16);
-    const footprint = converted.footprints;
-    const status = footprint ? (footprint.models.length ? '2d-and-3d' : '2d') : 'unavailable';
-    remember(availability, id, status, 1024);
+    const models = converted.footprints?.models.map(({ path }) => path) ?? null;
+    remember(footprintEvidence, id, models, 1024);
     if (!converted[kind])
       throw new LibraryAssetUnavailable(
         kind === 'footprints'
@@ -379,8 +400,83 @@ export function createJlcpcbLibrary({ fetcher = fetch } = {}) {
     }
   }
 
+  function knownAssetStatus(evidence) {
+    if (evidence === null) return 'unavailable';
+    if (evidence === undefined) return;
+    let pending = false;
+    for (const reference of evidence) {
+      const available = recall(stepAvailability, reference);
+      if (available === true) return '2d-and-3d';
+      if (available === undefined) pending = true;
+    }
+    if (!pending) return '2d';
+  }
+
+  async function modelBytes(reference, signal) {
+    if (!allowModelDownloads) throw new Error('EasyEDA model downloads are disabled.');
+    const uuid =
+      typeof reference === 'string' && /^JLCPCB:([a-f0-9]{32})\.step$/.exec(reference)?.[1];
+    if (!uuid) throw new Error('Invalid EasyEDA model reference.');
+    if (active >= 8) throw new Error('Too many JLCPCB requests. Try again shortly.');
+    active++;
+    try {
+      const bytes = await readCatalogBytes(
+        stepProvider,
+        fetcher,
+        `https://modules.easyeda.com/qAxj6KHrDKw4blvCG8QJPs7Y/${uuid}`,
+        {},
+        32 * 1024 * 1024,
+        AbortSignal.any([
+          shutdown.signal,
+          AbortSignal.timeout(20_000),
+          ...(signal ? [signal] : []),
+        ]),
+      );
+      if (!bytes.subarray(0, 100).toString('ascii').includes('ISO-10303-21'))
+        throw new LibraryAssetUnavailable('EasyEDA returned an invalid STEP model.');
+      return bytes;
+    } finally {
+      active--;
+    }
+  }
+
+  async function hasModel(reference, signal) {
+    const cached = recall(stepAvailability, reference);
+    if (cached !== undefined) return cached;
+    let available = true;
+    try {
+      await modelBytes(reference, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (
+        !(error instanceof LibraryAssetUnavailable) &&
+        !(error instanceof CatalogHttpError && error.status === 404)
+      )
+        throw error;
+      available = false;
+    }
+    signal.throwIfAborted();
+    remember(stepAvailability, reference, available, 1024);
+    return available;
+  }
+
   return {
-    cachedFootprintStatus: (id) => recall(availability, id),
+    async assetStatus(id, signal) {
+      signal.throwIfAborted();
+      const evidence = recall(footprintEvidence, id);
+      const cached = knownAssetStatus(evidence);
+      if (cached) return cached;
+      const paths =
+        evidence ??
+        (await run(signal, (checked) => detail({ id, kind: 'footprints' }, checked))).models.map(
+          ({ path }) => path,
+        );
+      const modelSignal = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+      for (const reference of new Set(paths)) {
+        if (await hasModel(reference, modelSignal)) return '2d-and-3d';
+      }
+      return '2d';
+    },
     async request(message) {
       if (!['symbols', 'footprints'].includes(message.kind))
         throw new Error('Unsupported JLCPCB library kind.');
@@ -419,36 +515,12 @@ export function createJlcpcbLibrary({ fetcher = fetch } = {}) {
           return { value: matched.dataManualFileAccessIdUrl, code: matched.componentCode };
       });
     },
-    async modelBytes(reference, signal) {
-      const uuid =
-        typeof reference === 'string' && /^JLCPCB:([a-f0-9]{32})\.step$/.exec(reference)?.[1];
-      if (!uuid) throw new Error('Invalid EasyEDA model reference.');
-      if (active >= 8) throw new Error('Too many JLCPCB requests. Try again shortly.');
-      active++;
-      try {
-        const bytes = await readCatalogBytes(
-          stepProvider,
-          fetcher,
-          `https://modules.easyeda.com/qAxj6KHrDKw4blvCG8QJPs7Y/${uuid}`,
-          {},
-          32 * 1024 * 1024,
-          AbortSignal.any([
-            shutdown.signal,
-            AbortSignal.timeout(20_000),
-            ...(signal ? [signal] : []),
-          ]),
-        );
-        if (!bytes.subarray(0, 100).toString('ascii').includes('ISO-10303-21'))
-          throw new LibraryAssetUnavailable('EasyEDA returned an invalid STEP model.');
-        return bytes;
-      } finally {
-        active--;
-      }
-    },
+    modelBytes,
     close() {
       shutdown.abort();
       pages.clear();
-      availability.clear();
+      footprintEvidence.clear();
+      stepAvailability.clear();
       details.clear();
       categories = undefined;
     },

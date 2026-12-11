@@ -1,4 +1,4 @@
-import { LoaderCircle, type LucideIcon } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import type { ComponentPropsWithRef, ReactNode } from 'react';
 
 type FooterActionProps = Omit<
@@ -42,8 +42,6 @@ export default function FooterAction({
           )}
           {text}
         </>
-      ) : busy ? (
-        <LoaderCircle className="spin" size={18} aria-hidden="true" />
       ) : (
         <Icon size={18} aria-hidden="true" />
       )}

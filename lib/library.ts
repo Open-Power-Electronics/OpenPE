@@ -242,15 +242,33 @@ export function unitGraphics(library: SExpr, unit = 1): SExpr[] {
   }
   return graphics;
 }
+
+export function symbolPinCount(symbol: SExpr, unit?: number): number {
+  const graphics = unit === undefined ? children(symbol, 'symbol') : unitGraphics(symbol, unit);
+  return new Set(
+    graphics.flatMap((node) => children(node, 'pin').map((pin) => val(child(pin, 'number'))))
+      .filter(Boolean),
+  ).size;
+}
+
+export function footprintPadCount(footprint: SExpr): number {
+  return new Set(
+    children(footprint, 'pad')
+      .filter((pad) => val(pad, 2) !== 'np_thru_hole')
+      .map((pad) => val(pad))
+      .filter(Boolean),
+  ).size;
+}
+
 export function resolveSymbol(
-  symbols: SExpr[],
+  symbols: SExpr[] | ReadonlyMap<string, SExpr>,
   name: string,
   libraryName: string,
   chain: string[] = [],
 ): SExpr {
   if (chain.includes(name) || chain.length > 32)
     throw new Error('Circular or excessive symbol inheritance.');
-  const source = symbols.find((s) => val(s) === name);
+  const source = Array.isArray(symbols) ? symbols.find((s) => val(s) === name) : symbols.get(name);
   if (!source) throw new Error(`Missing inherited symbol: ${name}`);
   let result = structuredClone(source);
   const parent = val(child(source, 'extends'));

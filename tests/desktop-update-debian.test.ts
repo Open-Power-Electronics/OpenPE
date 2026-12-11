@@ -171,8 +171,8 @@ test('Debian updater sends only the package stream through PolicyKit and relaunc
   assert.equal(state.closed, 1);
   assert.equal(state.cancelledLaunches, 1);
   assert.deepEqual(launches, [
-    { execPath: executable, args: [] },
-    { execPath: executable, args: [] },
+    { execPath: executable, args: ['--updated'] },
+    { execPath: executable, args: ['--updated'] },
   ]);
 });
 

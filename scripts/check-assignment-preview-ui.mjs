@@ -93,12 +93,16 @@ try {
       }
       const response = await fetch(server.base + url.pathname + url.search, {
         method: r.request().method(),
-        headers: { 'X-OpenPE-Token': server.token, 'Content-Type': 'application/json' },
+        headers: {
+          'X-OpenPE-Token': server.token,
+          'Content-Type': 'application/json',
+          Accept: r.request().headers().accept ?? '*/*',
+        },
         body: r.request().postData() ?? undefined,
       });
       return r.fulfill({
         status: response.status,
-        contentType: 'application/json',
+        contentType: response.headers.get('content-type') ?? 'application/json',
         body: await response.text(),
       });
     }
@@ -116,8 +120,8 @@ try {
       const frame = element.getBoundingClientRect();
       return [
         '.dialog-header', '.library-filter', '.library-search-row', '.assignment-browser',
-        '.library-results', '.assignment-detail', '.library-detail-heading', '.preview-tabs',
-        '.assignment-preview-stage', '.library-detail-sections', '.library-pricing',
+        '.library-results', '.assignment-detail', '.library-detail-heading',
+        '.assignment-preview-stage', '.library-detail-sections',
         '.dialog-footer', '.dialog-footer .primary',
       ].map((selector) => {
         const box = element.querySelector(selector).getBoundingClientRect();
@@ -181,18 +185,15 @@ try {
   await page.getByRole('button', { name: 'Browse footprints', exact: true }).click();
   const footprintDialog = page.locator('.library-chooser');
   await footprintDialog.locator('.footprint-preview').waitFor({ timeout: 60000 });
-  await footprintDialog.getByText('Pads', { exact: true }).waitFor();
+  await footprintDialog.getByRole('region', { name: 'Package', exact: true }).waitFor();
+  assert.equal(await footprintDialog.getByText('Pads', { exact: true }).count(), 0);
   await page.screenshot({ path: 'test-results/assignment-preview-footprint-2d.png' });
   await page.evaluate(()=>document.documentElement.dataset.theme='dark');
   await page.screenshot({path:'test-results/assignment-preview-footprint-dark.png'});
   await page.evaluate(()=>delete document.documentElement.dataset.theme);
-  await footprintDialog.getByRole('button', { name: '3D model', exact: true }).click();
-  await footprintDialog
-    .getByRole('button', { name: 'Fit model preview', exact: true })
-    .waitFor({ timeout: 60000 });
+  assert.equal(await footprintDialog.locator('.preview-tabs, .library-pricing').count(), 0);
   const footprintLayout = await chooserLayout(footprintDialog);
   await assertFooterActions(footprintDialog.locator('.dialog-footer'), ['Assign']);
-  await page.screenshot({ path: 'test-results/assignment-preview-footprint-3d.png' });
   await footprintDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   assert.equal(
     await page.evaluate(() => window.nativePCB()),
@@ -209,10 +210,7 @@ try {
     'Both choosers align the header, filters, results, details, preview, cards and footer.',
   );
   await assertFooterActions(modelChooser.locator('.dialog-footer'), ['Update']);
-  await modelChooser.getByRole('button', { name: 'Footprint', exact: true }).click();
-  await modelChooser.locator('.footprint-preview').waitFor();
-  await modelChooser.getByRole('button', { name: '3D model', exact: true }).click();
-  await modelChooser.getByRole('button', { name: 'Fit model preview', exact: true }).waitFor();
+  assert.equal(await modelChooser.locator('.preview-tabs, .footprint-preview, .library-pricing').count(), 0);
   await page.screenshot({ path: 'test-results/assignment-preview-dialog.png' });
   const corner = await modelChooser
     .locator('.dialog-resize-edge[data-direction="se"]')
@@ -378,11 +376,15 @@ try {
   await footprintDialog.getByRole('button', { name: 'Search', exact: true }).click();
   await footprintDialog.locator('.library-detail-id').filter({ hasText: wurth }).waitFor();
   await footprintDialog.locator('.footprint-preview').waitFor();
+  await footprintDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await browse().click();
+  const modelSearch = modelChooser.getByRole('textbox', { name: 'Search models', exact: true });
   const wurthPreview = page.waitForResponse((response) => {
     const url = new URL(response.url());
     return url.pathname === '/api/library-model' && url.searchParams.get('id') === wurth;
   });
-  await footprintDialog.getByRole('button', { name: '3D model', exact: true }).click();
+  await modelSearch.fill(wurth);
+  await modelChooser.getByRole('button', { name: 'Search', exact: true }).click();
   const { meshes: wurthMeshes } = await (await wurthPreview).json();
   assert.equal(
     new Set(
@@ -393,11 +395,7 @@ try {
     ).size,
     4,
   );
-  await footprintDialog.getByRole('button', { name: 'Fit model preview', exact: true }).waitFor();
-  await footprintDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
-
-  await browse().click();
-  const modelSearch = modelChooser.getByRole('textbox', { name: 'Search models', exact: true });
+  await modelChooser.getByRole('button', { name: 'Fit model preview', exact: true }).waitFor();
   await modelSearch.fill('T_EFD25_SMD.step');
   await modelChooser.getByRole('button', { name: 'Search', exact: true }).click();
   await modelChooser
@@ -422,8 +420,6 @@ try {
     await page.getByRole('button', { name: 'Browse footprints', exact: true }).click();
     assert.equal(await footprintDialog.locator('.library-detail-id').textContent(), id);
     await footprintDialog.locator('.footprint-preview').waitFor();
-    await footprintDialog.getByRole('button', { name: '3D model', exact: true }).click();
-    await footprintDialog.getByRole('button', { name: 'Fit model preview', exact: true }).waitFor();
     await footprintDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
     await browse().click();
     assert.equal(await modelChooser.locator('.library-detail-id').textContent(), id);
@@ -434,7 +430,7 @@ try {
   assert.equal(libraryImports.length, importsBefore, 'Already verified project models need no catalog import.');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: actual STEP previews in both choosers, 2D/3D switching, placement scene retention, IME guard, responsive layout, shared fields, native model assignment and undo.',
+    'PASS: standalone footprint and STEP previews, placement scene retention, IME guard, responsive layout, shared fields, native model assignment and undo.',
   );
 } finally {
   await browser.close();

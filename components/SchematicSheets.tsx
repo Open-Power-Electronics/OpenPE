@@ -58,6 +58,7 @@ export function SheetProperties({
 }) {
   const acceptedPins = sheet.pins.map(({ id, name, shape }) => ({ id, name, shape }));
   const pin = acceptedPins.find(({ id }) => id === pinId);
+  const nameLabel = pin ? 'Pin name' : 'Reference';
   const sheetName = { id: sheet.id, name: sheet.name };
   const targets = pin ? [pin] : [sheetName, ...acceptedPins];
   const [edits, setEdits] = useState(() => {
@@ -239,8 +240,8 @@ export function SheetProperties({
         <PropertyTab label="General" icon={SlidersHorizontal}>
           <div className="property-primary">
             <label className={pin ? undefined : 'sheet-name-field'}>
-              {pin ? 'Pin name' : 'Sheet name'}
-              {nameInput(pin ?? sheetName, pin ? 'Pin name' : 'Sheet name')}
+              {nameLabel}
+              {nameInput(pin ?? sheetName, nameLabel)}
             </label>
             {pin && (
               <label>

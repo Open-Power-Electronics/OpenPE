@@ -25,10 +25,15 @@ import {
   schematicTexts,
   type SchematicNoteStrokeType,
 } from './schematic-text';
-import { samePoint, onWire, wireRoute } from './wiring';
-import { routeSchematicSheetPinLead, type SheetPinRoute } from './schematic-sheet-pin-route';
+import { samePoint, onWire, orthogonalWiresOverlap, wireRoute } from './wiring';
+import {
+  routeSchematicSheetPinLead,
+  sheetPinLeadClearsFrame,
+  type SheetPinRoute,
+} from './schematic-sheet-pin-route';
 import { removePartConnections } from './schematic-delete';
-import { SchematicConnectionConflict } from './schematic-connectivity';
+import { schematicConnectivity, SchematicConnectionConflict } from './schematic-connectivity';
+import { assertSheetConnectivity } from './schematic-sheet-extract';
 import { documentPinKey, projectNetGroups } from './project-net-groups';
 import { fromProjectDocument, toProjectDocument } from './project-document';
 
@@ -314,6 +319,29 @@ export function rerouteSelectionConnections(
   simplify = true,
   sheetPinRoute?: SheetPinRoute,
 ): Circuit {
+  try {
+    return routeSelectionPose(source, posed, ids, immutableSource, simplify, sheetPinRoute);
+  } catch (error) {
+    if (!(error instanceof SchematicConnectionConflict) || sheetPinRoute ||
+      !schematicSheetBlocks(source).some(({ id }) => ids.includes(id))) throw error;
+  }
+  const next = routeSelectionPose(source, posed, ids, immutableSource, simplify, undefined, true);
+  const before = schematicConnectivity([{ circuit: source, name: '' }]);
+  const after = schematicConnectivity([{ circuit: next, name: '' }]);
+  const collapsed = new Set(source.wires.filter(({ id }) => !after.anchors.has(id)).map(({ id }) => id));
+  assertSheetConnectivity(before, after, [...before.anchors].filter(([id]) => !collapsed.has(id)));
+  return next;
+}
+
+function routeSelectionPose(
+  source: Circuit,
+  posed: Circuit,
+  ids: readonly string[],
+  immutableSource: boolean,
+  simplify: boolean,
+  sheetPinRoute?: SheetPinRoute,
+  retrySheetLeads = false,
+): Circuit {
   const d = immutableSource
       ? {
           ...posed,
@@ -479,8 +507,7 @@ export function rerouteSelectionConnections(
   };
   // Slide free bends, subdivisions and branch contacts before adding elbows.
   // A branch can slide only along its existing straight trunk; pins stay fixed.
-  // Keep the existing bends and branch contacts when replacing a single sheet pin's lead.
-  const queue = sheetPinRoute ? [] : [...targets.keys()];
+  const queue = sheetPinChangesEdge || sheetPinRoute?.keepBends ? [] : [...targets.keys()];
   for (let i = 0; i < queue.length; i++) {
     const k = queue[i];
     const target = targets.get(k)!;
@@ -538,10 +565,71 @@ export function rerouteSelectionConnections(
     if (net !== undefined) pinContacts.get(key(to))?.add(net);
   }
   const sourceNet = (wire: Wire) => wireNets.get(wire.id) ?? pointNets.get(key(wire.a));
+  const newSheetContacts = new Set<string>();
+  if (retrySheetLeads) for (const block of blocks) {
+    if (!selected.has(block.id)) continue;
+    for (const pin of block.pins) {
+      const target = posedInterfaceById.get(pin.id)!;
+      if (!samePoint(pin, target)) newSheetContacts.add(`${key(target)}:${pointNets.get(key(pin))}`);
+    }
+  }
+  const isNewSheetLead = (point: Point, wire: Wire) =>
+    newSheetContacts.has(`${key(point)}:${sourceNet(wire)}`);
+  const planWire = (wire: Wire) => {
+    const connectionMoved =
+      (sheetPinChangesEdge && attached(sheetPinRoute.from, wire)) ||
+      !samePoint(movedOnWire(wire.a, wire), wire.a) ||
+      !samePoint(movedOnWire(wire.b, wire), wire.b) ||
+      (retrySheetLeads && (isNewSheetLead(wire.a, wire) || isNewSheetLead(wire.b, wire))) ||
+      moving.some((point) => attached(point, wire) && !samePoint(movedOnWire(point, wire), point));
+    const splits = [
+      wire.a,
+      // Retain stationary anchors when a moving connection passes an interior branch.
+      ...[...moving, ...(connectionMoved ? fixedAnchors : [])].filter(
+        (point) =>
+          !selected.has(wire.id) &&
+          !slidingBranches.get(key(point))?.has(wire.id) &&
+          attached(point, wire) &&
+          !samePoint(point, wire.a) &&
+          !samePoint(point, wire.b),
+      ),
+      wire.b,
+    ]
+      .sort((a, b) => Math.hypot(a.x - wire.a.x, a.y - wire.a.y) - Math.hypot(b.x - wire.a.x, b.y - wire.a.y))
+      .filter((point, index, list) => !index || !samePoint(point, list[index - 1]));
+    return { connectionMoved, splits };
+  };
+  const requiresRoute = (wire: Wire, from: Point, to: Point, a: Point, b: Point) =>
+    !selected.has(wire.id) && (
+      !samePoint(from, a) || !samePoint(to, b) ||
+      (sheetPinChangesEdge && (samePoint(from, sheetPinRoute.from) || samePoint(to, sheetPinRoute.from))) ||
+      (retrySheetLeads && (isNewSheetLead(a, wire) || isNewSheetLead(b, wire)))
+    );
+  const wirePlans = retrySheetLeads
+    ? new Map(source.wires.map((wire) => [wire.id, planWire(wire)]))
+    : undefined;
+  const pendingObstacles = retrySheetLeads ? new Map(source.wires.flatMap((wire) => {
+    if (selected.has(wire.id)) return [];
+    const { splits } = wirePlans!.get(wire.id)!;
+    const spans = splits.slice(1).flatMap((to, index) => {
+      const from = splits[index];
+      const a = movedOnWire(from, wire), b = movedOnWire(to, wire);
+      // Reserve contacts before routing each span. Its straight projection can be changed.
+      return requiresRoute(wire, from, to, a, b)
+        ? [{ ...wire, a, b: a }, { ...wire, a: b, b }]
+        : [{ ...wire, a, b }];
+    });
+    return [[wire.id, spans] as const];
+  })) : undefined;
   // Split points can be full junction or pin records. A wire endpoint owns only coordinates.
   const wireEndpoint = ({ x, y }: Point): Point => ({ x, y });
-  const routeWithoutNewJoins = (points: Point[], wire: Wire) => {
+  const routeWithoutNewJoins = (
+    points: Point[],
+    wire: Wire,
+    originalSpan?: { a: Point; b: Point },
+  ) => {
     const net = sourceNet(wire);
+    const sheetLead = sheetPinRoute && attached(sheetPinRoute.from, wire);
     const allowedContacts = new Map<string, Set<number>>();
     if (net !== undefined)
       for (const point of [points[0], points.at(-1)!]) {
@@ -563,26 +651,41 @@ export function rerouteSelectionConnections(
         return onWire(from, wire) || net === undefined || pinNet === undefined || pinNet !== net;
       })
       .map(({ to }) => to);
-    const foreign = d.wires.flatMap((other) => {
-      const otherNet = routedNets.get(other.id);
-      return otherNet === net ? [] : [{ wire: other, net: otherNet }];
-    });
+    const foreign: { wire: Wire; net: number | undefined }[] = [];
+    const sameNet: Wire[] = [];
+    const obstacle = (other: Wire, otherNet: number | undefined) => {
+      if (otherNet !== net) foreign.push({ wire: other, net: otherNet });
+      else if (sheetLead) sameNet.push(other);
+    };
+    for (const other of d.wires) obstacle(other, routedNets.get(other.id));
     for (const other of source.wires) {
       if (segments.has(other.id)) continue;
       const otherNet = sourceNet(other);
-      if (otherNet === net) continue;
-      foreign.push({
-        net: otherNet,
-        wire: selected.has(other.id)
+      if (otherNet === net && !sheetLead) continue;
+      const pending = pendingObstacles?.get(other.id);
+      if (pending) {
+        for (const span of pending) obstacle(span, otherNet);
+        continue;
+      }
+      obstacle(
+        selected.has(other.id)
           ? posedWires.get(other.id)!
           : { ...other, a: movedOnWire(other.a, other), b: movedOnWire(other.b, other) },
-      });
+        otherNet,
+      );
+    }
+    if (sheetLead && originalSpan) {
+      // An imported junction can split the lead without splitting its native wire.
+      for (const [a, b] of [[wire.a, originalSpan.a], [originalSpan.b, wire.b]])
+        if (!samePoint(a, b) && samePoint(a, movedOnWire(a, wire)) &&
+          samePoint(b, movedOnWire(b, wire))) sameNet.push({ id: wire.id, a, b });
     }
     const clear = (route: Point[]) =>
       route.slice(1).every((b, index) => {
         const segment = { a: route[index], b, id: '' };
         return (
           !forbidden.some((pin) => onWire(pin, segment)) &&
+          !sameNet.some((other) => orthogonalWiresOverlap(segment, other)) &&
           !foreign.some(
             ({ wire: other, net }) =>
               (onWire(segment.a, other) && !isPinContact(segment.a, net)) ||
@@ -592,13 +695,17 @@ export function rerouteSelectionConnections(
           )
         );
       });
-    if (sheetPinRoute && attached(sheetPinRoute.from, wire)) {
+    if (sheetLead) {
       const start = points[0];
       const end = points.at(-1)!;
       const reversed = !samePoint(start, sheetPinRoute.to);
       if (!reversed || samePoint(end, sheetPinRoute.to)) {
+        if (!sheetPinChangesEdge &&
+          sheetPinLeadClearsFrame(sheetPinRoute, reversed ? points.slice().reverse() : points) &&
+          clear(points))
+          return points;
         const route = routeSchematicSheetPinLead(sheetPinRoute, reversed ? start : end, clear);
-        if (!route) throw new Error('The pin has no clear wire route outside the sheet frame.');
+        if (!route) throw new SchematicConnectionConflict('The pin has no clear wire route outside the sheet frame.');
         return reversed ? route.reverse() : route;
       }
     }
@@ -626,36 +733,16 @@ export function rerouteSelectionConnections(
     const route = candidates.find(clear);
     if (!route)
       throw new SchematicConnectionConflict(
-        'Connected movement would join another net. Move the selection farther from nearby connections.',
+        'Move would join another net. Try a position farther away.',
       );
     return route.filter((point, index) => !index || !samePoint(point, route[index - 1]));
   };
+  const affectedWires = sheetPinRoute && simplify ? new Set<string>() : undefined;
   d.wires = [];
   for (const w of source.wires) {
     const routed: Wire[] = [];
     segments.set(w.id, routed);
-    const connectionMoved =
-      (sheetPinChangesEdge && attached(sheetPinRoute.from, w)) ||
-      !samePoint(movedOnWire(w.a, w), w.a) ||
-      !samePoint(movedOnWire(w.b, w), w.b) ||
-      moving.some((point) => attached(point, w) && !samePoint(movedOnWire(point, w), point));
-    const splits = [
-      w.a,
-      // A moving connection or free bend can pass an interior branch. Keep its
-      // anchor in the route even when it does not itself follow the selection.
-      // Labels alone remain free to follow the routed wire below.
-      ...[...moving, ...(connectionMoved ? fixedAnchors : [])].filter(
-        (p) =>
-          !selected.has(w.id) &&
-          !slidingBranches.get(key(p))?.has(w.id) &&
-          attached(p, w) &&
-          !samePoint(p, w.a) &&
-          !samePoint(p, w.b),
-      ),
-      w.b,
-    ]
-      .sort((a, b) => Math.hypot(a.x - w.a.x, a.y - w.a.y) - Math.hypot(b.x - w.a.x, b.y - w.a.y))
-      .filter((p, i, all) => !i || !samePoint(p, all[i - 1]));
+    const { connectionMoved, splits } = wirePlans?.get(w.id) ?? planWire(w);
     let first = true;
     for (let i = 1; i < splits.length; i++) {
       const a = movedOnWire(splits[i - 1], w),
@@ -669,12 +756,12 @@ export function rerouteSelectionConnections(
           : !aMoved && bMoved
             ? wireRoute(b, a, w.a.x === w.b.x).reverse()
             : wireRoute(a, b, w.a.x === w.b.x);
-      const pinReoriented = sheetPinChangesEdge &&
-        (samePoint(splits[i - 1], sheetPinRoute.from) || samePoint(splits[i], sheetPinRoute.from));
-      if (!selected.has(w.id) && (aMoved || bMoved || pinReoriented))
-        points = routeWithoutNewJoins(points, w);
+      if (requiresRoute(w, splits[i - 1], splits[i], a, b))
+        points = routeWithoutNewJoins(
+          points, w, sheetPinRoute ? { a: splits[i - 1], b: splits[i] } : undefined,
+        );
       for (let j = 1; j < points.length; j++) {
-        if (samePoint(points[j - 1], points[j])) continue;
+        if (samePoint(points[j - 1], points[j]) && (!affectedWires || connectionMoved)) continue;
         const segment = {
           ...w,
           id: first ? w.id : uid(),
@@ -685,6 +772,7 @@ export function rerouteSelectionConnections(
           segment.raw = structuredClone(w.raw);
           child(segment.raw, 'uuid')![1] = quote(segment.id);
         }
+        if (connectionMoved) affectedWires?.add(segment.id);
         d.wires.push(segment);
         routedNets.set(segment.id, wireNets.get(w.id)!);
         routed.push(segment);
@@ -704,6 +792,7 @@ export function rerouteSelectionConnections(
           b: wireEndpoint(route[i]),
         };
         d.wires.push(segment);
+        affectedWires?.add(segment.id);
         const net = sourceNet(wire);
         if (net !== undefined) routedNets.set(segment.id, net);
       }
@@ -768,7 +857,7 @@ export function rerouteSelectionConnections(
         ...source.wires
           .filter((wire) => stationaryTrunks.has(wire.id))
           .flatMap((wire) => [wire.a, wire.b]),
-      ])
+      ], affectedWires)
     : d;
   if (immutableSource) {
     // Cache only a complete successful pose. Invalid proposals remain retryable
@@ -1315,11 +1404,16 @@ function simplifyWiresWithPins(
   retainedIds: string[],
   immutablePose: boolean,
   pins: readonly Point[],
+  affectedWires?: Set<string>,
 ) {
   const d = immutablePose
     ? { ...source, wires: source.wires.map((wire) => ({ ...wire })) }
     : structuredClone(source);
   const retained = new Set(retainedIds);
+  if (affectedWires)
+    for (const { id } of d.wires) if (!affectedWires.has(id)) retained.add(id);
+  const affected = (a: Wire, b: Wire) =>
+    !affectedWires || affectedWires.has(a.id) || affectedWires.has(b.id);
   const metadataCache = new Map<SExpr | undefined, string>();
   const metadata = (raw?: SExpr) => {
     const cached = metadataCache.get(raw);
@@ -1333,10 +1427,11 @@ function simplifyWiresWithPins(
   const duplicateCandidates = wireEndpointIndex(d.wires);
   d.wires = d.wires.filter(
     (w, i, all) =>
-      !samePoint(w.a, w.b) &&
+      (!affected(w, w) || !samePoint(w.a, w.b)) &&
       ![...duplicateCandidates(w.a)].some((j) => {
         const q = all[j];
         return (
+          affected(w, q) &&
           (retained.has(w.id) === retained.has(q.id) ? j < i : retained.has(q.id)) &&
           metadata(w.raw) === metadata(q.raw) &&
           ((samePoint(w.a, q.a) && samePoint(w.b, q.b)) ||
@@ -1358,7 +1453,7 @@ function simplifyWiresWithPins(
         const a = d.wires[i],
           b = d.wires[j],
           joint = [a.a, a.b].find((p) => samePoint(p, b.a) || samePoint(p, b.b));
-        if (!joint) continue;
+        if (!joint || !affected(a, b)) continue;
         const start = samePoint(a.a, joint) ? a.b : a.a,
           end = samePoint(b.a, joint) ? b.b : b.a;
         if (
@@ -1382,6 +1477,7 @@ function simplifyWiresWithPins(
           a.id = b.id;
           a.raw = b.raw;
         }
+        affectedWires?.add(a.id);
         d.wires.splice(j, 1);
         changed = true;
         break outer;

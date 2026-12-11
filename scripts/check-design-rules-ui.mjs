@@ -718,7 +718,7 @@ try {
         assert.equal(
           await count.evaluate((element) => {
             const probe = document.createElement('span');
-            probe.style.color = 'var(--brand-text)';
+            probe.style.color = 'var(--profile-accent)';
             document.body.append(probe);
             const expectedColor = getComputedStyle(probe).color;
             probe.remove();

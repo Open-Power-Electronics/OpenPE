@@ -17,16 +17,6 @@ export function summarizeToolIssues(entries: readonly AgentToolActivity[]) {
 
 export type ToolIssues = NonNullable<ReturnType<typeof summarizeToolIssues>>;
 
-export function revealNewestToolIssue(container: HTMLElement, selector: string) {
-  const target = Array.from(container.querySelectorAll(selector)).at(-1);
-  if (!target) return false;
-  container.scrollTop +=
-    target.getBoundingClientRect().top -
-    container.getBoundingClientRect().top -
-    container.clientTop;
-  return true;
-}
-
 export default function AgentToolIssues({ issues, id }: { issues: ToolIssues; id?: string }) {
   return (
     <span

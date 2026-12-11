@@ -495,7 +495,7 @@ export function registerLibraryCapabilities(
       id: 'library.search',
       kind: 'query',
       description:
-        'Search KiCad symbols and footprints or online parts with linked footprints. Enter common package codes such as 0603 or SOT-23 directly, or prefix another label with package:. For online search, use a query or a category ID from library.categories. Empty filters browse JLCPCB. Set includeAssetStatus for symbol pages with checked footprint and model links. Use the returned nextOffset to continue a paged scan, including after an empty batch. Null ends the scan.',
+        'Search KiCad, NextPCB or JLCPCB. Enter common package codes such as 0603 or SOT-23 directly, or prefix another label with package:. Supply terminalCount for an exact count of distinct symbol pins or numbered electrical footprint pads. For symbols, matchFootprintPads requires an equal count on the linked footprint, and includeAssetStatus checks footprint and model links. For footprints, requireModel keeps entries with 3D model references. Use the returned nextOffset to continue a bounded scan, including after an empty batch. Null ends the scan.',
       inputSchema: object(
         {
           kind,
@@ -504,6 +504,9 @@ export function registerLibraryCapabilities(
           category: { type: 'string', maxLength: 10 },
           offset: { type: 'integer', minimum: 0, maximum: 999999 },
           includeAssetStatus: { type: 'boolean' },
+          terminalCount: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+          matchFootprintPads: { type: 'boolean' },
+          requireModel: { type: 'boolean' },
         },
         ['kind'],
       ),

@@ -27,14 +27,14 @@ const bundle = await build({
   stdin: {
     contents: `import React,{useState,useSyncExternalStore}from'react';
   import{createRoot}from'react-dom/client';import Layout from './components/LayoutEditor';
-  import{ProjectCore}from'./core/project-core';import{attachNextPcbFootprint}from'./lib/library-project-assets';
+  import{ProjectCore}from'./core/project-core';import{attachOnlineFootprint}from'./lib/library-project-assets';
   function Fixture(){const[core]=useState(()=>new ProjectCore(window.fixture));
     const snapshot=useSyncExternalStore(core.subscribe,core.getSnapshot),[active,setActive]=useState(true);
     window.core=core;window.setActive=setActive;
     return <Layout board={snapshot.project.pcb} schematic={snapshot.project.schematic}
       active={active} visible={active} annotationDisabled={snapshot.sourceDraft!==null||snapshot.editingBlocked!==null}
       getRevision={()=>core.getSnapshot().revision} onCommit={(board,source)=>{
-        const next=source?attachNextPcbFootprint({...core.getSnapshot().project,pcb:board},source):core.getSnapshot().project;
+        const next=source?attachOnlineFootprint({...core.getSnapshot().project,pcb:board},source):core.getSnapshot().project;
         return core.replaceBoard(board,next.nativeFiles)}} annotations={[]} annotationSessionId="fixture" onAnnotationsChange={()=>{}}/>}
   createRoot(document.getElementById('root')).render(<Fixture/>);`,
     resolveDir: process.cwd(),
@@ -42,6 +42,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outfile: 'layout-package-test.js',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"production"' },
 });
@@ -89,8 +90,12 @@ try {
       window.openpe = { connection: async () => ({ base: 'http://localhost', token: 'fixture' }) };
     }, project);
     for (const content of styles) await page.addStyleTag({ content });
+    for (const file of bundle.outputFiles)
+      if (file.path.endsWith('.css')) await page.addStyleTag({ content: file.text });
     await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    await page.addScriptTag({
+      content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+    });
     const canvas = page.getByTestId('layout-canvas');
     await canvas.waitFor();
     await canvas.focus();

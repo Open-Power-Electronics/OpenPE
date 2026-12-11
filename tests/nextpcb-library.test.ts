@@ -3,6 +3,7 @@ import test from 'node:test';
 import { LibraryAssetUnavailable } from '../server/library-asset-error.mjs';
 import { createNextPcbLibrary } from '../server/nextpcb-library.mjs';
 import { createLibraryService } from '../server/libraries.mjs';
+import { prepareLibraryPackage } from '../server/component-models.mjs';
 import { child, children, propertyValue, val, type LibraryEntry } from '../lib/library';
 import { footprintModels } from '../lib/pcb-models';
 import { quote } from '../lib/sexpr';
@@ -1039,6 +1040,7 @@ test('NextPCB STEP adoption returns exact bytes only for one provider asset and 
   const modelUrl = 'https://file.eda.cn/web1/M00/05/6B/provider.step';
   const bytes = Buffer.from('ISO-10303-21;\nDATA;\n', 'utf8');
   const binary = Buffer.concat([bytes, Buffer.from([255, 0, 128])]);
+  let modelStatus = 200;
   const { service, calls } = fixture((url) => {
     if (url.endsWith('/productDetail'))
       return json({
@@ -1049,7 +1051,7 @@ test('NextPCB STEP adoption returns exact bytes only for one provider asset and 
       return new Response(
         footprint.replace(/\)$/, ' (model "${KICAD6_3DMODEL_DIR}/Diode_THT.3dshapes/D_DO35.wrl"))'),
       );
-    if (url === modelUrl) return new Response(binary);
+    if (url === modelUrl) return new Response(modelStatus === 200 ? binary : null, { status: modelStatus });
   });
   try {
     assert.equal(
@@ -1064,6 +1066,21 @@ test('NextPCB STEP adoption returns exact bytes only for one provider asset and 
     assert.equal(calls.filter((c) => c.url === modelUrl).length, 1);
     assert.equal(calls.find((c) => c.url === modelUrl)?.options.credentials, 'omit');
     assert.equal(calls.find((c) => c.url === modelUrl)?.options.redirect, 'error');
+    const preparePackage = () =>
+      prepareLibraryPackage(
+        { request: service.request, componentModelBytes: service.modelBytes },
+        { importBytes: async () => assert.fail('A missing model cannot be imported.') },
+        id,
+        new AbortController().signal,
+      );
+    modelStatus = 404;
+    const packageOnly = await preparePackage();
+    assert.equal(packageOnly.projectAssets, true);
+    assert.equal(children(packageOnly.footprint, 'pad').length, 2);
+    assert.deepEqual(children(packageOnly.footprint, 'model'), []);
+    assert.deepEqual(packageOnly.models, []);
+    modelStatus = 503;
+    await assert.rejects(preparePackage(), /503/);
   } finally {
     service.close();
   }

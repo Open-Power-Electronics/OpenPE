@@ -10,7 +10,11 @@ The test-point panel declares VBUS, PGND, VOUT, SGND and CHASSIS with official `
 
 Passive R/C/L Values contain only their nominal value and unit, such as L2 = `10uH` and C4 = `100u`. The original current/voltage/power ratings, dielectric, package and series text are retained in ordinary `Specifications` fields on schematic instances and PCB footprints. Pinned originals and reference notes retain their source text. Simulation signatures use the cleaned native Values.
 
-The Home annotation layout changes only instance Reference/Value placement and alignment. Rendered glyph checks cover the 228 original visible fields; five new virtual testbench components add their own references, Values and named rails in a separate framed area above the original circuit. Panel borders use a common 2.54 mm gap in both directions; the five virtual components use equal horizontal centre spacing. Section 7, the datasheet-link note panel, is removed from the generated schematic; component Datasheet/Product page fields and pinned upstream notes remain available. Regression checks retain embedded libraries, part poses, wires, labels, PCB bytes and the complete compiled SPICE deck.
+The Home annotation layout adjusts instance Reference and Value placement while
+retaining symbol poses and connectivity. Panel borders use a 2.54 mm gap in
+both directions. The framed Simulation testbench above the circuit uses equal
+horizontal spacing for its five components. Datasheet references are available
+in the component Datasheet and Product page fields and in the pinned source notes.
 
 ## PCB design rules
 
@@ -35,7 +39,10 @@ branches. The test compares the saved input files before and after the run.
 
 ## Electrical comparison
 
-`npm run simulation:check-emc-flyback` runs the bundled ngspice 47 transient for 10 ms with a 5 ns maximum step. The visible native bench uses V1 = 24 V, R21 = 10 mΩ source resistance, V2 = 12 V ideal controller supply, R22 = **100 Ω external load** and I1 = 0.5 A pulse load, with the original 4.7 Ω gate resistor and CTR = 1. These source/load parameters are read from the schematic; missing devices are not synthesized. At 12 V, the resistor draws 0.12 A; the current source adds 0.5 A before 2 ms and after 4 ms. The 2–4 ms interval removes that additional current. These load definitions do not establish the measured operating voltage.
+`npm run simulation:check-emc-flyback` runs bundled ngspice against the original
+native project and its project-local model files. The [behavioural model contract](SIMULATION.md#emc-flyback-behavioural-model)
+defines the default timing, schematic inputs and compiler limits. The benchmark
+uses the native 100 Ω load and retains the 4.7 Ω gate resistor and CTR = 1.
 
 The behavioural controller, fitted MOSFET and generic diodes follow the pinned approximate upstream bench. Its 24.4 Ω external resistor defines a different operating point, so upstream current, loss, ripple and efficiency tolerances do not qualify the 100 Ω Home bench. The original upstream measurements remain in the pinned source files.
 
@@ -55,4 +62,9 @@ PCB pad temperatures cannot stand for component junction/case temperatures or es
 
 Assembly contains four CAD bodies forming an aluminium base, two side walls and a PMMA cover at 30% opacity. These bodies replace the upstream MECH1 and MECH2 enclosure placeholders, whose original footprint records and STEP files remain in the pinned source archive. The base and cover use immutable Boolean recipes generated from rectangle and circle sketch contours; the side walls are boxes. The base is 112 × 94 × 3 mm, the side walls are 30 mm tall and 3 mm thick, and the cover is 3 mm thick. Board-to-floor clearance is 8 mm. Four base cutouts follow MH1–MH4; four 3.2 mm cover cutouts are fixed in its saved recipe. Body placement, material and opacity remain editable; existing Boolean topology has no separate hole controls. Source, native Save, history and whole-project Undo retain the assembly in the native project settings. The example ships without a SCAD file. File > Export can write the current assembly as OpenSCAD.
 
-STEP export uses the bundled Gmsh/OpenCASCADE solid operations. `tests/model-cad-emc.test.ts` covers reconstruction through general Core commands, native Save/reopen, opacity edits, unchanged PCB data, exact undo/redo and the generated geometry's two boxes and eight circular cutouts. It does not execute the CAD kernel or verify the exported STEP. The opt-in `npm run cad:check-model` reads the actual native EMC project, checks agreement with its generated CAD fixture, exports and independently reimports STEP, and verifies four separate solids, eight analytical through cuts, fixed panel bounds and per-panel volumes. It also checks rotated overlapping primitive bodies and verifies that the native files remain unchanged. Successful runs retain both STEP files and a summary under a fresh `test-results/model-cad/run-*/` directory; failed reruns do not replace earlier evidence. This is enclosure CAD; whole-assembly 3D simulation has no registered capability or plugin.
+`tests/model-cad-emc.test.ts` covers Core reconstruction, native Save and reopen,
+and undo. The opt-in `npm run cad:check-model` exports and independently
+reimports STEP from the native project. It checks four solids, eight analytical
+through cuts, panel bounds and volumes, and input-file preservation. Successful
+runs write STEP files and a summary to a fresh `test-results/model-cad/run-*/`
+directory. See [Model CAD](LAYOUT.md#model-cad) for operation and export limits.

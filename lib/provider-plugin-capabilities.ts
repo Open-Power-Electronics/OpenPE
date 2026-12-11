@@ -1,18 +1,17 @@
 import type { CapabilityHost } from '../api/capabilities';
+import { agentProviderIds, mutablePluginProviders } from './agent-providers';
 import { api } from './bridge';
 
-const provider = { enum: ['codex', 'claude'] };
 export function registerProviderPluginCapabilities(host: CapabilityHost) {
   const dispose = [
     host.register<{ provider: string; refresh?: boolean }>({
       owner: 'host',
       id: 'provider.plugins.list',
       kind: 'query',
-      description:
-        'Read installed Agent provider plugins and the actions supported by that provider.',
+      description: 'Read installed or configured Agent provider plugins and the supported actions.',
       inputSchema: {
         type: 'object',
-        properties: { provider, refresh: { type: 'boolean' } },
+        properties: { provider: { enum: agentProviderIds }, refresh: { type: 'boolean' } },
         required: ['provider'],
         additionalProperties: false,
       },
@@ -32,7 +31,7 @@ export function registerProviderPluginCapabilities(host: CapabilityHost) {
       inputSchema: {
         type: 'object',
         properties: {
-          provider,
+          provider: { enum: [...mutablePluginProviders] },
           action: { enum: ['install', 'uninstall', 'enable', 'disable'] },
           id: { type: 'string', minLength: 1, maxLength: 500 },
         },

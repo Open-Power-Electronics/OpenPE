@@ -110,11 +110,14 @@ export async function fetchDatasheet(record, request, signal) {
 }
 
 /** A cancellable worker keeps PDF parsing/rasterization off the service thread. */
-export function renderDatasheetPage(bytes, page, image, pageCount, signal, { includeText = true } = {}) {
+export function renderDatasheetPage(
+  bytes, page, image, pageCount, signal,
+  { includeText = true, operation = 'page', query = '' } = {},
+) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./datasheet-worker.mjs', import.meta.url), {
-      workerData: { bytes: new Uint8Array(bytes), page, image, pageCount, includeText },
+      workerData: { bytes: new Uint8Array(bytes), page, image, pageCount, includeText, operation, query },
       execArgv: [],
       ...(includeText ? {} : { resourceLimits: { maxOldGenerationSizeMb: 160 } }),
     });
@@ -148,38 +151,30 @@ export function createDatasheetService({
 } = {}) {
   const cache = new Map();
   const lifetime = new AbortController();
-  let active = 0;
   async function read(exampleId, page, image, signal) {
     signal = AbortSignal.any([signal, lifetime.signal]);
     const record = resolveRecord(exampleId);
     if (!record || page > record.datasheet.page_count)
       throw new Error('Unknown datasheet or PDF page.');
     signal.throwIfAborted();
-    if (active >= 2)
-      throw new Error('The datasheet reader is busy. Retry after the current read finishes.');
-    active++;
-    try {
-      let bytes = cache.get(record.example.id);
-      if (!bytes) {
-        const root = roots?.[record.example.id === 'emc-flyback-demo' ? 'project' : 'examples'];
-        bytes = root
-          ? await localPdf(
-              path.join(root, record.example.file, 'datasheets', record.datasheet.filename),
-              record,
-            )
-          : null;
-        signal.throwIfAborted();
-        bytes ??= await fetchDatasheet(record, request, signal);
-        signal.throwIfAborted();
-        cache.set(record.example.id, bytes);
-        while (cache.size > 2) cache.delete(cache.keys().next().value);
-      }
-      const result = await render(bytes, page, image, record.datasheet.page_count, signal);
+    let bytes = cache.get(record.example.id);
+    if (!bytes) {
+      const root = roots?.[record.example.id === 'emc-flyback-demo' ? 'project' : 'examples'];
+      bytes = root
+        ? await localPdf(
+            path.join(root, record.example.file, 'datasheets', record.datasheet.filename),
+            record,
+          )
+        : null;
       signal.throwIfAborted();
-      return { exampleId: record.example.id, document: record.datasheet, ...result };
-    } finally {
-      active--;
+      bytes ??= await fetchDatasheet(record, request, signal);
+      signal.throwIfAborted();
+      cache.set(record.example.id, bytes);
+      while (cache.size > 2) cache.delete(cache.keys().next().value);
     }
+    const result = await render(bytes, page, image, record.datasheet.page_count, signal);
+    signal.throwIfAborted();
+    return { exampleId: record.example.id, document: record.datasheet, ...result };
   }
   return {
     close() {

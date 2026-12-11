@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type CSSProperties,
   type Ref,
   type RefObject,
 } from 'react';
@@ -33,28 +34,43 @@ import Select from './Select';
 import { api } from '@/lib/bridge';
 import { Check, ChevronDown } from 'lucide-react';
 
-function ModePreview({ mode }: { mode: Appearance['theme'] }) {
+function ModePreview({ mode, appearance }: { mode: Appearance['theme']; appearance: Appearance }) {
+  const palettes = mode === 'system' ? (['light', 'dark'] as const) : [mode];
   return (
     <span className="appearance-preview" aria-hidden="true">
-      {(mode === 'system' ? ['light', 'dark'] : [mode]).map((palette) => (
-        <span className={`appearance-preview-surface ${palette}`} key={palette}>
-          <span className="appearance-preview-rail">
-            <i />
-            <i />
-            <i />
+      {palettes.map((palette) => {
+        const { background, foreground, accent } = profileColors(
+          activeProfile(appearance, palette),
+          palette,
+        );
+        return (
+          <span
+            className={`appearance-preview-surface ${palette}`}
+            key={palette}
+            style={{
+              '--preview-surface': background,
+              '--preview-ink': foreground,
+              '--preview-wire': accent,
+            } as CSSProperties}
+          >
+            <span className="appearance-preview-rail">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="appearance-preview-chat">
+              <i />
+              <i />
+              <i />
+              <b />
+            </span>
+            <span className="appearance-preview-canvas">
+              <i />
+              <b />
+            </span>
           </span>
-          <span className="appearance-preview-chat">
-            <i />
-            <i />
-            <i />
-            <b />
-          </span>
-          <span className="appearance-preview-canvas">
-            <i />
-            <b />
-          </span>
-        </span>
-      ))}
+        );
+      })}
     </span>
   );
 }
@@ -491,7 +507,7 @@ export default function AppearanceSettings({
       <h3 id="appearance-heading">Appearance</h3>
       <div className="appearance-card appearance-mode-row">
         <span>Mode</span>
-        <div className="appearance-modes" role="radiogroup" aria-label="Theme">
+        <div className="appearance-modes" role="radiogroup" aria-label="Mode">
           {(['system', 'light', 'dark'] as const).map((theme) => (
             <label className="appearance-mode" key={theme}>
               <input
@@ -503,7 +519,7 @@ export default function AppearanceSettings({
                 onChange={() => update({ ...appearance, theme })}
               />
               <span className="appearance-mode-art">
-                <ModePreview mode={theme} />
+                <ModePreview mode={theme} appearance={appearance} />
                 {appearance.theme === theme && (
                   <Check className="appearance-mode-check" size={13} aria-hidden="true" />
                 )}
@@ -523,9 +539,9 @@ export default function AppearanceSettings({
         }}
       >
         <div className="appearance-row">
-          <span>Theme preset</span>
+          <span>Theme</span>
           <AppearanceSelect
-            label="Theme preset"
+            label="Theme"
             disabled={!ready}
             value={paletteProfile.preset}
             options={[...presetOptions]}

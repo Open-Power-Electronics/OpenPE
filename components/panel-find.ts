@@ -181,15 +181,10 @@ export function revealPanelRange(root: Element, range: Range, findBarBottom: num
       : parent.matches('.cm-scroller')
         ? parent.querySelector('.cm-gutters')
         : null;
-    const header =
-      parent.matches('.message-table') && !range.startContainer.parentElement?.closest('thead')
-        ? parent.querySelector('thead')
-        : null;
     const left = bounds.left + parent.clientLeft + (gutter?.getBoundingClientRect().width ?? 0);
     const right = bounds.left + parent.clientLeft + parent.clientWidth;
     const bottom = bounds.top + parent.clientTop + parent.clientHeight;
-    const contentTop =
-      bounds.top + parent.clientTop + (header?.getBoundingClientRect().height ?? 0);
+    const contentTop = bounds.top + parent.clientTop;
     // Nested readers scroll before the surrounding pane moves them below Find.
     const paneScroller = parent === root || parent.matches('.cm-scroller');
     const top = Math.min(

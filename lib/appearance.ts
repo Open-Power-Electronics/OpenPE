@@ -275,12 +275,10 @@ export function profileColors(profile: VisualProfile, mode: 'light' | 'dark') {
   const dark = mode === 'dark';
   const palettes = {
     openpe: dark
-      ? ['#202020', '#f0f0f0', openpeGreen.base]
-      : ['#ffffff', '#202020', openpeGreen.base],
+      ? ['#202020', '#f0f0f0', openpeGreen.outline]
+      : ['#ffffff', '#202020', openpeGreen.outline],
     graphite: dark ? ['#191c21', '#e4e8ef', '#8aadeb'] : ['#f4f6fa', '#273244', '#3865a0'],
-    paper: dark
-      ? ['#25221e', '#ebe5d8', openpeGreen.base]
-      : ['#faf7ef', '#343328', openpeGreen.deep],
+    paper: dark ? ['#2d261e', '#eee2ca', '#b1c58a'] : ['#f7f1e3', '#3d3328', '#526a3b'],
   };
   const [background, foreground, accent] = palettes[profile.preset];
   return {
@@ -321,20 +319,18 @@ export function appearanceVariables(
 ): Record<string, string> {
   const profile = activeProfile(settings, mode);
   const size = appearanceSizes(settings);
-  const background = profileColors(profile, mode).background;
+  const { background: bg, foreground: fg, accent } = profileColors(profile, mode);
   const luminance = [1, 3, 5].reduce(
     (sum, offset, index) =>
       sum +
-      (parseInt(background.slice(offset, offset + 2), 16) / 255) * [0.2126, 0.7152, 0.0722][index],
+      (parseInt(bg.slice(offset, offset + 2), 16) / 255) * [0.2126, 0.7152, 0.0722][index],
     0,
   );
-  const defaultAccent = profile.preset === 'openpe' && profile.accent === null;
   const lightSurface = luminance >= 0.5;
   const vars: Record<string, string> = {
     ...schematicTextColors[lightSurface ? 'light' : 'dark'],
     ...symbolRoleColors[lightSurface ? 'light' : 'dark'],
-    '--brand-ink': defaultAccent && lightSurface ? 'var(--openpe-green-hover)' : 'var(--brand)',
-    '--brand-text': defaultAccent && lightSurface ? 'var(--openpe-green-deep)' : 'var(--brand-ink)',
+    '--profile-accent': accent,
     '--agent-logo-filter': lightSurface ? 'none' : 'invert(1)',
     '--font-step': `${size.ui - 15}px`,
     '--content-size': `${size.content}px`,
@@ -353,10 +349,12 @@ export function appearanceVariables(
     vars[`--${target}-weight`] = style === 'bold' ? '700' : style === 'medium' ? '500' : '400';
     vars[`--${target}-style`] = style === 'italic' ? 'italic' : 'normal';
   }
-  const customBrandPalette =
-    profile.preset !== 'openpe' || profile.accent !== null || profile.background !== null;
-  if (customBrandPalette || profile.foreground || settings.contrast !== 60) {
-    const { background: bg, foreground: fg, accent } = profileColors(profile, mode);
+  if (
+    profile.preset !== 'openpe' ||
+    profile.background ||
+    profile.foreground ||
+    settings.contrast !== 60
+  ) {
     const c = settings.contrast / 100;
     Object.assign(vars, {
       '--surface': bg,
@@ -375,15 +373,7 @@ export function appearanceVariables(
       '--accent': mix(bg, fg, 0.85),
       '--accent-strong': fg,
       '--on-accent': bg,
-      '--brand': accent,
-      ...(profile.preset === 'openpe' && profile.accent
-        ? { '--brand-ink': 'color-mix(in srgb, var(--brand) 46%, #353535)' }
-        : {}),
     });
-    if (customBrandPalette) {
-      vars['--brand-soft'] = mix(bg, accent, 0.12);
-      vars['--brand-surface'] = mix(bg, accent, 0.08);
-    }
   }
   return vars;
 }

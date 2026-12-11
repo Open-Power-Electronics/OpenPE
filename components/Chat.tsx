@@ -6,6 +6,7 @@ import {
   CircuitBoard,
   Check,
   CheckCheck,
+  Ellipsis,
   Search,
 } from 'lucide-react';
 import { circuitFingerprint, type Circuit } from '@/lib/circuit';
@@ -38,6 +39,7 @@ import AgentQuestions from './AgentQuestions';
 import { updateAgentProcess, type AgentProcessEntry } from '@/lib/agent-process';
 import {
   appendToolActivity,
+  reviewHistoryEvictions,
   toolPreview,
   toolResultStatus,
   type AgentToolActivity,
@@ -98,21 +100,23 @@ function releaseNativeContinuation(record: NativeContinuation | undefined) {
 
 const readingScrollAreas = [
   '.agent-process-body',
-  '.agent-tool-history-body',
   '.agent-process-text',
   '.agent-code-block > pre',
-  '.message-table',
   '.agent-math-scroll',
-  '.tool-preview > pre',
+  '.tool-preview-reader',
   '.agent-questions textarea',
   '.agent-question-dock',
   '.agent-questions[data-docked] .agent-question-body',
+  '.agent-question-archive-body',
   '.agent-question-answers',
   '.agent-diagnostic-text',
 ].join(', ');
 
 const maxDraftLength = 16000;
-const latestRevealDistance = 96;
+const latestRevealDistance = 160;
+const transcriptEndTolerance = 2;
+const generationStoppedText = 'Generation stopped';
+const generationStoppedMessage = `${generationStoppedText}.`;
 
 function distanceFromTranscriptEnd(element: HTMLElement) {
   return element.scrollHeight - element.scrollTop - element.clientHeight;
@@ -231,9 +235,9 @@ export default function Chat({
   onFind?: (trigger: HTMLButtonElement) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
   const [streamedText, setStreamedText] = useState('');
+  const [turnStatus, setTurnStatus] = useState<string>();
   const [liveModel, setLiveModel] = useState('');
   const [startedAt, setStartedAt] = useState(0);
   const [sendError, setSendError] = useState('');
@@ -302,9 +306,11 @@ export default function Chat({
   >([]);
   const activeQuestions = questions.filter((item) => item.messageId === activeId && !item.closed);
   const pendingQuestions = activeQuestions.filter((item) => item.delivery === 'pending');
-  const activeTool = activeId
-    ? toolCalls.findLast((item) => item.messageId === activeId && item.status === 'running')
-    : undefined;
+  const questionState = pendingQuestions.length
+    ? 'waiting'
+    : activeQuestions.some((item) => item.delivery === 'sending')
+      ? 'sending'
+      : undefined;
   const questionRequests = useRef(new Map<string, AgentQuestionRequest>());
   const [questionDock, setQuestionDock] = useState<HTMLDivElement | null>(null);
   const answering = useRef(new Set<string>());
@@ -339,29 +345,42 @@ export default function Chat({
   const follow = useRef(true);
   const reading = useRef<'interaction' | 'scroll' | null>(null);
   const selectingReply = useRef(false);
-  const pauseFollowing = useCallback((reason: 'interaction' | 'scroll' | 'selection') => {
-    if (reason === 'interaction' || (reason === 'scroll' && !reading.current))
-      reading.current = reason;
-    follow.current = false;
-    if (reason !== 'scroll') setShowLatest(true);
-  }, []);
-  const updateLatestVisibility = useCallback((distance: number) => {
-    setShowLatest(
-      reading.current === 'interaction' ||
-        selectingReply.current ||
-        distance >= latestRevealDistance,
-    );
-  }, []);
-  const controller = useRef<AbortController | null>(null);
-  const applyLatest = useRef(onApply);
-  applyLatest.current = onApply;
   const scroll = useRef<HTMLDivElement>(null);
   const attentionClearance = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
+  const updateLatestVisibility = useCallback((element: HTMLElement) => {
+    const minimum =
+      reading.current === 'interaction' ? transcriptEndTolerance : latestRevealDistance;
+    const last = transcript.current?.lastElementChild;
+    if (!last || distanceFromTranscriptEnd(element) < minimum) {
+      setShowLatest(false);
+      return;
+    }
+    // Measure the last entry separately from the space reserved around the transcript.
+    const viewportBottom =
+      element.getBoundingClientRect().top + element.clientTop + element.clientHeight;
+    setShowLatest(last.getBoundingClientRect().bottom - viewportBottom >= minimum);
+  }, []);
+  const pauseFollowing = useCallback(
+    (reason: 'interaction' | 'scroll' | 'selection') => {
+      if (reason === 'interaction' || (reason === 'scroll' && !reading.current))
+        reading.current = reason;
+      follow.current = false;
+      if (reason === 'interaction' && scroll.current) updateLatestVisibility(scroll.current);
+    },
+    [updateLatestVisibility],
+  );
+  const controller = useRef<AbortController | null>(null);
+  const applyLatest = useRef(onApply);
+  applyLatest.current = onApply;
   const allowFollowing = useCallback(() => {
     reading.current = null;
     const element = scroll.current;
-    if (element && !selectingReply.current && distanceFromTranscriptEnd(element) < 2) {
+    if (
+      element &&
+      !selectingReply.current &&
+      distanceFromTranscriptEnd(element) < transcriptEndTolerance
+    ) {
       follow.current = true;
       setShowLatest(false);
     }
@@ -379,6 +398,7 @@ export default function Chat({
   const compositionTarget = useRef<EventTarget | null>(null);
   const agent = agents.find((a) => a.id === provider);
   const presentationActive = active && sidebarVisible !== false;
+  const agentWorking = busy && questionState !== 'waiting';
   const [latestPlacement, setLatestPlacement] = useState<LatestPlacement>(0);
   const placeLatestControl = useCallback(
     (element: HTMLElement, selection: Selection | null) => {
@@ -394,7 +414,7 @@ export default function Chat({
   useLayoutEffect(() => {
     if (presentationActive && showLatest && scroll.current)
       placeLatestControl(scroll.current, window.getSelection());
-  }, [presentationActive, showLatest, placeLatestControl]);
+  }, [presentationActive, showLatest, agentWorking, placeLatestControl]);
   useEffect(() => {
     const container = scroll.current;
     if (!presentationActive || !container) return;
@@ -574,12 +594,12 @@ export default function Chat({
     window.addEventListener('resize', schedulePlacement);
     const observer = new ResizeObserver(() => {
       if (follow.current) element.scrollTop = element.scrollHeight;
-      else updateLatestVisibility(distanceFromTranscriptEnd(element));
+      updateLatestVisibility(element);
       schedulePlacement();
     });
     observer.observe(element);
-    // Deferred Markdown and disclosures can change content height without a stream update.
-    if (transcript.current) observer.observe(transcript.current);
+    // Follow the full transcript height, including space added around rendered content.
+    if (transcript.current) observer.observe(transcript.current, { box: 'border-box' });
     update();
     return () => {
       document.removeEventListener('selectionchange', update);
@@ -624,7 +644,6 @@ export default function Chat({
     pauseQueue(true);
     const control = controller.current;
     if (!control || control.signal.aborted) return;
-    setStatus('Stopping…');
     control.abort();
   }
   const sendLatest = useRef(send);
@@ -809,7 +828,6 @@ export default function Chat({
       setAnnotations([]);
     }
     setBusy(true);
-    setStatus('Connecting…');
     const id = crypto.randomUUID();
     const basis = circuitFingerprint(submittedDoc);
     setMessages((m) => [
@@ -831,6 +849,7 @@ export default function Chat({
     setStartedAt(started);
     setActiveId(id);
     setStreamedText('');
+    setTurnStatus('Preparing context…');
     questionRequests.current.clear();
     setLiveModel('');
     selectingReply.current = false;
@@ -931,18 +950,19 @@ export default function Chat({
           },
           approvalLatest.current,
           (command, description) => {
-            if (++reviewCount > 32)
-              throw new Error('Review the pending commands before requesting more changes.');
+            if (reviewCount >= 32) throw new Error('This turn has already created 32 reviews.');
             const bytes = new TextEncoder().encode(JSON.stringify(command)).byteLength;
-            const retained = [...reviewSizes.current.values()].reduce(
-              (total, value) => total + value,
-              0,
+            const evictions = reviewHistoryEvictions(
+              reviewSizes.current,
+              bytes,
+              (id) => reviewClaims.current.has(id) && !reviewControls.current.has(id),
             );
-            if (reviewSizes.current.size >= 64 || retained + bytes > 32 * 1024 * 1024)
-              throw new Error(
-                'The review queue is full. Clear the conversation before requesting more reviewed commands.',
-              );
+            for (const id of evictions) {
+              reviewSizes.current.delete(id);
+              reviewClaims.current.delete(id);
+            }
             reviewSizes.current.set(command.id, bytes);
+            reviewCount++;
             updateTool({
               arguments: toolPreview({
                 name: command.name,
@@ -950,7 +970,7 @@ export default function Chat({
               }),
             });
             setCommandReviews((items) => [
-              ...items,
+              ...items.filter((item) => !evictions.has(item.command.id)),
               { messageId: id, command, description, host: runtime, status: 'pending' },
             ]);
           },
@@ -1029,6 +1049,7 @@ export default function Chat({
           }),
           signal: control.signal,
         });
+      setTurnStatus('Connecting to local service…');
       const res = await submit(priorContinuation?.continuation).catch((error) => {
         if (!priorContinuation || error?.code !== 'OPENPE_AGENT_CONTINUATION_UNAVAILABLE')
           throw error;
@@ -1038,7 +1059,7 @@ export default function Chat({
       priorContinuation = undefined;
       timings.connectionMs = Math.round(performance.now() - started);
       if (!res.body) throw new Error('The local service returned no response stream.');
-      setStatus('Waiting for the model…');
+      setTurnStatus('Waiting for the model…');
       await readChatEvents(
         res.body,
         (e) => {
@@ -1062,6 +1083,7 @@ export default function Chat({
             }
           }
           if (e.type === 'process') {
+            setTurnStatus('Thinking…');
             anchorActivity('process', e.id);
             setProcessEntries((items) => updateAgentProcess(items, id, e));
           }
@@ -1092,8 +1114,11 @@ export default function Chat({
               ].slice(-64),
             );
           }
-          if (e.type === 'capability-request') void capabilityRequest(e);
-          if (e.type === 'status') setStatus(e.text);
+          if (e.type === 'status' && e.stage !== 'receiving') setTurnStatus(e.text);
+          if (e.type === 'capability-request') {
+            setTurnStatus('Thinking…');
+            void capabilityRequest(e);
+          }
           if (e.type === 'agent-info') {
             responseModel = [e.model, e.reasoningEffort].filter(Boolean).join(' · ');
             setLiveModel(responseModel);
@@ -1108,7 +1133,6 @@ export default function Chat({
             if (text && timings.clientFirstTextMs === undefined) {
               timings.clientFirstTextMs = Math.round(performance.now() - started);
             }
-            setStatus('Receiving response…');
             // Keep token updates local and batch paints; persist only the finished response.
             flushTimer ??= setTimeout(flush, 40);
           }
@@ -1135,10 +1159,10 @@ export default function Chat({
         outcome = 'failed';
       }
       if (outcome === 'failed' && !failure) failure = 'The agent could not finish this response.';
-      if (outcome === 'cancelled' && !failure) failure = 'Generation stopped.';
+      if (outcome === 'cancelled' && !failure) failure = generationStoppedMessage;
     } catch (e) {
       outcome = control.signal.aborted ? 'cancelled' : 'failed';
-      failure = outcome === 'cancelled' ? 'Generation stopped.' : (e as Error).message;
+      failure = outcome === 'cancelled' ? generationStoppedMessage : (e as Error).message;
     } finally {
       questionRequests.current.clear();
       clearTimeout(flushTimer);
@@ -1148,7 +1172,7 @@ export default function Chat({
         await Promise.allSettled([...pendingLifecycleActions]);
       if (control.signal.aborted) {
         outcome = 'cancelled';
-        failure = 'Generation stopped.';
+        failure = generationStoppedMessage;
       }
       releaseNativeContinuation(priorContinuation);
       if (receivedContinuation) {
@@ -1189,8 +1213,8 @@ export default function Chat({
       setBusy(false);
       setInputTarget(null);
       if (outcome !== 'completed') pauseQueue(true);
-      setStatus('');
       setActiveId(null);
+      setTurnStatus(undefined);
       setToolCalls((items) =>
         items.map((item) =>
           item.messageId === id && item.status === 'running'
@@ -1209,7 +1233,7 @@ export default function Chat({
   }
 
   async function applyCommandReview(reviewId: string) {
-    if (reviewClaims.current.has(reviewId)) return;
+    if (!reviewSizes.current.has(reviewId) || reviewClaims.current.has(reviewId)) return;
     const item = commandReviews.find((entry) => entry.command.id === reviewId);
     if (!item || item.status !== 'pending') return;
     reviewClaims.current.add(reviewId);
@@ -1472,9 +1496,12 @@ export default function Chat({
               reading.current = null;
           }}
           onScroll={(event) => {
-            const distance = distanceFromTranscriptEnd(event.currentTarget);
-            follow.current = !reading.current && !selectingReply.current && distance < 2;
-            updateLatestVisibility(distance);
+            const element = event.currentTarget;
+            follow.current =
+              !reading.current &&
+              !selectingReply.current &&
+              distanceFromTranscriptEnd(element) < transcriptEndTolerance;
+            updateLatestVisibility(element);
           }}
         >
           <div ref={transcript} className="chat-transcript">
@@ -1517,15 +1544,11 @@ export default function Chat({
                   {m.role === 'assistant' && (
                     <AgentTurn
                       visible={presentationActive}
-                      heading={
-                        <>
-                          <span className="tiny-agent">
-                            <AgentLogo provider={m.provider || provider} size={14} />
-                          </span>
-                          <span className="message-agent-name">
-                            {agentName(m.provider || provider)}
-                          </span>
-                        </>
+                      name={agentName(m.provider || provider)}
+                      mark={
+                        <span className="tiny-agent">
+                          <AgentLogo provider={m.provider || provider} size={14} />
+                        </span>
                       }
                       startedAt={m.id === activeId ? startedAt : undefined}
                       text={
@@ -1538,12 +1561,13 @@ export default function Chat({
                       progress={processEntries.filter((item) => item.messageId === m.id)}
                       tools={toolCalls.filter((item) => item.messageId === m.id)}
                       running={m.id === activeId}
+                      status={m.id === activeId && !questionState ? turnStatus : undefined}
                       timings={m.id !== activeId ? m.timings : undefined}
                       outcome={m.outcome}
                       renderText={(text) => (
                         <AgentResponse text={text} active={presentationActive} />
                       )}
-                      renderTool={(item) => {
+                      renderTool={(item, animateEntry) => {
                         const review = commandReviews.find(
                           (entry) => entry.messageId === m.id && entry.command.id === item.id,
                         );
@@ -1551,6 +1575,7 @@ export default function Chat({
                           <AgentToolCall
                             key={item.id}
                             activity={item}
+                            animateEntry={animateEntry}
                             reviewCommand={review?.command}
                             reviewDescription={review?.description}
                             onRetireFocus={
@@ -1566,6 +1591,8 @@ export default function Chat({
                             onReject={
                               review?.status === 'pending'
                                 ? () => {
+                                    if (!reviewSizes.current.has(item.id) || reviewClaims.current.has(item.id))
+                                      return;
                                     reviewClaims.current.add(item.id);
                                     setCommandReviews((items) =>
                                       items.map((entry) =>
@@ -1587,64 +1614,80 @@ export default function Chat({
                           />
                         );
                       }}
+                      hasQuestionHistory={questions.some(
+                        (question) =>
+                          question.messageId === m.id &&
+                          (m.id !== activeId ||
+                            question.closed === true ||
+                            question.delivery === 'sent'),
+                      )}
+                      renderQuestions={(historyTarget) =>
+                        questions
+                          .filter((question) => question.messageId === m.id)
+                          .map((question) => (
+                            <AgentQuestions
+                              key={question.requestId}
+                              requestId={question.requestId}
+                              questions={question.questions}
+                              disabled={m.id !== activeId || question.closed === true}
+                              historyTarget={historyTarget}
+                              dock={questionDock}
+                              composerInput={composerInput}
+                              onAnswer={async (answers) => {
+                                const request = questionRequests.current.get(question.requestId);
+                                if (
+                                  !request ||
+                                  controller.current?.signal.aborted ||
+                                  answering.current.has(request.requestId)
+                                )
+                                  throw new Error('This Agent question is no longer active.');
+                                answering.current.add(request.requestId);
+                                const showDelivery = (delivery: 'pending' | 'sending' | 'sent') =>
+                                  setQuestions((items) =>
+                                    items.map((item) =>
+                                      item.requestId === request.requestId
+                                        ? { ...item, delivery }
+                                        : item,
+                                    ),
+                                  );
+                                showDelivery('sending');
+                                try {
+                                  await api('chat/answer', {
+                                    method: 'POST',
+                                    body: JSON.stringify({
+                                      runId: request.runId,
+                                      sessionId: request.sessionId,
+                                      requestId: request.requestId,
+                                      token: request.token,
+                                      answers,
+                                    }),
+                                    signal: controller.current?.signal,
+                                  });
+                                  questionRequests.current.delete(request.requestId);
+                                  showDelivery('sent');
+                                } catch (error) {
+                                  showDelivery('pending');
+                                  throw error;
+                                } finally {
+                                  answering.current.delete(request.requestId);
+                                }
+                              }}
+                            />
+                          ))
+                      }
                     />
                   )}
-                  {questions
-                    .filter((question) => question.messageId === m.id)
-                    .map((question) => (
-                      <AgentQuestions
-                        key={question.requestId}
-                        requestId={question.requestId}
-                        questions={question.questions}
-                        disabled={m.id !== activeId || question.closed === true}
-                        dock={questionDock}
-                        composerInput={composerInput}
-                        onAnswer={async (answers) => {
-                          const request = questionRequests.current.get(question.requestId);
-                          if (
-                            !request ||
-                            controller.current?.signal.aborted ||
-                            answering.current.has(request.requestId)
-                          )
-                            throw new Error('This Agent question is no longer active.');
-                          answering.current.add(request.requestId);
-                          const showDelivery = (delivery: 'pending' | 'sending' | 'sent') =>
-                            setQuestions((items) =>
-                              items.map((item) =>
-                                item.requestId === request.requestId ? { ...item, delivery } : item,
-                              ),
-                            );
-                          showDelivery('sending');
-                          try {
-                            await api('chat/answer', {
-                              method: 'POST',
-                              body: JSON.stringify({
-                                runId: request.runId,
-                                sessionId: request.sessionId,
-                                requestId: request.requestId,
-                                token: request.token,
-                                answers,
-                              }),
-                              signal: controller.current?.signal,
-                            });
-                            questionRequests.current.delete(request.requestId);
-                            showDelivery('sent');
-                          } catch (error) {
-                            showDelivery('pending');
-                            throw error;
-                          } finally {
-                            answering.current.delete(request.requestId);
-                          }
-                        }}
-                      />
-                    ))}
                   {m.role === 'user' && m.text && (
                     <AgentUserMessage text={m.text} active={presentationActive} />
                   )}
                   {!!m.annotations?.length && <AnnotationAttachments annotations={m.annotations} />}
-                  {m.errorText && (
+                  {m.outcome === 'cancelled' ? (
+                    <p className="message-error agent-stop-notice" role="status">
+                      {generationStoppedText}
+                    </p>
+                  ) : m.errorText ? (
                     <AgentDiagnostic label="Response diagnostic" text={m.errorText} compact />
-                  )}
+                  ) : null}
                   {m.role === 'assistant' && !m.error && m.id !== activeId && proposal(m)}
                   {m.role === 'user' && Boolean(m.text || m.annotations?.length) && (
                     <AgentMessageActions
@@ -1656,19 +1699,7 @@ export default function Chat({
                 </article>
               ))
             )}
-            {activeId && (
-              <ChatProgress
-                questionState={
-                  pendingQuestions.length
-                    ? 'waiting'
-                    : activeQuestions.some((item) => item.delivery === 'sending')
-                      ? 'sending'
-                      : undefined
-                }
-                status={status || 'Connecting…'}
-                tool={activeTool}
-              />
-            )}
+            {activeId && questionState && <ChatProgress questionState={questionState} />}
           </div>
           {pendingReviews.length > 0 && (
             <div ref={attentionClearance} className="chat-attention-clearance" aria-hidden="true" />
@@ -1679,6 +1710,9 @@ export default function Chat({
                 type="button"
                 className="chat-jump-latest"
                 aria-label="Latest messages"
+                aria-description={agentWorking ? 'Agent is working.' : undefined}
+                title={agentWorking ? 'Agent is working. Return to latest messages.' : 'Latest messages'}
+                data-running={agentWorking || undefined}
                 data-selection-occluded={latestPlacement === 'occluded' || undefined}
                 style={
                   typeof latestPlacement === 'number' && latestPlacement
@@ -1700,7 +1734,11 @@ export default function Chat({
                     event.preventDefault();
                 }}
               >
-                <ArrowDown size={16} aria-hidden="true" />
+                {agentWorking ? (
+                  <Ellipsis size={22} strokeWidth={2.5} aria-hidden="true" />
+                ) : (
+                  <ArrowDown size={16} aria-hidden="true" />
+                )}
               </button>
             )}
           </div>

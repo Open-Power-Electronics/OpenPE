@@ -192,6 +192,114 @@ test('library worker ranks saved symbol and footprint catalogs before bounded pa
   }
 });
 
+test('KiCad count filters reach matches beyond the first unfiltered pages', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'openpe-library-counts-'));
+  const footprint = catalogEntry('Fixture:Matching');
+  const withoutModel = Array.from({ length: 16 }, (_, index) =>
+    catalogEntry(`Fixture:Blank${index}`),
+  );
+  const parent = structuredClone(base);
+  const secondUnit = children(parent, 'symbol').at(-1)!;
+  child(children(secondUnit, 'pin')[0], 'number')![1] = quote('3');
+  const twoPinBase = structuredClone(base);
+  twoPinBase[1] = quote('TwoPin');
+  const before = Array.from({ length: 105 }, (_, index) =>
+    catalogEntry(`Fixture:Before${String(index).padStart(3, '0')}`),
+  );
+  const symbol = catalogEntry('Fixture:Inherited');
+  symbol.footprint = footprint.id;
+  const mismatchedSymbol = catalogEntry('Fixture:Mismatched');
+  mismatchedSymbol.footprint = withoutModel[0].id;
+  await writeFile(
+    path.join(root, 'fixture.kicad_sym'),
+    writeSExpr([
+      'kicad_symbol_lib',
+      ['version', '20251024'],
+      parent,
+      twoPinBase,
+      ...before.map(({ name }) => ['symbol', quote(name), ['extends', quote('TwoPin')]]),
+      parseSExpr('(symbol "Inherited" (extends "Base") (property "Footprint" "Fixture:Matching"))'),
+      parseSExpr('(symbol "Mismatched" (extends "Base") (property "Footprint" "Fixture:Blank0"))'),
+    ]),
+  );
+  await writeFile(
+    path.join(root, 'matching.kicad_mod'),
+    `(footprint "Matching" (version 20260206)
+      (pad "1" smd rect) (pad "2" smd rect) (pad "3" smd rect)
+      (pad "3" smd rect) (pad "4" np_thru_hole circle) (pad "" smd rect)
+      (model "${'${KICAD10_3DMODEL_DIR}'}/Fixture.3dshapes/Matching.step"))`,
+  );
+  await writeFile(path.join(root, 'blank.kicad_mod'), '(footprint "Blank" (version 20260206))');
+  await writeFile(
+    path.join(root, 'library-index.json'),
+    JSON.stringify({
+      version: 1,
+      catalogs: { symbols: [...before, symbol, mismatchedSymbol], footprints: [...withoutModel, footprint] },
+      files: [
+        [`symbols:${symbol.id}`, 'fixture.kicad_sym'],
+        [`symbols:${mismatchedSymbol.id}`, 'fixture.kicad_sym'],
+        ...before.map(({ id }) => [`symbols:${id}`, 'fixture.kicad_sym']),
+        [`footprints:${footprint.id}`, 'matching.kicad_mod'],
+        ...withoutModel.map(({ id }) => [`footprints:${id}`, 'blank.kicad_mod']),
+      ],
+    }),
+  );
+  const service = createLibraryService({ root });
+  try {
+    const request = { action: 'search', library: 'Fixture' };
+    const cancelled = new AbortController();
+    await assert.rejects(
+      service.request({
+        ...request,
+        kind: 'symbols',
+        terminalCount: 3,
+        signal: cancelled.signal,
+        onProgress: () => cancelled.abort(new Error('Count search cancelled.')),
+      }),
+      /Count search cancelled/,
+    );
+    const matching = await service.request({
+      ...request,
+      kind: 'symbols',
+      terminalCount: 3,
+      matchFootprintPads: true,
+    });
+    assert.deepEqual(matching.entries, [symbol]);
+    const samePinCount = await service.request({ ...request, kind: 'symbols', terminalCount: 3 });
+    assert.deepEqual(samePinCount.entries, [symbol, mismatchedSymbol]);
+    assert.equal(samePinCount.total, 2);
+    assert.equal(samePinCount.nextOffset, null);
+    const checked = await service.request({
+      ...request,
+      kind: 'symbols',
+      terminalCount: 3,
+      includeAssetStatus: true,
+    });
+    assert.deepEqual(
+      checked.entries.map((entry: LibraryEntry) => entry.footprintPreview),
+      ['2d-and-3d', '2d'],
+    );
+    const twoPinSearch = { ...request, kind: 'symbols', terminalCount: 2 };
+    const first = await service.request(twoPinSearch);
+    assert.deepEqual(first.entries, before.slice(0, 16));
+    assert.equal(first.total, before.length);
+    assert.equal(first.nextOffset, 16);
+    const second = await service.request({ ...twoPinSearch, offset: first.nextOffset });
+    assert.deepEqual(second.entries, before.slice(16, 32));
+    const wrongCount = await service.request({ ...request, kind: 'symbols', terminalCount: 99 });
+    assert.deepEqual(wrongCount.entries, []);
+    assert.equal(wrongCount.nextOffset, null);
+    const scan = { ...request, kind: 'footprints', terminalCount: 3, requireModel: true };
+    const packages = await service.request(scan);
+    assert.deepEqual(packages.entries, [footprint]);
+    assert.equal(packages.total, 1);
+    assert.equal(packages.nextOffset, null);
+  } finally {
+    service.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('NextPCB service routing needs no bundled resources and ordinary searches stay local', async () => {
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'openpe-nextpcb-routing-'));
   const root = path.join(temporary, 'not-prepared');
@@ -288,6 +396,16 @@ test('NextPCB service routing needs no bundled resources and ordinary searches s
     assert.deepEqual(footprint.pads, ['1', '2']);
     assert.deepEqual(footprint.models, []);
     assert.equal(requests.length, 4);
+    for (const [kind, filter, matches] of [
+      ['symbols', { terminalCount: 2, matchFootprintPads: true }, [id]],
+      ['symbols', { terminalCount: 3 }, []],
+      ['footprints', { terminalCount: 2 }, [id]],
+      ['footprints', { requireModel: true }, []],
+    ] as const) {
+      const page = await service.request({ action: 'search', kind, library: 'NextPCB', query: 'LM358', ...filter });
+      assert.deepEqual(page.entries.map(({ id }: LibraryEntry) => id), matches);
+    }
+    assert.equal(requests.length, 4, 'Filtering reuses accepted native detail.');
     assert.deepEqual(
       await readdir(temporary),
       [],
@@ -323,9 +441,23 @@ test('NextPCB service routing needs no bundled resources and ordinary searches s
 test('authenticated NextPCB HTTP reads browse suggestions and accept cross-category keyword searches', async () => {
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'openpe-nextpcb-http-'));
   const requests: string[] = [];
+  const footprintUrl = 'https://file.eda.cn/web1/M00/vendor.kicad_mod';
+  let allowFootprint = false;
   const nextpcbFetcher: typeof fetch = async (input, options) => {
     requests.push(String(input));
-    if (String(input).endsWith('/productDetail')) return new Response(null, { status: 403 });
+    if (String(input).endsWith('/productDetail')) {
+      if (!allowFootprint) return new Response(null, { status: 403 });
+      return Response.json({
+        code: 200000,
+        result: {
+          mfgId: 9728,
+          mpn: 'LM358',
+          cadUrlList: [{ type: 'footprint', fileUrl: footprintUrl }],
+        },
+      });
+    }
+    if (String(input) === footprintUrl)
+      return new Response('(footprint "Fixture" (version 20260206) (fp_line (start 0 0) (end 1 1) (stroke (width 0.1) (type solid)) (layer "F.SilkS")))');
     if (String(input).endsWith('/cateTree'))
       return Response.json({
         code: 200000,
@@ -359,7 +491,7 @@ test('authenticated NextPCB HTTP reads browse suggestions and accept cross-categ
           manufacturer_id: '9728',
           mpn: 'LM358',
           manufacturer: 'Fixture Components',
-          footprintFileUrl: 'https://file.eda.cn/web1/M00/vendor.kicad_mod',
+          footprintFileUrl: footprintUrl,
         },
       ],
     });
@@ -398,6 +530,24 @@ test('authenticated NextPCB HTTP reads browse suggestions and accept cross-categ
       { type: 'progress', completed: 0, total: 1 },
       { type: 'result', result: page },
     ]);
+    allowFootprint = true;
+    const filtered = await fetch(
+      server.base + '/api/libraries/footprints?library=NextPCB&q=LM358&terminalCount=3',
+      { headers: { ...headers, Accept: 'application/x-ndjson' } },
+    );
+    assert.equal(filtered.status, 200);
+    assert.deepEqual(
+      (await filtered.text()).trim().split('\n').map((line) => JSON.parse(line)),
+      [
+        { type: 'progress', completed: 0, total: 1 },
+        { type: 'progress', completed: 1, total: 1 },
+        { type: 'result', result: { ...page, entries: [] } },
+      ],
+    );
+    for (const query of ['terminalCount=-1', 'terminalCount=1.5', 'terminalCount=9007199254740992', 'terminalCount=2&id=Item', 'matchFootprintPads=1']) {
+      const response = await fetch(server.base + '/api/libraries/footprints?' + query, { headers });
+      assert.equal(response.status, 400, query);
+    }
   } finally {
     server.close();
     await rm(temporary, { recursive: true, force: true });

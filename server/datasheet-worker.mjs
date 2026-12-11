@@ -2,6 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { libraryPdfOutline, searchLibraryPdf } from './library-pdf-content.mjs';
 
 const root = path
   .dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
@@ -21,7 +22,10 @@ try {
   const document = await loading.promise;
   if (workerData.pageCount !== undefined && document.numPages !== workerData.pageCount)
     throw new Error('PDF page count differs from the reviewed document.');
-  if (workerData.page > document.numPages || (!workerData.includeText && document.numPages > 10_000))
+  if (
+    workerData.page > document.numPages ||
+    (!workerData.includeText && document.numPages > 10_000)
+  )
     throw new Error('The PDF page is outside the preview bounds.');
   async function readPage(pageNumber) {
     const page = await document.getPage(pageNumber);
@@ -36,12 +40,13 @@ try {
     }
     if (workerData.image) {
       const original = page.getViewport({ scale: 1 });
-      const scale = Math.min(2, 2400 / Math.max(original.width, original.height));
+      const maximumSize = workerData.operation === 'thumbnail' ? 144 : 2400;
+      const scale = Math.min(2, maximumSize / Math.max(original.width, original.height));
       if (!Number.isFinite(scale) || scale <= 0) throw new Error('Invalid PDF page dimensions.');
       const viewport = page.getViewport({ scale });
       const canvas = document.canvasFactory.create(
-        Math.min(2400, Math.ceil(viewport.width)),
-        Math.min(2400, Math.ceil(viewport.height)),
+        Math.min(maximumSize, Math.ceil(viewport.width)),
+        Math.min(maximumSize, Math.ceil(viewport.height)),
       );
       try {
         await page.render({ canvasContext: canvas.context, viewport }).promise;
@@ -61,7 +66,14 @@ try {
     page.cleanup();
     return result;
   }
-  parentPort.postMessage(await readPage(workerData.page));
+  const { operation, page, query } = workerData;
+  parentPort.postMessage(
+    operation === 'outline'
+      ? await libraryPdfOutline(document)
+      : operation === 'search'
+        ? await searchLibraryPdf(document, page, query)
+        : await readPage(page),
+  );
 } catch (error) {
   parentPort.postMessage({ error: String(error.message).slice(0, 1000) });
 } finally {

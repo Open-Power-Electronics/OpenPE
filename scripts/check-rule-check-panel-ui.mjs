@@ -492,18 +492,21 @@ try {
   assert.equal(await page.evaluate(() => window.checkRuns.length), 2);
   await update({ busy: true, stale: false });
   assert.equal(await button('Recheck ERC').isDisabled(), true);
+  assert.equal(await button('Recheck ERC').locator('.loading-signal').count(), 0);
+  const refreshSignal = erc
+    .getByRole('status')
+    .filter({ hasText: 'Checking ERC…' })
+    .locator('.loading-signal');
   const refreshAnimation = () =>
-    button('Recheck ERC')
-      .locator('svg')
-      .evaluate((icon) => getComputedStyle(icon).animationName);
-  assert.equal(await refreshAnimation(), 'spin');
+    refreshSignal.evaluate((node) => getComputedStyle(node, '::after').animationName);
+  assert.equal(await refreshAnimation(), 'loading-signal-scan');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await refreshAnimation(), 'none');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   assert.equal(await issueRow.isDisabled(), true, 'Running checks disable whole-row locating.');
   await update({ quietRefresh: true });
   assert.equal(await erc.getByText('Checking ERC…', { exact: true }).count(), 0);
-  assert.equal(await button('Recheck ERC').locator('svg').getAttribute('data-busy'), 'false');
+  assert.equal(await refreshSignal.count(), 0);
   assert.equal(await issueRow.isDisabled(), true, 'Silent refreshes still guard locating.');
   assert.equal(
     await button('Close Rule').isDisabled(),
@@ -687,20 +690,18 @@ try {
   const runsBeforeRecheck = await page.evaluate(() => window.checkRuns.length);
   await button('Recheck DRC').click();
   assert.equal(await page.evaluate(() => window.checkRuns.length), runsBeforeRecheck + 1);
-  const refreshIcon = button('Recheck DRC').locator('svg');
-  const fastRefresh = await refreshIcon.evaluate((icon) =>
-    icon.getAnimations().map((animation) => {
-      const { duration, iterations } = animation.effect.getTiming();
-      return { duration, iterations };
-    }),
-  );
-  assert.deepEqual(
-    fastRefresh,
-    [{ duration: 450, iterations: 1 }],
-    'A fast recheck shows one turn without entering busy state.',
+  assert.equal(
+    await button('Recheck DRC').locator('.loading-signal').count(),
+    0,
+    'A recheck that does not enter the busy state keeps the normal action icon.',
   );
   await update({ busy: true });
   assert.equal(await button('Recheck DRC').isDisabled(), true);
+  assert.equal(await button('Recheck DRC').locator('.loading-signal').count(), 0);
+  assert.equal(
+    await drc.getByRole('status').filter({ hasText: 'Checking DRC…' }).locator('.loading-signal').count(),
+    1,
+  );
   await update({ busy: false, stale: false, report: { ...report, kind: 'drc' } });
   await page.setViewportSize({ width: 400, height: 540 });
   const resize = drc.getByRole('separator', { name: 'Resize Rule panel' });

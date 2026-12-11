@@ -14,6 +14,8 @@ const requireFromTest = createRequire(import.meta.url);
 
 type StartupOptions = {
   packaged?: boolean;
+  argv?: string[];
+  installedVersion?: string;
   env?: Record<string, string>;
   loadGate?: Promise<void>;
   fetchResponse?: (url: string) => Promise<Response>;
@@ -23,6 +25,8 @@ type StartupOptions = {
 
 function desktopStartup({
   packaged = false,
+  argv = [],
+  installedVersion = '0.1.1',
   env = {},
   loadGate,
   fetchResponse = async () => Response.json({}),
@@ -134,7 +138,7 @@ function desktopStartup({
       app: {
         isPackaged: packaged,
         getPath: () => path.resolve('isolated-test-data'),
-        getVersion: () => '0.1.1',
+        getVersion: () => installedVersion,
         setPath: () => {},
         setName: () => {},
         whenReady: () => ({
@@ -228,6 +232,7 @@ function desktopStartup({
       platform: 'win32',
       arch: 'x64',
       env,
+      argv,
       resourcesPath: path.resolve('isolated-test-data/resources'),
     },
     AbortController,
@@ -350,6 +355,36 @@ test('desktop Home skips example preparation while explicit opens share its chec
   assert.equal(modelPreparations.length, 0, 'Opening original examples never rewrites sidecars.');
   assert.equal(recent.length, 3, 'Only selected example opens enter Recent.');
   assert.deepEqual(changed, Array(3).fill('openpe:recent-changed'));
+});
+
+test('only an updated packaged launch offers a dismissible notice for the installed version', async () => {
+  const normal = desktopStartup({ packaged: true, installedVersion: '0.2.2' });
+  const updated = desktopStartup({
+    packaged: true,
+    argv: ['OpenPE', '--updated'],
+    installedVersion: '0.2.2',
+  });
+  const source = desktopStartup({ argv: ['OpenPE', '--updated'], installedVersion: '0.2.2' });
+  for (const [startup, expected] of [[normal, null], [updated, '0.2.2'], [source, null]] as const) {
+    await startup.bootstrap;
+    const sender = startup.window.webContents;
+    const event = { sender, senderFrame: sender.mainFrame };
+    const notice = startup.handlers.get('openpe:update-notice')!;
+    assert.equal(notice(event), expected);
+    if (!expected) continue;
+    assert.equal(notice(event), expected, 'Retain the notice until dismissed.');
+    assert.throws(() => notice({ ...event, senderFrame: {} }), /Unauthorized/);
+    const release = startup.handlers.get('openpe:open-update-release-notes')!;
+    assert.throws(() => release(event, 'https://example.com/'), /no arguments/);
+    await release(event);
+    assert.deepEqual(startup.external, [
+      'https://github.com/Open-Power-Electronics/OpenPE/releases/tag/v0.2.2',
+    ]);
+    startup.handlers.get('openpe:dismiss-update-notice')!(event);
+    assert.equal(notice(event), null);
+    await release(event);
+    assert.equal(startup.external.length, 1);
+  }
 });
 
 test(

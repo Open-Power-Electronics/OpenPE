@@ -8,6 +8,7 @@ import {
   type Wire,
 } from './circuit';
 import { schematicConnectivity, SchematicConnectionConflict, type Pin } from './schematic-connectivity';
+import { segmentTouchesRectangle, type Rectangle as Box } from './schematic-geometry';
 import {
   maxSheetPins,
   schematicInterfaceAnchors,
@@ -20,7 +21,7 @@ import {
 import { schematicPolylines, schematicTextBoxes, schematicTexts } from './schematic-text';
 import { schematicImageCorners } from './schematic-image';
 import { symbolBodyBounds, symbolPointOnSheet } from './symbol-bounds';
-import { onWire, samePoint, wireRoute } from './wiring';
+import { onWire, orthogonalRouteCost, samePoint, tidyOrthogonalRoute, wireRoute } from './wiring';
 
 type Connectivity = ReturnType<typeof schematicConnectivity>;
 type Boundary = {
@@ -272,7 +273,8 @@ export function planSheetExtraction(
   throw routingError ?? new Error('There is no room to place the extracted sheet.');
 }
 
-type Box = { minX: number; minY: number; maxX: number; maxY: number };
+type DrawingGeometry = { id?: string; points: Point[]; edge?: [Point, Point] };
+type PlacementObstacle = { id?: string; box: Box; edge?: [Point, Point] };
 const grid = 1.27;
 const gridCeiling = (length: number) => snap(Math.ceil(length / grid) * grid);
 const lead = 2 * grid;
@@ -312,6 +314,15 @@ function bounds(points: Point[]): Box {
 const overlaps = (a: Box, b: Box) =>
   a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
 
+const placementObstacle = ({ id, points, edge }: DrawingGeometry): PlacementObstacle => ({
+  id,
+  box: bounds(points),
+  edge,
+});
+
+const touchesObstacle = (area: Box, { box, edge }: PlacementObstacle) =>
+  overlaps(area, box) && (!edge || segmentTouchesRectangle(edge[0], edge[1], area));
+
 const horizontal = (angle: Facing) => angle === 0 || angle === 180;
 const facing = (origin: Point, target: Point): Facing => {
   const dx = target.x - origin.x,
@@ -339,7 +350,7 @@ function* originalFrames(
   circuit: Circuit,
   nets: Boundary[],
   footprint: Box,
-  obstacles: { id?: string; box: Box }[],
+  obstacles: PlacementObstacle[],
   stationaryPins: Point[],
   moved: ReadonlySet<string>,
 ) {
@@ -465,11 +476,13 @@ function* originalFrames(
         }
         if (
           fits &&
-          !obstacles.some(
-            ({ id, box }) =>
+          !obstacles.some((obstacle) => {
+            const { id } = obstacle;
+            return (
               !(id && (original.trims.has(id) || original.junctions.has(id))) &&
-              overlaps(frame, box),
-          )
+              touchesObstacle(frame, obstacle)
+            );
+          })
         )
           yield { position, size, original };
       }
@@ -480,7 +493,7 @@ function sheetDrawingGeometry(
   circuit: Circuit,
   componentPins: { part: { id: string }; position: Point }[],
 ) {
-  const geometry: { id?: string; points: Point[] }[] = [];
+  const geometry: DrawingGeometry[] = [];
   const partShapes = new Map<string, Point[]>();
   const bodies: { id: string; box: Box }[] = [];
   for (const part of circuit.parts) {
@@ -511,8 +524,12 @@ function sheetDrawingGeometry(
       id: box.id,
       points: [box, { x: box.x + box.width, y: box.y + box.height }],
     })),
-    ...schematicPolylines(circuit.original),
   );
+  for (const { id, points } of schematicPolylines(circuit.original))
+    for (let i = 1; i < points.length; i++) {
+      const edge: [Point, Point] = [points[i - 1], points[i]];
+      geometry.push({ id, points: edge, edge });
+    }
   const images = schematicImageCorners(circuit.original);
   for (let i = 0; i < images.length; i += 4) geometry.push({ points: images.slice(i, i + 4) });
   return { geometry, partShapes, bodies };
@@ -532,7 +549,7 @@ export function growSheetForCaptions(
   const { geometry } = sheetDrawingGeometry(circuit, componentPins);
   const obstacles = geometry
     .filter(({ id }) => id !== block.id)
-    .map(({ points }) => bounds(points));
+    .map(placementObstacle);
   const frame: Box = {
     minX: block.x,
     minY: block.y,
@@ -552,7 +569,8 @@ export function growSheetForCaptions(
         edge === max
           ? { ...frame, [min]: position + 0.0001, [max]: next }
           : { ...frame, [min]: next, [max]: position - 0.0001 };
-      if (Math.abs(next) > 1e6 || obstacles.some((box) => overlaps(box, strip))) continue;
+      if (Math.abs(next) > 1e6 || obstacles.some((obstacle) => touchesObstacle(strip, obstacle)))
+        continue;
       frame[edge] = next;
       break;
     }
@@ -573,10 +591,9 @@ function* placeExtractedSheet(
   const selected = bounds(
     geometry.flatMap(({ id, points }) => (id && moved.has(id) ? points : [])),
   );
-  const obstacleRecords = geometry.flatMap(({ id, points }) =>
-    id && moved.has(id) ? [] : [{ id, box: bounds(points) }],
+  const obstacles = geometry.flatMap((item) =>
+    item.id && moved.has(item.id) ? [] : [placementObstacle(item)],
   );
-  const obstacles = obstacleRecords.map(({ box }) => box);
   const centre = { x: (selected.minX + selected.maxX) / 2, y: (selected.minY + selected.maxY) / 2 };
   const sides: Side[] = pins.map(({ guide, shape }) =>
     guide.x < centre.x ? -1 : guide.x > centre.x ? 1 : sheetPinSide(shape) ? 1 : -1,
@@ -591,7 +608,7 @@ function* placeExtractedSheet(
     circuit,
     pins,
     footprint,
-    obstacleRecords,
+    obstacles,
     stationaryPins,
     moved,
   ))
@@ -618,19 +635,19 @@ function* placeExtractedSheet(
   const left = rows[0] ? lead : 0;
   const right = rows[1] ? lead : 0;
   const headingRoom = 3 * grid;
-  const limit = 10;
-  const nearby = obstacles.filter((box) =>
+  const searchRadius = 24;
+  const nearby = obstacles.filter(({ box }) =>
     overlaps(box, {
-      minX: centre.x - natural.width / 2 - left - (limit + 1) * grid,
-      maxX: centre.x + natural.width / 2 + right + (limit + 1) * grid,
-      minY: centre.y - natural.height / 2 - headingRoom - (limit + 1) * grid,
-      maxY: centre.y + natural.height / 2 + (limit + 1) * grid,
+      minX: centre.x - natural.width / 2 - left - (searchRadius + 1) * grid,
+      maxX: centre.x + natural.width / 2 + right + (searchRadius + 1) * grid,
+      minY: centre.y - natural.height / 2 - headingRoom - (searchRadius + 1) * grid,
+      maxY: centre.y + natural.height / 2 + (searchRadius + 1) * grid,
     }),
   );
   const offsets: Point[] = [];
-  for (let y = -limit; y <= limit; y++)
-    for (let x = -limit; x <= limit; x++)
-      if (x * x + y * y <= limit * limit) offsets.push({ x, y });
+  for (let y = -searchRadius; y <= searchRadius; y++)
+    for (let x = -searchRadius; x <= searchRadius; x++)
+      if (x * x + y * y <= searchRadius * searchRadius) offsets.push({ x, y });
   offsets.sort((a, b) => a.x * a.x + a.y * a.y - b.x * b.x - b.y * b.y);
   let checks = 0;
   let nearbyAttempts = 0;
@@ -652,9 +669,9 @@ function* placeExtractedSheet(
       if (tried.has(key)) continue;
       tried.add(key);
       if (
-        !nearby.some((box) => {
+        !nearby.some((obstacle) => {
           checks++;
-          return overlaps(area, box);
+          return touchesObstacle(area, obstacle);
         })
       ) {
         nearbyAttempts++;
@@ -663,7 +680,7 @@ function* placeExtractedSheet(
     }
   }
   const remaining = obstacles.reduce(
-    (extent, box) => ({
+    (extent, { box }) => ({
       minX: Math.min(extent.minX, box.minX),
       minY: Math.min(extent.minY, box.minY),
       maxX: Math.max(extent.maxX, box.maxX),
@@ -704,6 +721,7 @@ type RouteSpace = {
   wires: { wire: Wire; net?: number }[];
   routes: Point[][];
 };
+type RouteCandidate = { points: Point[]; target: Point; cost: number };
 
 function assignTerminals(
   nets: Boundary[],
@@ -738,6 +756,14 @@ function assignTerminals(
 }
 
 const distance = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+
+function alignedContact(start: Point, a: Point, b: Point): Point[] {
+  if (a.x === b.x && start.y > Math.min(a.y, b.y) && start.y < Math.max(a.y, b.y))
+    return [{ x: a.x, y: start.y }];
+  if (a.y === b.y && start.x > Math.min(a.x, b.x) && start.x < Math.max(a.x, b.x))
+    return [{ x: start.x, y: a.y }];
+  return [];
+}
 
 function routeCandidates(start: Point, end: Point): Point[][] {
   const candidates = [wireRoute(start, end), wireRoute(start, end, true)];
@@ -871,41 +897,59 @@ function connectSheetBoundary(
           })
         );
       });
+    const direction = exits.length ? Math.sign(exits[0].x - start.x) : 0;
+    const offer = (candidates: RouteCandidate[], path: Point[], target: Point, minimum = 2) => {
+      const points = tidyOrthogonalRoute(path);
+      if (!points || points.length < minimum) return;
+      if (direction && (points[1].y !== start.y || (points[1].x - start.x) * direction <= 0))
+        return;
+      candidates.push({ points, target, cost: orthogonalRouteCost(points, grid) });
+    };
+    const compare = (a: RouteCandidate, b: RouteCandidate) =>
+      a.cost - b.cost || a.points.length - b.points.length;
+    const firstClear = (candidates: RouteCandidate[], best?: RouteCandidate) =>
+      candidates.sort(compare).find((candidate) =>
+        (!best || compare(candidate, best) < 0) && clear(candidate.points, candidate.target),
+      );
+    // Test direct and one-bend connections before searching routes around obstacles.
+    const shortRoutes: RouteCandidate[] = [];
     for (const target of targets) {
-      if (samePoint(start, target)) continue;
-      for (const exit of exits.length ? exits : [start]) {
-        for (const candidate of straight ? [[start, target]] : routeCandidates(exit, target)) {
-          const points = [start, ...candidate].filter(
-            (point, index, list) => !index || !samePoint(point, list[index - 1]),
-          );
-          // Reversing over the lead would create a duplicate segment.
-          if (
-            points.length > 2 &&
-            points[2].y === start.y &&
-            (points[2].x - exit.x) * (exit.x - start.x) < 0
-          )
-            continue;
-          if (points.length < 2 || !clear(points, target)) continue;
-          space.routes.push(points);
-          for (const [index, a] of points.slice(0, -1).entries())
-            space.wires.push({ wire: { id: '', a, b: points[index + 1] }, net: net.index });
-          return points;
-        }
+      const aligned = start.x === target.x || start.y === target.y;
+      if (straight || aligned) offer(shortRoutes, [start, target], target);
+      else {
+        offer(shortRoutes, wireRoute(start, target), target);
+        offer(shortRoutes, wireRoute(start, target, true), target);
       }
     }
-    throw new SheetRoutingError(net.name, space === child);
+    let best = firstClear(shortRoutes);
+    if (!straight) {
+      const byDistance = targets.map((target) => ({
+        target,
+        bound: Number((distance(start, target) + 2 * grid).toFixed(4)),
+      })).sort((a, b) => a.bound - b.bound);
+      for (const { target, bound } of byDistance) {
+        // A two-bend route already costs at least its Manhattan distance plus two turns.
+        if (best && bound > best.cost) break;
+        if (samePoint(start, target)) continue;
+        const detours: RouteCandidate[] = [];
+        for (const exit of exits.length ? exits : [start])
+          for (const path of routeCandidates(exit, target))
+            offer(detours, [start, ...path], target, 4);
+        best = firstClear(detours, best) ?? best;
+      }
+    }
+    if (!best) throw new SheetRoutingError(net.name, space === child);
+    const { points } = best;
+    space.routes.push(points);
+    for (const [index, a] of points.slice(0, -1).entries())
+      space.wires.push({ wire: { id: '', a, b: points[index + 1] }, net: net.index });
+    return points;
   };
   nets.forEach((net, index) => {
     const pin = parentPins[index];
     // A branch can attach along a surviving same-net wire when its old terminal
     // is farther away or crowded by adjacent components.
-    const branchPoints = net.traces.flatMap(({ a, b }) => {
-      if (a.x === b.x && pin.y > Math.min(a.y, b.y) && pin.y < Math.max(a.y, b.y))
-        return [{ x: a.x, y: pin.y }];
-      if (a.y === b.y && pin.x > Math.min(a.x, b.x) && pin.x < Math.max(a.x, b.x))
-        return [{ x: pin.x, y: a.y }];
-      return [];
-    });
+    const branchPoints = net.traces.flatMap(({ a, b }) => alignedContact(pin, a, b));
     const oldContacts = new Set(net.child.map(pointKey));
     const score = (point: Point) =>
       distance(pin, point) - (oldContacts.has(pointKey(point)) ? lead : 0);
@@ -922,12 +966,12 @@ function connectSheetBoundary(
     else if (preserved.length) route(parent, net, pin, [preserved[1]], [], true);
 
     const port = childPorts[index];
-    const remaining = [...net.child].sort((a, b) => distance(port, a) - distance(port, b));
+    const terminals = [...net.child].sort((a, b) => distance(port, a) - distance(port, b));
     const first = route(
       child,
       net,
       port,
-      [remaining.shift()!],
+      terminals,
       [
         {
           x: snap(port.x - childSides[index] * lead),
@@ -935,12 +979,16 @@ function connectSheetBoundary(
         },
       ],
     );
-    const joined = [...first];
-    for (const terminal of remaining) {
-      const targets = uniquePoints(joined).sort(
+    const joined = [first];
+    for (const terminal of terminals) {
+      if (samePoint(terminal, first.at(-1)!)) continue;
+      const targets = uniquePoints(joined.flatMap((points) => [
+        ...points,
+        ...points.slice(1).flatMap((b, index) => alignedContact(terminal, points[index], b)),
+      ])).sort(
         (a, b) => distance(terminal, a) - distance(terminal, b),
       );
-      joined.push(...route(child, net, terminal, targets));
+      joined.push(route(child, net, terminal, targets));
     }
   });
   return {

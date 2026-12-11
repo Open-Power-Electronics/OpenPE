@@ -52680,6 +52680,12 @@ function removePairedSheetPorts(source, names) {
   return next;
 }
 
+// lib/schematic-sheet-extract.ts
+var grid = 1.27;
+var lead = 2 * grid;
+var portClearance = 4 * grid;
+var pinSpacing = 2 * grid;
+
 // lib/schematic-section.ts
 function partSchematicSection(part) {
   return !partFootprint(part) || val(child(part.raw ?? [], "on_board")) === "no" ? "simulation" : "hardware";
@@ -52901,12 +52907,6 @@ function validatePadPlacementRuleDocument(input) {
       throw new Error("The minimum and maximum distances for a pad placement pair conflict.");
   return result;
 }
-
-// lib/schematic-sheet-extract.ts
-var grid = 1.27;
-var lead = 2 * grid;
-var portClearance = 4 * grid;
-var pinSpacing = 2 * grid;
 
 // lib/kicad-project.ts
 var MAX_NATIVE_PROJECT_FILES = 128;

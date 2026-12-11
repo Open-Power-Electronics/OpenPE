@@ -33,9 +33,9 @@ const bundle = await build({
       };
       window.showModelChooser = () => {
         window.modelChosen = false;
-        root.render(<LibraryChooser kind="footprints" initialPreview="3d" requireModel onClose={()=>{}} onChoose={()=>{window.modelChosen=true;}}/>);
+        root.render(<LibraryChooser kind="footprints" requireModel onClose={()=>{}} onChoose={()=>{window.modelChosen=true;}}/>);
       };
-      root.render(<LibraryChooser kind="footprints" onClose={()=>{}} onChoose={detail=>window.chosen=detail.id}/>);
+      root.render(<LibraryChooser kind="footprints" onClose={()=>{}} onChoose={detail=>{window.chosen=detail.id;}}/>);
     `,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -98,6 +98,19 @@ try {
         return route.fulfill({ status: 503, json: { error: 'Fixture loading failure' } });
       }
       const matches = query ? entries.filter((entry) => entry.id.includes(query)) : entries;
+      if (route.request().headers().accept === 'application/x-ndjson') {
+        const page = matches.slice(offset, offset + 16);
+        const result = {
+          entries: [],
+          nextOffset: offset + page.length < matches.length ? offset + page.length : null,
+          libraries: libraryNames,
+          total: matches.length,
+        };
+        return route.fulfill({
+          contentType: 'application/x-ndjson',
+          body: JSON.stringify({ type: 'result', result }) + '\n',
+        });
+      }
       return route.fulfill({
         json: {
           entries: matches.slice(offset, offset + 100),
@@ -117,6 +130,7 @@ try {
   const search = page.getByRole('textbox', { name: 'Search footprints' });
   const assign = page.getByRole('button', { name: 'Assign', exact: true });
   const submit = page.getByRole('button', { name: 'Search', exact: true });
+  assert.deepEqual(await page.locator('.library-search-row > button').allTextContents(), ['Search']);
   await page.waitForFunction(
     () =>
       document.querySelectorAll('.library-results button').length === 100 &&
@@ -384,16 +398,15 @@ try {
     );
   }
   await page.evaluate(() => window.showModelChooser());
-  await page.getByText('This footprint has no 3D model.', { exact: true }).waitFor();
+  const modelSearch = page.getByRole('textbox', { name: 'Search models', exact: true });
+  await modelSearch.fill('Footprint_002');
+  await modelSearch.press('Enter');
+  await page.getByText('No matching models.', { exact: true }).waitFor();
   assert.equal(
     await page.getByRole('button', { name: 'Update', exact: true }).isDisabled(),
     true,
   );
-  assert.equal(
-    await page.getByRole('button', { name: '3D model', exact: true }).isDisabled(),
-    true,
-  );
-  await page.getByRole('textbox', { name: 'Search footprints', exact: true }).press('Enter');
+  assert.equal(await page.locator('.preview-tabs').count(), 0);
   assert.equal(
     await page.evaluate(() => window.modelChosen),
     false,

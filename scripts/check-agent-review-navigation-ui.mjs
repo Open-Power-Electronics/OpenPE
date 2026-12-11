@@ -177,7 +177,7 @@ try {
   await emit(1, { type: 'text-delta', delta: '\nMore streamed analysis.\n' });
   await chat.getByText('More streamed analysis.', { exact: true }).waitFor();
   assert.equal(await scroll.evaluate((element) => element.scrollTop), readingTop);
-  await chat.locator('.chat-progress').getByText('Receiving response…', { exact: true }).waitFor();
+  await chat.locator('.chat-progress').waitFor({ state: 'hidden' });
 
   await input.evaluate((element) => element.focus({ preventScroll: true }));
   await input.dispatchEvent('compositionstart');
@@ -223,6 +223,7 @@ try {
     'Review clearance cannot add a scroll range to a fitting conversation.',
   );
   await review.press('Enter');
+  assert.equal(await chat.getByRole('button', { name: 'Latest messages', exact: true }).count(), 0);
   assert.equal(
     await apply('first-review').evaluate((element) => element === document.activeElement),
     true,
@@ -247,7 +248,7 @@ try {
   });
   const wideNavigation = await navigation.boundingBox(),
     wideComposer = await chat.locator('.composer-stack').boundingBox();
-  assert.equal(wideNavigation.width, 800);
+  assert.equal(wideNavigation.width, wideComposer.width);
   assert.ok(
     Math.abs(wideNavigation.x - wideComposer.x) < 1,
     'The review entry shares the composer reading width.',
@@ -364,9 +365,39 @@ try {
   assert.deepEqual(await page.evaluate(() => window.executions), [
     { sessionId: 'first', name: 'part.properties', input: { ref: 'R4', value: '10k' } },
   ]);
+
+  // Settled captures can make room across turns while a live review stays actionable.
+  const firstCapacityRun = await page.evaluate(() => {
+    window.longDescription = false;
+    window.holdApply = false;
+    return window.runs.length;
+  });
+  const earlierPending = 'capacity-0-0';
+  for (let batch = 0; batch < 3; batch++) {
+    const index = firstCapacityRun + batch;
+    await send(`Review batch ${batch + 1}.`, index + 1);
+    for (let item = 0; item < 22; item++) {
+      await request(index, `capacity-${batch}-${item}`, `R${item + 10}`);
+    }
+    await finish(index);
+    const batchCards = chat.locator(
+      `[data-tool-status="review"][data-review-id^="capacity-${batch}-"]:not([data-review-id="${earlierPending}"])`,
+    );
+    await batchCards
+      .getByRole('button', { name: 'Reject part.properties', exact: true })
+      .evaluateAll((buttons) => buttons.forEach((button) => button.click()));
+    await batchCards.first().waitFor({ state: 'detached' });
+  }
+  await apply(earlierPending).click();
+  await waitForAsync(page, () => window.executions.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.executions.at(-1)), {
+    sessionId: 'first',
+    name: 'part.properties',
+    input: { ref: 'R10', value: '10k' },
+  });
   assert.deepEqual(errors, []);
   console.log(
-    'Agent review navigation passed: pending counts, read-only positioning, tall cards, IME, retained drafts/focus, hidden session isolation and explicit Apply only.',
+    'Agent review navigation passed, including focus, IME, session isolation and admission after settled captures fill review storage.',
   );
 } finally {
   await browser.close();

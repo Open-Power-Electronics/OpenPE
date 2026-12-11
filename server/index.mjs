@@ -324,8 +324,13 @@ export async function startServer({
       categories,
       category = '',
       includeAssetStatus,
+      terminalCount,
+      matchFootprintPads,
+      requireModel,
     } = req.query;
     const stream = req.get('accept') === 'application/x-ndjson';
+    const filtered =
+      terminalCount !== undefined || matchFootprintPads !== undefined || requireModel !== undefined;
     if (
       typeof q !== 'string' ||
       q.length > 200 ||
@@ -337,7 +342,15 @@ export async function startServer({
           req.params.kind !== 'symbols' ||
           id !== undefined ||
           categories !== undefined)) ||
-      (stream && includeAssetStatus !== '1') ||
+      (terminalCount !== undefined &&
+        (typeof terminalCount !== 'string' ||
+          !/^\d{1,16}$/.test(terminalCount) ||
+          !Number.isSafeInteger(Number(terminalCount)))) ||
+      (matchFootprintPads !== undefined &&
+        (matchFootprintPads !== '1' || req.params.kind !== 'symbols')) ||
+      (requireModel !== undefined && (requireModel !== '1' || req.params.kind !== 'footprints')) ||
+      (filtered && (id !== undefined || categories !== undefined)) ||
+      (stream && includeAssetStatus !== '1' && !filtered) ||
       (category !== '' && (!/^[1-9]\d{0,9}$/.test(category) || !isOnlineLibrary(library))) ||
       (id !== undefined && !!category) ||
       (categories !== undefined &&
@@ -369,6 +382,9 @@ export async function startServer({
         category,
         offset: Number(offset),
         includeAssetStatus: includeAssetStatus === '1',
+        ...(terminalCount !== undefined && { terminalCount: Number(terminalCount) }),
+        matchFootprintPads: matchFootprintPads === '1',
+        requireModel: requireModel === '1',
         signal: control.signal,
         ...(stream && {
           onProgress(progress) {

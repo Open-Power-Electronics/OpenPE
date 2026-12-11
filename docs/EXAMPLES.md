@@ -210,35 +210,23 @@ the complete sweep.
 
 ## Verification and simulation scope
 
-`npm test -- tests/native-example-portability.test.ts` reads all ten actual native
-projects through the ordinary file reader, copies them to a new directory and
-filename, and reopens them without Home identity or snapshot factories. It checks
-native byte preservation, project-local SPICE model bytes, renderer/service deck
-agreement, Source apply/undo, Model CAD retention and thermal geometry with an
-explicit 1 W test input. The nine reference controllers also retain their reviewed
-model bindings after reference changes or copying the symbol into a project-local
-library; altered model identities and electrical pins remain rejected. These
-checks do not run solvers or establish support for arbitrary upstream files.
-Custom-library preservation and renaming in `tests/example-native-libraries.test.ts`
-also use the actual native projects, independently of generated regression snapshots.
-
-The EMC electrical and thermal real-solver checks read
-`examples/project/emc-flyback/emc-flyback.kicad_pro` through the ordinary native reader.
-Electrical execution reads its colocated model files. Neither check substitutes
-the generated regression snapshot or a model download for those inputs.
+`npm test -- tests/native-example-portability.test.ts tests/example-native-libraries.test.ts`
+opens the originals, saves copies under new names and reopens them. It checks
+project-local models, custom libraries, Source, CAD, and schematic and analysis
+inputs.
 
 Use the focused checks below with the
 [engineering verification requirements](../AGENTS.md#verification-and-delivery).
 
-| Command                                                            | Scope                                                                                                                                                                                |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `node scripts/check-reference-ui.mjs`                              | All nine reference schematic/Layout views in an isolated headless renderer with mocked services                                                                                      |
-| `npm run examples:check-models -- --render`                        | Offline parsing of 46 reference and 31 EMC STEP files and rendering of all ten Home Assembly views. All 83 EMC component model instances must load, with five mounting-hole notices. |
-| `python scripts/check-reference-kicad.py --cli /path/to/kicad-cli` | Actual KiCad 10 connectivity, native geometry and SVG checks; run under KiCad's Python with `pcbnew`                                                                                 |
-| `npm run simulation:check-examples -- reference`                   | Offline real bundled-ngspice sweep of actual canonical Home files, canonical/renderer/service deck parity, completion and output checks                                              |
+| Command                                                            | Scope                                                                                                |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `node scripts/check-reference-ui.mjs`                              | All nine reference schematic/Layout views in an isolated headless renderer with mocked services      |
+| `npm run examples:check-models -- --render`                        | Offline STEP parsing and rendering of the Home Assembly views                                        |
+| `python scripts/check-reference-kicad.py --cli /path/to/kicad-cli` | Actual KiCad 10 connectivity, native geometry and SVG checks; run under KiCad's Python with `pcbnew` |
 
-[SPICE verification](SIMULATION.md#verification-commands) covers offline sweep
-preparation and failure handling. The pinned
+[SPICE verification](SIMULATION.md#verification-commands) covers the offline Home
+sweep. [EMC Flyback](EMC-FLYBACK.md#electrical-comparison) covers the electrical
+and thermal checks against that project's native bench. The pinned
 [verification.json](../resources/example-catalog/verification.json) records
 structural and connectivity checks for the generated files under KiCad 10.0.1.
 
@@ -264,9 +252,5 @@ Embedded KiCad data retains its upstream terms. See
 [footprints/LICENSE.md](../resources/example-catalog/footprints/LICENSE.md) and About OpenPE > Third-party
 licenses. Preserve original model notices and all pinned source bytes/hashes.
 
-The native projects under `examples/` and its `project/` group are the sole
-maintained example collection. Tests use derived snapshots of these same Home
-projects and small programmatic fixtures; they do not maintain additional
-circuit catalogs. Recovery accepts only current catalog identities; retired
-example records are unsupported. Personal projects and their private histories
-are preserved.
+The [regression fixture index](../tests/fixtures/README.md) records which test
+inputs are derived from Home projects and which are synthetic.

@@ -17,6 +17,12 @@ const orderedNativeFiles = (bundle) => ({
   files: bundle.files.toSorted((a, b) => a.name.localeCompare(b.name)),
 });
 const editOnly = process.argv.includes('--edit');
+const exportDiagnostic = [
+  'Export fixture failed.',
+  'Check the destination before retrying.',
+  `Destination${'WithALongName'.repeat(20)}`,
+  'End of export diagnostic.',
+].join('\n');
 
 async function assertFullMenuLabels(menu) {
   await menu.waitFor();
@@ -232,8 +238,8 @@ try {
     page.on('pageerror', (error) => errors.push(error.message));
     page.setDefaultTimeout(10000);
     await page.addInitScript(
-      ({ titleBarOverlay }) => {
-        window.fileCalls = { saves: [], exports: [], exportOutcome: 'success' };
+      ({ titleBarOverlay, exportDiagnostic }) => {
+        window.fileCalls = { saves: [], exports: [], exportOutcome: 'success', exportDiagnostic };
         window.openpe = {
           titleBarOverlay,
           titleBarInset: false,
@@ -263,12 +269,12 @@ try {
             window.fileCalls.exports.push(options);
             if (window.fileCalls.exportOutcome === 'cancel') return null;
             if (window.fileCalls.exportOutcome === 'error')
-              throw new Error('Export fixture failed');
+              throw new Error(window.fileCalls.exportDiagnostic);
             return { name: 'export-bom.csv', format: options.format };
           },
         };
       },
-      { titleBarOverlay },
+      { titleBarOverlay, exportDiagnostic },
     );
     await page.route('http://localhost/**', async (route) => {
       const url = new URL(route.request().url());
@@ -385,10 +391,10 @@ try {
       .waitFor();
     assert.equal(await page.locator('.app-header').getByRole('alert').count(), 0);
     assert.equal(await page.getByRole('dialog').count(), 0);
-    await operationNotice.evaluate((notice) =>
-      Promise.all(notice.getAnimations().map((animation) => animation.finished)),
-    );
     const expectNoticeAtFooter = async () => {
+      await operationNotice.evaluate((notice) =>
+        Promise.all(notice.getAnimations().map((animation) => animation.finished)),
+      );
       const notice = await operationNotice.boundingBox();
       const footer = await page.locator('.editor footer.status-bar:visible').boundingBox();
       const right = notice.x + notice.width;
@@ -502,6 +508,41 @@ try {
     });
     await fileMenuAction(page, ['Export', 'BOM']);
     await operationError.filter({ hasText: 'Export fixture failed' }).waitFor();
+    assert.equal(await operationError.textContent(), exportDiagnostic);
+    const expectTwoLineNotice = async () => {
+      const { height, lineHeight, scrollHeight, scrollWidth, width } = await operationError.evaluate(
+        (element) => ({
+          height: element.clientHeight,
+          lineHeight: Number.parseFloat(getComputedStyle(element).lineHeight),
+          scrollHeight: element.scrollHeight,
+          scrollWidth: element.scrollWidth,
+          width: element.clientWidth,
+        }),
+      );
+      assert.ok(height <= 2 * lineHeight + 1, 'The operation alert displays at most two lines.');
+      assert.ok(scrollHeight > height, 'The rest of the diagnostic remains scrollable.');
+      assert.equal(scrollWidth, width, 'Long unbroken text wraps within the notice.');
+      await expectNoticeAtFooter();
+    };
+    await expectTwoLineNotice();
+    await page.setViewportSize({ width: 640, height: viewport.height });
+    await page.evaluate(() => document.documentElement.style.setProperty('--font-step', '4px'));
+    await expectTwoLineNotice();
+    await operationError.focus();
+    await operationError.press('End');
+    await waitForAsync(page, () => {
+      const alert = document.activeElement;
+      return alert?.matches('.workbench-operation-notice [role="alert"]') &&
+        alert.scrollHeight - alert.clientHeight - alert.scrollTop <= 1;
+    });
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('--font-step');
+      window.fileCalls.exportDiagnostic = 'Replacement export failure.\n' + window.fileCalls.exportDiagnostic;
+    });
+    await fileMenuAction(page, ['Export', 'BOM']);
+    await operationError.filter({ hasText: 'Replacement export failure' }).waitFor();
+    assert.equal(await operationError.evaluate((element) => element.scrollTop), 0);
     await page.evaluate(() => {
       window.fileCalls.exportOutcome = 'success';
     });
@@ -510,10 +551,10 @@ try {
     changed.schematic.title = 'Edited before export';
     await fillNativeProject(page, changed);
     await fileMenuAction(page, ['Export', 'Schematic netlist (XML)']);
-    await page.waitForFunction(() => window.fileCalls.exports.length === 4);
-    assert.equal(await page.evaluate(() => window.fileCalls.exports[3].format), 'netlist');
+    await page.waitForFunction(() => window.fileCalls.exports.length === 5);
+    assert.equal(await page.evaluate(() => window.fileCalls.exports[4].format), 'netlist');
     assert.equal(
-      parseProject(await page.evaluate(() => window.fileCalls.exports[3].source)).schematic.title,
+      parseProject(await page.evaluate(() => window.fileCalls.exports[4].source)).schematic.title,
       changed.schematic.title,
     );
     assert.equal(
@@ -537,14 +578,14 @@ try {
     await operationError.waitFor({ state: 'hidden' });
     assert.equal(await panel.count(), 0, 'Invalid Source cannot open export.');
     assert.equal(await page.evaluate(() => window.fileCalls.saves.length), 2);
-    assert.equal(await page.evaluate(() => window.fileCalls.exports.length), 4);
+    assert.equal(await page.evaluate(() => window.fileCalls.exports.length), 5);
     assert.deepEqual(errors, []);
     await page.close();
   }
   console.log(
     editOnly
       ? 'Edit menu: drawing and text commands, shortcuts, focus, Find and Source history passed.'
-      : 'File menus: Save, Save as, export, Source protection, focus and caption/fallback access passed.',
+      : 'File menus: Save, Save as, export, operation notices, Source protection, focus and caption/fallback access passed.',
   );
 } finally {
   await browser.close();

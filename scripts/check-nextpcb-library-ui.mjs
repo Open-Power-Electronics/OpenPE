@@ -26,7 +26,7 @@ const bundle = await build({
       const regulator = {...resistor,id:'NextPCB:1004',name:'Online regulator',keywords:'regulator',category:'302'};
       const jlc = {id:'JLCPCB:C7593',name:'NE555DR',library:'JLCPCB',description:'Timer',keywords:'timer',package:'SOIC-8',footprintPreview:'2d-and-3d'};
       const jlcRows = [jlc,...Array.from({length:124},(_,index)=>({
-        ...jlc,id:'JLCPCB:C'+(9000+index),name:'Timer '+(index+1),footprintPreview:undefined,
+        ...jlc,id:'JLCPCB:C'+(9000+index),name:'Timer '+(index+1),footprintPreview:'2d',
       }))];
       const jlcAllRows = [{...jlc,id:'JLCPCB:C8000',name:'Unfiltered catalog part',footprintPreview:'unavailable'},...jlcRows];
       const kicadRows = [local,...Array.from({length:79},(_,index)=>({
@@ -89,7 +89,7 @@ const bundle = await build({
             const matches = !input.category ? jlcAllRows : ['20','228'].includes(input.category) ? jlcRows : [];
             if (input.query === 'SOIC-8' && !input.category)
               return {entries:[jlc],total:1,nextOffset:null,libraries:['JLCPCB']};
-            if (input.query === 'blocked') return {entries:[{...jlc,footprintPreview:undefined}],total:1,nextOffset:null,libraries:['JLCPCB']};
+            if (input.query === 'blocked') return {entries:[jlc],total:1,nextOffset:null,libraries:['JLCPCB']};
             if (input.query === 'sparse') {
               if (input.offset === 0) return {entries:[],total:13,nextOffset:12,libraries:['JLCPCB']};
               return {entries:[jlc],total:13,nextOffset:null,libraries:['JLCPCB']};
@@ -165,7 +165,7 @@ const bundle = await build({
           return {
             ...entry,symbol,units:1,
             ...(entry.id==='NextPCB:1001'?{footprintPreview:'2d-and-3d'}:{}),
-            ...(entry.id===jlc.id?{footprint:entry.id,footprintPreview:'2d-and-3d'}:{}),
+            ...([jlc.id,'JLCPCB:C9000'].includes(entry.id)?{footprint:entry.id,footprintPreview:'2d-and-3d'}:{}),
           };
         }
         throw new Error('Unexpected fixture capability.');
@@ -202,7 +202,11 @@ try {
   const priceRequests = [];
   let priceReply;
   const datasheetRequests = [];
+  const pdfToolRequests = [];
+  let retryThumbnail = true;
+  let thumbnailData;
   let datasheetReply;
+  const releasePdfDownload = Promise.withResolvers();
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/*', async (route) => {
     const request = route.request();
@@ -213,13 +217,45 @@ try {
       return route.fulfill(await priceReply);
     }
     if (request.url() === 'http://localhost/api/browser-preview/datasheet') {
-      datasheetRequests.push(request.postDataJSON());
-      return route.fulfill(await datasheetReply);
+      const input = request.postDataJSON();
+      if (input.operation) {
+        pdfToolRequests.push(input);
+        if (input.operation === 'thumbnail') {
+          if (input.source === 'huaqiu' && (input.page === 2 || (input.page === 6 && retryThumbnail))) {
+            if (input.page === 6) retryThumbnail = false;
+            return route.fulfill({ status: 422, json: { error: 'Thumbnail fixture is busy.' } });
+          }
+          return route.fulfill({ json: {
+            ...rasterPage(input.page, input.source === 'jlcpcb' ? 10_000 : 12).json,
+            image: { mimeType: 'image/png', data: thumbnailData, width: 72, height: 94 },
+          } });
+        }
+        if (input.operation === 'outline') return route.fulfill({ json: {
+          entries: [{ title: 'Feedback loop', page: 2, depth: 0 }],
+        } });
+        if (input.operation === 'search') return route.fulfill({ json: {
+          matches: [
+            { page: 2, text: 'Feedback loop characteristics', boxes: [[0.15, 0.2, 0.3, 0.04]] },
+            { page: 2, text: 'Feedback amplifier', boxes: [[0.15, 0.35, 0.3, 0.04]] },
+          ],
+          nextPage: null, truncated: false,
+        } });
+        if (input.operation === 'download') {
+          await releasePdfDownload.promise;
+          return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4\n%%EOF\n' });
+        }
+        throw new Error('Unexpected PDF operation: ' + input.operation);
+      }
+      datasheetRequests.push(input);
+      return route.fulfill(
+        await (typeof datasheetReply === 'function' ? datasheetReply(input) : datasheetReply),
+      );
     }
-    if (request.url() === 'http://localhost/brand/openpe-mark.svg')
+    const loadingAsset = /^http:\/\/localhost\/(brand\/(?:openpe-mark|openpe-loading-body|openpe-signal|site-circuit)\.svg)$/.exec(request.url());
+    if (loadingAsset)
       return route.fulfill({
         contentType: 'image/svg+xml',
-        body: await readFile('public/brand/openpe-mark.svg'),
+        body: await readFile(`public/${loadingAsset[1]}`),
       });
     return route.request().url() === 'http://localhost/'
       ? route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' })
@@ -230,6 +266,10 @@ try {
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const chooser = page.getByRole('dialog', { name: 'Components', exact: true });
+  const previewTabs = chooser.locator('.library-detail .preview-tabs > button');
+  const symbolPreviewLabels = ['Symbol', 'Footprint', 'Model', 'Datasheet'];
+  const pdfTab = chooser.getByRole('button', { name: 'Datasheet', exact: true });
+  const pdfInline = chooser.locator('.library-pdf-inline');
   const rows = page.locator('.library-results button[data-index]');
   const place = page.getByRole('button', { name: 'Place', exact: true });
   const search = page.getByRole('textbox', { name: 'Search components', exact: true });
@@ -288,6 +328,15 @@ try {
   }
 
   await waitForDetail('Device:R');
+  assert.equal(await pdfTab.isDisabled(), true);
+  assert.ok(await pdfTab.evaluate((button) => Number(getComputedStyle(button).opacity) < 1));
+  await pdfTab.evaluate((button) => {
+    button.focus();
+    button.click();
+  });
+  assert.equal(await pdfTab.evaluate((button) => document.activeElement === button), false);
+  assert.equal(await pdfInline.count(), 0);
+  assert.equal(datasheetRequests.length, 0);
   assert.equal(
     await chooser.getByRole('combobox', { name: 'Price source' }).innerText(),
     'HQ Online',
@@ -298,7 +347,7 @@ try {
     true,
   );
   assert.equal(
-    await page.getByRole('button', { name: '3D model', exact: true }).isDisabled(),
+    await page.getByRole('button', { name: 'Model', exact: true }).isDisabled(),
     true,
   );
   const initialBrowse = await browseState();
@@ -344,20 +393,55 @@ try {
   await page.waitForFunction(
     () => fixture.pendingSearch.length === 1 && typeof fixture.releaseCategories === 'function',
   );
-  const progress = page.getByRole('progressbar', { name: 'Loading library', exact: true });
-  await progress.waitFor();
-  assert.equal(await progress.getAttribute('aria-valuenow'), '7');
-  assert.equal(await progress.getAttribute('aria-valuemax'), '16');
-  assert.equal(await progress.locator('span').getAttribute('style'), 'width: 43.75%;');
+  const assertLoadingScan = async (loader) => {
+    const signal = loader.locator('.loading-signal');
+    await signal.waitFor();
+    const scan = await signal.evaluate((node) => {
+      const animation = node
+        .getAnimations({ subtree: true })
+        .find((item) => item.animationName === 'loading-signal-scan');
+      if (!animation) throw new Error('The waveform scan is missing.');
+      const { duration } = animation.effect.getComputedTiming();
+      const resumedTime = animation.currentTime;
+      animation.pause();
+      const trace = getComputedStyle(node, '::after');
+      const positionAt = (fraction) => {
+        animation.currentTime = duration * fraction;
+        return new DOMMatrixReadOnly(getComputedStyle(node, '::after').transform).m41;
+      };
+      const result = {
+        backgrounds: [getComputedStyle(node).backgroundImage, trace.backgroundImage],
+        brightHead:
+          trace.borderRightStyle === 'solid' && trace.borderRightColor !== trace.backgroundColor,
+        positions: [0, 0.41, 0.82, 0.91, 0.97].map(positionAt),
+      };
+      animation.currentTime = resumedTime;
+      animation.play();
+      return result;
+    });
+    assert.deepEqual(scan.backgrounds, ['none', 'none']);
+    assert.equal(scan.brightHead, true);
+    const [start, middle, end, hold, reset] = scan.positions;
+    assert.ok(start < middle && middle < end, 'The scan advances from left to right.');
+    assert.equal(hold, end, 'The complete trace holds briefly.');
+    assert.equal(reset, start, 'The scan snaps back to the left edge.');
+    assert.equal(await loader.getByRole('progressbar').count(), 0);
+  };
+  await libraryLoading.getByText('7 / 16', { exact: true }).waitFor();
+  await assertLoadingScan(libraryLoading);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await libraryLoading.locator('.loading-signal').waitFor({ state: 'hidden' });
+  await libraryLoading.locator('.loading-mark img').waitFor({ state: 'visible' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   const libraryCaption = libraryLoading.locator('.loading-caption');
-  assert.deepEqual(await libraryCaption.allInnerTexts(), ['Loading library', '7 / 16 loaded']);
-  assert.equal(await libraryLoading.getAttribute('aria-description'), '7 / 16 loaded');
+  assert.deepEqual(await libraryCaption.allInnerTexts(), ['Loading library', '7 / 16']);
+  assert.equal(await libraryLoading.getAttribute('aria-description'), '7 / 16');
   assert.ok(await page.locator('.loading-mark img').count());
   assert.equal(await page.locator('.loading-mark').count(), 1);
   await mkdir('test-results/library-chooser-ui', { recursive: true });
   await page.screenshot({ path: 'test-results/library-chooser-ui/loading.png' });
   await page.evaluate(() => fixture.releaseSearch());
-  await progress.waitFor({ state: 'hidden' });
+  await libraryLoading.waitFor({ state: 'hidden' });
   await waitForDetail('NextPCB:1001');
   assert.equal(await resultCount.textContent(), '16 results loaded');
   const pricing = chooser.getByRole('region', { name: 'Price', exact: true });
@@ -405,6 +489,8 @@ try {
   assert.equal(composingPriceKeyBlocked, true);
   await checkPrice.press('Enter');
   await quoteStatus.getByText('Checking HQ Online…', { exact: true }).waitFor();
+  await assertLoadingScan(quoteStatus);
+  assert.equal(await checkPrice.locator('.loading-signal').count(), 0);
   assert.equal(await checkPrice.isDisabled(), true);
   await checkPrice.press('Enter');
   htmlReply.resolve({ contentType: 'text/html', body: '<!DOCTYPE html><title>OpenPE</title>' });
@@ -460,6 +546,10 @@ try {
       );
     }
     await page.setViewportSize(viewport);
+    // Let the browser finish the resize before opening a select that dismisses on resize.
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
   }
   await assertPriceSourceFits('HQ Online');
   await priceSource.press('Enter');
@@ -499,27 +589,53 @@ try {
   assert.equal(await checkPrice.isEnabled(), true);
   assert.equal(priceRequests.length, 5);
 
-  const pdfTab = chooser.getByRole('button', { name: 'PDF', exact: true });
-  const pdfInline = chooser.locator('.library-pdf-inline');
-  const pdfDialog = page.getByRole('dialog', { name: 'Online amplifier 1', exact: true });
+  const expandedPdf = chooser.locator('.library-pdf-expanded');
   const expandPdf = pdfInline.getByRole('button', { name: 'Open PDF in window' });
+  const exitPdf = chooser.getByRole('button', { name: 'Exit full screen' });
   assert.equal(datasheetRequests.length, 0);
   await pdfTab.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
   assert.equal(await pdfInline.count(), 0);
   const pendingPdf = Promise.withResolvers();
   datasheetReply = pendingPdf.promise;
+  async function checkPdfLoading(viewer) {
+    const loading = viewer.getByRole('status', { name: 'Loading PDF', exact: true });
+    await assertLoadingScan(loading);
+    assert.ok(await loading.evaluate((panel) => {
+      const backdrop = panel.querySelector('.home-backdrop');
+      const parent = panel.parentElement;
+      const toolbar = parent.querySelector(':scope > .library-pdf-toolbar');
+      return (
+        panel.clientWidth === parent.clientWidth &&
+        Math.abs(panel.clientHeight - (parent.clientHeight - (toolbar?.offsetHeight ?? 0))) <= 1 &&
+        backdrop.clientWidth === panel.clientWidth &&
+        backdrop.clientHeight === panel.clientHeight &&
+        getComputedStyle(backdrop, '::before').maskImage.includes('site-circuit.svg')
+      );
+    }), 'The circuit background covers the loading preview, including its margins.');
+  }
   await pdfTab.press('Enter');
-  await pdfInline.getByRole('status', { name: 'Loading PDF' }).waitFor();
-  assert.equal(await pdfDialog.count(), 0);
+  await checkPdfLoading(pdfInline);
+  assert.equal(await expandedPdf.count(), 0);
+  await expandPdf.click();
+  await checkPdfLoading(expandedPdf);
+  assert.equal(await page.locator('dialog[open]').count(), 1);
+  assert.equal(await chooser.getByRole('heading', { name: 'Choose symbol', exact: true }).count(), 1);
+  await exitPdf.click();
+  await expandedPdf.waitFor({ state: 'detached' });
   assert.deepEqual(datasheetRequests, [
     { id: 'NextPCB:1001', kind: 'symbols', source: 'huaqiu', page: 1 },
   ]);
   pendingPdf.resolve({ status: 422, json: { error: 'Fixture failed' } });
   await pdfInline.getByRole('alert').getByText('Could not load the PDF.').waitFor();
+  assert.equal(await pdfInline.getByRole('progressbar').count(), 0);
+  const ink = await sharp({
+    create: { width: 520, height: 20, channels: 3, background: '#202020' },
+  }).png().toBuffer();
   const pdfPng = await sharp({
     create: { width: 612, height: 792, channels: 3, background: 'white' },
-  }).png().toBuffer();
-  const rasterPage = (page, pageCount = 2) => ({
+  }).composite([{ input: ink, top: 72, left: 46 }]).png().toBuffer();
+  thumbnailData = (await sharp(pdfPng).resize(72, 94, { fit: 'fill' }).png().toBuffer()).toString('base64');
+  const rasterPage = (page, pageCount = 12) => ({
     json: {
       page,
       pageCount,
@@ -531,28 +647,30 @@ try {
       },
     },
   });
-  datasheetReply = rasterPage(1);
+  datasheetReply = ({ page }) => rasterPage(page);
   await pdfInline.getByRole('button', { name: 'Retry', exact: true }).click();
   const firstPdfPage = pdfInline.getByRole('img', { name: 'Online amplifier 1, page 1' });
   await firstPdfPage.evaluate((image) => image.decode());
   const pdfToolbar = pdfInline.locator('.library-pdf-toolbar');
-  assert.equal(await pdfToolbar.getByRole('combobox').count(), 1, 'Only zoom has a dropdown.');
+  assert.equal(await pdfToolbar.getByRole('combobox').count(), 0);
+  assert.equal(await pdfToolbar.getByRole('button', { name: /^Zoom (in|out)$/ }).count(), 0);
+  const pdfButtonStyle = (button) => {
+    const style = getComputedStyle(button);
+    return [style.width, style.height, style.backgroundColor, style.border, style.borderRadius];
+  };
+  const rotatePdf = pdfToolbar.getByRole('button', { name: 'Rotate clockwise' });
+  assert.deepEqual(await expandPdf.evaluate(pdfButtonStyle), await rotatePdf.evaluate(pdfButtonStyle));
+  assert.equal(await expandPdf.locator('svg').getAttribute('width'), '16');
   assert.equal(await expandPdf.locator('svg.lucide-maximize').count(), 1);
-  assert.ok(
-    await pdfToolbar.evaluate((toolbar) => {
-      const bounds = toolbar.getBoundingClientRect();
-      const reading = toolbar.querySelector('.library-pdf-reading-controls').getBoundingClientRect();
-      const controls = [...toolbar.querySelectorAll('[role="group"], .library-pdf-open')];
-      const [pages, zoom, expand] = controls.map((control) => control.getBoundingClientRect());
-      return (
-        [zoom, expand].every((rect) => rect.height === pages.height && rect.top === pages.top) &&
-        pages.right < zoom.left &&
-        zoom.right < expand.left &&
-        Math.abs(reading.left + reading.right - bounds.left - bounds.right) <= 1
-      );
-    }),
-    'Page navigation and zoom are centered together, with expand at the edge.',
-  );
+  const toolbarHasCenteredPages = (toolbar) => {
+    const bounds = toolbar.getBoundingClientRect();
+    const navigation = toolbar.querySelector('[aria-label="PDF navigation controls"]').getBoundingClientRect();
+    const count = toolbar.querySelector('.library-pdf-page-position').getBoundingClientRect();
+    const actions = toolbar.querySelector('[aria-label="PDF document actions"]').getBoundingClientRect();
+    return navigation.right < count.left && count.right < actions.left &&
+      Math.abs(count.left + count.right - bounds.left - bounds.right) <= 1;
+  };
+  assert.ok(await pdfToolbar.evaluate(toolbarHasCenteredPages));
   await pdfToolbar.screenshot({ path: 'test-results/library-chooser-ui/pdf-toolbar.png' });
   const pdfViewport = page.viewportSize();
   await page.setViewportSize({ ...pdfViewport, width: 360 });
@@ -569,65 +687,359 @@ try {
     }),
     'PDF controls wrap without clipping in a narrow chooser.',
   );
+  assert.ok(await pdfToolbar.evaluate(toolbarHasCenteredPages));
   await page.setViewportSize(pdfViewport);
-  async function chooseZoom(surface, optionName) {
-    await surface.getByRole('combobox', { name: 'Zoom', exact: true }).click();
-    await page.getByRole('option', { name: optionName, exact: true }).click();
+  const reading = pdfInline.getByRole('region', { name: 'PDF preview', exact: true });
+  const pageNumber = pdfToolbar.getByRole('textbox', { name: 'Page number', exact: true });
+  const waitForPageNumber = (number, fullScreen = false) =>
+    page.waitForFunction(
+      ({ number, fullScreen }) => {
+        const toolbar = document.querySelector(
+          fullScreen ? '.library-pdf-expanded-footer' : '.library-pdf-inline > .library-pdf-toolbar',
+        );
+        return toolbar?.querySelector('input[aria-label="Page number"]')?.value === String(number);
+      },
+      { number, fullScreen },
+    );
+  const rasterWidth = (pageImage) => pageImage.evaluate((image) => image.offsetWidth);
+  async function zoomToWidth(pageImage, width) {
+    for (let step = 0; step < 11; step++) {
+      const current = await rasterWidth(pageImage);
+      if (current === width) return;
+      await reading.press(current < width ? '=' : '-');
+    }
+    assert.equal(await rasterWidth(pageImage), width);
   }
-  const zoomTrigger = pdfToolbar.getByRole('combobox', { name: 'Zoom' });
-  const zoomWidth = await zoomTrigger.evaluate((trigger) => trigger.offsetWidth);
-  await chooseZoom(pdfInline, 'Fit page');
-  assert.ok(await firstPdfPage.evaluate((image) =>
-    image.getBoundingClientRect().height <= image.closest('.library-pdf-viewport').clientHeight));
-  await chooseZoom(pdfInline, '200%');
-  assert.equal(await zoomTrigger.evaluate((trigger) => trigger.offsetWidth), zoomWidth);
-  assert.equal(await firstPdfPage.evaluate((image) => image.offsetWidth), 1224);
-  const pageNumber = pdfInline.getByRole('textbox', { name: 'Page number' });
-  await pageNumber.fill('99');
-  await pageNumber.press('Enter');
+  assert.equal(await pdfInline.getByRole('button', { name: 'Previous page' }).count(), 0);
+  assert.equal(await pdfInline.getByRole('button', { name: 'Next page' }).count(), 0);
   assert.equal(await pageNumber.inputValue(), '1');
-  assert.equal(datasheetRequests.length, 2);
-  await pageNumber.fill('2');
-  await pageNumber.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
-  assert.equal(await pageNumber.inputValue(), '2');
-  assert.equal(datasheetRequests.length, 2);
-  datasheetReply = rasterPage(2);
-  await pageNumber.press('Enter');
-  const reading = pdfInline.getByRole('region', { name: 'PDF preview, page 2 of 2' });
-  await reading.waitFor();
-  await reading.evaluate((view) => {
-    view.scrollTop = 490;
-    view.dispatchEvent(new Event('scroll'));
-  });
+  assert.ok(await pdfToolbar.getByText('/ 12', { exact: true }).isVisible());
+  assert.deepEqual(datasheetRequests.slice(0, 2).map(({ page }) => page), [1, 1]);
+  assert.ok(datasheetRequests.every(({ page }) => page <= 2));
+  await reading.press('=');
+  await reading.press('0');
+  assert.ok(await firstPdfPage.evaluate((image) =>
+    Math.abs(image.offsetWidth - (image.closest('.library-pdf-viewport').clientWidth - 16)) <= 1));
+  await zoomToWidth(firstPdfPage, 1224);
+  const viewportBounds = await reading.boundingBox();
+  const pointer = { x: viewportBounds.x + viewportBounds.width * 0.54, y: viewportBounds.y + viewportBounds.height * 0.42 };
+  const pointerPosition = (image, point) => {
+    const box = image.getBoundingClientRect();
+    return [(point.x - box.left) / box.width, (point.y - box.top) / box.height];
+  };
+  const anchor = await firstPdfPage.evaluate(pointerPosition, pointer);
+  await page.mouse.move(pointer.x, pointer.y);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.up('Control');
+  await page.waitForFunction(() =>
+    document.querySelector('.library-pdf-inline img[alt="Online amplifier 1, page 1"]')?.offsetWidth === 1554,
+  );
+  const zoomedAnchor = await firstPdfPage.evaluate(pointerPosition, pointer);
+  assert.ok(anchor.every((value, index) => Math.abs(zoomedAnchor[index] - value) < 0.015));
+  await zoomToWidth(firstPdfPage, 1224);
+  await reading.press('Home');
+  assert.equal(
+    await reading.evaluate((view) =>
+      view.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'PageDown',
+        keyCode: 229,
+        bubbles: true,
+        cancelable: true,
+      })),
+    ),
+    false,
+  );
+  await reading.hover();
+  await page.mouse.wheel(0, 1800);
+  await waitForPageNumber(2);
+  const secondPdfPage = pdfInline.getByRole('img', { name: 'Online amplifier 1, page 2' });
+  await secondPdfPage.evaluate((image) => image.decode());
+  const readingTop = await reading.evaluate((view) => view.scrollTop);
+  assert.ok(readingTop > 1584);
+  assert.equal(datasheetRequests.some(({ page }) => page === 12), false);
   await expandPdf.click();
-  await pdfDialog.getByRole('heading', { name: 'Online amplifier 1', exact: true }).waitFor();
-  const windowPage = pdfDialog.getByRole('region', { name: 'PDF preview, page 2 of 2' });
-  assert.equal(await windowPage.evaluate((view) => view.scrollTop), 490);
-  assert.equal(await pdfDialog.getByRole('combobox').count(), 1, 'Only zoom has a dropdown.');
-  assert.equal(await pdfDialog.getByRole('combobox', { name: 'Zoom' }).innerText(), '200%');
-  assert.ok(await pdfDialog.getByRole('button', { name: 'Next page' }).isDisabled());
-  assert.equal(datasheetRequests.length, 3);
-  await page.keyboard.press('Escape');
-  await pdfDialog.waitFor({ state: 'detached' });
+  const windowPage = expandedPdf.getByRole('region', { name: 'PDF preview', exact: true });
+  await waitForPageNumber(2, true);
+  assert.ok(Math.abs((await windowPage.evaluate((view) => view.scrollTop)) - readingTop) <= 1);
+  assert.equal(await chooser.getByRole('combobox').count(), 0);
+  const expandedToolbar = chooser.locator('.dialog-footer .library-pdf-toolbar');
+  assert.ok(await expandedToolbar.evaluate(toolbarHasCenteredPages));
+  assert.equal(await expandedToolbar.getByRole('button', { name: /^Zoom (in|out)$/ }).count(), 0);
+  assert.equal(
+    await rasterWidth(expandedPdf.getByRole('img', { name: 'Online amplifier 1, page 2' })),
+    1224,
+  );
+  const expandedRotate = chooser.getByRole('button', { name: 'Rotate clockwise' });
+  assert.deepEqual(await exitPdf.evaluate(pdfButtonStyle), await expandedRotate.evaluate(pdfButtonStyle));
+  assert.equal(await exitPdf.locator('svg').getAttribute('width'), '16');
+  assert.equal(await exitPdf.locator('svg.lucide-minimize').count(), 1);
+  assert.ok(await exitPdf.evaluate((button) => {
+    const toolbar = button.closest('.library-pdf-toolbar').getBoundingClientRect();
+    const { right } = button.getBoundingClientRect();
+    return Math.abs(toolbar.right - right) <= 1 && !!button.closest('.dialog-footer');
+  }));
+  assert.equal(
+    await exitPdf.evaluate((button) => button.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter',
+      keyCode: 229,
+      bubbles: true,
+      cancelable: true,
+    }))),
+    false,
+  );
+  await exitPdf.press('Enter');
+  await expandedPdf.waitFor({ state: 'detached' });
   assert.ok(await expandPdf.evaluate((button) => document.activeElement === button));
-  assert.equal(await reading.evaluate((view) => view.scrollTop), 490);
-  await reading.press('PageUp');
+  assert.ok(Math.abs((await reading.evaluate((view) => view.scrollTop)) - readingTop) <= 1);
+  await reading.press('End');
+  await waitForPageNumber(12);
+  await pdfInline.getByRole('img', { name: 'Online amplifier 1, page 12' }).waitFor();
+  await reading.press('Home');
+  await waitForPageNumber(1);
   await firstPdfPage.waitFor();
   await chooser.getByRole('button', { name: 'Symbol', exact: true }).click();
   assert.equal(await pdfInline.count(), 0);
   await pdfTab.click();
   await firstPdfPage.waitFor();
-  assert.equal(datasheetRequests.length, 3);
+  assert.equal(datasheetRequests.filter(({ page }) => page === 1).length, 2);
+  assert.equal(datasheetRequests.filter(({ page }) => page === 2).length, 1);
+  await reading.press('PageDown');
+  assert.ok(await reading.evaluate((view) => Math.abs(view.scrollTop - view.clientHeight) <= 1));
+  assert.equal(await pageNumber.inputValue(), '1');
+  const sidebar = pdfInline.getByRole('complementary', { name: 'PDF navigation' });
+  const thumbnail = sidebar.getByRole('button', { name: 'Go to page 2', exact: true });
+  const thumbnailImage = thumbnail.locator('img');
+  await thumbnailImage.evaluate((image) => image.decode());
+  assert.ok(await thumbnailImage.evaluate((image) => {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    context.drawImage(image, 0, 0);
+    const ink = context.getImageData(canvas.width / 2, canvas.height * 0.1, 1, 1).data[0];
+    return image.naturalWidth === 612 && image.getBoundingClientRect().height > 0 && ink < 100;
+  }), 'A rendered page supplies real thumbnail pixels when its thumbnail request is unavailable.');
+  await thumbnail.click();
+  await waitForPageNumber(2);
+  await sidebar.getByRole('button', { name: 'Document outline' }).click();
+  const outlineEntry = sidebar.getByRole('button', { name: 'Feedback loop', exact: true });
+  await outlineEntry.click();
+  assert.deepEqual(
+    await sidebar.getByRole('group', { name: 'PDF sidebar view' }).getByRole('button').evaluateAll(
+      (buttons) => buttons.map((button) => button.getAttribute('aria-label')),
+    ),
+    ['Page thumbnails', 'Document outline'],
+  );
+  const findPanel = pdfInline.getByRole('search', { name: 'Find in PDF', exact: true });
+  assert.equal(await findPanel.count(), 0);
+  const readingBounds = await reading.boundingBox();
+  await pdfTab.press('Control+f');
+  await findPanel.getByRole('searchbox').press('Escape');
+  await findPanel.waitFor({ state: 'detached' });
+  assert.ok(await pdfTab.evaluate((button) => document.activeElement === button));
+  await reading.press('Control+f');
+  const pdfSearch = findPanel.getByRole('searchbox', { name: 'Search PDF text' });
+  const searchAtUpperRight = (input) => {
+    const panel = input.closest('.panel-find');
+    const popup = panel.getBoundingClientRect();
+    const pane = input.closest('.library-pdf-content').getBoundingClientRect();
+    return getComputedStyle(panel).position === 'absolute' &&
+      Math.abs(pane.right - popup.right - 8) <= 1 &&
+      Math.abs(popup.top - pane.top - 4) <= 1;
+  };
+  assert.ok(await pdfSearch.evaluate(searchAtUpperRight));
+  assert.ok(await pdfSearch.evaluate((input) => document.activeElement === input));
+  assert.deepEqual(await reading.boundingBox(), readingBounds, 'The popup overlays the reader.');
+  assert.equal(await outlineEntry.isVisible(), true);
+  await pdfSearch.fill('feedback');
+  assert.equal(
+    await pdfSearch.evaluate((input) => input.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter',
+      keyCode: 229,
+      bubbles: true,
+      cancelable: true,
+    }))),
+    false,
+  );
+  assert.equal(pdfToolRequests.some(({ operation }) => operation === 'search'), false);
+  await pdfSearch.press('Enter');
+  await findPanel.getByText('1/2', { exact: true }).waitFor();
+  await pdfInline.locator('.library-pdf-match').waitFor();
+  assert.ok(pdfToolRequests.some(({ operation, query }) => operation === 'search' && query === 'feedback'));
+  await findPanel.getByRole('button', { name: 'Next match' }).click();
+  await findPanel.getByText('2/2', { exact: true }).waitFor();
+  await pdfSearch.press('Shift+F3');
+  await findPanel.getByText('1/2', { exact: true }).waitFor();
+  await pdfSearch.press('Control+f');
+  assert.ok(await pdfSearch.evaluate((input) => input.selectionEnd - input.selectionStart === input.value.length));
+  await expandPdf.click();
+  const expandedSearch = expandedPdf.getByRole('searchbox', { name: 'Search PDF text' });
+  assert.ok(await expandedSearch.evaluate(searchAtUpperRight));
+  assert.equal(await expandedSearch.inputValue(), 'feedback');
+  assert.equal(await expandedPdf.getByText('1/2', { exact: true }).isVisible(), true);
+  await exitPdf.click();
+  await expandedPdf.waitFor({ state: 'detached' });
+  await pdfSearch.press('Escape');
+  await findPanel.waitFor({ state: 'detached' });
+  assert.equal(await pdfInline.locator('.library-pdf-match').count(), 0);
+  assert.equal(await chooser.isVisible(), true);
+  assert.equal(await outlineEntry.isVisible(), true);
+  const sheet = secondPdfPage.locator('xpath=..');
+  const beforeRotation = await sheet.boundingBox();
+  await pdfToolbar.getByRole('button', { name: 'Rotate clockwise' }).click();
+  const afterRotation = await sheet.boundingBox();
+  assert.ok(Math.abs(beforeRotation.width - afterRotation.height) <= 1);
+  assert.ok(Math.abs(beforeRotation.height - afterRotation.width) <= 1);
+  const pdfDownload = page.waitForEvent('download');
+  const downloadPdf = pdfToolbar.getByRole('button', { name: 'Download PDF' });
+  await downloadPdf.click();
+  const pdfDownloadStatus = pdfInline.getByRole('status').filter({ hasText: 'Downloading PDF…' });
+  await assertLoadingScan(pdfDownloadStatus);
+  assert.equal(await downloadPdf.getAttribute('aria-busy'), 'true');
+  assert.equal(await downloadPdf.locator('.loading-signal').count(), 0);
+  await downloadPdf.locator('svg.lucide-download').waitFor();
+  releasePdfDownload.resolve();
+  assert.equal((await pdfDownload).suggestedFilename(), 'Online amplifier 1.pdf');
+  await pdfDownloadStatus.waitFor({ state: 'detached' });
+  await page.evaluate(() => {
+    window.print = () => {
+      fixture.printPages = document.querySelectorAll('.library-pdf-print-document img').length;
+      window.dispatchEvent(new Event('afterprint'));
+    };
+  });
+  await pdfToolbar.getByRole('button', { name: 'Print PDF' }).click();
+  const printDialog = page.getByRole('dialog', { name: 'Print PDF', exact: true });
+  await printDialog.getByRole('button', { name: 'Current page' }).click();
+  await printDialog.getByRole('button', { name: 'Print', exact: true }).click();
+  await printDialog.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => fixture.printPages), 1);
+  assert.equal(await sidebar.getByRole('textbox', { name: 'Go to page' }).count(), 0);
+  assert.equal(await sidebar.getByRole('button', { name: 'Go', exact: true }).count(), 0);
+  await sidebar.getByRole('button', { name: 'Page thumbnails', exact: true }).click();
+  await sidebar.locator('.library-pdf-sidebar-scroll').evaluate((view) => {
+    view.scrollTop = 5 * view.querySelector('.library-pdf-thumbnail').offsetHeight;
+  });
+  const sixthThumbnail = sidebar.getByRole('button', { name: 'Go to page 6', exact: true });
+  await sixthThumbnail.locator('img').evaluate((image) => image.decode());
+  assert.equal(pdfToolRequests.filter(({ operation, page }) => operation === 'thumbnail' && page === 6).length, 2);
+  await sixthThumbnail.click();
+  await waitForPageNumber(6);
+  const beforePageInput = await reading.evaluate((view) => view.scrollTop);
+  await pageNumber.fill('13');
+  await pageNumber.press('Enter');
+  assert.equal(await pageNumber.getAttribute('aria-invalid'), 'true');
+  assert.equal(await reading.evaluate((view) => view.scrollTop), beforePageInput);
+  await pageNumber.press('Escape');
+  assert.equal(await pageNumber.inputValue(), '6');
+  assert.equal(await chooser.isVisible(), true);
+  await pageNumber.fill('1');
+  await pageNumber.dispatchEvent('compositionstart');
+  await pageNumber.press('Enter');
+  assert.equal(await reading.evaluate((view) => view.scrollTop), beforePageInput);
+  await pageNumber.dispatchEvent('compositionend');
+  await pageNumber.press('Enter');
+  await waitForPageNumber(1);
+  await firstPdfPage.waitFor();
+  await zoomToWidth(firstPdfPage, 202);
+  await pageNumber.fill('5');
+  await pageNumber.press('Enter');
+  await pdfInline.getByRole('img', { name: 'Online amplifier 1, page 5' }).waitFor();
+  await waitForPageNumber(5);
+  await pageNumber.fill('12');
+  await pageNumber.press('Enter');
+  await pdfInline.getByRole('img', { name: 'Online amplifier 1, page 12' }).waitFor();
+  await waitForPageNumber(12);
+  await reading.press('0');
+  const sidebarPane = pdfInline.locator('.library-pdf-sidebar-pane');
+  const resizeSidebar = pdfInline.getByRole('button', { name: 'Resize PDF sidebar width' });
+  const sidebarWidth = async () => (await sidebarPane.boundingBox()).width;
+  assert.equal(await sidebarWidth(), 108);
+  const startSidebarDrag = async (delta) => {
+    const handle = await resizeSidebar.boundingBox();
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + delta, y, { steps: 4 });
+  };
+  await startSidebarDrag(48);
+  await page.mouse.up();
+  assert.equal(await sidebarWidth(), 156);
+  await resizeSidebar.press('ArrowLeft');
+  const preferredSidebarWidth = await sidebarWidth();
+  assert.equal(preferredSidebarWidth, 140);
+  await startSidebarDrag(24);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert.equal(await sidebarWidth(), preferredSidebarWidth);
+  await waitForPageNumber(12);
+
+  await expandPdf.click();
+  await waitForPageNumber(12, true);
+  assert.equal((await expandedPdf.locator('.library-pdf-sidebar-pane').boundingBox()).width, preferredSidebarWidth);
+  await exitPdf.click();
+  await expandedPdf.waitFor({ state: 'detached' });
+  assert.equal(await sidebarWidth(), preferredSidebarWidth);
+
+  const toggleSidebar = pdfToolbar.getByRole('button', { name: 'Toggle PDF sidebar' });
+  await sidebar.getByRole('button', { name: 'Document outline' }).click();
+  await outlineEntry.waitFor();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const sidebarMotion = (open) =>
+    page.waitForFunction(
+      ({ open, width }) => {
+        const pane = document.querySelector('.library-pdf-inline .library-pdf-sidebar-pane');
+        const current = pane?.getBoundingClientRect().width;
+        return pane?.dataset.open === String(open) && current > 1 && current < width - 1;
+      },
+      { open, width: preferredSidebarWidth },
+    );
+  const waitForSidebarWidth = (width) =>
+    page.waitForFunction(
+      (width) =>
+        document.querySelector('.library-pdf-inline .library-pdf-sidebar-pane')
+          ?.getBoundingClientRect().width === width,
+      width,
+    );
+  const closingSidebar = sidebarMotion(false);
+  await toggleSidebar.click();
+  await closingSidebar;
+  assert.equal(await sidebar.count(), 0);
+  await waitForSidebarWidth(0);
+  await waitForPageNumber(12);
+  const openingSidebar = sidebarMotion(true);
+  await toggleSidebar.click();
+  await openingSidebar;
+  await waitForSidebarWidth(preferredSidebarWidth);
+  assert.equal(await outlineEntry.isVisible(), true);
+  await waitForPageNumber(12);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await toggleSidebar.click();
+  assert.equal(await sidebarWidth(), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   assert.equal(await resultCount.textContent(), '16 results loaded');
   await rows.nth(1).click();
   await waitForDetail('NextPCB:1002');
   datasheetReply = { body: 'null', contentType: 'application/json' };
   await pdfTab.click();
-  await pdfInline.getByText('No PDF is available from HQ Online for this component.').waitFor();
-  assert.equal(await pdfInline.getByRole('combobox').count(), 0);
+  await chooser.locator('.preview-tabs button:disabled').filter({ hasText: /^Datasheet$/ }).waitFor();
+  assert.equal(await pdfInline.count(), 0);
+  assert.equal(
+    await chooser.getByRole('button', { name: 'Symbol', exact: true }).getAttribute('aria-pressed'),
+    'true',
+  );
   assert.deepEqual(datasheetRequests.at(-1), {
     id: 'NextPCB:1002', kind: 'symbols', source: 'huaqiu', page: 1,
   });
+  const requestsAfterMissingPdf = datasheetRequests.length;
+  await rows.first().click();
+  await waitForDetail('NextPCB:1001');
+  assert.equal(await pdfTab.isEnabled(), true);
+  await rows.nth(1).click();
+  await waitForDetail('NextPCB:1002');
+  assert.equal(await pdfTab.isDisabled(), true);
+  assert.equal(datasheetRequests.length, requestsAfterMissingPdf);
   await rows.first().click();
   await waitForDetail('NextPCB:1001');
 
@@ -924,6 +1336,7 @@ try {
   await rows.nth(1).click();
   await page.waitForFunction(() => window.fixture.pendingDetails.has('NextPCB:1002'));
   await page.getByRole('status', { name: 'Loading preview', exact: true }).waitFor();
+  assert.equal(await previewTabs.count(), 0, 'Preview tabs wait for the component detail.');
   await rows.first().click();
   await page.waitForFunction(() => window.fixture.pendingDetails.has('NextPCB:1001'));
   await page.evaluate(() => window.fixture.releaseDetail('NextPCB:1002'));
@@ -945,6 +1358,7 @@ try {
   assert.equal(await page.evaluate(() => window.fixture.chosen.length), 0);
   await page.evaluate(() => window.fixture.releaseDetail('NextPCB:1001'));
   await waitForDetail('NextPCB:1001');
+  assert.deepEqual(await previewTabs.allTextContents(), symbolPreviewLabels);
 
   // Composition lifecycle and native key metadata both protect confirmation.
   const beforeComposition = await searchCount();
@@ -1273,11 +1687,20 @@ try {
   assert.equal(await categoryLevel(1).textContent(), 'All categories');
   assert.equal(await search.inputValue(), '');
   assert.equal(await rows.count(), 12, 'The first page is visible and usable during the append.');
-  const appendProgress = page
-    .locator('.library-results > .library-page-progress:last-child')
-    .getByRole('progressbar', { name: 'Loading more components' });
-  await appendProgress.waitFor();
-  assert.equal(await appendProgress.getAttribute('aria-valuenow'), '5');
+  const appendLoading = page
+    .locator('.library-results')
+    .getByRole('status', { name: 'Loading more components' });
+  await appendLoading.getByText('5 / 12', { exact: true }).waitFor();
+  await assertLoadingScan(appendLoading);
+  assert.equal(await appendLoading.getAttribute('aria-description'), '5 / 12');
+  assert.ok(await appendLoading.evaluate((row) => {
+    const items = [...row.querySelectorAll('.loading-mark, .loading-caption')];
+    const centers = items.map((item) => {
+      const { top, height } = item.getBoundingClientRect();
+      return top + height / 2;
+    });
+    return centers.length === 3 && Math.max(...centers) - Math.min(...centers) <= 1;
+  }), 'The scan, loading status and count share one line.');
   assert.equal(await chooser.getByRole('button', { name: 'Load more', exact: true }).count(), 0);
   await page.evaluate(() => {
     fixture.holdJlcPage = false;
@@ -1286,16 +1709,15 @@ try {
   await page.waitForFunction(
     () => document.querySelector('.library-result-status').textContent === '16 results loaded',
   );
-  await appendProgress.waitFor({ state: 'hidden' });
+  await appendLoading.waitFor({ state: 'hidden' });
   assert.equal(await rows.count(), 16);
-  const unknownModel = rows.nth(2).getByTitle('Model: Unknown');
-  assert.equal(await unknownModel.getAttribute('data-status'), 'unknown');
-  const emptyBox = await unknownModel.locator('svg').getAttribute('class');
-  assert.match(emptyBox, /\blucide-square\b(?!-)/);
-  assert.equal(
+  assert.equal(await page.locator('.library-results [data-status="unknown"]').count(), 0);
+  const missingModel = rows.nth(2).getByTitle('Model: Unavailable');
+  assert.equal(await missingModel.getAttribute('data-status'), 'no');
+  assert.match(await missingModel.locator('svg').getAttribute('class'), /\blucide-square\b(?!-)/);
+  assert.match(
     await rows.first().getByTitle('Model: Unavailable').locator('svg').getAttribute('class'),
-    emptyBox,
-    'Missing and unknown models have the same empty checkbox.',
+    /\blucide-square\b(?!-)/,
   );
   assert.equal(
     await page.evaluate(() =>
@@ -1310,6 +1732,10 @@ try {
     assert.equal(await confirmed.getAttribute('data-status'), 'yes');
     assert.match(await confirmed.locator('svg').getAttribute('class'), /\blucide-square-check\b/);
   }
+  await rows.nth(2).click();
+  await waitForDetail('JLCPCB:C9000');
+  assert.equal(await missingModel.getAttribute('data-status'), 'no');
+  assert.equal(await chooser.getByRole('button', { name: 'Model', exact: true }).isDisabled(), true);
   await sortBy('Model').click();
   assert.equal(await rows.first().getAttribute('aria-description'), 'JLCPCB:C7593');
   await rows.first().click();
@@ -1319,7 +1745,7 @@ try {
     'yes',
   );
   assert.equal(
-    await chooser.getByRole('button', { name: '3D model', exact: true }).isEnabled(),
+    await chooser.getByRole('button', { name: 'Model', exact: true }).isEnabled(),
     true,
   );
   await sortBy('Model').click();
@@ -1434,7 +1860,13 @@ try {
   assert.equal(await chooser.locator('.dialog-content').getByRole('alert').count(), 0);
   assert.equal(await rows.count(), 1);
   assert.equal(await chooser.locator('.library-detail-id').textContent(), 'JLCPCB:C7593');
-  assert.equal(await rows.first().getByTitle('Footprint: Unknown').count(), 1);
+  assert.equal(await rows.first().getByTitle('Footprint: Available').count(), 1);
+  assert.deepEqual(await previewTabs.allTextContents(), symbolPreviewLabels);
+  assert.deepEqual(
+    await previewTabs.evaluateAll((buttons) => buttons.map((button) => button.disabled)),
+    [true, true, true, false],
+    'Datasheet stays available when catalog drawings fail.',
+  );
   assert.equal(
     await footer.locator('.library-footer-feedback').getByRole('button').count(),
     1,
@@ -1450,6 +1882,7 @@ try {
   await retryPreview.click();
   await page.waitForFunction(() => fixture.pendingDetails.has('JLCPCB:C7593'));
   await retryPreview.waitFor({ state: 'detached' });
+  assert.equal(await previewTabs.count(), 0);
   assert.equal(await rows.first().getAttribute('aria-pressed'), 'true');
   assert.equal(await searchCount(), beforeRetrySearches);
   await page.evaluate(() => fixture.releaseDetail('JLCPCB:C7593'));
@@ -1538,15 +1971,38 @@ try {
   await checkPrice.press('Enter');
   await pricing.getByRole('cell', { name: '$0.08', exact: true }).waitFor();
   assert.deepEqual(priceRequests.at(-1), { id: 'JLCPCB:C7593', kind: 'symbols', source: 'lcsc' });
-  datasheetReply = rasterPage(1, 4);
+  datasheetReply = ({ page }) => rasterPage(page, 10_000);
   await pdfTab.click();
-  await pdfInline.getByRole('region', { name: 'PDF preview, page 1 of 4' }).waitFor();
-  assert.deepEqual(datasheetRequests.at(-1), {
+  await pdfInline.getByRole('img', { name: 'NE555DR, page 1' }).waitFor();
+  assert.deepEqual(datasheetRequests.find(({ source }) => source === 'jlcpcb'), {
     id: 'JLCPCB:C7593', kind: 'symbols', source: 'jlcpcb', page: 1,
   });
+  await zoomToWidth(pdfInline.getByRole('img', { name: 'NE555DR, page 1' }), 2448);
+  const pagePosition = pdfToolbar.locator('.library-pdf-page-position');
+  const pagePositionWidth = (await pagePosition.boundingBox()).width;
+  await pageNumber.fill('10000');
+  await pageNumber.press('Enter');
+  await waitForPageNumber(10_000);
+  await pdfInline.getByRole('img', { name: 'NE555DR, page 10000' }).waitFor();
+  assert.equal((await pagePosition.boundingBox()).width, pagePositionWidth);
+  await reading.press('End');
+  assert.ok(await reading.evaluate((view) => view.scrollHeight - view.clientHeight - view.scrollTop <= 1));
+  assert.ok(datasheetRequests.filter(({ source }) => source === 'jlcpcb').length <= 4);
+  const closedBeforePdf = await page.evaluate(() => fixture.closed);
+  await expandPdf.click();
+  await expandedPdf.waitFor();
+  await waitForPageNumber(10_000, true);
+  const expandedPageNumber = chooser.locator('.dialog-footer').getByRole('textbox', { name: 'Page number' });
+  await expandedPageNumber.fill('1');
+  await expandedPageNumber.press('Enter');
+  await expandedPdf.getByRole('img', { name: 'NE555DR, page 1' }).waitFor();
+  await waitForPageNumber(1, true);
+  await chooser.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await chooser.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => fixture.closed), closedBeforePdf + 1);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: catalog browsing, search and paging, CAD selection and placement, price checks, datasheet preview and paging, retry, focus return, IME and cancellation (mocked isolated browser).',
+    'PASS: catalog browsing, search and paging, CAD selection and placement, price checks, continuous PDF scrolling, retry, focus return, IME and cancellation (mocked isolated browser).',
   );
 } finally {
   await browser.close();

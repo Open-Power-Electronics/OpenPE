@@ -55,19 +55,31 @@ function catalogPdfUrl({ value, code }, source) {
 }
 
 function isPreviewRequest(input) {
-  return (
-    input &&
-    typeof input === 'object' &&
-    Object.keys(input).length === 4 &&
-    typeof input.id === 'string' &&
-    input.id.length <= 500 &&
-    /^[^:\u0000-\u001f\u007f]+:[^\u0000-\u001f\u007f]+$/.test(input.id) &&
-    ['symbols', 'footprints'].includes(input.kind) &&
-    isLibraryDatasheetSource(input.source) &&
-    Number.isInteger(input.page) &&
-    input.page >= 1 &&
-    input.page <= 10_000
-  );
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    Array.isArray(input) ||
+    typeof input.id !== 'string' ||
+    input.id.length > 500 ||
+    !/^[^:\u0000-\u001f\u007f]+:[^\u0000-\u001f\u007f]+$/.test(input.id) ||
+    !['symbols', 'footprints'].includes(input.kind) ||
+    !isLibraryDatasheetSource(input.source)
+  )
+    return false;
+  const keys = Object.keys(input).sort().join(',');
+  if (input.operation === 'outline' || input.operation === 'download')
+    return keys === 'id,kind,operation,source';
+  if (!Number.isInteger(input.page) || input.page < 1 || input.page > 10_000) return false;
+  if (input.operation === 'thumbnail') return keys === 'id,kind,operation,page,source';
+  if (input.operation === 'search')
+    return (
+      keys === 'id,kind,operation,page,query,source' &&
+      typeof input.query === 'string' &&
+      input.query.trim().length > 0 &&
+      input.query.length <= 160 &&
+      !/[\u0000-\u001f\u007f]/.test(input.query)
+    );
+  return keys === 'id,kind,page,source';
 }
 
 /** Preview data is private to this service and scoped to the resolved catalog ID. */
@@ -79,7 +91,7 @@ export function createLibraryDatasheetReader({ reference, fetcher, shutdown }) {
     const signal = AbortSignal.any([shutdown, requestSignal, AbortSignal.timeout(45_000)]);
     signal.throwIfAborted();
     if (active >= 2) throw new Error('Datasheet previews are busy. Try again shortly.');
-    const { id, kind, source, page } = input;
+    const { id, kind, source, page = 1, operation = 'page', query } = input;
     const key = JSON.stringify([kind, id, source]);
     active++;
     try {
@@ -105,15 +117,21 @@ export function createLibraryDatasheetReader({ reference, fetcher, shutdown }) {
         if (bytes.subarray(0, 5).toString('ascii') !== '%PDF-')
           throw new Error('The catalog did not return a PDF.');
       }
-      const result = await renderDatasheetPage(bytes, page, true, undefined, signal, {
-        includeText: false,
-      });
+      const image = operation === 'page' || operation === 'thumbnail';
+      const result =
+        operation === 'download' && saved?.bytes === bytes
+          ? null
+          : await renderDatasheetPage(bytes, page, image, undefined, signal, {
+              includeText: false,
+              operation,
+              query: query?.trim(),
+            });
       signal.throwIfAborted();
       if (!saved || saved.bytes !== bytes) {
         cache.set(key, { bytes, expires: Date.now() + 5 * 60_000 });
         while (cache.size > 2) cache.delete(cache.keys().next().value);
       }
-      return result;
+      return operation === 'download' ? bytes : result;
     } catch {
       throw new Error('Could not load the datasheet. Try again.');
     } finally {
@@ -133,7 +151,10 @@ export function registerLibraryDatasheetPreview(app, route, libraries) {
     res.once('close', () => control.abort());
     try {
       const preview = await libraries.datasheet(req.body, control.signal);
-      if (!res.destroyed) res.json(preview);
+      if (!res.destroyed) {
+        if (Buffer.isBuffer(preview)) res.type('application/pdf').send(preview);
+        else res.json(preview);
+      }
     } catch (error) {
       if (!res.destroyed) res.status(422).json(libraryAssetFailure(error));
     }

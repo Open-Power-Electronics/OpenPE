@@ -128,13 +128,17 @@ categories without changing the conversation Agent or mounted project state:
 
 | Category            | Entries                                                                                         |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
-| Marketplace         | Local allowlisted workbench catalog, including uninstalled entries                              |
-| OpenPE              | Installed workbench features and provider plugins with a successful OpenPE installation receipt |
+| All plugins         | Installed plugins grouped by origin                                                            |
+| OpenPE              | Workbench plugin catalog, including available packaged plugins, and OpenPE-installed provider plugins |
 | Codex / Claude Code | Installed provider plugins without a matching receipt                                           |
+| DeepSeek Harness    | Selected bundles recorded as direct dependencies of local profiles                             |
+| Pi                  | Packages configured for the local Pi user                                                       |
 | Unknown origin      | Entries whose installation records could not be read                                            |
 
-All plugins combines installed entries. Provider lists load independently;
-failures retain successful categories and native controls. Rows are keyed by
+The page opens to All plugins. Search applies to the selected view.
+Provider entries identified by the `@builtin` marketplace suffix are
+omitted from visible lists and counts. Provider lists load independently.
+Failures retain successful categories and native controls. Rows are keyed by
 provider, qualified plugin ID and scope.
 Enable/disable acts immediately; Uninstall requires confirmation. Keep confirmed
 rows and empty states during refresh/mutations, with per-provider loading and
@@ -146,11 +150,14 @@ than 552 px. Show counts beside
 category names. Preserve projects, drafts, conversations and the Home brief
 through navigation. Keep provider choice in the category list.
 
-Group the main list by origin, with a shared search field, quiet category
-dividers and softly bordered rows. Each row shows a 44 px mark, name and
-short description. Installed rows expose a detail action and a separate
+Align the search field, local install and refresh on one line beside the title.
+Below 552 px of catalog width, move the whole toolbar under the title and let
+the search field fill the remaining space. All plugins shows a heading for
+each origin with matching entries. A category shows its own list below the
+page title. Each softly bordered row shows a 44 px mark,
+name and short description. Installed rows expose a detail action and a separate
 enabled switch where the provider confirms the state. Details show
-publisher, version, source, origin, scope and available actions. Marketplace
+publisher, version, source, origin, scope and available actions. Install
 actions use transparent resting surfaces. Detail and uninstall confirmation
 footers follow the [shared footer treatment](../DESIGN.md#dialogs-and-native-actions).
 Successful changes update silently. Use the relevant category or action for
@@ -202,12 +209,12 @@ project aborts its owned work but cannot undo completed external writes. See
 
 Built-in plugins start installed and enabled. Their Install action activates packaged
 resources without downloading code or running provider CLIs. Uninstalled
-entries remain in Marketplace.
+packaged plugins remain available to install in the OpenPE category.
 
 `plugins/catalog.mjs` validates the built-in manifests. Installed local packages
 extend the catalog without rebuilding OpenPE.
 In `dev:web`, all six bundled plugins start installed and enabled. The
-development host keeps Marketplace changes in process memory and resets them
+development host keeps plugin changes in process memory and resets them
 on restart. Layout Parasitics uses the renderer, PE Layout Skill serves bundled
 guidance, and the solver plugins use the bundled runtimes. SPICE and manual
 thermal runs keep results in the current renderer session. Codex and Claude
@@ -285,6 +292,18 @@ Provider plugin actions follow discovered CLI support:
 | ----------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | Codex       | `plugin marketplace list --json`, then `plugin list --marketplace NAME --json` | Supported add/remove; narrow app-server enable/disable RPC  |
 | Claude Code | `plugin list --json`                                                           | Supported install/uninstall/enable/disable, user scope only |
+| DeepSeek Harness | Existing `profiles/<name>/package.json` files under `DSH_HOME` or `~/.dsh` | Read-only |
+| Pi | `pi list --no-approve` | Read-only |
+
+DeepSeek Harness reports selected bundles that appear in both
+`dsh.profile.bundles` and the profile's direct `dependencies`. Each profile is
+a separate scope. This excludes selections supplied solely by the Harness
+installation. Discovery reads the profile manifest without booting or
+initializing the profile, applying patches, or resolving dependencies. Pi
+lists user packages through its native CLI with project approval disabled.
+These entries show **Configured** because neither inventory establishes an
+active extension in an OpenPE session. Pi resource paths and remote source URLs
+stay in the host.
 
 Codex source failures retain successful results with a partial-list warning.
 OpenPE does not query online recommendations. UI mutations target installed
@@ -336,10 +355,15 @@ child process if still open. POSIX cleanup spawns the child as a process-group
 leader and signals that group with `kill(-pid)`; `ESRCH` means the process has
 already exited. An exited child cannot start a new PID-based helper.
 
-Display metadata comes only from real-path-contained CLI package roots:
-manifests up to 128 KB and icons up to 32 KB. Paths and executable/MCP
-configuration are not exposed. SVG icons reject active/external content and
-render as images.
+Display metadata comes from real-path-contained CLI package roots. Manifests
+are limited to 128 KB. Codex and Claude Code icons are read in full from
+supported local image files. Claude Code uses the `icon` field in its plugin
+manifest. SVG icons reject active and external content and render as images.
+The response exposes display fields and image data only.
+
+DeepSeek Harness discovery inspects up to 128 entries in the profiles directory
+and reads only contained profile manifests up to 128 KB. Pi and DeepSeek Harness
+inventories are limited to 2,000 displayed entries per provider.
 
 ## Verification
 

@@ -77,6 +77,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outfile: 'simulation-restore-test.js',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
@@ -194,11 +195,15 @@ try {
   await page.goto('http://localhost');
   for (const file of ['app/globals.css', 'app/workspace.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
+  for (const file of bundle.outputFiles)
+    if (file.path.endsWith('.css')) await page.addStyleTag({ content: file.text });
   await page.addStyleTag({
     content:
       '#root{height:100vh;padding:16px;display:flex}.fixture-surface{display:flex;flex:1;min-width:0;min-height:0}.fixture-canvas{flex:1;min-height:120px}#waveforms{height:400px}',
   });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   const complete = () =>
     page.waitForFunction(() => window.fixture?.context()?.status === 'completed');
   const remount = async (options = {}) => {
@@ -238,11 +243,12 @@ try {
       'A restored completed result opens the waveform dock without a fresh canvas probe.',
     );
     assert.equal(await page.evaluate(() => window.fixture.waveformsVisible()), true);
-    const bounds = await page
-      .locator('.simulation-dock svg[aria-label$=" waveform"]')
-      .first()
-      .boundingBox();
-    assert.ok(bounds?.width >= 220 && bounds.height >= 128, 'The waveform plot has visible area.');
+    await page.waitForFunction(() => {
+      const plot = document.querySelector('.simulation-dock .simulation-plot');
+      const bounds = plot?.getBoundingClientRect();
+      return bounds && bounds.width >= 220 && bounds.height >= 128 &&
+        plot.querySelector('svg[aria-label$=" waveform"]')?.getBoundingClientRect().height > 0;
+    });
     assert.ok(
       (await page
         .locator('.simulation-dock svg[aria-label$=" waveform"] .simulation-trace')
@@ -250,10 +256,11 @@ try {
       'A restored result selects a trace and renders its waveform path.',
     );
   };
-  const assertLookupBlocksRun = async () => {
+  const assertLookupBlocksRun = async (reason = /saved simulation lookup to finish/) => {
     await page
       .locator('.simulation-settings-footer')
-      .getByRole('progressbar', { name: 'Loading saved SPICE results…', exact: true })
+      .getByRole('status', { name: 'Loading saved SPICE results…', exact: true })
+      .locator('.loading-signal')
       .waitFor();
     assert.equal(await page.locator('.simulation-settings-body').getAttribute('aria-busy'), 'true');
     const loadingBox = await page.locator('[data-saved-result-loading]').boundingBox();
@@ -274,7 +281,7 @@ try {
         (error) => error.message,
       ),
     );
-    assert.match(message, /saved simulation lookup to finish/);
+    assert.match(message, reason);
     assert.equal(runs, 0, 'Agent Run cannot race a saved-result lookup.');
   };
 
@@ -329,7 +336,7 @@ try {
   await page.evaluate(() => window.fixture.setProbe(window.fixture.defaultProbe()));
   await page.getByText('Loading saved simulation…', { exact: true }).waitFor();
   assert.doesNotMatch(await page.locator('.simulation-dock').innerText(), /Run the simulation/);
-  await assertLookupBlocksRun();
+  await assertLookupBlocksRun(/Solver detection is still running/);
   await deliver(parallelLookup, await cachedResponse(parallelLookup.body));
   await complete();
   await assertPlot();

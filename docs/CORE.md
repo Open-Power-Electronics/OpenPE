@@ -33,7 +33,7 @@ Caches are private derivations, never alternate document stores:
 - Validator generation rejects unfamiliar/context-dependent transformations and performs no runtime compilation under renderer CSP.
 - Optional preparation failures remain retryable and cannot reject a valid unchanged import. Clean baseline preparation retains original bytes.
 
-Workspace admission hands at most 12 detached validated entries to first Core mount through exact Source-bound identities. Registration and removal release them. Missing or mismatched entries use ordinary import. Recovery stores Source. Private parsing can certify primitive-source arrays within the applicable structural bounds. Public parsing remains mutable and independent.
+The workspace checks its 12-open-project limit before handing detached validated entries to the first Core mount through exact Source-bound identities. Registration and removal release them. Missing or mismatched entries use ordinary import. Recovery stores Source. Private parsing can certify primitive-source arrays within the applicable structural bounds. Public parsing remains mutable and independent.
 
 Private snapshots are limited to 8 MB and 300,000 nodes. Snapshots that carry a native PCB and its projection support up to 48 MB and three million nodes. Both use exact UTF-8 bytes, including surrogate replacement, and a depth limit of 80. File-set validation retains its 96 MB aggregate limit even when exact owned file-local checks are reused.
 
@@ -79,7 +79,14 @@ A sheet block edits through the same schematic pose and deletion commands as a
 component. Move, rotate and mirror update the frame, properties and parent pin
 positions together. Moving the sheet name uses the shared text pose and
 updates its parent `Sheetname` position in one undo edit. Connected drag of
-the block reroutes attached parent wires. The
+the block reroutes attached parent wires. When a projected lead blocks another
+lead, a retry reserves stationary spans and future endpoints, reroutes the
+affected spans, and checks the parent net partition. For blocked pointer and
+pickup requests, the canvas probes nearby grid positions along the movement
+from the last legal pose and can continue along an available axis. Each probe
+uses the original drawing and the same connected move validation. Release or
+confirmation commits the displayed candidate for the current cursor request.
+Direct commands still validate the exact requested pose. The
 resize gesture and sheet resize command share `lib/schematic-sheet-resize.ts`.
 The opposite edges stay fixed. Pins on a moving edge follow that edge, with
 their other coordinate retained unless they lie on both moving edges. The
@@ -94,10 +101,15 @@ pointer request reaches a size or connection limit, the gesture searches
 nearby grid sizes with the same exact validation. Release accepts only the
 displayed candidate for the current cursor request. The
 pin move gesture and command share the same edge projection, routing and net
-partition check. The replacement lead leaves the new edge outward and routes
-outside the frame. It first tries to rejoin the old lead near the original pin
-and keeps its existing bends and branch contacts fixed. Other parent pins and
-the child port keep their coordinates. Deleting a block removes its subtree and
+partition check. A move along the same edge uses the component drag geometry
+to slide free bends and eligible T contacts. Redundant segments simplify in the
+affected route. A snapped corner keeps the pin's existing edge when that edge
+shares the corner. The lead leaves the frame outward. A move to another edge
+or a blocked slide compares exterior routes to the fixed contact and to a
+retained part of the old lead. It ranks candidates by length plus one grid step
+per turn, and rejects overlaps with unchanged wires on the net.
+Other parent pins and the child port keep their coordinates. Deleting a block
+removes its subtree and
 prunes its parent wire leads through the shared deletion rules in one undo edit.
 Deleting a parent pin removes its matching child ports and prunes the attached
 leads on both sheets. The shared deletion rules preserve surviving anchors and
@@ -105,11 +117,15 @@ branches. The parent and child changes share one revision and undo step.
 
 Extraction moves selected symbols, selected notes, internal wire networks and
 eligible short terminal leads into a new native child. Placement first fits the
-frame to the extracted symbols and the existing branch directions. An
-unanchored terminal segment can end at the new frame edge and keep its far end,
-wire UUID and direction. Where that placement has insufficient room, the
-planner tries nearby compact frames and routes to the original contacts before
-trying other points on the same net. The remaining parent wire and each
+frame to the extracted symbols and the existing branch directions. An unanchored
+terminal segment can end at the new frame edge and keep its far end, wire UUID
+and direction. Where that placement has insufficient room, the planner tries
+nearby frames within 24 grid steps of the initial candidate pose. It compares
+straight runs, one-bend routes and bounded detours to contacts on the same net.
+It ranks routes by length plus one grid step per turn and omits redundant
+collinear vertices. Unfilled
+polylines and rectangles reserve only their outline segments, so a sheet frame
+can be placed or grown inside them. The remaining parent wire and each
 moved child contact reach their respective interface through native orthogonal
 wire segments. Child ports sit outside the moved geometry with room for their
 leads and captions. Deliberate branches split wires through the ordinary wire
@@ -256,7 +272,7 @@ Each bridge binds run/conversation/origin with per-turn and single-use response 
 
 Live requests use the current permissions mode. Review resolves current command discovery metadata: queries/observation and commands with review none execute immediately; document edits, Source/ordinary-file draft changes and external writes require confirmation. Agent navigation that would apply Source rejects pending drafts rather than applying them implicitly; apply Source as a separate reviewed command. Unknown or unavailable commands fail without creating a review. Agent commands and manual Apply execute against the current project state without a submission, observation or review revision precondition. Review captures immutable arguments; its transient GUI record separately retains the checked command discovery description for display, outside the executable command/result. This text grants no permission and is not an edit preview; Apply rechecks schema, availability, targets, domain constraints, Source, cancellation and close gates. Auto invokes the same handler and never executes previously queued reviews. Workbench shares one `agentCapabilitiesForHost` adapter across its conversations: document mutations are dispatched in arrival order, starting each handler on current Core data. Failed or cancelled calls do not block later edits; queued calls recheck cancellation before reaching the host. Queries and session/external operations remain outside that document queue so simulation Stop and lifecycle controls can still run. Core retains transaction/preparation revision checks within an executing operation and exact-preview GUI guards. Fenced proposals retain their separate originating sheet/fingerprint and completion gates. [API](API.md#agent-tools) owns tool envelopes.
 
-Each turn permits 32 reviews; each mounted conversation retains at most 64 records and 32 MiB of arguments, including completed records. Apply has independent cancellation and may remain manually actionable after bridge completion, subject to current validation. Reviews never persist. Fenced schematic proposals require successful completion, matching originating sheet/fingerprint and submission-time mode.
+Each turn permits 32 reviews. A mounted conversation keeps up to 64 review records and 32 MiB of captured arguments. When a new review needs space, release the oldest settled captures first. Their outcomes and bounded previews remain in tool history. Pending reviews and commands being applied retain their complete arguments. Apply has independent cancellation and may remain manually actionable after bridge completion, subject to current validation. Reviews never persist. Fenced schematic proposals require successful completion, matching originating sheet/fingerprint and submission-time mode.
 
 ## Plugin boundary
 

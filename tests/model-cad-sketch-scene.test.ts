@@ -38,10 +38,18 @@ test('sketch modification highlights the selected rounded contour and original i
   );
   const selected = { ...sketch, points: [], contours: [contour], selectedContour: 0 };
   try {
-    scene.update(selected, false);
+    const accent = '#f97316';
+    scene.update(selected, false, undefined, accent);
     const highlights = root.children.filter((node) => node.userData.modelCadSketchSelection);
     assert.equal(highlights.length, 2);
-    const line = highlights.find((node) => node instanceof THREE.Line) as THREE.Line;
+    const line = highlights.find((node) => node instanceof THREE.Line) as THREE.Line<
+      THREE.BufferGeometry,
+      THREE.LineBasicMaterial
+    >;
+    const corners = highlights.find((node) => node instanceof THREE.Points) as THREE.Points;
+    const colors = corners.geometry.getAttribute('color');
+    assert.equal(line.material.color.getHexString(), 'f97316');
+    assert.equal(new THREE.Color().fromBufferAttribute(colors, 0).getHexString(), 'f97316');
     assert.ok(line.geometry.getAttribute('position').count > 40);
     assert.deepEqual(new THREE.Raycaster().intersectObjects(highlights, true), []);
     scene.update({ ...selected, phase: 'profile' }, true);

@@ -70,6 +70,9 @@ test('desktop preload forwards every operation to a registered main channel and 
   const operations: Array<[string, string, unknown[]]> = [
     ['connection', 'connection', []],
     ['updateStatus', 'update-status', []],
+    ['updateNotice', 'update-notice', []],
+    ['dismissUpdateNotice', 'dismiss-update-notice', []],
+    ['openUpdateReleaseNotes', 'open-update-release-notes', []],
     ['startUpdate', 'start-update', []],
     ['setRawKiCadMode', 'set-raw-kicad-mode', [true]],
     ['chooseRawKiCadFiles', 'choose-raw-kicad-files', []],

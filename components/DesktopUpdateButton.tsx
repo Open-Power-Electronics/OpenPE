@@ -1,8 +1,9 @@
 import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { CircleAlert, Download, LoaderCircle, RotateCw } from 'lucide-react';
+import { CircleAlert, Download, RotateCw } from 'lucide-react';
 import type { DesktopUpdate } from '@/lib/bridge';
 import Dialog, { DialogSummary, hasOpenOverlay } from './Dialog';
 import FooterAction from './FooterAction';
+import LoadingSignal from './LoadingSignal';
 
 let currentUpdate: DesktopUpdate | null = null;
 const listeners = new Set<() => void>();
@@ -96,7 +97,7 @@ export default function DesktopUpdateButton() {
   else if (downloading) label = progress === undefined ? title : `${title} · ${progress}%`;
   else if (ready) label = 'Restart to update';
   else if (error) label = 'Retry update';
-  const Icon = busy ? LoaderCircle : error ? CircleAlert : ready ? RotateCw : Download;
+  const Icon = error ? CircleAlert : ready || restarting ? RotateCw : Download;
   const showDialog = dialogOpen && !restarting && !(ready && starting);
 
   return (
@@ -105,6 +106,7 @@ export default function DesktopUpdateButton() {
         type="button"
         className="navigation-button rail-button rail-update"
         aria-label={label}
+        aria-busy={busy}
         aria-haspopup="dialog"
         aria-expanded={showDialog}
         disabled={restarting}
@@ -117,7 +119,7 @@ export default function DesktopUpdateButton() {
           if (!busy) void startUpdate();
         }}
       >
-        <Icon className={busy ? 'spin' : undefined} aria-hidden="true" />
+        <Icon aria-hidden="true" />
       </button>
       {showDialog && (
         <Dialog
@@ -144,20 +146,13 @@ export default function DesktopUpdateButton() {
         >
           <div className="dialog-document">
             <strong>OpenPE {update.version}</strong>
-            {progress !== undefined && (
-              <span className="desktop-update-percent" aria-hidden="true">
-                {progress}%
+            {downloading && (
+              <span className="desktop-update-status" role="status" aria-label={label}>
+                <LoadingSignal />
+                {progress !== undefined && <span>{progress}%</span>}
               </span>
             )}
           </div>
-          {downloading && (
-            <progress
-              className="desktop-update-progress"
-              aria-label="Download progress"
-              max={100}
-              value={progress}
-            />
-          )}
           <DialogSummary>OpenPE restarts after save prompts.</DialogSummary>
           {!busy && error && (
             <p className="dialog-error" role="alert">

@@ -9798,6 +9798,12 @@ function groupCircuit(circuit, joinNames = true, includeInterfaces = false) {
   return [...groups.values()];
 }
 
+// lib/schematic-sheet-extract.ts
+var grid = 1.27;
+var lead = 2 * grid;
+var portClearance = 4 * grid;
+var pinSpacing = 2 * grid;
+
 // lib/simulation-fields.ts
 var simulationFieldNames = {
   device: "Sim.Device",

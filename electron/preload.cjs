@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('openpe', {
   installPlugin: () => ipcRenderer.invoke('openpe:install-plugin'),
   connection: () => ipcRenderer.invoke('openpe:connection'),
   updateStatus: () => ipcRenderer.invoke('openpe:update-status'),
+  updateNotice: () => ipcRenderer.invoke('openpe:update-notice'),
+  dismissUpdateNotice: () => ipcRenderer.invoke('openpe:dismiss-update-notice'),
+  openUpdateReleaseNotes: () => ipcRenderer.invoke('openpe:open-update-release-notes'),
   startUpdate: () => ipcRenderer.invoke('openpe:start-update'),
   onUpdateChanged: (callback) => {
     const listener = (_event, update) => callback(update);

@@ -10,7 +10,14 @@ import { LibraryAssetUnavailable } from './library-asset-error.mjs';
 import { createLibraryDatasheetReader } from './library-datasheets.mjs';
 import { isLibraryPriceRequest, kiCadPricePart, readLcscPrices } from './library-prices.mjs';
 import { CatalogHttpError } from './online-library-fetch.mjs';
-import { isOnlineLibrary, librarySources, onlineFootprintLibrary } from './library-format.mjs';
+import {
+  footprintPadCount,
+  isOnlineLibrary,
+  librarySources,
+  onlineFootprintLibrary,
+  propertyValue,
+  symbolPinCount,
+} from './library-format.mjs';
 import {
   officialModelRelativePath,
   validateOfficialModelPath,
@@ -33,17 +40,70 @@ async function readOnlineStatusPage(adapter, message, signal) {
   };
 }
 
-async function withAssetStatus(result, check, signal, checkSignal, onProgress) {
+async function filterCatalogPage(result, matches, signal, parallelism, onProgress) {
+  const { entries } = result;
+  if (!entries.length) return result;
+  const control = new AbortController();
+  const scanSignal = AbortSignal.any([signal, control.signal]);
+  const accepted = new Array(entries.length);
+  let cursor = 0;
+  let completed = 0;
+  const report = () => onProgress?.({ completed, total: entries.length });
+  report();
+  try {
+    await Promise.all(
+      Array.from({ length: Math.min(parallelism, entries.length) }, async () => {
+        while (cursor < entries.length) {
+          scanSignal.throwIfAborted();
+          const index = cursor++;
+          const entry = entries[index];
+          try {
+            if (await matches(entry, scanSignal)) accepted[index] = entry;
+          } catch (error) {
+            if (
+              !(error instanceof LibraryAssetUnavailable) &&
+              error.code !== 'OPENPE_UNKNOWN_LIBRARY_ENTRY'
+            )
+              throw new Error(`${entry.id} — ${error.message}`, { cause: error });
+          }
+          scanSignal.throwIfAborted();
+          completed++;
+          report();
+        }
+      }),
+    );
+    return { ...result, entries: accepted.filter(Boolean) };
+  } finally {
+    control.abort();
+  }
+}
+
+async function withAssetStatus(
+  result,
+  check,
+  signal,
+  checkSignal,
+  onProgress,
+  requireComplete = false,
+) {
   const entries = [...result.entries];
+  const unchecked = [];
   let nextIndex = 0;
   let completed = 0;
   signal.throwIfAborted();
-  if (entries.length) onProgress?.({ completed, total: entries.length });
+  const report = () => onProgress?.({ completed, total: entries.length });
+  if (entries.length) report();
+  for (const [index, entry] of entries.entries()) {
+    if (entry.footprintPreview) {
+      completed++;
+      report();
+    } else unchecked.push(index);
+  }
   await Promise.all(
-    Array.from({ length: Math.min(4, entries.length) }, async () => {
-      while (nextIndex < entries.length && !checkSignal.aborted) {
+    Array.from({ length: Math.min(requireComplete ? 1 : 4, unchecked.length) }, async () => {
+      while (nextIndex < unchecked.length && !checkSignal.aborted) {
         signal.throwIfAborted();
-        const index = nextIndex++;
+        const index = unchecked[nextIndex++];
         const entry = entries[index];
         let footprintPreview;
         try {
@@ -51,11 +111,13 @@ async function withAssetStatus(result, check, signal, checkSignal, onProgress) {
         } catch (error) {
           signal.throwIfAborted();
           if (error instanceof LibraryAssetUnavailable) footprintPreview = 'unavailable';
+          else if (requireComplete)
+            throw new Error(`${entry.id} — ${error.message}`, { cause: error });
         }
         if (!checkSignal.aborted && footprintPreview) {
           entries[index] = { ...entry, footprintPreview };
           completed++;
-          onProgress?.({ completed, total: entries.length });
+          report();
         }
       }
     }),
@@ -195,7 +257,7 @@ export function createLibraryService({
   const stepParsers = stepParserPool ?? createStepParserPool();
   const shutdown = new AbortController();
   const nextpcb = createNextPcbLibrary({ fetcher: nextpcbFetcher });
-  const jlcpcb = createJlcpcbLibrary({ fetcher: jlcpcbFetcher });
+  const jlcpcb = createJlcpcbLibrary({ fetcher: jlcpcbFetcher, allowModelDownloads });
   const online = { NextPCB: nextpcb, JLCPCB: jlcpcb };
   const datasheet = createLibraryDatasheetReader({
     shutdown: shutdown.signal,
@@ -218,6 +280,16 @@ export function createLibraryService({
     if (closed) return Promise.reject(new Error('Library service closed.'));
     if (message.includeAssetStatus && (message.action !== 'search' || message.kind !== 'symbols'))
       return Promise.reject(new Error('Asset status applies only to symbol searches.'));
+    const { terminalCount, matchFootprintPads, requireModel } = message;
+    const filtered = terminalCount !== undefined || matchFootprintPads || requireModel;
+    if (
+      (terminalCount !== undefined && (!Number.isSafeInteger(terminalCount) || terminalCount < 0)) ||
+      (matchFootprintPads && message.kind !== 'symbols') ||
+      (requireModel && message.kind !== 'footprints') ||
+      (filtered &&
+        (message.action !== 'search' || !['symbols', 'footprints'].includes(message.kind)))
+    )
+      return Promise.reject(new Error('Invalid library count or model filter.'));
     if (message.action === 'categories') {
       if (
         !librarySources.includes(message.source) ||
@@ -236,59 +308,113 @@ export function createLibraryService({
       message.action === 'detail'
         ? onlineFootprintLibrary(message.id ?? '')
         : message.action === 'search' && isOnlineLibrary(message.library) && message.library;
+    if (provider && filtered) return searchFiltered(message, provider, signal, onProgress);
+    if (!provider && (filtered || message.includeAssetStatus))
+      return searchLocalChecked(message, filtered, signal, onProgress);
     if (message.includeAssetStatus) {
       const statusSignal = AbortSignal.any([shutdown.signal, ...(signal ? [signal] : [])]);
-      if (provider) {
-        const adapter = online[provider];
-        return readOnlineStatusPage(adapter, message, statusSignal).then((result) =>
-          withAssetStatus(
-            result,
-            async ({ id }, signal) => {
-              if (provider === 'JLCPCB') return jlcpcb.cachedFootprintStatus(id);
-              const detail = await adapter.request({
-                action: 'detail',
-                kind: 'symbols',
-                id,
-                signal,
-              });
-              return detail.footprintPreview;
-            },
-            statusSignal,
-            provider === 'JLCPCB'
-              ? statusSignal
-              : AbortSignal.any([statusSignal, AbortSignal.timeout(10_000)]),
-            onProgress,
-          ),
-        );
-      }
-      return workerRequest(message).then((result) => {
-        const entries = result.entries.slice(0, statusBatchSize);
-        const next = (message.offset ?? 0) + entries.length;
-        const checkedFootprints = new Map();
-        return withAssetStatus(
-          { ...result, entries, nextOffset: entries.length && next < result.total ? next : null },
-          async ({ footprint }) => {
-            const id = footprint?.trim();
-            if (!id) return 'unavailable';
-            if (!checkedFootprints.has(id)) {
-              checkedFootprints.set(
-                id,
-                readLocalFootprint({ action: 'detail', kind: 'footprints', id }),
-              );
-            }
-            const detail = await checkedFootprints.get(id);
-            return detail.models.length ? '2d-and-3d' : '2d';
+      const adapter = online[provider];
+      const isJlcpcb = provider === 'JLCPCB';
+      return readOnlineStatusPage(adapter, message, statusSignal).then((result) =>
+        withAssetStatus(
+          result,
+          async ({ id }, signal) => {
+            if (isJlcpcb) return jlcpcb.assetStatus(id, signal);
+            const detail = await adapter.request({ action: 'detail', kind: 'symbols', id, signal });
+            return detail.footprintPreview;
           },
           statusSignal,
-          statusSignal,
+          isJlcpcb ? statusSignal : AbortSignal.any([statusSignal, AbortSignal.timeout(10_000)]),
           onProgress,
-        );
-      });
+          isJlcpcb,
+        ),
+      );
     }
     if (provider) return online[provider].request({ ...message, signal });
     if (message.action === 'detail' && message.kind === 'footprints')
       return readLocalFootprint(message, signal);
     return workerRequest(message, signal);
+  }
+  async function searchLocalChecked(message, filtered, signal, onProgress) {
+    const requestSignal = AbortSignal.any([shutdown.signal, ...(signal ? [signal] : [])]);
+    const result = await workerRequest(message, requestSignal, filtered ? onProgress : undefined);
+    const entries = result.entries.slice(0, statusBatchSize);
+    const next = (message.offset ?? 0) + entries.length;
+    const page = {
+      ...result,
+      entries,
+      nextOffset: entries.length && next < result.total ? next : null,
+    };
+    if (!message.includeAssetStatus) return page;
+    const checkedFootprints = new Map();
+    return withAssetStatus(
+      page,
+      async ({ footprint }, signal) => {
+        const id = footprint?.trim();
+        if (!id) return 'unavailable';
+        if (!checkedFootprints.has(id))
+          checkedFootprints.set(
+            id,
+            readLocalFootprint({ action: 'detail', kind: 'footprints', id }, signal),
+          );
+        const detail = await checkedFootprints.get(id);
+        return detail.models.length ? '2d-and-3d' : '2d';
+      },
+      requestSignal,
+      requestSignal,
+      filtered ? undefined : onProgress,
+    );
+  }
+  async function searchFiltered(message, provider, signal, onProgress) {
+    const { kind, terminalCount, matchFootprintPads, requireModel, includeAssetStatus } = message;
+    const adapter = online[provider];
+    const isJlcpcb = provider === 'JLCPCB';
+    const requestSignal = AbortSignal.any([shutdown.signal, ...(signal ? [signal] : [])]);
+    const result = await readOnlineStatusPage(adapter, message, requestSignal);
+    const readDetail = (kind, id, signal) => request({ action: 'detail', kind, id, signal });
+    const symbols = new Map();
+    const footprints = new Map();
+    const readFootprint = (id, signal) => {
+      if (!footprints.has(id)) footprints.set(id, readDetail('footprints', id, signal));
+      return footprints.get(id);
+    };
+    const checkSignal = AbortSignal.any([requestSignal, AbortSignal.timeout(20_000)]);
+    const filtered = await filterCatalogPage(
+      result,
+      async ({ id }, signal) => {
+        if (kind === 'footprints') {
+          const { footprint, models } = await readFootprint(id, signal);
+          return (
+            (terminalCount === undefined || terminalCount === footprintPadCount(footprint)) &&
+            (!requireModel || models.length > 0)
+          );
+        }
+        const detail = await readDetail('symbols', id, signal);
+        if (detail.error) return false;
+        const count = symbolPinCount(detail.symbol);
+        if (terminalCount !== undefined && terminalCount !== count) return false;
+        if (matchFootprintPads) {
+          const linked = propertyValue(detail.symbol, 'Footprint').trim();
+          if (!linked) return false;
+          const { footprint } = await readFootprint(linked, signal);
+          if (footprintPadCount(footprint) !== count) return false;
+        }
+        if (includeAssetStatus && !isJlcpcb) symbols.set(id, detail.footprintPreview);
+        return true;
+      },
+      checkSignal,
+      isJlcpcb ? 1 : 4,
+      onProgress,
+    );
+    if (!includeAssetStatus) return filtered;
+    return withAssetStatus(
+      filtered,
+      ({ id }, signal) => (isJlcpcb ? jlcpcb.assetStatus(id, signal) : symbols.get(id)),
+      requestSignal,
+      checkSignal,
+      undefined,
+      isJlcpcb,
+    );
   }
   async function readLocalFootprint(message, signal) {
     const example = await exampleFootprintDetail(message.id);
@@ -336,7 +462,7 @@ export function createLibraryService({
       priceJobs--;
     }
   }
-  function workerRequest(message, signal) {
+  function workerRequest(message, signal, onProgress) {
     if (closed) return Promise.reject(new Error('Library service closed.'));
     if (signal?.aborted) return Promise.reject(signal.reason);
     if (pending.size >= 64)
@@ -347,16 +473,26 @@ export function createLibraryService({
         execArgv: [],
         resourceLimits: { maxOldGenerationSizeMb: 512 },
       });
-      worker.on('message', ({ requestId, result, error }) => {
+      worker.on('message', ({ requestId, result, error, code, progress }) => {
         const p = pending.get(requestId);
         if (!p) return;
-        error ? p.reject(new Error(error)) : p.resolve(result);
+        if (progress) {
+          try {
+            p.onProgress?.(progress);
+          } catch (error) {
+            p.cancel(error);
+          }
+          return;
+        }
+        const ErrorType = code === LibraryAssetUnavailable.code ? LibraryAssetUnavailable : Error;
+        error ? p.reject(Object.assign(new ErrorType(error), { code })) : p.resolve(result);
       });
       worker.on('error', (error) => {
         for (const p of pending.values()) p.reject(error);
         worker = undefined;
       });
     }
+    const target = worker;
     return new Promise((resolve, reject) => {
       const requestId = ++serial;
       const finish = () => {
@@ -368,12 +504,22 @@ export function createLibraryService({
         finish();
         reject(error);
       };
-      const abort = () => fail(signal.reason);
+      const cancel = (error) => {
+        try {
+          target.postMessage({ action: 'cancel', requestId });
+        } catch {
+          // A terminated worker has no scan left to cancel.
+        }
+        fail(error);
+      };
+      const abort = () => cancel(signal.reason);
       const timer = setTimeout(
-        () => fail(new Error('Library indexing timed out. Try again.')),
+        () => cancel(new Error('Library indexing timed out. Try again.')),
         120000,
       );
       pending.set(requestId, {
+        onProgress,
+        cancel,
         resolve(result) {
           finish();
           resolve(result);
@@ -382,7 +528,7 @@ export function createLibraryService({
       });
       signal?.addEventListener('abort', abort, { once: true });
       try {
-        worker.postMessage({ ...message, requestId });
+        target.postMessage({ ...message, requestId });
       } catch (error) {
         fail(error);
       }
@@ -466,10 +612,7 @@ export function createLibraryService({
     const detail = await request({ action: 'detail', kind: 'footprints', id, signal });
     const model = detail.models[index];
     if (!model) throw new Error('No model is assigned to this footprint.');
-    if (id.startsWith('JLCPCB:')) {
-      if (!allowModelDownloads) throw new Error('EasyEDA model downloads are disabled.');
-      return jlcpcb.modelBytes(model.path, signal);
-    }
+    if (id.startsWith('JLCPCB:')) return jlcpcb.modelBytes(model.path, signal);
     if (id.startsWith('NextPCB:') && allowModelDownloads) {
       const vendor = await nextpcb.modelBytes(id, index, signal);
       if (vendor) return vendor;

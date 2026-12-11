@@ -8,6 +8,7 @@ import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { readOriginalExamples } from './original-example-test-helpers.mjs';
 
 const aboutOnly = process.argv.includes('--about-only');
+const updateNoticeOnly = process.argv.includes('--update-notice');
 const licensePaths = new Set([
   ...[
     'kicad-libraries',
@@ -42,7 +43,7 @@ const licenseBodies = new Map();
 
 const manifest = JSON.parse(await readFile('resources/example-catalog/home-manifest.json', 'utf8'));
 const catalog = [...manifest.recent, ...manifest.examples];
-const exampleSources = aboutOnly
+const exampleSources = aboutOnly || updateNoticeOnly
   ? {}
   : Object.fromEntries(
       (await readOriginalExamples()).map(({ key, id, source, filename }) => [
@@ -104,9 +105,12 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(10000);
   await page.addInitScript(
-    ({ sources, home }) => {
+    ({ sources, home, updateNoticeOnly }) => {
+      let updatedVersion = updateNoticeOnly ? '0.2.2' : null;
+      window.openedUpdateNotes = [];
       window.openpe = {
-        titleBarOverlay: false,
+        titleBarOverlay: updateNoticeOnly,
+        titleBarInset: false,
         writeWorkspaceRecovery: async (content) => {
           await fetch('http://localhost/api/state', {
             method: content === null ? 'DELETE' : 'POST',
@@ -115,6 +119,13 @@ try {
           });
         },
         connection: async () => ({ base: 'http://localhost', token: 'test' }),
+        updateNotice: async () => updatedVersion,
+        dismissUpdateNotice: async () => {
+          updatedVersion = null;
+        },
+        openUpdateReleaseNotes: async () => {
+          window.openedUpdateNotes.push(updatedVersion);
+        },
         newFile: async () => crypto.randomUUID(),
         listExamples: async () => ({ entries: home.examples, warnings: [] }),
         listRecent: async () => ({ initialized: true, entries: home.recent, warnings: [] }),
@@ -130,7 +141,7 @@ try {
         onCloseRequested: () => () => {},
       };
     },
-    { sources: exampleSources, home },
+    { sources: exampleSources, home, updateNoticeOnly },
   );
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
@@ -171,9 +182,47 @@ try {
   await page.addStyleTag({ content: await readFile('app/layout-editor.css', 'utf8') });
   for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
     await page.addStyleTag({ content: file.text });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   if (aboutOnly) {
     await checkAbout(page, errors);
+  } else if (updateNoticeOnly) {
+    const home = page.getByRole('region', { name: 'Welcome to OpenPE', exact: true });
+    const notice = home.getByRole('complementary', { name: 'What’s new in OpenPE 0.2.2' });
+    await notice.waitFor().catch(async (error) => {
+      const body = await page.locator('body').innerText();
+      throw new Error(`The Home notice did not appear. ${errors.join(' ')}\n${body.slice(0, 1000)}`, {
+        cause: error,
+      });
+    });
+    assert.deepEqual(await notice.locator('li strong').allTextContents(), [
+      'Schematic hierarchy',
+      'Schematic organization',
+      'Rule checks',
+    ]);
+    const checkPlacement = async () => {
+      const surface = await home.boundingBox();
+      const card = await notice.boundingBox();
+      assert.ok(surface && card);
+      assert.ok(Math.abs(surface.x + surface.width - card.x - card.width - 17) < 1);
+      assert.ok(Math.abs(surface.y + surface.height - card.y - card.height - 17) < 1);
+      assert.ok(card.x >= surface.x && card.y >= surface.y);
+    };
+    await checkPlacement();
+    await page.waitForFunction(() =>
+      document.querySelectorAll('.home-example-preview > svg > defs').length === 10,
+    );
+    await page.screenshot({ path: 'test-results/home-update-notice.png', animations: 'disabled' });
+    await page.setViewportSize({ width: 650, height: 610 });
+    await checkPlacement();
+    await notice.getByRole('button', { name: 'Release notes' }).click();
+    assert.deepEqual(await page.evaluate(() => window.openedUpdateNotes), ['0.2.2']);
+    await notice.getByRole('button', { name: 'Dismiss update notice' }).click();
+    await notice.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => window.openpe.updateNotice()), null);
+    assert.deepEqual(errors, []);
+    console.log('Home update notice is anchored, shows release highlights and dismisses.');
   } else {
     const home = page.getByRole('region', { name: 'Welcome to OpenPE', exact: true });
     const homeScroll = home.locator('.home-scroll');
@@ -237,20 +286,6 @@ try {
     });
     assert.deepEqual(await animations(), Array(4).fill('none'));
     await page.screenshot({ path: 'test-results/openpe-home-light.png' });
-    if (process.argv.includes('--update-readme-screenshot')) {
-      const clip = await homeScroll.evaluate((el) => {
-        const surface = el.getBoundingClientRect();
-        const intro = el.querySelector('.home-intro').getBoundingClientRect();
-        const inset = 12;
-        return {
-          x: surface.left + inset,
-          y: surface.top + inset,
-          width: el.clientWidth - 2 * inset,
-          height: Math.min(intro.bottom, surface.bottom - inset) - surface.top - inset,
-        };
-      });
-      await page.screenshot({ path: 'assets/home.png', clip });
-    }
     console.log('Reference Home light preview check passed.');
     const button = (name) => page.getByRole('button', { name, exact: true });
     async function theme(name) {
@@ -404,6 +439,7 @@ try {
 }
 
 async function checkAbout(page, errors) {
+  const { version } = JSON.parse(await readFile('package.json', 'utf8'));
   const opener = page.getByRole('button', { name: 'Open About', exact: true });
   const dialog = page.getByRole('dialog', { name: 'About OpenPE', exact: true });
   const summary = dialog.locator('summary').filter({ hasText: 'Third-party licenses' });
@@ -430,9 +466,17 @@ async function checkAbout(page, errors) {
     }, theme);
     await opener.click();
     await dialog.getByRole('heading', { name: 'OpenPE', exact: true }).waitFor();
-    await dialog
-      .getByText('AI-Native Workbench for Power Electronic Engineer', { exact: true })
-      .waitFor();
+    const versionLine = dialog.getByText(`Version ${version}`, { exact: true });
+    await versionLine.waitFor({ state: 'visible' });
+    const descriptor = dialog.getByText('AI-Native Workbench for Power Electronic Engineer', {
+      exact: true,
+    });
+    const descriptorBounds = await descriptor.boundingBox();
+    const versionBounds = await versionLine.boundingBox();
+    assert.ok(
+      descriptorBounds && versionBounds && versionBounds.y >= descriptorBounds.y + descriptorBounds.height,
+      'The version appears on its own line below the tagline.',
+    );
     await waitForAsync(page, () =>
       [...document.querySelectorAll('dialog img')].every(
         (image) => image.complete && image.naturalWidth > 0,
@@ -452,7 +496,7 @@ async function checkAbout(page, errors) {
         const { borderTopWidth, backgroundColor } = getComputedStyle(image.parentElement);
         return { width, height, borderTopWidth, backgroundColor };
       }),
-      { width: 28, height: 28, borderTopWidth: '0px', backgroundColor: 'rgba(0, 0, 0, 0)' },
+      { width: 20, height: 20, borderTopWidth: '0px', backgroundColor: 'rgba(0, 0, 0, 0)' },
       'The title uses the transparent Signal E at the full size of its slot.',
     );
     assert.equal(await header.getByRole('button').count(), 1);
@@ -535,6 +579,6 @@ async function checkAbout(page, errors) {
   await dialog.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
   console.log(
-    'About UI passed: light/dark/narrow large typography, native modal close/focus, lazy stable licenses and exact local notice bytes.',
+    'About UI passed: app version, light/dark/narrow large typography, native modal close/focus, lazy stable licenses and exact local notice bytes.',
   );
 }

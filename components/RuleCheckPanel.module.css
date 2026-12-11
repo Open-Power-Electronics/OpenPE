@@ -99,19 +99,14 @@
   gap: 2px;
 }
 
-.actions .refresh {
-  animation-duration: 450ms;
-}
-
-.actions .refresh[data-busy='false'] {
-  animation-iteration-count: 1;
-}
-
 .runStatus {
   color: var(--muted);
   font-size: var(--font-caption);
 }
 .runStatus:not(:empty) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   padding-block: 4px;
 }
 
@@ -316,7 +311,7 @@ button.issue:active:not(:disabled) {
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
   background: var(--panel);
-  color: var(--brand-text);
+  color: var(--profile-accent);
   text-align: center;
 }
 

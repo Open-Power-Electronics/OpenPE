@@ -78,7 +78,6 @@ import {
   MessageSquareText,
   Home as HomeIcon,
   List,
-  LoaderCircle,
   MousePointer2,
   PencilRuler,
   Redo2,
@@ -130,6 +129,7 @@ import type {
 } from './component-rule-target';
 import { pcbFillRuleContext } from '@/lib/pcb-clearance-sources';
 import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
+import LoadingSignal from './LoadingSignal';
 import {
   importDocument,
   parseProject,
@@ -299,7 +299,7 @@ import type {
   SpiceImportSelection,
 } from '../plugins/power-integrity/domain/spice-import';
 import { schematicPolylines, schematicTextBoxes, schematicTexts } from '@/lib/schematic-text';
-import { displayPartValue, onlineFootprintLibrary, partFields, partFootprint } from '@/lib/library';
+import { createLibraryPart, displayPartValue, onlineFootprintLibrary, partFields, partFootprint } from '@/lib/library';
 import { preparePartGeometry, preparePartProperties } from '@/lib/part-properties';
 import { child, children, val, type SExpr } from '@/lib/sexpr';
 import ProjectNavigation, {
@@ -776,7 +776,7 @@ export default function Workbench({
   const [placement, setPlacement] = useState<{
     symbol: SExpr;
     unit: number;
-    unavailableFootprint?: string;
+    package?: { project: Project; footprint: string; nativeFiles?: Project['nativeFiles'] };
   }>();
   const [modal, setModal] = useState<Modal>(null);
   const drawingOpen = modal === 'drawing';
@@ -1622,6 +1622,10 @@ export default function Workbench({
   const unsaved = dirty || sourcePending || directoryObservation.pending || drawingPending;
   const [editorReset, setEditorReset] = useState(0);
   const [actionError, reportError] = useState(initialNotice ?? '');
+  const operationNoticeText = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (operationNoticeText.current) operationNoticeText.current.scrollTop = 0;
+  }, [actionError]);
   const layers = useMemo(
     () => ({
       ...appearanceSettings.appearance.schematicLayers,
@@ -4350,24 +4354,18 @@ export default function Workbench({
       return true;
     },
   );
-  const placeCanvasPart = useEditorAction((next: Circuit, id: string, signal: AbortSignal) => {
+  const placeCanvasPart = useEditorAction((next: Circuit, id: string) => {
     const basis = core.getSnapshot();
     const part = next.parts.find((item) => item.id === id);
     if (!part || !basis.project || !canPlaceCanvasPart(next.id, basis)) return false;
-    const place = (nativeFiles?: Project['nativeFiles']) => {
-      if (!commit(next, nativeFiles)) return false;
-      followSchematicPartSection(next.id, id);
-      return true;
-    };
-    const footprint = partFootprint(part);
-    if (!onlineFootprintLibrary(footprint) || footprint === placement?.unavailableFootprint)
-      return place();
-    return prepareSchematicPackage(basis.project, footprint, signal).then((nativeFiles) => {
-      signal.throwIfAborted();
-      if (core.getSnapshot() !== basis)
-        throw new Error('The project changed while preparing the symbol. Try again.');
-      return canPlaceCanvasPart(next.id, basis) && place(nativeFiles);
-    });
+    const prepared = placement?.package;
+    if (prepared && (prepared.project !== basis.project || prepared.footprint !== partFootprint(part))) {
+      reportError('The project changed after this component was prepared. Choose the component again.');
+      return false;
+    }
+    if (!commit(next, prepared?.nativeFiles)) return false;
+    followSchematicPartSection(next.id, id);
+    return true;
   });
   const onCanvasViewportChange = useCallback(
     (viewport: CanvasViewport) => {
@@ -5444,7 +5442,7 @@ export default function Workbench({
           disabled={sheetPlacementDisabled}
           onClick={() => activateSchematicTool('place-sheet')}
         >
-          <SheetIcon width={16} height={16} />
+          <SheetIcon width={17} height={17} strokeWidth={(2 * 16) / 24} />
         </ToolButton>
         <div
           className={
@@ -5630,7 +5628,7 @@ export default function Workbench({
   const operationNotice = active && !projectOpening && actionError && (
     <div className="workbench-operation-notice" data-agent-private>
       <AlertCircle size={16} aria-hidden="true" />
-      <span role="alert" tabIndex={0}>
+      <span ref={operationNoticeText} role="alert" tabIndex={0}>
         {actionError}
       </span>
       <ToolButton
@@ -6266,7 +6264,7 @@ export default function Workbench({
                         />
                         {organizationStatus && (
                           <div className="schematic-organization-status">
-                            {organizing && <LoaderCircle size={16} aria-hidden="true" />}
+                            {organizing && <LoadingSignal />}
                             <span role="status">{organizationStatus}</span>
                             {organizing && (
                               <button
@@ -7202,16 +7200,32 @@ export default function Workbench({
               kind="symbols"
               initialLibrary={modal === 'power' ? 'power' : ''}
               onClose={() => setModal(null)}
-              onChoose={async (detail, unit) => {
+              onChoose={async (detail, unit, _model, signal) => {
                 if (!('symbol' in detail) || detail.error) return;
+                if (!(await changeView('canvas', signal, false, true)))
+                  throw new Error('Finish the pending editor changes before placing a component.');
+                const basis = core.getSnapshot();
+                const project = basis.project;
+                const schematic = project && findSchematic(project, doc.id);
+                if (!project || !schematic || basis.editingBlocked || basis.sourceDraft !== null)
+                  throw new Error('The target schematic is unavailable.');
+                if (propertiesDraftPending())
+                  throw new Error('Apply or discard the Properties edits before placing a component.');
+                const footprint = partFootprint(createLibraryPart(schematic, detail.symbol, 0, 0, unit));
+                let preparedPackage;
+                if (onlineFootprintLibrary(footprint)) {
+                  const unavailable =
+                    detail.footprintPreview === 'unavailable' && detail.footprint === footprint;
+                  const nativeFiles = unavailable
+                    ? undefined
+                    : await prepareSchematicPackage(project, footprint, signal);
+                  preparedPackage = { project, footprint, nativeFiles };
+                }
+                signal.throwIfAborted();
+                if (!contextActive.current || current.current?.id !== schematic.id || core.getSnapshot() !== basis)
+                  throw new Error('The project changed while preparing this component. Try again.');
+                setPlacement({ symbol: detail.symbol, unit, package: preparedPackage });
                 setModal(null);
-                if (!(await changeView('canvas'))) return;
-                setPlacement({
-                  symbol: detail.symbol,
-                  unit,
-                  unavailableFootprint:
-                    detail.footprintPreview === 'unavailable' ? detail.footprint : undefined,
-                });
                 setTool('place');
                 queueSchematicNavigation('place');
               }}

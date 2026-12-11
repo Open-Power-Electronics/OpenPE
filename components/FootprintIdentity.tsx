@@ -55,7 +55,7 @@ export function ProjectFootprintPreview({
           key={pad.id ?? index}
           data-preview-pad={pad.number}
           transform={`translate(${pad.x} ${pad.y}) rotate(${-pad.rotation})`}
-          fill={interactive ? 'var(--openpe-green)' : 'var(--symbol)'}
+          fill={interactive ? 'var(--profile-accent)' : 'var(--symbol)'}
         >
           {pad.shape === 'circle' ? (
             <circle r={pad.size.x / 2} />
@@ -77,7 +77,7 @@ export function ProjectFootprintPreview({
             <text
               textAnchor="middle"
               dominantBaseline="central"
-              fill="var(--on-accent)"
+              fill="var(--profile-accent-foreground)"
               fontSize={Math.min(pad.size.x, pad.size.y) * 0.55}
             >
               {pad.number}

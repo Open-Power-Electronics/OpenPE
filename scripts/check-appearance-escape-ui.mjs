@@ -23,6 +23,9 @@ const bundle = await build({
         const appearance=useAppearance();
         return <><button onClick={()=>setOpen(true)}>Open settings</button>
           <SolderMaskColorField value='#202020' defaultValue='#202020' disabled={false} onChange={()=>{}}/>
+          <div className="schematic-organization-status" hidden>
+            <svg width="16" height="16" stroke="currentColor"><path d="M2 8a6 6 0 1 1 6 6"/></svg>
+          </div>
           {open&&<SettingsDialog appearance={appearance}
             agents={[]} detecting={false} error='' onDetect={async()=>{}}
             onClose={()=>{window.settingsClosed++;setOpen(false)}}/>}</>;
@@ -88,10 +91,16 @@ try {
         solderMaskSwatch: read('[aria-label="Solder mask color"]', swatchProperties),
         appearanceField: read('[aria-label="Background"]', fieldProperties),
         solderMaskField: read('.model-board-mask-field', fieldProperties),
+        organizationColor: read('.schematic-organization-status > svg', ['stroke']),
+        previewWire: read(`.appearance-preview-surface.${theme} .appearance-preview-canvas i`, [
+          'borderTopColor',
+        ]),
       };
     }, theme);
     assert.deepEqual(styles.solderMaskSwatch, styles.appearanceSwatch, `${theme} swatch`);
     assert.deepEqual(styles.solderMaskField, styles.appearanceField, `${theme} color field`);
+    assert.deepEqual(styles.organizationColor, ['rgb(71, 147, 60)']);
+    assert.deepEqual(styles.previewWire, ['rgb(71, 147, 60)']);
   }
   const original = await color.inputValue();
   await color.fill('#nope');
@@ -210,13 +219,17 @@ try {
   const readPalette = () =>
     page.evaluate(() => ({
       canvas: getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim(),
-      accent: getComputedStyle(document.documentElement).getPropertyValue('--brand').trim(),
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--profile-accent').trim(),
+      organizationColor: getComputedStyle(
+        document.querySelector('.schematic-organization-status > svg'),
+      ).stroke,
       profile: JSON.parse(localStorage.getItem('openpe.appearance.v1')).profiles.shared,
       writes: window.appearanceWrites,
     }));
   const applied = await readPalette();
+  const theme = dialog.getByRole('combobox', { name: 'Theme', exact: true });
   await openSettings.click();
-  await dialog.getByRole('combobox', { name: 'Theme preset' }).click();
+  await theme.click();
   await page.getByRole('option', { name: 'Graphite', exact: true }).click();
   assert.equal(await color.inputValue(), '#f4f6fa', 'The dialog previews the selected preset.');
 
@@ -256,6 +269,7 @@ try {
   const accepted = await readPalette();
   assert.equal(accepted.canvas, '#273132');
   assert.equal(accepted.accent, '#73a540');
+  assert.equal(accepted.organizationColor, 'rgb(115, 165, 64)');
   assert.deepEqual(accepted.profile, {
     ...applied.profile,
     preset: 'graphite',
@@ -271,9 +285,38 @@ try {
   await dialog.waitFor({ state: 'hidden' });
   assert.deepEqual(await readPalette(), accepted, 'Closing Settings discards its pending palette.');
 
+  await openSettings.click();
+  await dialog.getByRole('radio', { name: 'Light', exact: true }).check();
+  await theme.click();
+  await page.getByRole('option', { name: 'Paper', exact: true }).click();
+  assert.equal(await color.inputValue(), '#f7f1e3');
+  await done.click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(
+    () => getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim() === '#f7f1e3',
+  );
+
+  await openSettings.click();
+  for (const [mode, surface, ink, accent] of [
+    ['light', 'rgb(247, 241, 227)', 'rgb(61, 51, 40)', 'rgb(82, 106, 59)'],
+    ['dark', 'rgb(45, 38, 30)', 'rgb(238, 226, 202)', 'rgb(177, 197, 138)'],
+  ]) {
+    const preview = dialog.locator(`.appearance-preview-surface.${mode}`).last();
+    const palette = await preview.evaluate((node) => [
+      getComputedStyle(node).backgroundColor,
+      getComputedStyle(node).color,
+      getComputedStyle(node.querySelector('.appearance-preview-canvas i')).borderTopColor,
+    ]);
+    assert.deepEqual(palette, [surface, ink, accent], `${mode} Paper preview`);
+  }
+  await dialog.getByRole('radio', { name: 'Dark', exact: true }).check();
+  await page.waitForFunction(
+    () => getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim() === '#2d261e',
+  );
+
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: Settings color styles, Escape, Reset scope, palette drafts, Done, persistence and IME.',
+    'PASS: Settings color styles, Escape, Reset scope, palette drafts, Done, Paper previews, persistence and IME.',
   );
 } finally {
   await browser.close();

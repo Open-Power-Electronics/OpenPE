@@ -14,8 +14,10 @@ const body = geometry?.match(/<path\b[^>]*data-role="body"[^>]*\/>/)?.[0];
 const signal = geometry?.match(/<path\b[^>]*data-role="signal"[^>]*\/>/)?.[0];
 if (!geometry || !body || !signal)
   throw new Error('The OpenPE logo master must contain body and signal SVG paths.');
-const green = signal.match(/\bstroke="(#[\da-f]{6})"/i)?.[1];
-if (!green) throw new Error('The OpenPE signal path must have a six-digit stroke colour.');
+const signalGreen = signal.match(/\bstroke="(#[\da-f]{6})"/i)?.[1];
+const outlineGreen = body.match(/\bstroke="(#[\da-f]{6})"/i)?.[1];
+if (!signalGreen || !outlineGreen)
+  throw new Error('The OpenPE signal and outline must have six-digit stroke colours.');
 const loadingLayer = (title, path) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">\n  <title>OpenPE — ${title}</title>\n  ${path}\n</svg>\n`;
 await writeFile(
@@ -27,13 +29,12 @@ await writeFile(at('public/brand/openpe-signal.svg'), loadingLayer('Loading sign
 const charcoal = '#292929';
 const lightHeading = '#000000';
 const darkHeading = '#f0f0f0';
-const tagline = 'AI-Native Power Electronics Workbench';
 const mono = master
   .replace(
     /(<path data-role="body"[^>]*?) stroke="[^"]*" stroke-width="[^"]*" stroke-linejoin="[^"]*" paint-order="[^"]*"/,
     '$1',
   )
-  .replaceAll(green, charcoal)
+  .replaceAll(signalGreen, charcoal)
   .replace('</title>', ', monochrome</title>');
 await writeFile(at('public/brand/openpe-mark-mono.svg'), mono);
 
@@ -194,17 +195,19 @@ const preview = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="80
   <g transform="translate(244 174) scale(3)">${geometry}</g>
   <g transform="translate(840 174) scale(3)">${geometry}</g>
   <text x="340" y="431" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-weight="600" font-size="64" letter-spacing="-2.7" fill="${charcoal}">OpenPE</text>
-  <text x="340" y="464" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="13" letter-spacing=".4" fill="#777777">${tagline}</text>
-  <text x="936" y="464" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="13" letter-spacing=".4" fill="#b6b9b6">${tagline}</text>
+  <text x="936" y="431" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-weight="600" font-size="64" letter-spacing="-2.7" fill="${darkHeading}">OpenPE</text>
   <text x="84" y="548" font-family="Segoe UI,Arial,sans-serif" font-size="10" letter-spacing="1.3" fill="#8a8a86">LIGHT SURFACE</text>
   <text x="676" y="548" font-family="Segoe UI,Arial,sans-serif" font-size="10" letter-spacing="1.3" fill="#979c98">DARK SURFACE</text>
   <path d="M56 614h1168" stroke="#dcdcd8"/>
   <rect x="56" y="651" width="44" height="44" rx="13" fill="${charcoal}"/>
   <text x="115" y="669" font-family="Segoe UI,Arial,sans-serif" font-size="13" font-weight="600" fill="${charcoal}">Charcoal</text>
   <text x="115" y="690" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#777777">#292929</text>
-  <rect x="268" y="651" width="44" height="44" rx="13" fill="${green}"/>
+  <rect x="268" y="651" width="44" height="44" rx="13" fill="${signalGreen}"/>
   <text x="327" y="669" font-family="Segoe UI,Arial,sans-serif" font-size="13" font-weight="600" fill="${charcoal}">Signal green</text>
-  <text x="327" y="690" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#777777">${green.toUpperCase()}</text>
+  <text x="327" y="690" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#777777">${signalGreen.toUpperCase()}</text>
+  <rect x="480" y="651" width="44" height="44" rx="13" fill="${outlineGreen}"/>
+  <text x="539" y="669" font-family="Segoe UI,Arial,sans-serif" font-size="13" font-weight="600" fill="${charcoal}">Outline green</text>
+  <text x="539" y="690" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#777777">${outlineGreen.toUpperCase()}</text>
   <text x="56" y="746" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#888883">Smooth contours. Transparent master. One continuous signal.</text>
   ${sizeSamples}
 </svg>
@@ -224,5 +227,5 @@ await sharp(Buffer.from(titlebarPreview))
   .png()
   .toFile(at('references/openpe-titlebar-preview.png'));
 console.log(
-  'Generated dark OpenPE Signal E marks, transparent PNGs, Windows and macOS icons and identity previews.',
+  'Generated OpenPE Signal E marks, transparent PNGs, Windows and macOS icons and identity previews.',
 );

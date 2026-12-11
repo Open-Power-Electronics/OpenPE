@@ -284,7 +284,8 @@ try {
   await check.click();
   await waitRequests(1);
   assert.equal(await check.getAttribute('aria-busy'), 'true');
-  assert.equal(await check.locator('.lucide-loader-circle').count(), 1);
+  assert.equal(await check.locator('.loading-signal').count(), 0);
+  assert.equal(await panel.getByRole('status').filter({ hasText: 'Checking…' }).locator('.loading-signal').count(), 1);
   await check.click({ force: true });
   assert.equal(await requests(), 1);
   assert.deepEqual(

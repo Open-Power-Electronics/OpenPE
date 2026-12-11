@@ -24,6 +24,10 @@ var agentProviders = [
   }
 ];
 var agentProviderIds = agentProviders.map(({ id }) => id);
+var mutablePluginProviders = ["codex", "claude"];
+function canManageProviderPlugins(provider) {
+  return mutablePluginProviders.some((id) => id === provider);
+}
 var reasoningEfforts = [
   "none",
   "off",
@@ -74,10 +78,12 @@ export {
   agentName,
   agentProviderIds,
   agentProviders,
+  canManageProviderPlugins,
   defaultReasoningEffort,
   isAgentProvider,
   isProviderReasoningEffort,
   isReasoningEffort,
+  mutablePluginProviders,
   providerReasoningEfforts,
   reasoningEfforts,
   validAgentModelId,

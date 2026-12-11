@@ -328,6 +328,8 @@ try {
   // Scrolling back pauses following; resuming at the bottom follows later output.
   const chat = page.locator('.chat-scroll:visible');
   const latestMessages = button('Latest messages');
+  const runningLatest = latestMessages.locator('.lucide-ellipsis');
+  const idleLatest = latestMessages.locator('.lucide-arrow-down');
   const atBottom = () =>
     waitForAsync(page, () => {
       const element = document.querySelector('.chat-scroll');
@@ -345,19 +347,15 @@ try {
     element.style.paddingBottom = '240px';
   });
   await atBottom();
-  // A small wheel gesture pauses the stream before the return arrow is needed.
-  const chatBounds = await chat.boundingBox();
-  await page.mouse.move(chatBounds.x + chatBounds.width / 2, chatBounds.y + chatBounds.height / 2);
-  await page.mouse.wheel(0, -36);
-  await waitForAsync(page, () => {
-    const element = document.querySelector('.chat-scroll');
-    const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
-    return distance >= 2 && distance < 96;
+  // Reading slightly above the latest reply pauses following before the return arrow is needed.
+  const shortDistance = await chat.evaluate((element) => {
+    element.scrollTop = element.scrollHeight - element.clientHeight - 120;
+    element.dispatchEvent(new Event('scroll'));
+    return element.scrollHeight - element.scrollTop - element.clientHeight;
   });
+  assert.equal(shortDistance, 120);
   assert.equal(await latestMessages.count(), 0, 'A short scroll keeps the return arrow hidden.');
   const readingTop = await chat.evaluate((element) => element.scrollTop);
-  await append();
-  assert.equal(await chat.evaluate((element) => element.scrollTop), readingTop);
   await chat.locator('.chat-transcript').evaluate((element) => {
     element.style.paddingBottom = '480px';
   });
@@ -365,12 +363,19 @@ try {
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
   assert.equal(await chat.evaluate((element) => element.scrollTop), readingTop);
-  await latestMessages.waitFor();
+  assert.equal(await latestMessages.count(), 0, 'Empty space below the last reply keeps Latest hidden.');
+  await chat.locator('.chat-transcript').evaluate((element) => {
+    element.style.paddingBottom = '240px';
+  });
+  await append();
+  assert.equal(await chat.evaluate((element) => element.scrollTop), readingTop);
+  await runningLatest.waitFor();
+  assert.equal(await latestMessages.getAttribute('aria-description'), 'Agent is working.');
   assert.equal(await latestMessages.innerText(), '');
   assert.equal(
     await chat.evaluate((element) => element.clientHeight),
     viewportHeight,
-    'The return arrow floats without changing the reading viewport.',
+    'The running indicator floats without changing the reading viewport.',
   );
   await latestMessages.click();
   await atBottom();
@@ -418,14 +423,23 @@ try {
       });
       throw new Error(`${error.message}\n${JSON.stringify(details)}`);
     });
+  await chat.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await runningLatest.waitFor();
   event({ type: 'done', outcome: 'completed' });
   streams.at(-1).end();
   await button('Send message').waitFor();
+  await idleLatest.waitFor();
+  assert.equal(await latestMessages.getAttribute('aria-description'), null);
+  assert.equal(await chat.evaluate((element) => element.scrollTop), 0);
+  await latestMessages.press('Enter');
+  await atBottom();
   assert.deepEqual(errors, []);
   await mkdir('test-results/agent-interaction', { recursive: true });
   await page.screenshot({ path: 'test-results/agent-interaction/success.png' });
   await chat.evaluate((element) => {
-    element.scrollTop -= 120;
+    element.scrollTop -= 200;
   });
   await button('Latest messages').waitFor();
   for (const theme of ['light', 'dark']) {

@@ -219,6 +219,9 @@ app.whenReady().then(async () => {
   let rawPicker = false;
   let rawEpoch = 0;
   let rendererOrigin = 0;
+  const packagedDesktop = app.isPackaged && !inTest && !process.env.OPENPE_DEV_URL;
+  let updateNotice =
+    packagedDesktop && process.argv.includes('--updated') ? app.getVersion() : null;
   const workbenchIpc = {
     handle(channel, handler) {
       ipcMain.handle(channel, async (event, ...args) => {
@@ -242,6 +245,26 @@ app.whenReady().then(async () => {
     trusted(event);
     if (args.length) throw new Error('The update status accepts no arguments.');
     return updates?.status() ?? null;
+  });
+  ipcMain.handle('openpe:update-notice', (event, ...args) => {
+    trusted(event);
+    if (args.length) throw new Error('The update notice accepts no arguments.');
+    return updateNotice;
+  });
+  ipcMain.handle('openpe:dismiss-update-notice', (event, ...args) => {
+    trusted(event);
+    if (args.length) throw new Error('Dismissing the update notice accepts no arguments.');
+    updateNotice = null;
+  });
+  ipcMain.handle('openpe:open-update-release-notes', (event, ...args) => {
+    trusted(event);
+    if (args.length) throw new Error('Opening release notes accepts no arguments.');
+    if (updateNotice) {
+      const version = encodeURIComponent(updateNotice);
+      return shell.openExternal(
+        `https://github.com/Open-Power-Electronics/OpenPE/releases/tag/v${version}`,
+      );
+    }
   });
   ipcMain.handle('openpe:start-update', async (event, ...args) => {
     trusted(event);
@@ -679,7 +702,7 @@ app.whenReady().then(async () => {
     projectDirectory.clear();
   });
   await win.loadURL(url);
-  if (app.isPackaged && !inTest && !process.env.OPENPE_DEV_URL && !win.isDestroyed()) {
+  if (packagedDesktop && !win.isDestroyed()) {
     setImmediate(async () => {
       try {
         if (win.isDestroyed()) return;

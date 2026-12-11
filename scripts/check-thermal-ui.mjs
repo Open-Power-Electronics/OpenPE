@@ -572,7 +572,8 @@ try {
   await pendingLookup;
   await panel
     .locator('footer')
-    .getByRole('progressbar', { name: 'Loading saved thermal results…', exact: true })
+    .getByRole('status', { name: 'Loading saved thermal results…', exact: true })
+    .locator('.loading-signal')
     .waitFor();
   const loadingBox = await page.locator('[data-saved-result-loading]').boundingBox();
   const runBox = await page.getByRole('button', { name: 'Run', exact: true }).boundingBox();

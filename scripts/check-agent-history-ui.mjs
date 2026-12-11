@@ -16,13 +16,13 @@ const bundle = await build({
       const text='Checking the circuit.\\n\\n'+'Working notes.\\n\\n'.repeat(20)+'\u0060\u0060\u0060spice\\n'+code+'\u0060\u0060\u0060';
       function Fixture(){const[count,setCount]=useState(12),[version,setVersion]=useState(0),[expandedResult,setExpandedResult]=useState(false),[visible,setVisible]=useState(true),[running,setRunning]=useState(false),[deliveryError,setDeliveryError]=useState(false);
         window.addTool=()=>setCount(value=>value+1);window.updateResult=()=>setVersion(value=>value+1);window.growResult=()=>setExpandedResult(true);window.setVisible=setVisible;window.setRunning=setRunning;window.showDeliveryError=()=>setDeliveryError(true);
-        return <><section hidden={!visible}><Process running={running} visible={visible} heading="Codex" hasWork>
+        return <><section hidden={!visible}><Process running={running} visible={visible} hasWork renderWork={(live)=><>
           <Response text={text} active={visible}/>
-          <ToolList latestCallId={'tool-'+(count-1)}>{Array.from({length:count},(_,index)=><Tool key={index} activity={{
+          <ToolList live={live} latestCallId={'tool-'+(count-1)}>{Array.from({length:count},(_,index)=><Tool key={index} activity={{
             id:'tool-'+index,messageId:'retained',tool:'openpe_query',name:'project.inspect.'+index,status:'completed',
-            arguments:{text:'Captured argument line\\n'.repeat(40),truncated:false},
-            result:{text:'Result '+version+'\\n'+'Read-only observation\\n'.repeat(expandedResult?40:1),truncated:false}}}/>)}</ToolList>
-        </Process>{deliveryError&&<Tool activity={{id:'delivery',messageId:'retained',tool:'openpe_query',name:'project.inspect.delivery',status:'completed',arguments:{text:'{}',truncated:false},deliveryError:'Result delivery failed: disconnected.\\n'+'Retained Ω and <script>literal</script>.\\n'.repeat(40)}}/>}</section><textarea aria-label="Outside draft" defaultValue="Keep this draft"/></>}
+            arguments:{text:index===0?JSON.stringify({name:'project.inspect',include:false,input:{limit:3}}):'Captured argument line\\n'.repeat(40),truncated:false},
+            result:{text:index===0?JSON.stringify({warnings:['<img src=literal>'],count:1}):'Result '+version+'\\n'+'Read-only observation\\n'.repeat(expandedResult?40:1),truncated:index===0}}}/>)}</ToolList>
+        </>}/>{deliveryError&&<Tool activity={{id:'delivery',messageId:'retained',tool:'openpe_query',name:'project.inspect.delivery',status:'completed',arguments:{text:'{}',truncated:false},result:{text:'<img alt="literal">',truncated:false},deliveryError:'Result delivery failed: disconnected.\\n'+'Retained Ω and <script>literal</script>.\\n'.repeat(40)}}/>}</section><textarea aria-label="Outside draft" defaultValue="Keep this draft"/></>}
       createRoot(document.getElementById('root')).render(<React.StrictMode><Fixture/></React.StrictMode>);`,
   },
   bundle: true,
@@ -105,36 +105,39 @@ try {
   });
   await historySummary.press('Enter');
   await historySummary.press('Tab');
-  assert.equal(
-    await work
-      .getByRole('region', { name: 'Tool call history', exact: true })
-      .evaluate((element) => element === document.activeElement),
-    true,
-    'The expanded history exposes its own keyboard scroll target before the tool rows.',
-  );
-  const historyKeyboardPose = await page.evaluate(() => [
-    scrollY,
-    document.querySelector('.agent-process-body').scrollTop,
-  ]);
-  await list.press('Home');
-  await waitForAsync(
-    page,
-    () => document.querySelector('.agent-tool-history-body').scrollTop === 0,
-  );
-  await list.press('End');
-  await waitForAsync(page, () => {
-    const element = document.querySelector('.agent-tool-history-body');
-    return element.scrollHeight - element.scrollTop - element.clientHeight < 2;
-  });
-  await list.press('PageDown');
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  assert.deepEqual(
-    await page.evaluate(() => [scrollY, document.querySelector('.agent-process-body').scrollTop]),
-    historyKeyboardPose,
-    'Native history navigation and its boundary retain the containing work/page viewports.',
-  );
+  const firstTool = list.locator('.agent-tool-call > details > summary').first();
+  assert.ok(await firstTool.evaluate((element) => element === document.activeElement));
+  assert.ok((await firstTool.boundingBox()).x > (await historySummary.boundingBox()).x);
+  await firstTool.press('Enter');
+  const structuredArgs = list.getByRole('region', { name: 'project.inspect.0 arguments', exact: true });
+  const structuredResult = list.getByRole('region', { name: 'project.inspect.0 result', exact: true });
+  await structuredArgs.getByText('project.inspect', { exact: true }).waitFor();
+  await structuredArgs.getByText('false', { exact: true }).waitFor();
+  await structuredArgs.getByText('limit', { exact: true }).waitFor();
+  await structuredResult.getByText('<img src=literal>', { exact: true }).waitFor();
+  assert.equal(await structuredResult.locator('img').count(), 0);
+  const resultHeading = structuredResult.locator('..').locator('.tool-preview-title');
+  assert.equal(await resultHeading.textContent(), 'Results');
+  assert.equal(await list.locator('.tool-preview :is(button, summary)').count(), 0);
+  await firstTool.press('Enter');
+  const assertFullHistory = async (count, rowsContainer = list) => {
+    const layout = await rowsContainer.evaluate((element) => {
+      const rows = [...element.querySelectorAll('.agent-tool-call')];
+      const bounds = element.getBoundingClientRect();
+      const work = element.closest('.agent-process-body');
+      return {
+        count: rows.length,
+        full: rows.every((row) => {
+          const box = row.getBoundingClientRect();
+          return box.height > 0 && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1;
+        }),
+        listOverflow: getComputedStyle(element).overflowY,
+        workOverflow: getComputedStyle(work).overflowY,
+      };
+    });
+    assert.deepEqual(layout, { count, full: true, listOverflow: 'visible', workOverflow: 'visible' });
+  };
+  await assertFullHistory(12);
   const row = list.locator('.agent-tool-call > details').last();
   await row.locator(':scope > summary').click();
   const args = row.getByLabel('project.inspect.11 arguments', { exact: true });
@@ -146,11 +149,6 @@ try {
   const result = row.getByLabel('project.inspect.11 result', { exact: true });
   assert.equal(await result.textContent(), 'Result 0\nRead-only observation\n');
   await result.evaluate((element) => element.focus({ preventScroll: true }));
-  await list.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-    element.dispatchEvent(new Event('scroll'));
-  });
-  const beforeResultGrowth = await list.evaluate((element) => element.scrollTop);
   await page.evaluate(() => window.growResult());
   await waitForAsync(page, () => {
     const result = document.querySelector(
@@ -158,20 +156,13 @@ try {
     );
     return result.scrollHeight > result.clientHeight;
   });
-  assert.equal(
-    await list.evaluate((element) => element.scrollTop),
-    beforeResultGrowth,
-    'A growing result preserves the history reading position even when it was at the bottom.',
-  );
   assert.equal(await args.evaluate((element) => element.scrollTop), 70);
   assert.equal(await result.textContent(), 'Result 0\n' + 'Read-only observation\n'.repeat(40));
   assert.equal(await result.evaluate((element) => element === document.activeElement), true);
+  await assertFullHistory(12);
   await list.evaluate((element) => {
-    element.scrollTop = 65;
-    element.dispatchEvent(new Event('scroll'));
     window.retainedHistory = element;
   });
-  const listTop = await list.evaluate((element) => element.scrollTop);
   await historySummary.click();
   assert.equal(await list.isVisible(), false);
   assert.equal(await list.count(), 1);
@@ -190,10 +181,8 @@ try {
   );
   assert.equal(await row.evaluate((element) => element.open), true);
   assert.equal(await args.evaluate((element) => element.scrollTop), 70);
-  assert.equal(await list.evaluate((element) => element.scrollTop), listTop);
 
   const workTop = await workBody.evaluate((element) => {
-    element.scrollTop = 180;
     window.retainedWork = element;
     return element.scrollTop;
   });
@@ -204,7 +193,7 @@ try {
   await draft.evaluate((element) => element.setSelectionRange(2, 6));
   await page.evaluate(() => window.updateResult());
   await waitForAsync(page, () =>
-    document.querySelector('.tool-details').textContent.includes('Result 1'),
+    document.querySelector('[aria-label="project.inspect.11 result"]').textContent.includes('Result 1'),
   );
   assert.equal(await draft.evaluate((element) => element === document.activeElement), true);
   await workSummary.click();
@@ -218,10 +207,9 @@ try {
   assert.equal(await row.evaluate((element) => element.open), true);
   assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
   assert.equal(await code.evaluate((element) => element.scrollTop), 120);
-  assert.equal(await list.evaluate((element) => element.scrollTop), listTop);
   assert.equal(await workBody.evaluate((element) => element.scrollTop), workTop);
 
-  // New calls still fold history, retain the summary, and reveal the latest calls next time.
+  // New calls fold history and retain the summary and inspected row.
   await row.locator(':scope > summary').focus();
   await page.evaluate(() => window.addTool());
   await historySummary.getByText('13 tool calls', { exact: true }).waitFor();
@@ -231,10 +219,7 @@ try {
     true,
   );
   await historySummary.press('Enter');
-  await waitForAsync(page, () => {
-    const element = document.querySelector('.agent-tool-history-body');
-    return element.scrollHeight - element.scrollTop - element.clientHeight < 2;
-  });
+  await assertFullHistory(13);
   assert.equal(await row.first().evaluate((element) => element.open), false);
   assert.equal(
     await list
@@ -259,11 +244,8 @@ try {
     'A queued native toggle cannot reopen history folded by a newer tool call.',
   );
   await historySummary.click();
-  await waitForAsync(page, () => {
-    const element = document.querySelector('.agent-tool-history-body');
-    return element.scrollHeight - element.scrollTop - element.clientHeight < 2;
-  });
-  await list.evaluate((element) => element.focus({ preventScroll: true }));
+  await assertFullHistory(14);
+  await firstTool.evaluate((element) => element.focus({ preventScroll: true }));
   await page.evaluate(() => window.addTool());
   await historySummary.getByText('15 tool calls', { exact: true }).waitFor();
   assert.equal(await history.evaluate((element) => element.open), false);
@@ -272,10 +254,7 @@ try {
     true,
   );
   await historySummary.press('Enter');
-  await waitForAsync(page, () => {
-    const element = document.querySelector('.agent-tool-history-body');
-    return element.scrollHeight - element.scrollTop - element.clientHeight < 2;
-  });
+  await assertFullHistory(15);
   await draft.focus();
   await page.evaluate(() => window.setVisible(false));
   await page.locator('section[hidden]').waitFor({ state: 'attached' });
@@ -297,32 +276,24 @@ try {
     );
     await historySummary.focus();
     await historySummary.press('Tab');
-    assert.equal(await list.evaluate((element) => element === document.activeElement), true);
+    assert.ok(await firstTool.evaluate((element) => element === document.activeElement));
     await work.screenshot({ path: `test-results/agent-history/${theme}-328.png` });
   }
   await page.evaluate(() => window.setRunning(true));
   await page.locator('.agent-process[data-running]').waitFor();
-  await historySummary.press('Enter');
-  await historySummary.press('Tab');
-  assert.equal(await list.evaluate((element) => element === document.activeElement), true);
-  const beforeComposingKey = await list.evaluate((element) => element.scrollTop);
-  assert.equal(
-    await list.evaluate((element) =>
-      element.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'Home',
-          keyCode: 229,
-          isComposing: true,
-          bubbles: true,
-          cancelable: true,
-        }),
-      ),
-    ),
-    false,
-    'IME cannot scroll a live history region without a completed-work disclosure guard.',
-  );
-  assert.equal(await list.evaluate((element) => element.scrollTop), beforeComposingKey);
-  const liveRow = list.locator('.agent-tool-call > details').nth(11);
+  const liveList = work.locator('.agent-tool-list[data-live]');
+  const liveBatch = liveList.locator('.agent-tool-history');
+  assert.equal(await liveBatch.evaluate((element) => element.open), false);
+  assert.equal(await liveList.locator('.agent-tool-call').count(), 0);
+  await liveBatch.locator(':scope > summary').press('Enter');
+  await assertFullHistory(15, liveList.locator('.agent-tool-history-body'));
+  const liveRow = liveList.locator('.agent-tool-call > details').nth(11);
+  await liveRow.locator(':scope > summary').dispatchEvent('keydown', {
+    key: 'Enter',
+    keyCode: 229,
+    isComposing: true,
+  });
+  assert.equal(await liveRow.evaluate((element) => element.open), false);
   await liveRow.locator(':scope > summary').click();
   const liveArguments = liveRow.getByRole('group', {
     name: 'project.inspect.11 arguments details',
@@ -332,6 +303,8 @@ try {
     document.documentElement.style.setProperty('--font-step', '4px');
   });
   const liveReader = liveArguments.locator('pre');
+  await liveRow.locator(':scope > summary').press('Tab');
+  assert.ok(await liveReader.evaluate((element) => element === document.activeElement));
   assert.equal(
     await liveArguments.getByText('Arguments', { exact: true }).evaluate((element) => {
       const range = document.createRange();
@@ -345,17 +318,12 @@ try {
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
     }, theme);
-    await liveReader.evaluate((element) => {
-      const viewport = element.closest('.agent-tool-history-body');
-      viewport.scrollTop +=
-        element.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 4;
-      element.focus({ preventScroll: true });
-    });
+    await liveReader.focus();
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
       true,
     );
-    await history.screenshot({ path: `test-results/agent-history/arguments-${theme}-328.png` });
+    await liveRow.screenshot({ path: `test-results/agent-history/arguments-${theme}-328.png` });
   }
   await page.evaluate(() => {
     document.documentElement.style.removeProperty('--font-step');
@@ -377,6 +345,9 @@ try {
   });
   await deliveryDiagnostic.waitFor();
   assert.equal(await deliveryDiagnostic.locator('script').count(), 0);
+  const literalResult = page.getByLabel('project.inspect.delivery result', { exact: true });
+  assert.equal(await literalResult.textContent(), '<img alt="literal">');
+  assert.equal(await literalResult.locator('img').count(), 0);
   assert.equal(
     await deliveryDiagnostic.textContent(),
     'Result delivery failed: disconnected.\n' +
@@ -393,7 +364,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    'Agent history passed: native keyboard reading/IME, stable growing results, lazy retained disclosures/viewports, hidden keyboard exclusion and new-call focus/latest behavior.',
+    'Agent history passed: full batches, keyboard/IME, retained disclosures and result readers, hidden controls and new-call focus.',
   );
 } finally {
   await browser.close();

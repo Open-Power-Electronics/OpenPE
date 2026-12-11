@@ -675,10 +675,21 @@ function unitGraphics(library, unit = 1) {
   }
   return graphics;
 }
+function symbolPinCount(symbol, unit) {
+  const graphics = unit === void 0 ? children(symbol, "symbol") : unitGraphics(symbol, unit);
+  return new Set(
+    graphics.flatMap((node) => children(node, "pin").map((pin) => val(child(pin, "number")))).filter(Boolean)
+  ).size;
+}
+function footprintPadCount(footprint) {
+  return new Set(
+    children(footprint, "pad").filter((pad) => val(pad, 2) !== "np_thru_hole").map((pad) => val(pad)).filter(Boolean)
+  ).size;
+}
 function resolveSymbol(symbols, name, libraryName, chain = []) {
   if (chain.includes(name) || chain.length > 32)
     throw new Error("Circular or excessive symbol inheritance.");
-  const source = symbols.find((s) => val(s) === name);
+  const source = Array.isArray(symbols) ? symbols.find((s) => val(s) === name) : symbols.get(name);
   if (!source) throw new Error(`Missing inherited symbol: ${name}`);
   let result = structuredClone(source);
   const parent = val(child(source, "extends"));
@@ -871,6 +882,7 @@ export {
   displayPartValue,
   exampleModelPath,
   extraSymbolAnnotations,
+  footprintPadCount,
   footprintSearchTerm,
   isLibraryAssetUnavailable,
   isLibraryDatasheetSource,
@@ -898,6 +910,7 @@ export {
   searchLibrary,
   singleSimulationParameter,
   symbolAnnotation,
+  symbolPinCount,
   symbolUnits,
   unitGraphics,
   val,

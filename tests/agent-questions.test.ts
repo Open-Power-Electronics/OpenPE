@@ -83,16 +83,17 @@ test('completed work shares the Agent header with a disclosure chevron and elaps
   const html = renderToStaticMarkup(
     createElement(AgentProcess, {
       running: false,
-      heading: 'Codex',
+      outcome: 'completed',
+      name: 'Codex',
       hasWork: true,
       timings: { clientTotalMs: 69_000 },
-      children: 'Details',
+      renderWork: () => 'Details',
     }),
   );
   assert.match(html, /aria-label="Work details"/);
-  assert.match(html, /<summary[^>]+class="message-author"/);
+  assert.match(html, /<summary[^>]+class="message-author agent-disclosure-row"/);
   assert.match(html, /<svg\b[^>]*\bagent-process-chevron\b/);
-  assert.match(html, /Codex/);
+  assert.match(html, /class="message-agent-name">Codex</);
   assert.match(html, /aria-label="Elapsed time">1m 9s/);
   assert.doesNotMatch(html, /tool calls/);
   assert.doesNotMatch(html, /open=""|>Work details</);
@@ -103,15 +104,45 @@ test('completed work shares the Agent header with a disclosure chevron and elaps
       progress: [],
       tools: [],
       running: false,
-      heading: 'Codex',
       timings: { clientTotalMs: 13_000 },
       renderText: (text) => text,
       renderTool: () => null,
     }),
   );
   assert.match(plain, /aria-label="Elapsed time">13s/);
-  assert.doesNotMatch(plain, /<details|Work details|agent-process-chevron/);
+  assert.doesNotMatch(plain, /<details|Work details/);
   assert.ok(plain.indexOf('13s') < plain.indexOf('A plain reply.'));
+});
+
+test('stopped reply headers retain timing and work without a status pill', () => {
+  for (const hasWork of [false, true]) {
+    const html = renderToStaticMarkup(
+      createElement(AgentProcess, {
+        running: false,
+        outcome: 'cancelled',
+        name: 'Codex',
+        hasWork,
+        timings: { clientTotalMs: 24_000 },
+        renderWork: () => 'Details',
+      }),
+    );
+    assert.match(html, /aria-label="Elapsed time">24s/);
+    assert.equal(html.includes('agent-process-chevron'), hasWork);
+    assert.equal(html.includes('aria-label="Work details"'), hasWork);
+    assert.doesNotMatch(html, /Generation stopped|agent-response-outcome|chat-progress/);
+  }
+});
+
+test('active question cards use the prompt as the visible legend', () => {
+  const html = renderToStaticMarkup(
+    createElement(AgentQuestions, {
+      questions: agentQuestions('codex', [{ ...raw[0], header: 'Request' }]),
+      disabled: false,
+      onAnswer: async () => {},
+    }),
+  );
+  assert.match(html, /<legend class="agent-question-prompt"><span>Output voltage\?<\/span><\/legend>/);
+  assert.doesNotMatch(html, />Request</);
 });
 
 test('live work starts expanded and completed work stays collapsed without an attention label', () => {
@@ -119,9 +150,8 @@ test('live work starts expanded and completed work stays collapsed without an at
     renderToStaticMarkup(
       createElement(AgentProcess, {
         running,
-        heading: 'Codex',
         hasWork: true,
-        children: 'Progress',
+        renderWork: () => 'Progress',
       }),
     );
   assert.doesNotMatch(render(true), /open=""/);

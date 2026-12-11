@@ -28,7 +28,6 @@ import {
   Save,
   RefreshCw,
   RotateCcw,
-  LoaderCircle,
 } from 'lucide-react';
 import type { CapabilityHost } from '@/api/capabilities';
 import { pinPositions, type Circuit, type Point } from '@/lib/circuit';
@@ -2223,11 +2222,7 @@ export default function ComponentDrawingEditor({
             disabled={busy || projectSaving || composing || !!accepted.length || setupOpen}
             onClick={() => void saveProject()}
           >
-            {projectSaving || pendingAction === 'save' ? (
-              <LoaderCircle size={17} className="spin" aria-hidden="true" />
-            ) : (
-              <Save size={17} aria-hidden="true" />
-            )}
+            <Save size={17} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -2238,11 +2233,7 @@ export default function ComponentDrawingEditor({
             disabled={!canPlace}
             onClick={place}
           >
-            {pendingAction === 'place' ? (
-              <LoaderCircle size={17} className="spin" aria-hidden="true" />
-            ) : (
-              <PlaceDrawingIcon size={19} aria-hidden="true" />
-            )}
+            <PlaceDrawingIcon size={19} aria-hidden="true" />
           </button>
           <SidebarToggle
             visible={propertiesVisible}

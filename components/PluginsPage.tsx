@@ -10,7 +10,6 @@ import {
   PowerOff,
   RefreshCw,
   Search,
-  Store,
   Trash2,
 } from 'lucide-react';
 import { api } from '@/lib/bridge';
@@ -32,10 +31,20 @@ import type { PluginCommand } from '../api/plugins';
 import AgentMarkdown from './AgentMarkdown';
 import AgentLogo from './AgentLogo';
 import PluginLogo, { hasPluginLogo } from './PluginLogo';
+import {
+  agentName,
+  agentProviderIds,
+  agentProviders,
+  canManageProviderPlugins,
+  isAgentProvider,
+} from '@/lib/agent-providers';
 
-const providers = ['openpe', 'codex', 'claude'] as const;
+const providers = ['openpe', ...agentProviderIds] as const;
 type Provider = (typeof providers)[number];
-const providerNames = { openpe: 'OpenPE', codex: 'Codex', claude: 'Claude Code' };
+const providerName = (provider: Provider) =>
+  provider === 'openpe' ? 'OpenPE' : agentName(provider);
+const showsConfiguredPlugins = (provider: Provider) =>
+  isAgentProvider(provider) && !canManageProviderPlugins(provider);
 type Operation = { provider: Provider; id: string; action: Action };
 function pluginConfirmationCopy(operation: Operation, localPackage: boolean) {
   if (operation.provider === 'openpe') {
@@ -46,40 +55,54 @@ function pluginConfirmationCopy(operation: Operation, localPackage: boolean) {
         }
       : {
           summary: 'Remove the plugin and stop simulations.',
-          details: 'Project design data and model files are kept. Reinstall from Marketplace.',
+          details: 'Project design data and model files are kept. Reinstall from OpenPE.',
         };
   }
-  const setup = `your shared ${providerNames[operation.provider]} setup`;
+  const setup = `your shared ${providerName(operation.provider)} setup`;
   if (operation.action === 'uninstall') {
-    return { summary: `Remove from ${setup}.`, details: 'This also removes the plugin’s local cache.' };
+    return {
+      summary: `Remove from ${setup}.`,
+      details: 'This also removes the plugin’s local cache.',
+    };
   }
   return {
     summary: `Update ${setup}.`,
-    details: operation.action === 'install'
-      ? 'This applies to future sessions. Plugins can include skills, hooks and external tools.'
-      : 'This applies to future sessions.',
+    details:
+      operation.action === 'install'
+        ? 'This applies to future sessions. Plugins can include skills, hooks and external tools.'
+        : 'This applies to future sessions.',
   };
 }
 type InstalledPlugin = Plugin & { provider: Provider };
 const pluginKey = (plugin: InstalledPlugin) => `${plugin.provider}:${plugin.id}:${plugin.scope}`;
 const categoryOf = (plugin: InstalledPlugin) =>
   plugin.origin === 'agent' ? plugin.provider : plugin.origin;
-const categories = [
+const allCategory = {
+  id: 'all',
+  label: 'All plugins',
+  description: 'Installed plugins across OpenPE and your Agents.',
+} as const;
+const origins = [
   {
     id: 'openpe',
     label: 'OpenPE',
     description: 'Workbench plugins and Agent plugins installed through OpenPE.',
   },
-  { id: 'codex', label: 'Codex', description: 'Plugins from your Codex setup.' },
-  { id: 'claude', label: 'Claude Code', description: 'Plugins from your Claude Code setup.' },
+  ...agentProviders.map(({ id, name }) => ({
+    id,
+    label: name,
+    description: `Plugins from your ${name} setup.`,
+  })),
   {
     id: 'unknown',
     label: 'Unknown origin',
     description: 'OpenPE installation records could not be read.',
   },
-];
+] as const;
+const categories = [allCategory, ...origins] as const;
+type PluginCategory = (typeof categories)[number];
 function CategoryIcon({ id }: { id: string }) {
-  if (id === 'marketplace') return <Store size={20} />;
+  if (id === 'all') return <Blocks size={20} />;
   if (id === 'openpe') return <img src="/brand/openpe-mark.svg" width={20} height={20} alt="" />;
   if (id === 'unknown') return <CircleHelp size={20} />;
   return <AgentLogo provider={id} size={20} />;
@@ -181,14 +204,19 @@ export default function PluginsPage({
     openpe: workbenchPlugins.catalog,
     codex: cachedCatalog('codex'),
     claude: cachedCatalog('claude'),
+    deepseek: cachedCatalog('deepseek'),
+    pi: cachedCatalog('pi'),
   }));
-  const [filter, setFilter] = useState('all');
+  const [currentCategory, setCategory] = useState<PluginCategory>(allCategory);
+  const filter = currentCategory.id;
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState<Record<Provider, boolean>>({
     openpe: false,
     codex: false,
     claude: false,
+    deepseek: false,
+    pi: false,
   });
   const [working, setWorking] = useState(false);
   const [runtimeCommand, setRuntimeCommand] = useState<PluginCommand | null>(null);
@@ -295,34 +323,49 @@ export default function PluginsPage({
   const busy = providers.some((provider) => loading[provider]) || working || installing;
   const entries = providers.flatMap((provider) =>
     (catalogs[provider]?.plugins || [])
-      .filter((plugin) => provider === 'openpe' || plugin.installed)
+      .filter(
+        (plugin) => provider === 'openpe' || (plugin.installed && !plugin.id.endsWith('@builtin')),
+      )
       .map((plugin) => ({ ...plugin, provider })),
   );
   const installed = entries.filter((plugin) => plugin.installed);
   const selectedPlugin = entries.find((plugin) => pluginKey(plugin) === selected);
   const catalogWarnings = providers
     .filter((provider) => catalogs[provider]?.warning)
-    .map((provider) => `${providerNames[provider]}: ${catalogs[provider]?.warning}`)
+    .map((provider) => `${providerName(provider)}: ${catalogs[provider]?.warning}`)
     .join('\n');
   function outdatedService(provider: Provider) {
     const catalog = catalogs[provider];
     return catalog !== null && !currentCatalog(catalog);
   }
-  function categoryReady(id: string) {
-    if (id === 'marketplace' || id === 'openpe') return !!catalogs.openpe?.browse;
-    return id === 'codex' || id === 'claude'
-      ? catalogs[id]?.browse
-      : providers.every((provider) => catalogs[provider]?.browse);
-  }
-  const shown = (
-    filter === 'marketplace' ? entries.filter((plugin) => plugin.provider === 'openpe') : installed
-  ).filter(
+  const aggregate = filter === 'all';
+  const categoryProvider = filter === 'all' || filter === 'unknown' ? null : filter;
+  const categoryLoading = categoryProvider
+    ? loading[categoryProvider]
+    : providers.some((provider) => loading[provider]);
+  const categoryReady = categoryProvider ? catalogs[categoryProvider]?.browse : !categoryLoading;
+  const shown = (filter === 'openpe' ? entries : installed).filter(
     (plugin) =>
-      (filter === 'all' || filter === 'marketplace' || categoryOf(plugin) === filter) &&
+      (aggregate || categoryOf(plugin) === filter) &&
       `${plugin.name} ${plugin.description} ${plugin.id}`
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
+  const groups = origins
+    .filter((origin) => aggregate || origin.id === filter)
+    .map((origin) => ({
+      origin,
+      plugins: shown.filter((plugin) => categoryOf(plugin) === origin.id),
+    }))
+    .filter(({ plugins }) => !aggregate || plugins.length);
+  const listStatus =
+    categoryLoading && !working ? (
+      <p className="plugins-notice" role="status">
+        {shown.length ? 'Refreshing plugins…' : 'Loading plugins…'}
+      </p>
+    ) : !categoryLoading && !shown.length && (search || categoryReady) ? (
+      <p className="plugins-notice">{search ? 'No matching plugins.' : 'No plugins.'}</p>
+    ) : null;
   function actions(plugin: InstalledPlugin) {
     if (outdatedService(plugin.provider)) return [];
     return (
@@ -335,14 +378,16 @@ export default function PluginsPage({
         : (['install'] as Action[])
     ).filter((action) => catalogs[plugin.provider]?.actions.includes(action));
   }
-  function browse(nextFilter: string) {
-    setFilter(nextFilter);
+  function browse(category: PluginCategory) {
+    setCategory(category);
     setSelected(null);
   }
-  const confirmationCopy = confirmation && pluginConfirmationCopy(
-    confirmation,
-    catalogs.openpe?.plugins.find(({ id }) => id === confirmation.id)?.runtime === 'javascript',
-  );
+  const confirmationCopy =
+    confirmation &&
+    pluginConfirmationCopy(
+      confirmation,
+      catalogs.openpe?.plugins.find(({ id }) => id === confirmation.id)?.runtime === 'javascript',
+    );
   return (
     <section className="plugins-page" aria-label="Plugins">
       <aside className="plugins-sidebar" aria-label="Plugin navigation">
@@ -357,40 +402,19 @@ export default function PluginsPage({
             <ArrowLeft size={17} />
           </button>
         </div>
-        <button
-          className={`plugins-nav-item ${filter === 'all' && !selected ? 'active' : ''}`}
-          onClick={() => browse('all')}
-          aria-current={filter === 'all' && !selected ? 'page' : undefined}
-        >
-          <span className="plugins-nav-icon" aria-hidden="true">
-            <Blocks size={20} />
-          </span>
-          <span className="plugins-nav-label">All plugins</span>
-          <span className="plugins-count">{installed.length}</span>
-        </button>
         <div className="plugins-nav-categories">
-          <button
-            className={`plugins-nav-item ${filter === 'marketplace' && !selected ? 'active' : ''}`}
-            onClick={() => browse('marketplace')}
-            aria-current={filter === 'marketplace' && !selected ? 'page' : undefined}
-            aria-description="Bundled OpenPE workbench plugins"
-          >
-            <span className="plugins-nav-icon" aria-hidden="true">
-              <Store size={20} />
-            </span>
-            <span className="plugins-nav-label">Marketplace</span>
-            <span className="plugins-count">{catalogs.openpe?.plugins.length || 0}</span>
-          </button>
           {categories
             .filter(
               (origin) =>
-                origin.id !== 'unknown' || installed.some((plugin) => plugin.origin === 'unknown'),
+                origin.id !== 'unknown' ||
+                filter === 'unknown' ||
+                installed.some((plugin) => plugin.origin === 'unknown'),
             )
             .map((origin) => (
               <button
                 key={origin.id}
                 className={`plugins-nav-item ${filter === origin.id && !selected ? 'active' : ''}`}
-                onClick={() => browse(origin.id)}
+                onClick={() => browse(origin)}
                 aria-current={filter === origin.id && !selected ? 'page' : undefined}
                 aria-description={origin.description}
               >
@@ -399,7 +423,9 @@ export default function PluginsPage({
                 </span>
                 <span className="plugins-nav-label">{origin.label}</span>
                 <span className="plugins-count">
-                  {installed.filter((plugin) => categoryOf(plugin) === origin.id).length}
+                  {origin.id === 'all'
+                    ? installed.length
+                    : entries.filter((plugin) => categoryOf(plugin) === origin.id).length}
                 </span>
               </button>
             ))}
@@ -408,14 +434,21 @@ export default function PluginsPage({
       <div className="plugins-main">
         <header className="plugins-page-header">
           <h1 ref={heading} tabIndex={-1}>
-            {selectedPlugin?.name ||
-              (filter === 'all'
-                ? 'Plugins'
-                : filter === 'marketplace'
-                  ? 'Marketplace'
-                  : categories.find((category) => category.id === filter)?.label)}
+            {selectedPlugin?.name || (aggregate ? 'Plugins' : currentCategory.label)}
           </h1>
           <div className="plugins-toolbar">
+            <label className="plugins-search">
+              <Search size={17} aria-hidden="true" />
+              <input
+                aria-label="Search plugins"
+                placeholder="Search plugins"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setSelected(null);
+                }}
+              />
+            </label>
             {typeof window !== 'undefined' && window.openpe?.installPlugin && (
               <button
                 className="icon-button"
@@ -440,18 +473,6 @@ export default function PluginsPage({
                 <Download size={17} />
               </button>
             )}
-            <label className="plugins-search">
-              <Search size={17} aria-hidden="true" />
-              <input
-                aria-label="Search plugins"
-                placeholder="Search plugins"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setSelected(null);
-                }}
-              />
-            </label>
             <button
               className="icon-button"
               aria-label="Refresh plugins"
@@ -467,8 +488,7 @@ export default function PluginsPage({
         {providers
           .filter(
             (provider) =>
-              filter === 'all' ||
-              (filter === 'marketplace' && provider === 'openpe') ||
+              aggregate ||
               filter === 'openpe' ||
               filter === 'unknown' ||
               filter === provider ||
@@ -478,13 +498,13 @@ export default function PluginsPage({
             <div key={provider}>
               {errors[provider] && (
                 <p className="plugins-error" role="alert">
-                  {providerNames[provider]}: {errors[provider]}
+                  {providerName(provider)}: {errors[provider]}
                 </p>
               )}
               {outdatedService(provider) && (
                 <p className="plugins-error" role="alert">
-                  {providerNames[provider]} plugin controls need the updated local service. Save
-                  your work and restart OpenPE; refreshing this page does not restart the service.
+                  {providerName(provider)} plugin controls need the updated local service. Save your
+                  work and restart OpenPE; refreshing this page does not restart the service.
                 </p>
               )}
             </div>
@@ -510,13 +530,15 @@ export default function PluginsPage({
               <div>
                 <dt>Status</dt>
                 <dd>
-                  {!selectedPlugin.installed
-                    ? 'Not installed'
-                    : selectedPlugin.enabled === null
-                      ? 'Unknown'
-                      : selectedPlugin.enabled
-                        ? 'Enabled'
-                        : 'Disabled'}
+                  {showsConfiguredPlugins(selectedPlugin.provider)
+                    ? 'Configured'
+                    : !selectedPlugin.installed
+                      ? 'Not installed'
+                      : selectedPlugin.enabled === null
+                        ? 'Unknown'
+                        : selectedPlugin.enabled
+                          ? 'Enabled'
+                          : 'Disabled'}
                 </dd>
               </div>
               <div>
@@ -531,7 +553,7 @@ export default function PluginsPage({
                     : selectedPlugin.origin === 'openpe'
                       ? 'OpenPE'
                       : selectedPlugin.origin === 'agent'
-                        ? providerNames[selectedPlugin.provider]
+                        ? providerName(selectedPlugin.provider)
                         : 'Unknown'}
                 </dd>
               </div>
@@ -546,7 +568,7 @@ export default function PluginsPage({
                         : selectedPlugin.id === SPICE_PLUGIN_ID
                           ? 'OpenPE workbench · bundled ngspice'
                           : 'OpenPE workbench'
-                    : providerNames[selectedPlugin.provider]}
+                    : providerName(selectedPlugin.provider)}
                 </dd>
               </div>
               <div>
@@ -557,10 +579,12 @@ export default function PluginsPage({
                 <dt>Version</dt>
                 <dd>{selectedPlugin.version || 'Not provided'}</dd>
               </div>
-              <div>
-                <dt>Plugin ID</dt>
-                <dd>{selectedPlugin.id}</dd>
-              </div>
+              {selectedPlugin.provider !== 'pi' && (
+                <div>
+                  <dt>Plugin ID</dt>
+                  <dd>{selectedPlugin.id}</dd>
+                </div>
+              )}
             </dl>
             {!!selectedPlugin.capabilities?.length && (
               <div className="plugin-tags">
@@ -635,131 +659,103 @@ export default function PluginsPage({
           </article>
         ) : (
           <>
-            {(filter === 'marketplace'
-              ? [
-                  {
-                    id: 'openpe',
-                    label: 'OpenPE',
-                    description:
-                      'Bundled workbench plugins. Install and enable to add tools to your workspace.',
-                  },
-                ]
-              : categories
-            )
-              .filter(
-                (origin) =>
-                  (filter === 'all' || filter === 'marketplace' || origin.id === filter) &&
-                  (origin.id !== 'unknown' || shown.some((plugin) => plugin.origin === 'unknown')),
-              )
-              .map((origin) => (
-                <section
-                  className="plugin-category"
-                  key={origin.id}
-                  aria-label={`${origin.label} plugins`}
-                >
+            {aggregate && listStatus}
+            {groups.map(({ origin, plugins }) => (
+              <section
+                className="plugin-category"
+                key={origin.id}
+                aria-label={`${origin.label} plugins`}
+              >
+                {aggregate ? (
                   <h2 className="plugin-category-heading" aria-description={origin.description}>
                     <span className="plugins-nav-icon" aria-hidden="true">
                       <CategoryIcon id={origin.id} />
                     </span>
                     {origin.label}
-                    <span className="plugins-count">
-                      {shown.filter((plugin) => categoryOf(plugin) === origin.id).length}
-                    </span>
+                    <span className="plugins-count">{plugins.length}</span>
                   </h2>
-                  {(origin.id === 'codex' || origin.id === 'claude' || origin.id === 'openpe') &&
-                    loading[origin.id] &&
-                    !working && (
-                      <p className="plugins-notice" role="status">
-                        {catalogs[origin.id] ? 'Refreshing plugins…' : 'Loading plugins…'}
-                      </p>
-                    )}
-                  <div className="plugins-grid">
-                    {shown
-                      .filter((plugin) => categoryOf(plugin) === origin.id)
-                      .map((plugin) => (
-                        <article className="plugin-card" key={pluginKey(plugin)}>
-                          <button
-                            className="plugin-card-detail"
-                            onClick={() => setSelected(pluginKey(plugin))}
-                            aria-label={`View ${plugin.name}`}
-                          >
-                            <PluginIcon plugin={plugin} />
-                            <span>
-                              <strong>{plugin.name}</strong>
-                              <span>{plugin.description || plugin.marketplace}</span>
-                              {(origin.id === 'openpe' || origin.id === 'unknown') &&
-                                plugin.provider !== 'openpe' && (
-                                  <span>{providerNames[plugin.provider]}</span>
-                                )}
-                            </span>
-                          </button>
-                          {!plugin.installed ? (
-                            <button
-                              className="dialog-button quiet"
-                              disabled={working || loading[plugin.provider]}
-                              onClick={() =>
-                                void change({
-                                  provider: plugin.provider,
-                                  id: plugin.id,
-                                  action: 'install',
-                                })
-                              }
-                            >
-                              Install
-                            </button>
-                          ) : plugin.enabled === null ? (
-                            <span className="plugins-notice">Unknown</span>
-                          ) : (
-                            <button
-                              type="button"
-                              role="switch"
-                              className="appearance-toggle plugin-toggle"
-                              aria-label={`${plugin.name} enabled`}
-                              aria-checked={plugin.enabled}
-                              disabled={
-                                working ||
-                                loading[plugin.provider] ||
-                                outdatedService(plugin.provider) ||
-                                plugin.managed ||
-                                !catalogs[plugin.provider]?.actions.includes(
-                                  plugin.enabled ? 'disable' : 'enable',
-                                )
-                              }
-                              aria-description={
-                                outdatedService(plugin.provider)
-                                  ? 'Restart OpenPE to load plugin controls'
-                                  : plugin.managed
-                                    ? 'Managed by provider'
-                                    : !catalogs[plugin.provider]?.actions.includes(
-                                          plugin.enabled ? 'disable' : 'enable',
-                                        )
-                                      ? 'This Agent cannot switch plugins'
-                                      : `${plugin.enabled ? 'Disable' : 'Enable'} ${plugin.name}`
-                              }
-                              onClick={() =>
-                                void change({
-                                  provider: plugin.provider,
-                                  id: plugin.id,
-                                  action: plugin.enabled ? 'disable' : 'enable',
-                                })
-                              }
-                            >
-                              <span />
-                            </button>
-                          )}
-                        </article>
-                      ))}
-                  </div>
-                  {!search &&
-                    !shown.some((plugin) => categoryOf(plugin) === origin.id) &&
-                    categoryReady(origin.id) && <p className="plugins-notice">No plugins.</p>}
-                </section>
-              ))}
-            {!busy && !shown.length && (search || categoryReady(filter)) && (
-              <p className="plugins-notice">
-                {search ? 'No matching plugins.' : 'No plugins found in this view.'}
-              </p>
-            )}
+                ) : (
+                  listStatus
+                )}
+                <div className="plugins-grid">
+                  {plugins.map((plugin) => (
+                    <article className="plugin-card" key={pluginKey(plugin)}>
+                      <button
+                        className="plugin-card-detail"
+                        onClick={() => setSelected(pluginKey(plugin))}
+                        aria-label={`View ${plugin.name}`}
+                      >
+                        <PluginIcon plugin={plugin} />
+                        <span>
+                          <strong>{plugin.name}</strong>
+                          <span>{plugin.description || plugin.marketplace}</span>
+                          {(origin.id === 'openpe' || origin.id === 'unknown') &&
+                            plugin.provider !== 'openpe' && (
+                              <span>{providerName(plugin.provider)}</span>
+                            )}
+                        </span>
+                      </button>
+                      {!plugin.installed ? (
+                        <button
+                          className="dialog-button quiet"
+                          disabled={working || loading[plugin.provider]}
+                          onClick={() =>
+                            void change({
+                              provider: plugin.provider,
+                              id: plugin.id,
+                              action: 'install',
+                            })
+                          }
+                        >
+                          Install
+                        </button>
+                      ) : plugin.enabled === null ? (
+                        <span className="plugins-notice">
+                          {showsConfiguredPlugins(plugin.provider) ? 'Configured' : 'Unknown'}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          role="switch"
+                          className="appearance-toggle plugin-toggle"
+                          aria-label={`${plugin.name} enabled`}
+                          aria-checked={plugin.enabled}
+                          disabled={
+                            working ||
+                            loading[plugin.provider] ||
+                            outdatedService(plugin.provider) ||
+                            plugin.managed ||
+                            !catalogs[plugin.provider]?.actions.includes(
+                              plugin.enabled ? 'disable' : 'enable',
+                            )
+                          }
+                          aria-description={
+                            outdatedService(plugin.provider)
+                              ? 'Restart OpenPE to load plugin controls'
+                              : plugin.managed
+                                ? 'Managed by provider'
+                                : !catalogs[plugin.provider]?.actions.includes(
+                                      plugin.enabled ? 'disable' : 'enable',
+                                    )
+                                  ? 'This Agent cannot switch plugins'
+                                  : `${plugin.enabled ? 'Disable' : 'Enable'} ${plugin.name}`
+                          }
+                          onClick={() =>
+                            void change({
+                              provider: plugin.provider,
+                              id: plugin.id,
+                              action: plugin.enabled ? 'disable' : 'enable',
+                            })
+                          }
+                        >
+                          <span />
+                        </button>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </section>
+            ))}
           </>
         )}
       </div>
@@ -785,15 +781,14 @@ export default function PluginsPage({
                 variant="secondary"
                 onClick={() => setConfirmation(null)}
               />
-              <FooterAction
-                label={labels[confirmation.action]}
-                onClick={() => void change()}
-              />
+              <FooterAction label={labels[confirmation.action]} onClick={() => void change()} />
             </>
           }
         >
           <p className="dialog-document">{confirmation.id}</p>
-          <DialogSummary details={confirmationCopy.details}>{confirmationCopy.summary}</DialogSummary>
+          <DialogSummary details={confirmationCopy.details}>
+            {confirmationCopy.summary}
+          </DialogSummary>
         </Dialog>
       )}
     </section>

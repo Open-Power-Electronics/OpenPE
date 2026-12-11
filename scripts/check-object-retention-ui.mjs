@@ -770,7 +770,7 @@ try {
       await page.mouse.move(0, 0);
       const returnStyle = await draw.evaluate(async (element) => {
         const probe = document.createElement('span');
-        probe.style.color = 'var(--brand-text)';
+        probe.style.color = 'var(--profile-accent)';
         element.append(probe);
         const green = getComputedStyle(probe).color;
         probe.remove();

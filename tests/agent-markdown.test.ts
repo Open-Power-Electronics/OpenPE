@@ -23,7 +23,7 @@ test('agent replies format emphasis, nested lists, tables and literal code', () 
   assert.match(html, /<strong>asynchronous buck converter<\/strong>/);
   assert.match(html, /<li><strong>V102:<\/strong> 12 V<\/li>/);
   assert.match(html, /<ul>\s*<li>100 µH<\/li>\s*<\/ul>/);
-  assert.match(html, /aria-label="Response table"/);
+  assert.match(html, /<table class="message-table" aria-label="Response table">/);
   assert.match(html, /<td>5 Ω<\/td>/);
   assert.match(
     html,

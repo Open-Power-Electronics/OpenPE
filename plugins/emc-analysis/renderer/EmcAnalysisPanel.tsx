@@ -8,6 +8,7 @@ import type { CopperLayer, PCB } from '../../../lib/pcb';
 import EditorAnalysisHeader from '../../../components/EditorAnalysisHeader';
 import { RunIcon } from '../../../components/EditorIcons';
 import FooterAction from '../../../components/FooterAction';
+import LoadingSignal from '../../../components/LoadingSignal';
 import QuantityInput from '../../../components/QuantityInput';
 import Select from '../../../components/Select';
 import { readQuantity } from '../../../components/quantity-units';
@@ -941,7 +942,12 @@ export default function EmcAnalysisPanel({
       </div>
       <footer className="editor-analysis-footer">
         <span className="editor-analysis-status" role="status">
-          {pending ? 'Checking…' : ''}
+          {pending && (
+            <>
+              <LoadingSignal />
+              <span>Checking…</span>
+            </>
+          )}
         </span>
         <FooterAction
           label="Export HTML report"

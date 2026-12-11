@@ -135,6 +135,7 @@ import { modelCameraClipping, modelCameraMinimumNear } from '@/lib/model-camera-
 import { prepareModelShaders } from '@/lib/model-shader-warmup';
 import { applySelection, selectionMode } from '@/lib/schematic-selection';
 import useCanvasBrightness from './useCanvasBrightness';
+import { openpeGreen } from '@/lib/openpe-palette';
 import { hasOpenOverlay } from './Dialog';
 import { pcbObjectViewFingerprint } from '@/lib/pcb-annotations';
 import {
@@ -840,6 +841,23 @@ function PCBModelPreview({
   useEffect(() => {
     updateCadSketch.current();
   }, [cad.sketch, darkCanvas, grid, gridSpacing]);
+  const sketchAccent = useRef<string>(openpeGreen.outline);
+  const hasSketchSelection =
+    cad.sketch?.phase === 'sketch' && cad.sketch.selectedContour !== undefined;
+  useLayoutEffect(() => {
+    if (!active || !hasSketchSelection) return;
+    const root = document.documentElement;
+    const updateAccent = () => {
+      const accent = getComputedStyle(root).getPropertyValue('--profile-accent').trim();
+      if (accent === sketchAccent.current) return;
+      sketchAccent.current = accent;
+      updateCadSketch.current();
+    };
+    updateAccent();
+    const observer = new MutationObserver(updateAccent);
+    observer.observe(root, { attributes: true, attributeFilter: ['style', 'data-theme'] });
+    return () => observer.disconnect();
+  }, [active, hasSketchSelection]);
   useEffect(() => {
     updateCadEdges.current();
   }, [cad.edgeSelection?.object, cad.edgeSelection?.ids, cad.selection, cadVisible, darkCanvas]);
@@ -973,7 +991,12 @@ function PCBModelPreview({
       Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY),
     );
     updateCadSketch.current = () => {
-      sketchScene.update(cadState.current.sketch, cadState.current.darkCanvas, gridOptions.current);
+      sketchScene.update(
+        cadState.current.sketch,
+        cadState.current.darkCanvas,
+        gridOptions.current,
+        sketchAccent.current,
+      );
       redraw.current();
     };
     updateCadEdges.current = () => {

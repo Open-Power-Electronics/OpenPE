@@ -86,7 +86,7 @@ export default memo(function PowerIntegrityOverlay({
       pointerEvents="none"
       aria-hidden="true"
       fill="none"
-      stroke="var(--brand-ink)"
+      stroke="var(--profile-accent)"
       strokeLinecap="round"
     >
       {[...drawingByLayer].map(([layer, drawing]) =>

@@ -149,7 +149,7 @@ try {
         );
         return animations.length;
       }, time),
-      2,
+      1,
     );
     const png = await mark.screenshot({ scale: 'css' });
     const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -157,18 +157,27 @@ try {
       const offset = (y * info.width + x) * info.channels;
       return [...data.subarray(offset, offset + 3)];
     };
-    return { body: pixel(14, 33), written: pixel(27, 41), gap: pixel(60, 41), ahead: pixel(64, 41) };
+    return {
+      body: pixel(14, 33),
+      passed: pixel(22, 41),
+      tail: pixel(33, 41),
+      head: pixel(44, 31),
+      ahead: pixel(64, 41),
+      rightEdge: pixel(67, 41),
+    };
   };
   const start = await sampleSweep(0);
-  const scan = await sampleSweep(1120);
+  const scan = await sampleSweep(840);
   assert.deepEqual(scan.body, start.body, 'The E stays still during the sweep.');
-  assert.equal(scan.written[1], 163, 'The fresh trace uses leaf green.');
-  assert.deepEqual(scan.ahead, start.ahead, 'The previous sweep persists faintly ahead.');
-  assert.ok(scan.gap[1] < scan.ahead[1] && scan.ahead[1] < scan.written[1]);
+  assert.deepEqual(scan.head, [119, 206, 81], 'The scan head uses leaf green.');
+  assert.deepEqual(scan.ahead, start.ahead, 'The trace ahead remains dim.');
+  assert.deepEqual(scan.passed, start.passed, 'The trace behind the short tail returns to dim.');
+  assert.ok(scan.tail[1] > start.tail[1] && scan.tail[1] < scan.head[1]);
   await mkdir('test-results', { recursive: true });
   await preview.screenshot({ path: 'test-results/model-loading-dark.png' });
   const hold = await sampleSweep(1530);
-  assert.deepEqual(hold.ahead, scan.written, 'The complete waveform holds at the end of the sweep.');
+  assert.deepEqual(hold.rightEdge, scan.head, 'The scan head holds at the end of the sweep.');
+  assert.deepEqual(hold, await sampleSweep(1480));
   assert.deepEqual(await sampleSweep(1600), start, 'The next sweep begins at the left edge.');
 
   const expectStatic = async () => {

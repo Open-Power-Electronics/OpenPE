@@ -663,7 +663,7 @@ async function checkAdvancedAppearance(page) {
     page
       .locator('html')
       .evaluate((el, key) => getComputedStyle(el).getPropertyValue(key).trim(), property);
-  await choose('Theme preset', 'Graphite');
+  await choose('Theme', 'Graphite');
   await page.waitForFunction(
     () => document.documentElement.style.getPropertyValue('--surface') === '#f4f6fa',
   );
@@ -2188,7 +2188,8 @@ try {
     assert.equal(await page.evaluate(() => window.__chatFixture.request.effort), 'low');
     assert.equal(await page.evaluate(() => window.__chatFixture.request.model), 'gpt-6-astra');
     await push({ type: 'status', stage: 'waiting', text: 'Waiting for the model…' });
-    await page.getByRole('status').filter({ hasText: 'Waiting for the model' }).waitFor();
+    await page.getByRole('button', { name: 'Stop generation', exact: true }).waitFor();
+    await page.locator('.agent-header-status .chat-progress').getByText('Waiting for the model', { exact: true }).waitFor();
     const liveTiming = '.agent-process[data-running] .message-timing';
     const elapsedLabel = /^(?:<1s|\d+s|\d+m(?: \d+s)?)$/;
     const initialElapsed = await page.locator(liveTiming).innerText();
@@ -2259,7 +2260,7 @@ try {
       .getByText('Keep partial text.', { exact: true })
       .waitFor();
     await page.getByRole('button', { name: 'Stop generation', exact: true }).click();
-    await page.getByText('Generation stopped.', { exact: true }).waitFor();
+    await page.getByText('Generation stopped', { exact: true }).waitFor();
     assert.equal(await page.locator('.message-timing').first().innerText(), completedTiming);
     assert.match(
       await page.locator('.message.assistant').last().locator('.message-timing').innerText(),

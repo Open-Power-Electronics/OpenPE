@@ -123,11 +123,6 @@ export default function ModelPreview({
       camera.up.set(0, 0, 1);
       const orbit = new OrbitControls(camera, renderer.domElement);
       orbit.enableDamping = true;
-      const axes = new THREE.AxesHelper(1);
-      (axes.material as THREE.Material).depthTest = false;
-      axes.renderOrder = 1000;
-      axes.visible = !!currentModel.current;
-      scene.add(axes);
       const stopMomentum = () => {
         orbit.saveState();
         orbit.enableDamping = false;
@@ -139,7 +134,6 @@ export default function ModelPreview({
         const bounds = new THREE.Box3().setFromObject(group);
         const center = bounds.getCenter(new THREE.Vector3());
         const size = bounds.getSize(new THREE.Vector3()).length() || 1;
-        axes.scale.setScalar(size * 0.3);
         camera.near = size / 1000;
         camera.far = size * 100;
         camera.position.copy(center).add(new THREE.Vector3(size, -size, size * 0.8));
@@ -175,8 +169,6 @@ export default function ModelPreview({
         orbit.dispose();
         renderer.setAnimationLoop(null);
         disposeModelGroup(group);
-        axes.geometry.dispose();
-        (axes.material as THREE.Material).dispose();
         renderer.dispose();
         renderer.domElement.remove();
         groupRef.current = null;

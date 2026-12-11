@@ -37,6 +37,9 @@ declare global {
       installPlugin(): Promise<{ id: string } | null>;
       connection(): Promise<{ base: string; token: string }>;
       updateStatus(): Promise<DesktopUpdate | null>;
+      updateNotice(): Promise<string | null>;
+      dismissUpdateNotice(): Promise<void>;
+      openUpdateReleaseNotes(): Promise<void>;
       startUpdate(): Promise<void>;
       onUpdateChanged(callback: (update: DesktopUpdate | null) => void): () => void;
       setRawKiCadMode(value: boolean): Promise<void>;

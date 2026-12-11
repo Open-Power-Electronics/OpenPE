@@ -671,18 +671,7 @@ try {
   await queue.locator('li').first().getByRole('button', { name: 'Steer', exact: true }).click();
   await waitForAsync(page, () => window.steers.length === 1);
   await chat.locator('.message.user').filter({ hasText: 'First queued' }).waitFor();
-  assert.equal(
-    await chat
-      .locator('.chat-transcript')
-      .evaluate(
-        (transcript) =>
-          transcript.lastElementChild.matches('.chat-progress') &&
-          transcript.querySelector('.message:last-of-type').nextElementSibling ===
-            transcript.lastElementChild,
-      ),
-    true,
-    'Live model status stays below accepted steering messages.',
-  );
+  await chat.locator('.chat-progress').waitFor({ state: 'detached' });
   assert.deepEqual(
     await chat
       .locator('.message')

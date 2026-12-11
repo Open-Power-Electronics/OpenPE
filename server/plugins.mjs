@@ -5,9 +5,10 @@ import { enrichPluginCatalog } from './plugin-metadata.mjs';
 import { createPluginInstallations } from './plugin-installations.mjs';
 import { setCodexPluginEnabled } from './plugin-toggle.mjs';
 import { validPluginId } from './plugin-id.mjs';
+import { canManageProviderPlugins, isAgentProvider } from './agent-provider-format.mjs';
+import { readDeepSeekPluginBundles, readPiPluginList } from './configured-plugins.mjs';
 export { validPluginId } from './plugin-id.mjs';
 
-const providers = ['codex', 'claude'];
 const actions = ['install', 'uninstall', 'enable', 'disable'];
 const text = (value, limit = 300) => (typeof value === 'string' ? value.slice(0, limit) : '');
 
@@ -17,9 +18,10 @@ export async function runPluginCommand(provider, args, cwd, signal, options = {}
   const launch = await (options.resolve || resolveAgent)(provider);
   if (signal.aborted) throw new Error('Plugin operation cancelled. Refresh to check its state.');
   return new Promise((resolve, reject) => {
-    const proc = spawn(launch.file, [...launch.args, 'plugin', ...args], {
+    const command = provider === 'pi' ? args : ['plugin', ...args];
+    const proc = spawn(launch.file, [...launch.args, ...command], {
       cwd,
-      env: launch.env,
+      env: provider === 'pi' ? { ...launch.env, FORCE_COLOR: '0' } : launch.env,
       windowsHide: true,
       shell: false,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -133,7 +135,6 @@ export function createPluginService(cwd, options = {}) {
     options.toggle || ((id, enabled, signal) => setCodexPluginEnabled(id, enabled, cwd, signal));
   const capabilities = new Map();
   async function detect(provider, signal) {
-    if (!providers.includes(provider)) throw new Error('Unknown agent.');
     const { stdout } = await run(provider, ['--help'], signal);
     const has = (name) => new RegExp(`^\\s+${name}(?:[ |<\\[]|$)`, 'm').test(stdout);
     const supported = {
@@ -153,12 +154,41 @@ export function createPluginService(cwd, options = {}) {
   }
   const service = {
     async list(provider, signal, refresh = false) {
-      if (!providers.includes(provider)) throw new Error('Unknown agent.');
+      if (!isAgentProvider(provider)) throw new Error('Unknown agent.');
       if (signal.aborted) throw new Error('Plugin operation cancelled.');
       const saved = cache.get(provider);
       if (!refresh && saved && now() - saved.updatedAt < 300000) return saved;
       cache.delete(provider);
       catalogs.delete(provider);
+      if (!canManageProviderPlugins(provider)) {
+        let inventory;
+        if (provider === 'pi') {
+          let result;
+          try {
+            result = await run(provider, ['list', '--no-approve'], signal);
+          } catch {
+            if (signal.aborted) throw new Error('Plugin operation cancelled.');
+            throw new Error('Could not list Pi packages. Check your Pi installation and refresh.');
+          }
+          inventory = {
+            plugins: readPiPluginList(result.stdout),
+            warning: result.stderr.trim() ? 'Pi reported a warning while listing packages.' : '',
+          };
+        } else {
+          inventory = await readDeepSeekPluginBundles(signal, options.deepSeekHome);
+        }
+        if (signal.aborted) throw new Error('Plugin operation cancelled.');
+        const catalog = {
+          ...inventory,
+          controlsVersion: 1,
+          browse: true,
+          marketplaces: false,
+          actions: [],
+          updatedAt: now(),
+        };
+        cache.set(provider, catalog);
+        return catalog;
+      }
       const support = await detect(provider, signal);
       if (!support.browse)
         return {
@@ -247,7 +277,7 @@ export function createPluginService(cwd, options = {}) {
       return resultCatalog;
     },
     async change(provider, action, id, signal) {
-      if (!providers.includes(provider) || !actions.includes(action) || !validPluginId(id))
+      if (!canManageProviderPlugins(provider) || !actions.includes(action) || !validPluginId(id))
         throw new Error('Invalid plugin action. Use a plugin@marketplace ID.');
       const switching = action === 'enable' || action === 'disable';
       await service.list(provider, signal, true);
@@ -294,7 +324,7 @@ export function registerPlugins(app, cwd, options = {}) {
   let closed = false;
   const handle = async (req, res, mutation) => {
     const provider = mutation ? req.body?.provider : req.query.provider;
-    if (!providers.includes(provider)) return res.status(400).json({ error: 'Unknown agent.' });
+    if (!isAgentProvider(provider)) return res.status(400).json({ error: 'Unknown agent.' });
     if (
       !mutation &&
       (Object.keys(req.query).some((key) => !['provider', 'refresh'].includes(key)) ||
@@ -303,7 +333,8 @@ export function registerPlugins(app, cwd, options = {}) {
       return res.status(400).json({ error: 'Select an agent and an optional refresh.' });
     if (
       mutation &&
-      (!req.body ||
+      (!canManageProviderPlugins(provider) ||
+        !req.body ||
         Object.keys(req.body).some((key) => !['provider', 'action', 'id'].includes(key)) ||
         !actions.includes(req.body.action) ||
         !validPluginId(req.body.id))

@@ -103,6 +103,7 @@ export function createModelCadSketchScene(root: THREE.Group, extent: number) {
       sketch: ModelCadSketch | null,
       nextDark: boolean,
       nextOptions = { visible: true, spacing: 0.5 },
+      selectedColor: string = openpeGreen.outline,
     ) {
       clear();
       current = sketch;
@@ -200,12 +201,12 @@ export function createModelCadSketchScene(root: THREE.Group, extent: number) {
           ? sketch.contours[sketch.selectedContour]
           : null;
       if (selectedContour) {
-        const selectedColor = dark ? openpeGreen.base : openpeGreen.deep;
         const outline = modelCadSketchContourOutline(selectedContour);
         const highlight = new THREE.Line(
           new THREE.BufferGeometry().setFromPoints([...outline, outline[0]].map(world)),
           new THREE.LineBasicMaterial({
             color: selectedColor,
+            toneMapped: false,
             depthTest: false,
             depthWrite: false,
           }),
@@ -224,9 +225,9 @@ export function createModelCadSketchScene(root: THREE.Group, extent: number) {
             ),
           ),
           new THREE.PointsMaterial({
-            color: selectedColor,
             size: 7,
             sizeAttenuation: false,
+            toneMapped: false,
             depthTest: false,
             depthWrite: false,
           }),
@@ -245,7 +246,6 @@ export function createModelCadSketchScene(root: THREE.Group, extent: number) {
             3,
           ),
         );
-        corners.material.color.set(0xffffff);
         corners.material.vertexColors = true;
         corners.renderOrder = 24;
         corners.userData.modelCadSketchSelection = true;

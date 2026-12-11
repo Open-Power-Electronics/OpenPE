@@ -18,7 +18,7 @@ import {
 } from '../lib/circuit';
 import { createBlankProject } from '../lib/create-blank-project';
 import { projectFromNativeFiles } from '../lib/kicad-project';
-import { createLibraryPart } from '../lib/library';
+import { createLibraryPart, partFields } from '../lib/library';
 import { registerLibraryCapabilities } from '../lib/library-capabilities';
 import { loadLibraryFootprint } from '../lib/library-package';
 import { projectFootprintSource } from '../lib/library-project-assets';
@@ -220,6 +220,17 @@ test('JLCPCB uses fixed hosts, exact IDs and paged keywords without exposing ups
       homepages: ['https://lceda.cn/', 'https://easyeda.com'],
       notice,
     });
+    const properties = children(symbol.symbol, 'property');
+    assert.deepEqual(properties.map((field) => val(field)), [
+      'Reference',
+      'Value',
+      'Footprint',
+      'Description',
+      'license',
+    ]);
+    const license = properties.at(-1)!;
+    assert.equal(val(license, 2), notice);
+    assert.equal(val(child(child(license, 'effects')!, 'hide')), 'yes');
     const detail = await library.request({ action: 'detail', kind: 'footprints', id });
     const footprint = detail.footprint as SExpr;
     assert.equal(val(footprint), code);
@@ -1006,48 +1017,104 @@ test('EasyEDA explicit retry follows Retry-After seconds and HTTP dates', async 
   }
 });
 
-test('JLCPCB status pages use verified cache entries and leave EasyEDA requests to detail', async (t) => {
+test('JLCPCB symbol pages finish footprint and STEP checks before returning results', async (t) => {
   let now = 10_000;
   t.mock.method(performance, 'now', () => now);
   let denied = true;
-  let cadReads = 0;
-  const { fetcher, catalogRow } = fixture(() => {
-    cadReads++;
-    if (denied) return new Response(null, { status: 403, headers: { 'Retry-After': '3' } });
+  let stepDenied = true;
+  const cadReads: string[] = [];
+  const stepReads: string[] = [];
+  const models = new Map([
+    ['C3046', 'd'.repeat(32)],
+    ['C3047', 'e'.repeat(32)],
+    ['C3049', 'f'.repeat(32)],
+  ]);
+  const { fetcher } = fixture((part) => {
+    cadReads.push(part);
+    now += 1_000;
+    if (part === 'C3048') return new Response(null, { status: 404 });
+    if (part === 'C3049' && denied)
+      return new Response(null, { status: 403, headers: { 'Retry-After': '3' } });
+    const uuid = models.get(part);
+    if (uuid) {
+      const withModel = document();
+      withModel.result.lcsc.number = part;
+      withModel.result.dataStr.head.c_para['Supplier Part'] = part;
+      withModel.result.packageDetail.dataStr.shape.push(
+        'SVGNODE~' +
+          JSON.stringify({
+            layerid: '19',
+            attrs: {
+              c_etype: 'outline3D',
+              uuid,
+              c_origin: '3998, 3003',
+              c_rotation: '10, -15, 90',
+              z: '2.5',
+              transform: 'scale(1) translate(0, 0)',
+            },
+          }),
+      );
+      return Response.json(withModel);
+    }
   });
-  catalogRow.componentModelEn = 'LM2596S-ADJ';
-  const libraries = createLibraryService({ jlcpcbFetcher: fetcher });
+  const libraries = createLibraryService({
+    jlcpcbFetcher: async (url, options) => {
+      const step = /^https:\/\/modules\.easyeda\.com\/qAxj6KHrDKw4blvCG8QJPs7Y\/([a-f0-9]{32})$/.exec(
+        String(url),
+      )?.[1];
+      if (!step) return fetcher(url, options);
+      stepReads.push(step);
+      if (step === models.get('C3047')) return new Response(null, { status: 404 });
+      if (step === models.get('C3049') && stepDenied) return new Response(null, { status: 429 });
+      return new Response('ISO-10303-21;\nEND-ISO-10303-21;\n');
+    },
+  });
   try {
     const browse = {
       action: 'search',
       kind: 'symbols',
       library: 'JLCPCB',
-      includeAssetStatus: true,
+      offset: 245,
     };
-    const first = await libraries.request(browse);
-    assert.equal(first.entries.length, 16);
-    assert.ok(
-      first.entries.every((entry: { footprintPreview?: string }) => !entry.footprintPreview),
+    await libraries.request(browse);
+    assert.deepEqual(cadReads, []);
+    assert.deepEqual(stepReads, []);
+    const progress: Array<{ completed: number; total: number }> = [];
+    const checkedBrowse = { ...browse, includeAssetStatus: true };
+    await assert.rejects(
+      libraries.request({ ...checkedBrowse, onProgress: (update) => progress.push(update) }),
+      /JLCPCB:C3049.*EasyEDA CAD denied the request \(HTTP 403\)/,
     );
-    const initialReads = cadReads;
-    assert.equal(initialReads, 0, 'Listing devices never probes EasyEDA for uncached rows.');
-    const following = await libraries.request({ ...browse, offset: first.nextOffset });
-    assert.equal(following.entries.length, 16);
-    assert.equal(cadReads, initialReads);
-
-    const preview = { action: 'detail', kind: 'symbols', id };
-    await assert.rejects(libraries.request(preview), /EasyEDA CAD denied the request \(HTTP 403\)/);
-    const exact = await libraries.request({ ...browse, query: code });
-    assert.equal(exact.entries[0].name, 'LM2596S-ADJ');
-    assert.equal(exact.entries[0].footprintPreview, undefined);
-    assert.equal(cadReads, initialReads + 1);
+    assert.deepEqual(
+      progress,
+      [0, 1, 2, 3, 4].map((completed) => ({ completed, total: 5 })),
+    );
+    assert.deepEqual(cadReads, ['C3045', 'C3046', 'C3047', 'C3048', 'C3049']);
+    assert.deepEqual(stepReads, [models.get('C3046'), models.get('C3047')]);
+    await assert.rejects(libraries.request(checkedBrowse), /Retry in 3 seconds/);
+    assert.equal(cadReads.length, 5);
+    const preview = await libraries.request({
+      action: 'detail',
+      kind: 'symbols',
+      id: 'JLCPCB:C3046',
+    });
+    assert.equal(preview.footprintPreview, '2d-and-3d');
+    assert.equal(cadReads.length, 5);
 
     denied = false;
-    now += 3000;
-    assert.equal((await libraries.request(preview)).id, id);
-    const checked = await libraries.request({ ...browse, query: code });
-    assert.equal(checked.entries[0].footprintPreview, '2d');
-    assert.equal(cadReads, initialReads + 2);
+    now += 3_000;
+    await assert.rejects(libraries.request(checkedBrowse), /JLCPCB:C3049.*EasyEDA STEP.*429/);
+    assert.equal(cadReads.length, 6);
+    assert.equal(cadReads.at(-1), 'C3049');
+    stepDenied = false;
+    const page = await libraries.request(checkedBrowse);
+    assert.deepEqual(
+      page.entries.map((entry: { footprintPreview?: string }) => entry.footprintPreview),
+      ['2d', '2d-and-3d', '2d', 'unavailable', '2d-and-3d'],
+    );
+    assert.deepEqual(await libraries.request(checkedBrowse), page);
+    assert.equal(cadReads.length, 6);
+    assert.deepEqual(stepReads, [...models.values(), models.get('C3049')]);
   } finally {
     libraries.close();
   }
@@ -1225,6 +1292,17 @@ test('JLCPCB opens supported STEP previews on demand and materializes portable r
     const symbol = await libraries.request({ action: 'detail', kind: 'symbols', id });
     assert.equal(symbol.footprintPreview, '2d-and-3d');
     assert.equal(detail.models.length, 2);
+    const modelSearch = {
+      action: 'search',
+      library: 'JLCPCB',
+      kind: 'footprints',
+      query: code,
+      requireModel: true,
+    };
+    const matches = await libraries.request({ ...modelSearch, terminalCount: detail.pads.length });
+    assert.deepEqual(matches.entries.map(({ id }: { id: string }) => id), [id]);
+    const excluded = await libraries.request({ ...modelSearch, terminalCount: detail.pads.length + 1 });
+    assert.deepEqual(excluded.entries, []);
     assert.equal(modelReads, 0);
     const preview = await libraries.model(id, 1);
     assert.equal(preview.model.path, `JLCPCB:${alternate}.step`);
@@ -1313,8 +1391,13 @@ test('verified JLCPCB footprints are independent of symbol artwork and missing c
   }
 });
 
-test('JLCPCB uses the authenticated Agent and GUI catalog and adopts a portable footprint in the originating undo', async () => {
-  const { fetcher, requests, cad } = fixture();
+test('JLCPCB uses the authenticated Agent and GUI catalog and adopts a portable footprint in the originating undo', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const { fetcher, requests, cad } = fixture(() => {
+    now += 1_000;
+    return undefined;
+  });
   const symbolDocument = cad.result.dataStr;
   symbolDocument.head.editorVersion = '6.3.0.5';
   symbolDocument.shape.push('A~M -5 0 A 5 4 0 0 1 5 0~~#800~1~0~none');
@@ -1397,7 +1480,7 @@ test('JLCPCB uses the authenticated Agent and GUI catalog and adopts a portable 
     assert.equal(checkedPage.entries.length, 16);
     assert.deepEqual(
       checkedPage.entries.map((entry) => entry.footprintPreview),
-      Array(16).fill(undefined),
+      Array(16).fill('2d'),
     );
     assert.equal(checkedPage.entries[0].id, 'JLCPCB:C1095');
     assert.equal(checkedPage.entries[5].id, 'JLCPCB:C2000');
@@ -1409,7 +1492,7 @@ test('JLCPCB uses the authenticated Agent and GUI catalog and adopts a portable 
     assert.equal(nextCheckedPage.nextOffset, 127);
     assert.equal(nextCheckedPage.entries.length, 16);
     assert.equal(nextCheckedPage.entries[0].id, 'JLCPCB:C2011');
-    assert.equal(nextCheckedPage.entries.at(-1)?.footprintPreview, undefined);
+    assert.equal(nextCheckedPage.entries.at(-1)?.footprintPreview, '2d');
     const requestsBeforeRevisit = requests.length;
     assert.deepEqual(
       await host.query('library.search', { ...args, offset: 95, includeAssetStatus: true }),
@@ -1468,6 +1551,7 @@ test('JLCPCB uses the authenticated Agent and GUI catalog and adopts a portable 
       const current = core.getSnapshot();
       assert.equal(current.undoDepth, 1);
       assert.equal(current.project!.schematic.parts[0].fields?.Footprint, id);
+      assert.equal(current.project!.schematic.parts[0].fields?.license, notice);
       assert.equal(current.project!.pcb?.footprints.length, 1);
       const native = core.getNativeFiles();
       const asset = native.files.find(
@@ -1516,6 +1600,7 @@ test('JLCPCB uses the authenticated Agent and GUI catalog and adopts a portable 
         }
       }
       const reopenedProject = projectFromNativeFiles(native);
+      assert.equal(partFields(reopenedProject.schematic.parts[0]).license, notice);
       const reopened = reopenedProject.pcb!.footprints[0];
       assert.match(asset.source, /\(layer "Edge\.Cuts"\)/);
       assert.match(asset.source, /\(layer "F\.Mask"\)/);

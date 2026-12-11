@@ -20,7 +20,7 @@ The token snapshot is a research reference. OpenPE uses its own semantic tokens 
 
 ## Signal E generation
 
-Signal E is independently authored artwork retained for OpenPE. Its smooth charcoal E carries the shared leaf green signal and outline. The transparent [SVG master](../public/brand/openpe-mark.svg) is the sole source of logo geometry.
+Signal E is independently authored artwork retained for OpenPE. Its charcoal E, bright green signal and darker green outline come from the transparent [SVG master](../public/brand/openpe-mark.svg).
 
 After an intentional master change, regenerate assets from the repository root:
 

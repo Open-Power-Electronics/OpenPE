@@ -99,6 +99,7 @@ function appImageRelaunch(image, appDir, extracted) {
       ...assignments,
       image,
       ...(extracted ? ['--appimage-extract-and-run'] : []),
+      '--updated',
     ],
   };
 }

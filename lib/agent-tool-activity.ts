@@ -68,6 +68,28 @@ export function toolResultStatus(result: unknown): ToolStatus {
   return 'completed';
 }
 
+/** Make room for a new review by releasing the oldest settled captures first. */
+export function reviewHistoryEvictions(
+  sizes: ReadonlyMap<string, number>,
+  incomingBytes: number,
+  isSettled: (id: string) => boolean,
+): ReadonlySet<string> {
+  const maxReviews = 64;
+  const maxBytes = 32 * 1024 * 1024;
+  const evictions = new Set<string>();
+  let retainedBytes = incomingBytes;
+  for (const size of sizes.values()) retainedBytes += size;
+  for (const [id, size] of sizes) {
+    if (sizes.size - evictions.size < maxReviews && retainedBytes <= maxBytes) break;
+    if (!isSettled(id)) continue;
+    evictions.add(id);
+    retainedBytes -= size;
+  }
+  if (sizes.size - evictions.size >= maxReviews || retainedBytes > maxBytes)
+    throw new Error('The review queue is full. Resolve pending commands to make room.');
+  return evictions;
+}
+
 export function appendToolActivity(items: AgentToolActivity[], item: AgentToolActivity) {
   const next = [...items, item];
   // Keep pending reviews and in-flight calls visible; the bridge bounds both.

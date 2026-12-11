@@ -1,10 +1,15 @@
 import { fmt, type Point } from './circuit';
 import type { SheetBlock, SheetPin } from './schematic-hierarchy';
-import { samePoint, wireRoute } from './wiring';
+import { orthogonalRouteCost, tidyOrthogonalRoute, wireRoute } from './wiring';
 
 type Frame = Pick<SheetBlock, 'x' | 'y' | 'width' | 'height'>;
 type PinPosition = Point & Pick<SheetPin, 'angle'>;
-export type SheetPinRoute = { frame: Frame; from: PinPosition; to: PinPosition };
+export type SheetPinRoute = {
+  frame: Frame;
+  from: PinPosition;
+  to: PinPosition;
+  keepBends?: boolean;
+};
 
 const grid = 1.27;
 const tolerance = 1e-5;
@@ -15,6 +20,13 @@ const outward: Readonly<Record<number, Point>> = {
   270: { x: 0, y: 1 },
 };
 
+function sheetPinLeadIsOutward(pin: PinPosition, point: Point) {
+  const normal = outward[pin.angle];
+  return normal.x
+    ? point.y === pin.y && (point.x - pin.x) * normal.x > 0
+    : point.x === pin.x && (point.y - pin.y) * normal.y > 0;
+}
+
 function frameOverlapsSegment(frame: Frame, a: Point, b: Point) {
   // Keep the new lead off the outline, allowing its endpoint to approach from outside.
   const [along, across] = a.x === b.x ? ['y', 'x'] as const : ['x', 'y'] as const;
@@ -22,6 +34,11 @@ function frameOverlapsSegment(frame: Frame, a: Point, b: Point) {
   return a[across] >= frame[across] - tolerance && a[across] <= extent[across] + tolerance &&
     Math.min(a[along], b[along]) < extent[along] - tolerance &&
     Math.max(a[along], b[along]) > frame[along] + tolerance;
+}
+
+export function sheetPinLeadClearsFrame({ frame, to }: SheetPinRoute, points: Point[]) {
+  return points.length > 1 && sheetPinLeadIsOutward(to, points[1]) &&
+    points.slice(1).every((point, index) => !frameOverlapsSegment(frame, points[index], point));
 }
 
 function* outsideCandidates(start: Point, end: Point, frame: Frame) {
@@ -42,48 +59,13 @@ function* outsideCandidates(start: Point, end: Point, frame: Frame) {
   }
 }
 
-function tidyLead(points: Point[]) {
-  const result: Point[] = [];
-  for (const point of points) {
-    const last = result.at(-1);
-    if (last && samePoint(point, last)) continue;
-    const previous = result.at(-2);
-    if (last && previous) {
-      const axis =
-        previous.x === last.x && last.x === point.x ? 'y' :
-        previous.y === last.y && last.y === point.y ? 'x' : null;
-      if (axis) {
-        if ((last[axis] - previous[axis]) * (point[axis] - last[axis]) < 0) return null;
-        result.pop();
-      }
-    }
-    result.push(point);
-  }
-  // Avoid doubling back across an earlier leg when a detour wraps a corner.
-  for (let i = 3; i < result.length; i++) {
-    const [a, b] = [result[i - 1], result[i]];
-    for (let j = 1; j < i - 1; j++) {
-      const [c, d] = [result[j - 1], result[j]];
-      if (Math.max(a.x, b.x) >= Math.min(c.x, d.x) &&
-        Math.max(c.x, d.x) >= Math.min(a.x, b.x) &&
-        Math.max(a.y, b.y) >= Math.min(c.y, d.y) &&
-        Math.max(c.y, d.y) >= Math.min(a.y, b.y))
-        return null;
-    }
-  }
-  return result;
-}
-
-const routeLength = (points: Point[]) =>
-  points.slice(1).reduce((length, point, index) =>
-    length + Math.hypot(point.x - points[index].x, point.y - points[index].y), 0);
-
-/** Rejoin the existing lead near its old pin before falling back to its fixed contact. */
+/** Compare routes to the fixed contact and to a retained tail on the old lead. */
 export function routeSchematicSheetPinLead(
-  { frame, from, to }: SheetPinRoute,
+  request: SheetPinRoute,
   contact: Point,
   clear: (points: Point[]) => boolean,
 ): Point[] | undefined {
+  const { frame, from, to } = request;
   const normal = outward[to.angle];
   const pin = { x: to.x, y: to.y };
   const dx = contact.x - from.x;
@@ -101,18 +83,18 @@ export function routeSchematicSheetPinLead(
       targets.unshift({ point: splice, tail: [contact] });
   }
 
+  const candidates: { points: Point[]; cost: number }[] = [];
+  const seen = new Set<string>();
+  const offer = (candidate: Point[]) => {
+    const points = tidyOrthogonalRoute(candidate);
+    if (!points || !sheetPinLeadClearsFrame(request, points)) return;
+    const key = points.map(({ x, y }) => `${x},${y}`).join(';');
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push({ points, cost: orthogonalRouteCost(points, grid) });
+  };
   for (const { point, tail } of targets) {
-    const candidates: { points: Point[]; length: number }[] = [];
-    const offer = (candidate: Point[]) => {
-      const points = tidyLead(candidate);
-      if (points && points.length > 1 &&
-        points.slice(1).every((b, index) => !frameOverlapsSegment(frame, points[index], b)))
-        candidates.push({ points, length: routeLength(points) });
-    };
-    // A close contact can sit directly ahead of the pin within a grid step.
-    if ((normal.x && point.y === to.y && (point.x - to.x) * normal.x > 0) ||
-      (normal.y && point.x === to.x && (point.y - to.y) * normal.y > 0))
-      offer([pin, point, ...tail]);
+    offer([...wireRoute(pin, point, normal.y !== 0), ...tail]);
     for (const gap of [grid, grid / 2, 2 * grid]) {
       const exit = {
         x: normal.x ? Number(fmt(to.x + gap * normal.x)) : to.x,
@@ -121,8 +103,7 @@ export function routeSchematicSheetPinLead(
       for (const candidate of outsideCandidates(exit, point, frame))
         offer([pin, ...candidate, ...tail]);
     }
-    candidates.sort((a, b) => a.length - b.length || a.points.length - b.points.length);
-    const accepted = candidates.find(({ points }) => clear(points));
-    if (accepted) return accepted.points;
   }
+  candidates.sort((a, b) => a.cost - b.cost || a.points.length - b.points.length);
+  return candidates.find(({ points }) => clear(points))?.points;
 }

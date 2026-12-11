@@ -10,8 +10,8 @@
   line-height: 1.5;
 }
 
-.description {
-  margin: 8px 0 0;
+.version {
+  margin: var(--space-1) 0 0;
   color: var(--muted);
   font-size: var(--font-control);
   line-height: 1.6;

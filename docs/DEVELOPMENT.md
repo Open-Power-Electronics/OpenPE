@@ -4,11 +4,11 @@ OpenPE targets Windows x64, macOS arm64 and Linux x64 (glibc 2.41+, Debian 13 or
 
 ## Install the app
 
-Download the Windows x64, macOS arm64 or Linux x64 installer from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). Each includes ngspice, Gmsh, Elmer, libraries and examples. Replace `<version>` in the Linux commands with the installer version.
+Download the Windows x64 NSIS installer, macOS arm64 DMG, or Linux x64 AppImage or Debian package from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). Each includes ngspice, Gmsh, Elmer, libraries and examples. Replace `<version>` in the Linux commands with the installer version.
 
 For complete offline component previews, [add the official KiCad STEP library](LIBRARIES.md#add-the-official-step-library).
 
-Run the Windows NSIS setup wizard, choose the installation folder, then select
+Run the unsigned Windows NSIS setup wizard, choose the installation folder, then select
 **Install**. Fresh installations use the current user account. The finish page
 offers **Launch OpenPE**. On macOS,
 drag the app from its disk image to Applications.
@@ -43,6 +43,10 @@ Select it to download and verify the update, review any unsaved work and restart
 into the new version. Cancelling the review lets you restart with the staged
 update later in the same session. An offline or failed check is silent.
 
+After the updated app opens, Home shows a dismissible notice in the bottom-right
+corner with the installed version, bundled highlights when available, and a
+link to its GitHub release notes.
+
 - Windows updates use an installed x64 NSIS build with the default OpenPE data directory.
 - macOS updates use a user-owned arm64 application whose containing folder allows replacement. Copy OpenPE to Applications or another writable folder before opening it.
 - Linux AppImage updates use an owner-controlled x64 image in a writable directory.
@@ -50,8 +54,7 @@ update later in the same session. An offline or failed check is silent.
 
 ## Run from source
 
-Install Node.js 24 and Git. On macOS, install Xcode Command Line Tools with
-`xcode-select --install`.
+Install Node.js 24 and Git, then clone [Open-Power-Electronics/OpenPE](https://github.com/Open-Power-Electronics/OpenPE) and open the checkout. On macOS, install Xcode Command Line Tools with `xcode-select --install`.
 
 On Linux x64, follow the [Linux solver build steps](#maintainer-solver-builds)
 after `npm ci` and before
@@ -110,8 +113,6 @@ Before a standalone typecheck on a fresh checkout, run `npx next typegen` to
 generate the ignored `next-env.d.ts` and route types. `npm run dev` and
 `npm run build` generate these files through Next.js startup/build.
 
-On Windows, the atomic-write, host-path and local-archive tests use directory junctions without requiring file-symlink privileges; POSIX retains file and dangling symlink cases. Malicious tar link entries are encoded directly and rejected before extraction on either platform.
-
 ## Packaging
 
 `npm run package` prepares libraries, regenerates brand assets, builds the renderer and invokes electron-builder for local output. It then checks the packaged service's runtime modules.
@@ -148,8 +149,6 @@ toolchain, then prepares them locally. File or archive hash differences fail
 the build; the workflow never updates solver locks. A mismatch requires a
 separate maintainer rebuild and reviewed pin update before a candidate can ship.
 
-The [v0.1.1 release notes](releases/v0.1.1.md) record the published installers and their SHA-256 checksums.
-
 ## Workspace artifacts
 
 | Path                         | Contents                                                                                                       |
@@ -180,9 +179,9 @@ npm run thermal:prepare -- --archive path/to/thermal.tar.gz
 
 Maintainer rebuilds write to `release/solvers/`; the locks record archive names, release tags and hashes.
 
-| Host          | Rebuild command               | Pinned toolchain                                                                         |
-| ------------- | ----------------------------- | ---------------------------------------------------------------------------------------- |
-| macOS arm64   | `npm run solvers:build-macos` | Apple clang 17.0.0, SDK 26.2, Homebrew GCC 16.2.0, CMake 4.4.5                           |
+| Host          | Rebuild command               | Pinned toolchain                                                                                                                              |
+| ------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS arm64   | `npm run solvers:build-macos` | Apple clang 17.0.0, SDK 26.2, Homebrew GCC 16.2.0, CMake 4.4.5                                                                                |
 | Debian 13 x64 | `npm run solvers:build-linux` | Debian GCC/GFortran and compiler runtimes 14.2.0-19, glibc 2.41, CMake 4.4.5, Debian patchelf 0.18.0-1.4, Make, Python 3, curl, patch and tar |
 
 The Linux builders reserve private directories at `/tmp/openpe-ngspice-linux`

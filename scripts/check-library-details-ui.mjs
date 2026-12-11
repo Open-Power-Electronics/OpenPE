@@ -243,7 +243,9 @@ try {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/library-model') {
       modelReads++;
-      if (renderModels)
+      const alternateModelAvailable =
+        multipleModels && !modelMissing && url.searchParams.get('index') === '1';
+      if (renderModels || alternateModelAvailable)
         return route.fulfill({
           json: {
             meshes: [
@@ -332,7 +334,7 @@ try {
   });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const place = page.getByRole('button', { name: 'Place', exact: true });
-  const modelTab = page.getByRole('button', { name: '3D model', exact: true });
+  const modelTab = page.getByRole('button', { name: 'Model', exact: true });
   const footprintTab = page.getByRole('button', { name: 'Footprint', exact: true });
   async function assertPlanarCamera(kind) {
     const label = kind === 'symbol' ? 'Symbol preview' : 'Footprint preview';
@@ -437,11 +439,14 @@ try {
         '.library-results button[data-index]',
         '.library-detail',
         '.preview-tabs',
-        '.symbol-detail-preview, .library-preview-stage',
+        '.symbol-detail-preview, .assignment-preview-stage',
       ].map((selector) =>
         [...document.querySelectorAll(selector)].slice(0, 3).map((node) => {
           const { width, height } = node.getBoundingClientRect();
-          return [width, height];
+          // A stacked detail pane grows with provider-specific information cards.
+          const stackedDetail =
+            selector === '.library-detail' && getComputedStyle(node).overflowY === 'visible';
+          return stackedDetail ? [width] : [width, height];
         }),
       ),
     );
@@ -504,12 +509,12 @@ try {
       entries[kind].id,
     );
     await page.locator('.library-info-section').first().waitFor();
-    assert.equal(
-      await modelTab.isDisabled(),
-      true,
-      'Known missing models are disabled immediately.',
-    );
-    assert.equal(await footprintTab.isEnabled(), true);
+    if (kind === 'symbols') {
+      assert.equal(await modelTab.isDisabled(), true, 'Known missing models are disabled immediately.');
+      assert.equal(await footprintTab.isEnabled(), true);
+    } else {
+      assert.equal(await page.locator('.preview-tabs, .library-pricing').count(), 0);
+    }
     const section = (name) =>
       page
         .locator('.library-info-section')
@@ -532,8 +537,10 @@ try {
         ),
       );
     assert.equal(pairs.Source, 'NextPCB');
+    assert.deepEqual(await page.locator('.library-search-row > button').allTextContents(), ['Search']);
+    for (const field of ['Pins', 'Pins in unit', 'Pads']) assert.equal(Object.hasOwn(pairs, field), false);
     assert.equal(await page.getByRole('region', { name: 'CAD source', exact: true }).count(), 0);
-    assert.equal(pairs.Manufacturer, 'Example Semiconductor');
+    assert.equal(pairs.Manufacturer, kind === 'symbols' ? 'Example Semiconductor' : undefined);
     assert.equal(pairs.Package, 'SOP-8');
     assert.equal(Object.hasOwn(pairs, 'Keywords'), false);
     assert.equal(await page.locator('.dialog-footer').getByRole('button').count(), 1);
@@ -550,8 +557,7 @@ try {
       assert.equal(pairs.Units, '1');
       assert.equal(pairs.Prefix, 'R');
     } else {
-      assert.equal(await section('3D models').count(), 1);
-      assert.equal(pairs.Pads, '2');
+      assert.equal(await section('3D models').count(), 0);
     }
     for (const width of [1120, 360]) {
       await page.setViewportSize({ width, height: 800 });
@@ -709,7 +715,7 @@ try {
       .waitFor();
     assert.equal(
       await source.evaluate((node) => node.nextElementSibling?.getAttribute('aria-label')),
-      'Price',
+      kind === 'symbols' ? 'Price' : undefined,
     );
     const jlc = source.getByRole('link', { name: 'JLCEDA official website', exact: true });
     const easyeda = source.getByRole('link', { name: 'EasyEDA official website', exact: true });
@@ -844,20 +850,17 @@ try {
   assert.equal(modelReads, 2);
 
   unsupportedPackage = true;
-  let readsBefore;
-  for (const kind of ['footprints', 'symbols']) {
-    await page.evaluate((value) => window.setKind(value), kind);
-    await page
-      .getByRole('dialog', { name: kind === 'symbols' ? 'Components' : 'Footprints', exact: true })
-      .getByRole('button', { name: 'Footprint', exact: true })
-      .waitFor();
-    for (const tab of [footprintTab, modelTab]) {
-      assert.equal(await tab.isDisabled(), true);
-      assert.equal(await tab.getAttribute('title'), pasteWarning);
-    }
-    assert.equal(await page.getByText(pasteWarning, { exact: true }).count(), 0);
-    if (kind === 'footprints') readsBefore = packageReads;
+  await page.evaluate(() => window.setKind('footprints'));
+  await page.getByText(pasteWarning, { exact: true }).waitFor();
+  assert.equal(await page.locator('.preview-tabs').count(), 0);
+  const readsBefore = packageReads;
+  await page.evaluate(() => window.setKind('symbols'));
+  await footprintTab.waitFor();
+  for (const tab of [footprintTab, modelTab]) {
+    assert.equal(await tab.isDisabled(), true);
+    assert.equal(await tab.getAttribute('title'), pasteWarning);
   }
+  assert.equal(await page.getByText(pasteWarning, { exact: true }).count(), 0);
   assert.equal(await place.isEnabled(), true);
   assert.equal(packageReads, readsBefore, 'Known unsupported CAD needs no extra request.');
 
@@ -873,10 +876,14 @@ try {
   for (const kind of ['models', 'symbols']) {
     modelMissing = true;
     await page.evaluate((value) => window.setKind(value), kind);
-    await modelTab.click();
+    if (kind === 'models') {
+      await page.getByRole('textbox', { name: 'Search models', exact: true }).waitFor();
+      assert.deepEqual(await page.locator('.library-search-row > button').allTextContents(), ['Search']);
+      assert.equal(await page.getByText('Pads', { exact: true }).count(), 0);
+    } else await modelTab.click();
     await page.getByText('The linked STEP model is unavailable.', { exact: true }).waitFor();
     if (kind === 'models') assert.equal(await useModel.isDisabled(), true);
-    assert.equal(await modelTab.isEnabled(), true, 'Another model keeps the 3D tab available.');
+    assert.equal(await modelSelector.isEnabled(), true, 'Another model remains selectable.');
     await modelSelector.press('Enter');
     assert.equal(await unavailableOption.isDisabled(), true);
     modelMissing = false;
@@ -888,7 +895,7 @@ try {
       }),
       modelSelector.press('Enter'),
     ]);
-    if (kind === 'models') assert.equal(await useModel.isEnabled(), true);
+    if (kind === 'models') await useModel.and(page.locator(':enabled')).waitFor();
   }
   renderModels = true;
   multipleModels = false;
@@ -909,19 +916,18 @@ try {
       'The model retains its position, zoom and orientation.',
     );
   }
-  for (const kind of ['footprints', 'symbols']) {
-    await page.evaluate((value) => window.setKind(value), kind);
-    let symbolFit;
-    let symbolPose;
-    if (kind === 'symbols') {
-      await symbolPreview.waitFor();
-      symbolFit = await symbolPreview.getAttribute('viewBox');
-      await symbolPreview.press('ArrowUp');
-      await symbolPreview.press('=');
-      symbolPose = await symbolPreview.getAttribute('viewBox');
-      assert.notEqual(symbolPose, symbolFit);
-      await footprintTab.click();
-    }
+  {
+    await page.evaluate(() => window.setKind('footprints'));
+    await page.getByRole('dialog', { name: 'Footprints', exact: true }).waitFor();
+    await page.evaluate(() => window.setKind('symbols'));
+    await symbolTab.click();
+    await symbolPreview.waitFor();
+    const symbolFit = await symbolPreview.getAttribute('viewBox');
+    await symbolPreview.press('ArrowUp');
+    await symbolPreview.press('=');
+    const symbolPose = await symbolPreview.getAttribute('viewBox');
+    assert.notEqual(symbolPose, symbolFit);
+    await footprintTab.click();
     await footprintPreview.waitFor();
     const footprintFit = await footprintPreview.getAttribute('viewBox');
     await footprintPreview.press('ArrowLeft');
@@ -951,13 +957,11 @@ try {
     await page.mouse.up({ button: 'right' });
     const movedModel = await cameraAfterFrames(canvas);
     assert.notDeepEqual(movedModel, fittedModel);
-    if (kind === 'symbols') {
-      await symbolTab.click();
-      assert.deepEqual(await iconSize('symbol'), [16, 16]);
-      assert.equal(await symbolPreview.getAttribute('viewBox'), symbolPose);
-      await fit('symbol').click();
-      assert.equal(await symbolPreview.getAttribute('viewBox'), symbolFit);
-    }
+    await symbolTab.click();
+    assert.deepEqual(await iconSize('symbol'), [16, 16]);
+    assert.equal(await symbolPreview.getAttribute('viewBox'), symbolPose);
+    await fit('symbol').click();
+    assert.equal(await symbolPreview.getAttribute('viewBox'), symbolFit);
     await footprintTab.click();
     assert.equal(await footprintPreview.getAttribute('viewBox'), footprintPose);
     assert.equal(await canvas.isVisible(), false);

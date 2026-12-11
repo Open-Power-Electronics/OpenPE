@@ -181,7 +181,7 @@ export function SchematicSheetPinMarks({
   changes?: ReadonlyMap<string, SchematicChange>;
 }) {
   return (
-    <g pointerEvents="none" aria-hidden="true">
+    <g className="schematic-sheets" pointerEvents="none" aria-hidden="true">
       {blocks.flatMap((block) =>
         block.pins.map((pin) => {
           const square = {
@@ -195,7 +195,7 @@ export function SchematicSheetPinMarks({
               <rect
                 {...square}
                 data-schematic-sheet-pin-mark={pin.id}
-                fill="var(--wire)"
+                fill="var(--sheet-pin-ink)"
               />
               {selectedPinId === pin.id && (
                 <rect

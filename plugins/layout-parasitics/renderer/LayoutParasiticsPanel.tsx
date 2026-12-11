@@ -7,9 +7,10 @@ import {
   type MouseEvent,
   type RefObject,
 } from 'react';
-import { Eraser, FileInput, LoaderCircle, RotateCcw } from 'lucide-react';
+import { Eraser, FileInput, RotateCcw } from 'lucide-react';
 import EditorAnalysisHeader from '@/components/EditorAnalysisHeader';
 import FooterAction from '@/components/FooterAction';
+import LoadingSignal from '@/components/LoadingSignal';
 import type { CapabilityHost } from '@/api/capabilities';
 import type { Circuit } from '@/lib/circuit';
 import type { SheetPage } from '@/lib/schematic-hierarchy';
@@ -440,7 +441,9 @@ export default function LayoutParasiticsPanel({
             <div className="layout-property-section-title">
               <h3>Results</h3>
               {current.status === 'pending' && (
-                <LoaderCircle className="spin" size={14} role="img" aria-label="Calculating…" />
+                <span role="status" aria-label="Calculating…">
+                  <LoadingSignal />
+                </span>
               )}
             </div>
             {network && reduced && <CopperNetworkResult network={network} reduced={reduced} />}

@@ -14,7 +14,7 @@ const bundle = await build({
       import{annotationFixture}from'./tests/fixtures/annotation';
       const doc=emptyCircuit(),noop=()=>{},agents=[{id:'codex',available:true,supportsEffort:true}];
       window.toolQueries=new Map();
-      const capabilities={query:(name)=>new Promise(resolve=>{window.toolQueries.set(name,resolve)}),observe:async()=>null,execute:async()=>null};
+      const capabilities={query:(name)=>name==='fixture.fast'?Promise.resolve(null):new Promise(resolve=>{window.toolQueries.set(name,resolve)}),observe:async()=>null,execute:async()=>null};
       const originalMessage={id:'reusable-source',role:'user',text:'Original **literal** requirement.\\n'+'Preserve Ω, µH and native parameters.\\n'.repeat(40)+'Unexpanded final requirement.',annotations:[annotationFixture()]};
       function Fixture(){const workspace=useRef(null),findControl=useRef(null);const[messages,setMessages]=useState([originalMessage,{id:'annotation-only',role:'user',text:'',annotations:[annotationFixture()]},{id:'earlier',role:'assistant',text:'Earlier reference.[^scope]\\n\\n'+'Earlier discussion.\\n\\n'.repeat(60)+'[^scope]: Earlier measurement conditions.'}]),[input,setInput]=useState(''),[active,setActive]=useState(true),[annotations,setAnnotations]=useState([]);window.setChatVisible=setActive;window.setReadingMessages=setMessages;window.readingFixture={messages,annotations};
         return <><div ref={workspace} style={{display:'contents'}}><main hidden={!active}><Chat doc={doc} agents={agents} provider="codex" effort="low" setEffort={noop}
@@ -90,7 +90,10 @@ try {
           defaultModel: 'fixture-model',
         },
       });
-    if (/^\/agents\/[\w.-]+\.svg$/.test(pathname))
+    if (
+      /^\/agents\/[\w.-]+\.svg$/.test(pathname) ||
+      /^\/brand\/openpe-(?:mark|loading-body|signal)\.svg$/.test(pathname)
+    )
       return route.fulfill({
         body: await readFile('public' + pathname),
         contentType: 'image/svg+xml',
@@ -290,10 +293,9 @@ try {
   await referenceLink.evaluate((link) => link.focus({ preventScroll: true }));
   await emit(0, { type: 'text', text: 'Converter overview.' });
   const liveThinking = button('Thinking process');
-  await liveThinking.and(page.locator('[aria-expanded="false"]')).waitFor();
+  await page.getByText('Converter overview.', { exact: true }).waitFor();
+  assert.equal(await liveThinking.getAttribute('aria-expanded'), 'false');
   assert.equal(await liveThinking.evaluate((element) => element === document.activeElement), true);
-  await liveThinking.click();
-  assert.equal(await liveThinking.getAttribute('aria-expanded'), 'true');
   await findConversation.click();
   await search.fill('Original');
   await search.press('Enter');
@@ -320,7 +322,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.appendedAnswerAnimations), [
     ['agent-answer-append', 'Additional streamed overview.'],
   ]);
-  assert.equal(await liveThinking.getAttribute('aria-expanded'), 'true');
+  assert.equal(await liveThinking.getAttribute('aria-expanded'), 'false');
   assert.equal(await chat.evaluate((element) => element.scrollTop), promptPosition);
   await button('Latest messages').click();
   await emit(0, { type: 'done', outcome: 'completed' });
@@ -444,13 +446,22 @@ try {
   });
   assert.equal(
     await button('Latest messages').count(),
-    1,
+    0,
+    'Latest messages disappears when the last reply is already in view.',
+  );
+  const pausedBottom = await chat.evaluate((element) => element.scrollTop);
+  await emit(1, { type: 'text-delta', delta: '\n\nOutput while composing.\n\n'.repeat(4) });
+  await page.getByText('Output while composing.', { exact: true }).last().waitFor();
+  await button('Latest messages').waitFor();
+  assert.equal(
+    await chat.evaluate((element) => element.scrollTop),
+    pausedBottom,
     'A claimed composition gesture cannot release a manual reading pause.',
   );
-  const pausedBottomBounds = await button('Latest messages').boundingBox();
+  const resumedReturnBounds = await button('Latest messages').boundingBox();
   assert.ok(
-    Math.abs(pausedBottomBounds.y - pausedReturnBounds.y) < 1,
-    'Latest stays fixed even at the end of a manually paused transcript.',
+    Math.abs(resumedReturnBounds.y - pausedReturnBounds.y) < 1,
+    'Latest returns at the same viewport edge when new output is below it.',
   );
   await input.dispatchEvent('compositionend');
   await chat.evaluate((element, top) => {
@@ -515,6 +526,11 @@ try {
     });
     await page.mouse.wheel(0, delta);
     await waitForAsync(page, () => window.overlayWheelSettled === true);
+  };
+  const scrollToLatest = async () => {
+    await chat.hover({ position: { x: 2, y: 4 } });
+    await settleWheel(10000);
+    await atBottom();
   };
   const downTop = await chat.evaluate((element) => element.scrollTop);
   await settleWheel(-90);
@@ -642,8 +658,8 @@ try {
   await atBottom();
   if ((await wrap.getAttribute('aria-pressed')) === 'true') {
     await wrap.click();
-    await button('Latest messages').click();
     await atBottom();
+    assert.equal(await button('Latest messages').count(), 0);
   }
   const codeArea = page.getByLabel('spice code', { exact: true });
   await codeArea.focus();
@@ -733,11 +749,11 @@ try {
     'IME confirmation cannot activate a citation.',
   );
   await references.first().press('Enter');
-  await button('Latest messages').waitFor();
   assert.equal(await note.evaluate((element) => element === document.activeElement), true);
   const backReferences = note.locator('[data-footnote-backref]');
   assert.equal(await backReferences.count(), 2);
   await backReferences.nth(1).press('Enter');
+  await button('Latest messages').waitFor();
   assert.equal(
     await references.nth(1).evaluate((element) => element === document.activeElement),
     true,
@@ -768,11 +784,6 @@ try {
   await page.evaluate(() => window.setChatVisible(false));
   await page.locator('main').waitFor({ state: 'hidden' });
   await emit(1, { type: 'text-replace', text: citationText.replace('10 MHz', '12 MHz') });
-  await emit(1, { type: 'status', text: 'Hidden citation checkpoint.' });
-  await page
-    .locator('.chat-progress')
-    .getByText('Hidden citation checkpoint.', { exact: true })
-    .waitFor({ state: 'attached' });
   await page.evaluate(() => window.setChatVisible(true));
   await note.getByText('At 20 kHz, bandwidth is limited to 12 MHz.', { exact: false }).waitFor();
   assert.equal(await references.nth(1).getAttribute('id'), referenceId);
@@ -814,8 +825,7 @@ try {
     document.querySelector('main').style.width = '';
     document.querySelector('main').style.removeProperty('--chat-width');
   });
-  await button('Latest messages').click();
-  await atBottom();
+  await scrollToLatest();
   await emit(1, {
     type: 'question-request',
     runId: 'reading-run',
@@ -901,13 +911,12 @@ try {
   if (await button('Latest messages').count()) await button('Latest messages').click();
   await atBottom();
   await answer.click();
-  await button('Latest messages').waitFor();
   await answer.press('Space');
   assert.equal(await answer.inputValue(), '15 ms ');
   assert.equal(
     await button('Latest messages').count(),
-    1,
-    'Typing in a question field cannot be mistaken for outer conversation scrolling.',
+    0,
+    'Focusing a question field with all replies visible keeps Latest messages hidden.',
   );
   const longAnswer = 'Use 15 ms and record the complete settling interval.\n'.repeat(80);
   await answer.fill(longAnswer);
@@ -956,9 +965,7 @@ try {
   await answer.dispatchEvent('compositionend');
   await answer.press('Control+Enter');
   const receipt = page.getByLabel('Answers sent', { exact: true });
-  await receipt.waitFor();
   await questionDock.waitFor({ state: 'hidden' });
-  assert.equal(await chat.getByLabel('Answers sent', { exact: true }).count(), 1);
   assert.equal(await input.evaluate((element) => element === document.activeElement), true);
   assert.deepEqual(await page.evaluate(() => window.answerRequests), [
     {
@@ -972,17 +979,24 @@ try {
       token: 'fixture',
     },
   ]);
+  const timingWork = chat.locator('.message.assistant').last().getByRole('button', { name: 'Thinking process', exact: true });
+  assert.equal(await timingWork.getAttribute('aria-expanded'), 'false');
+  await timingWork.press('Enter');
+  await receipt.waitFor();
+  const receiptSummary = receipt.locator('summary.agent-disclosure-row');
+  assert.equal(await receiptSummary.innerText(), 'Question');
+  assert.equal(await receiptSummary.locator(':scope > .lucide-message-circle-question').isVisible(), true);
+  assert.equal(await receiptSummary.locator('.tool-state[data-success] svg').isVisible(), true);
+  assert.ok(await receipt.evaluate((element) => element.closest('.agent-process-body') !== null));
   await receipt.locator('summary').click();
-  await button('Latest messages').click();
-  await atBottom();
+  await scrollToLatest();
   const submittedAnswers = receipt.getByRole('region', { name: 'Submitted answers', exact: true });
   await submittedAnswers.focus();
+  const receiptReadingTop = await chat.evaluate((element) => element.scrollTop);
   await submittedAnswers.press('ArrowDown');
   await waitForAsync(page, () => document.querySelector('.agent-question-answers').scrollTop > 0);
-  assert.equal(await button('Latest messages').count(), 0);
-  await page.mouse.move(viewport.x + 2, viewport.y + viewport.height / 2);
-  await settleWheel(180);
-  await atBottom();
+  assert.equal(await chat.evaluate((element) => element.scrollTop), receiptReadingTop);
+  await scrollToLatest();
   await page.locator('#editor').evaluate((element) => {
     element.querySelector('textarea').focus({ preventScroll: true });
     element.scrollTop = 80;
@@ -1045,17 +1059,13 @@ try {
 
   // Pending input takes precedence over background activity without rewriting it.
   await send('Clarify the next measurements.', 3);
-  const progress = page.locator('.chat-progress');
+  const progress = page.locator('.chat-progress:not([data-inline])');
   const expectProgress = async (text, icon) => {
     await waitForAsync(
       page,
       ({ text, icon }) => {
-        const row = document.querySelector('.chat-progress');
-        const shownIcon = row?.querySelector('.chat-tool-scope')
-          ? 'scope'
-          : row?.querySelector('.spin')
-            ? 'spinner'
-            : 'question';
+        const row = document.querySelector('.chat-progress:not([data-inline])');
+        const shownIcon = row?.querySelector('.loading-signal') ? 'signal' : 'question';
         return row?.textContent === text && shownIcon === icon;
       },
       { text, icon },
@@ -1082,21 +1092,57 @@ try {
       requestId,
       token: 'query-token',
     });
-  await expectProgress('Waiting for the model…', 'spinner');
-  const labelStart = (await progress.getByRole('status').boundingBox()).x;
-  const liveRegion = await progress.getByRole('status').elementHandle();
-  await emit(2, { type: 'status', text: 'Checking measurements…' });
-  await expectProgress('Checking measurements…', 'spinner');
+  const phase = page.locator('.agent-header-status:not([data-exiting]) .chat-progress');
+  await emit(2, { type: 'status', text: 'Checking measurements...' });
+  await phase.getByText('Checking measurements', { exact: true }).waitFor();
+  await phase.locator('.agent-spinner').waitFor();
+  await phase.locator('..').evaluate(async (element) => {
+    await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
+  });
+  assert.equal(
+    await phase.locator('.chat-stage-label').evaluate((element) => getComputedStyle(element).textOverflow),
+    'clip',
+  );
+  assert.ok(
+    await phase.evaluate((element) => {
+      const header = element
+        .closest('.agent-process-shell')
+        .querySelector('.message-author')
+        .getBoundingClientRect();
+      const badge = element.getBoundingClientRect();
+      const icon = element.querySelector('.chat-stage-icon').getBoundingClientRect();
+      const label = element.querySelector('.chat-stage-text').getBoundingClientRect();
+      return (
+        icon.right <= label.left &&
+        Math.abs(badge.left - header.left) <= 1 &&
+        badge.top >= header.bottom &&
+        getComputedStyle(element).borderTopLeftRadius === '999px'
+      );
+    }),
+    'The status pill sits below the Agent header and places the spinner before its label.',
+  );
+  assert.deepEqual(
+    await phase.evaluate((element) => {
+      element.style.setProperty('--profile-accent', 'rgb(125, 70, 185)');
+      const spinner = getComputedStyle(element.querySelector('.agent-spinner'));
+      const appearance = [spinner.color, spinner.animationDuration];
+      element.style.removeProperty('--profile-accent');
+      return appearance;
+    }),
+    ['rgb(125, 70, 185)', '0.9s'],
+  );
+  assert.equal(await progress.count(), 0);
   await ask('Voltage');
   await expectProgress('Waiting for your answer…', 'question');
-  assert.equal((await progress.getByRole('status').boundingBox()).x, labelStart);
   await query('core.state', 'measurement-query');
-  await page.getByRole('status', { name: 'Running tool calls', exact: true }).waitFor();
+  const liveBatches = page.locator('.agent-live-work .agent-tool-history');
+  await liveBatches.locator(':scope > summary').getByText('1 tool call', { exact: true }).waitFor();
+  assert.equal(await liveBatches.evaluate((batch) => batch.open), false);
   await expectProgress('Waiting for your answer…', 'question');
   await emit(2, { type: 'status', text: 'Inspecting measurements…' });
   await emit(2, { type: 'text', text: 'Choose explicit operating conditions.' });
   await page.getByText('Choose explicit operating conditions.', { exact: true }).waitFor();
-  assert.equal(await button('Thinking process').getAttribute('aria-expanded'), 'true');
+  assert.equal(await button('Thinking process').getAttribute('aria-expanded'), 'false');
   await expectProgress('Waiting for your answer…', 'question');
   await ask('Current');
   await page.evaluate(() => {
@@ -1111,64 +1157,84 @@ try {
   await current.fill('10 A');
   await current.locator('xpath=ancestor::form').getByRole('button', { name: 'Continue' }).click();
   await waitForAsync(page, () => window.answerResponses.length === 2);
-  await expectProgress('Sending answers…', 'spinner');
+  await expectProgress('Sending answers…', 'signal');
   await page.evaluate(() => window.answerResponses[0]('Delivery failed. Try again.'));
   await page.getByText('Delivery failed. Try again.', { exact: true }).waitFor();
   await expectProgress('Waiting for your answer…', 'question');
   assert.equal(await voltage.inputValue(), '400 V');
   await voltage.locator('xpath=ancestor::form').getByRole('button', { name: 'Continue' }).click();
   await waitForAsync(page, () => window.answerResponses.length === 3);
-  await expectProgress('Sending answers…', 'spinner');
+  await expectProgress('Sending answers…', 'signal');
   await emit(2, { type: 'status', text: 'Verifying operating conditions…' });
   await page.evaluate(() => {
     window.answerResponses[1]();
     window.answerResponses[2]();
   });
-  await expectProgress('Running core.state', 'scope');
+  await progress.waitFor({ state: 'detached' });
+  await button('Thinking process').press('Enter');
+  await liveBatches.first().locator(':scope > summary').click();
+  const calls = page.locator('.agent-live-work .agent-tool-call');
+  await calls.locator('.tool-identity').getByText('core.state', { exact: true }).waitFor();
   const longToolName = 'project.inspect.' + 'parameter-identifier'.repeat(12);
   await query(longToolName, 'overlapping-query');
-  await expectProgress('Running ' + longToolName, 'scope');
-  assert.equal(await liveRegion.evaluate((element) => element.isConnected), true);
-  const toolName = progress.locator('.chat-tool-name');
+  await liveBatches.nth(1).locator(':scope > summary').click();
+  const toolName = calls.locator('.tool-identity').filter({ hasText: longToolName });
+  await toolName.waitFor();
+  assert.equal(await calls.count(), 2);
+  assert.equal(await liveBatches.count(), 2);
   assert.equal(await toolName.getAttribute('title'), longToolName);
-  assert.equal(
-    await toolName.evaluate((element) => element.scrollWidth > element.clientWidth),
-    true,
-  );
-  const animationNames = () =>
-    progress.evaluate((element) =>
-      element
-        .getAnimations({ subtree: true })
-        .map((animation) => animation.animationName)
-        .sort(),
-    );
-  assert.equal((await progress.getByRole('status').boundingBox()).x, labelStart);
-  assert.deepEqual(
-    (await animationNames()).filter((name) => name.startsWith('chat-tool-')),
-    ['chat-tool-scan', 'chat-tool-trace'],
-  );
+  assert.ok(await toolName.evaluate((element) => element.scrollWidth > element.clientWidth));
+  const toolCall = calls.filter({ hasText: longToolName });
+  const toolSpinner = toolCall.locator('.tool-status-current .agent-spinner');
+  const animationName = () =>
+    toolSpinner.evaluate((element) => getComputedStyle(element).animationName);
+  assert.equal(await toolCall.locator('.tool-kind-icon.lucide-search').count(), 1);
+  assert.equal(await animationName(), 'agent-spin');
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expectProgress('Running ' + longToolName, 'scope');
-  assert.deepEqual(await animationNames(), []);
+  assert.equal(await animationName(), 'none');
   await page.evaluate(() => {
     document.documentElement.dataset.motion = 'full';
   });
-  assert.deepEqual(
-    (await animationNames()).filter((name) => name.startsWith('chat-tool-')),
-    ['chat-tool-scan', 'chat-tool-trace'],
-  );
+  assert.equal(await animationName(), 'agent-spin');
   await page.evaluate(() => {
     document.documentElement.dataset.motion = 'reduced';
   });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  assert.deepEqual(await animationNames(), []);
+  assert.equal(await animationName(), 'none');
   await page.evaluate(() => {
     delete document.documentElement.dataset.motion;
   });
   await page.evaluate((name) => window.toolQueries.get(name)(null), longToolName);
-  await expectProgress('Running core.state', 'scope');
+  await toolCall.getByRole('status', { name: 'Completed', exact: true }).waitFor();
+  assert.equal(await toolSpinner.count(), 0);
+  assert.equal(await phase.count(), 0);
+  const fastBatch = liveBatches.last().locator(':scope > summary');
+  await fastBatch.click();
+  await query('fixture.fast', 'fast-query');
+  await fastBatch.getByText('2 tool calls', { exact: true }).waitFor();
+  await fastBatch.getByRole('status', { name: 'Completed', exact: true }).waitFor();
+  const firstSpin = fastBatch.locator('.tool-status-entry');
+  assert.deepEqual(
+    await firstSpin.evaluate(async (element) => {
+      const spin = element.getAnimations()[0];
+      const frames = spin.effect.getKeyframes().map((frame) => frame.transform);
+      const { duration, iterations } = spin.effect.getTiming();
+      const elapsed = await new Promise((resolve) => {
+        element.addEventListener('animationend', (event) => resolve(event.elapsedTime), { once: true });
+        element.addEventListener('animationcancel', () => resolve(0), { once: true });
+        setTimeout(() => resolve(-1), 2000);
+      });
+      return [duration, iterations, elapsed, ...frames];
+    }),
+    [900, 1, 0.9, 'rotate(0deg)', 'rotate(360deg)'],
+    'A tool whose result arrives immediately still gets a full visual rotation.',
+  );
+  await firstSpin.waitFor({ state: 'detached' });
   await page.evaluate(() => window.toolQueries.get('core.state')({ revision: 0 }));
-  await expectProgress('Verifying operating conditions…', 'spinner');
+  await emit(2, { type: 'text', text: 'Measurements verified.' });
+  await page.getByText('Measurements verified.', { exact: true }).waitFor();
+  assert.equal(await button('Thinking process').getAttribute('aria-expanded'), 'false');
+  assert.equal(await progress.count(), 0);
   assert.equal(await page.getByLabel('Answers sent', { exact: true }).count(), 3);
   await ask('Frequency');
   await expectProgress('Waiting for your answer…', 'question');
@@ -1177,7 +1243,17 @@ try {
   await frequency.click();
   await frequency.fill(retainedFrequency);
   await emit(2, { type: 'question-closed', sessionId: 'reading', requestId: 'Frequency' });
-  await expectProgress('Verifying operating conditions…', 'spinner');
+  await progress.waitFor({ state: 'detached' });
+  const frequencyArchive = chat.locator('.agent-question-archive[data-question-request="Frequency"]');
+  await chat.locator('.message.assistant').last().getByRole('button', { name: 'Thinking process', exact: true }).press('Enter');
+  assert.equal(await frequencyArchive.evaluate((element) => element.open), false);
+  const frequencySummary = frequencyArchive.locator('summary.agent-disclosure-row');
+  assert.equal(await frequencySummary.innerText(), 'Question');
+  assert.equal(await frequencySummary.locator(':scope > .lucide-message-circle-question').isVisible(), true);
+  assert.equal(await frequencySummary.locator('.tool-state[data-success]').count(), 0);
+  assert.ok(await frequencyArchive.evaluate((element) => element.closest('.agent-process-body') !== null));
+  assert.equal(await frequency.isVisible(), false);
+  await frequencyArchive.locator('summary').press('Enter');
   assert.equal(await frequency.isEditable(), false);
   assert.equal(await frequency.getAttribute('readonly'), '');
   await frequency.evaluate((element) => element.focus({ preventScroll: true }));
@@ -1196,7 +1272,7 @@ try {
   );
   assert.equal(await frequency.evaluate((element) => element === document.activeElement), true);
   await frequency.press('Delete');
-  await frequency.locator('xpath=ancestor::form').dispatchEvent('submit');
+  await frequency.press('Control+Enter');
   assert.equal(await frequency.inputValue(), retainedFrequency);
   assert.deepEqual(
     await page.evaluate(() => [
@@ -1215,6 +1291,8 @@ try {
   await page.evaluate(() => window.runs[2].close());
   await button('Send message').waitFor();
   assert.equal(await progress.count(), 0);
+  await chat.locator('.message.assistant').last().locator('.agent-process > summary').click();
+  await chat.locator('.agent-question-archive[data-question-request="Temperature"] > summary').click();
   assert.equal(
     await page.getByRole('textbox', { name: 'Your answer: Temperature', exact: true }).isEditable(),
     false,
@@ -1231,6 +1309,10 @@ try {
   await input.press('Escape');
   await button('Send message').waitFor();
   assert.equal(await progress.count(), 0);
+  const stoppedQuestion = chat.locator('.message.assistant').last();
+  assert.equal(await stoppedQuestion.locator('.agent-question-history').count(), 0);
+  await stoppedQuestion.locator('.agent-process > summary').click();
+  await chat.locator('.agent-question-archive[data-question-request="Ambient"] > summary').click();
   assert.equal(
     await page.getByRole('textbox', { name: 'Your answer: Ambient', exact: true }).isEditable(),
     false,
@@ -1409,7 +1491,8 @@ try {
     assert.ok((await failedStartup.boundingBox()).width <= 328);
     const failedBadge = await failedHeader.getByText('Run failed', { exact: true }).boundingBox();
     const elapsed = await failedHeader.getByLabel('Elapsed time', { exact: true }).boundingBox();
-    assert.ok(failedBadge.x + failedBadge.width < elapsed.x);
+    const name = await failedHeader.getByText('Codex', { exact: true }).boundingBox();
+    assert.ok(name.x + name.width < elapsed.x && elapsed.x + elapsed.width < failedBadge.x);
     await chat.evaluate((element) => {
       element.scrollTop = element.scrollHeight;
     });
@@ -1676,33 +1759,18 @@ try {
     ]),
   );
   await page.getByText('A short settled answer.', { exact: true }).waitFor();
-  if (await button('Latest messages').count()) await button('Latest messages').click();
+  await scrollToLatest();
   await button('Show more of this message').click();
   await button('Latest messages').waitFor();
-  const expandedGap = await button('Latest messages').evaluate(
-    (element) =>
-      element.closest('.chat-scroll').getBoundingClientRect().bottom -
-      element.getBoundingClientRect().bottom,
-  );
-  await button('Show less of this message').click();
+  const returnFromExpanded = button('Latest messages');
+  await returnFromExpanded.evaluate((element) => element.focus({ preventScroll: true }));
+  await button('Show less of this message').evaluate((element) => element.click());
   await waitForAsync(page, () => {
     const area = document.querySelector('.chat-scroll');
     return area.scrollHeight === area.clientHeight;
   });
-  assert.equal(
-    await button('Latest messages').count(),
-    1,
-    'A collapse does not discard the explicit reading pause.',
-  );
-  const compactGap = await button('Latest messages').evaluate(
-    (element) =>
-      element.closest('.chat-scroll').getBoundingClientRect().bottom -
-      element.getBoundingClientRect().bottom,
-  );
-  assert.ok(
-    Math.abs(compactGap - expandedGap) < 1,
-    'The return control remains at the viewport edge when the conversation fits.',
-  );
+  await returnFromExpanded.waitFor({ state: 'hidden' });
+  assert.equal(await input.evaluate((element) => document.activeElement === element), true);
   await page
     .locator('main')
     .screenshot({ path: 'test-results/agent-reading/compact-return-328.png' });
@@ -1715,7 +1783,7 @@ try {
     scrollY,
     document.querySelector('#editor').scrollTop,
   ]);
-  await button('Latest messages').hover();
+  await chat.hover();
   await settleWheel(180);
   await button('Latest messages').waitFor({ state: 'hidden' });
   assert.deepEqual(
@@ -1737,13 +1805,13 @@ try {
   assert.equal(await liveReply.locator('.message-actions').count(), 0);
   await emit(liveRun, { type: 'process', id: 'check', text: 'Inspecting the schematic.' });
   const expandedWork = liveReply.locator('.agent-live-work[data-expanded]');
-  const foldedWork = liveReply.locator('.agent-live-work[inert]');
   await expandedWork.waitFor({ state: 'attached' });
   await emit(liveRun, {
     type: 'text',
     text: 'Converter overview.\n\nAdditional streamed overview.',
   });
-  await foldedWork.waitFor({ state: 'attached' });
+  await liveReply.locator('.agent-answer-part').getByText('Converter overview.', { exact: true }).waitFor();
+  await expandedWork.waitFor({ state: 'detached' });
   await emit(liveRun, { type: 'process', id: 'verify', text: 'Verifying the draft result.' });
   await expandedWork.waitFor({ state: 'attached' });
   await expandedWork.getByText('Additional streamed overview.', { exact: true }).waitFor();
@@ -1754,7 +1822,7 @@ try {
       '\n\nKeep Ω and µH.\n```openpe_session\n{"title":"Private title payload"}\n```\n```openpe\n["Private proposal payload"',
   });
   await page.getByText('Keep Ω and µH.', { exact: true }).waitFor();
-  await foldedWork.waitFor({ state: 'attached' });
+  assert.equal(await expandedWork.isVisible(), false);
   assert.equal(await liveReply.locator('.message-actions').count(), 0);
   await findConversation.click();
   await search.fill('Keep Ω and µH.');
@@ -1764,8 +1832,8 @@ try {
   );
   await search.press('Escape');
   await searchBar.waitFor({ state: 'detached' });
-  await button('Latest messages').click();
-  await atBottom();
+  assert.equal(await button('Latest messages').count(), 0);
+  await scrollToLatest();
   await input.fill('Draft stays here.');
   await input.evaluate((field) => field.setSelectionRange(1, 6));
   await emit(liveRun, { type: 'text-delta', delta: ']\n```\n\nLatest visible paragraph.' });
@@ -1823,7 +1891,7 @@ try {
   );
   const readerReply = page.locator('[data-message-id="reader-search"]');
   const codeReaders = readerReply.getByLabel('spice code', { exact: true });
-  const tableReaders = readerReply.getByRole('region', { name: 'Response table', exact: true });
+  const tableReaders = readerReply.getByRole('table', { name: 'Response table', exact: true });
   await tableReaders.last().waitFor();
   const scrollPosition = (reader) =>
     reader.evaluate((element) => [element.scrollTop, element.scrollLeft]);
@@ -1834,7 +1902,6 @@ try {
       return [element.scrollTop, element.scrollLeft];
     });
   const otherCode = await setUnrelatedPosition(codeReaders.first());
-  const otherTable = await setUnrelatedPosition(tableReaders.first());
   const revealReaderHit = async (reader, term) => {
     await findConversation.click();
     await search.fill(term);
@@ -1855,14 +1922,15 @@ try {
       const hit = range.getBoundingClientRect();
       const reader = element.getBoundingClientRect();
       const viewport = element.closest('.chat-scroll').getBoundingClientRect();
-      const header = element.querySelector('thead th')?.getBoundingClientRect();
       const gutter = element.querySelector('.agent-code-line-number')?.getBoundingClientRect();
+      const scrolled = element.matches('pre')
+        ? element.scrollTop > 0 && element.scrollLeft > 0
+        : element.scrollTop === 0 && element.scrollLeft === 0;
       const visible =
         !!document.activeElement.closest('[data-panel-find]') &&
         range.toString() === term &&
-        element.scrollTop > 0 &&
-        element.scrollLeft > 0 &&
-        hit.top >= Math.max(reader.top, viewport.top, header?.bottom ?? 0) - 1 &&
+        scrolled &&
+        hit.top >= Math.max(reader.top, viewport.top) - 1 &&
         hit.bottom <= Math.min(reader.top + element.clientHeight, viewport.bottom) + 1 &&
         hit.left >= Math.max(reader.left, gutter?.right ?? reader.left) - 1 &&
         hit.right <= reader.left + element.clientWidth + 1;
@@ -1871,7 +1939,6 @@ try {
         hit: hit.toJSON(),
         reader: reader.toJSON(),
         viewport: viewport.toJSON(),
-        header: header?.toJSON(),
         gutter: gutter?.toJSON(),
         scroll: [element.scrollTop, element.scrollLeft],
       };
@@ -1891,12 +1958,11 @@ try {
   assert.ok(codeHitPose[1] < farCodePose[1]);
   assert.deepEqual(await scrollPosition(tableReaders.last()), [0, 0]);
   await revealReaderHit(tableReaders.last(), 'TABLE_NEEDLE_µH');
-  const rightTablePose = await scrollPosition(tableReaders.last());
   await revealReaderHit(tableReaders.last(), 'TABLE_LEFT_µH');
-  assert.ok((await scrollPosition(tableReaders.last()))[1] < rightTablePose[1]);
+  assert.deepEqual(await scrollPosition(tableReaders.last()), [0, 0]);
   assert.deepEqual(await scrollPosition(codeReaders.last()), codeHitPose);
   assert.deepEqual(await scrollPosition(codeReaders.first()), otherCode);
-  assert.deepEqual(await scrollPosition(tableReaders.first()), otherTable);
+  assert.deepEqual(await scrollPosition(tableReaders.first()), [0, 0]);
   assert.deepEqual(
     await page.evaluate(() => [scrollY, document.querySelector('#editor').scrollTop]),
     editorReaderPose,
@@ -1970,29 +2036,24 @@ try {
     await latestForSelection.evaluate((control) => {
       const bounds = control.getBoundingClientRect();
       const anchor = control.parentElement.getBoundingClientRect();
-      const halo = getComputedStyle(control, '::before');
-      const haloWidth = parseFloat(halo.width);
       const middle = bounds.top + bounds.height / 2;
       const beside = document.elementFromPoint(bounds.right + 3, middle);
       return {
         anchorSize: [anchor.width, anchor.height],
-        localBlur:
-          halo.backdropFilter.startsWith('blur(') &&
-          haloWidth > bounds.width &&
-          haloWidth <= bounds.width + 16,
+        shadow: getComputedStyle(control).boxShadow,
         buttonHit: control.contains(
           document.elementFromPoint(bounds.left + bounds.width / 2, middle),
         ),
-        haloPassesToTranscript:
+        besidePassesToTranscript:
           !control.contains(beside) &&
           beside?.closest('.chat-scroll') === control.closest('.chat-scroll'),
       };
     }),
     {
       anchorSize: [0, 0],
-      localBlur: true,
+      shadow: 'none',
       buttonHit: true,
-      haloPassesToTranscript: true,
+      besidePassesToTranscript: true,
     },
   );
   const selectionScrollRange = await chat.evaluate((element) => [

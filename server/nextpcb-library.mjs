@@ -551,7 +551,9 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       return packageDetail;
     }
     if (!urls.symbol)
-      throw new Error(assetErrors.symbol ?? 'This NextPCB component has no native KiCad symbol.');
+      throw new LibraryAssetUnavailable(
+        assetErrors.symbol ?? 'This NextPCB component has no native KiCad symbol.',
+      );
     const [symbolRead, footprintRead] = await Promise.allSettled([
       read(urls.symbol, {}, MAX_NATIVE_BYTES, signal),
       urls.footprint

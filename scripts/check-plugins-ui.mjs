@@ -52,11 +52,40 @@ const plugin = (name, origin = 'agent', extra = {}) => ({
   managed: false,
   ...extra,
 });
+const builtinClaude = plugin('Built-in tool', 'agent', {
+  id: 'tool@builtin',
+  marketplace: 'builtin',
+});
 const entries = {
   codex: [plugin('Design tools'), plugin('Circuit notes', 'openpe', { id: 'notes@fixture' })],
-  claude: [plugin('Design tools'), plugin('Circuit notes', 'openpe', { id: 'notes@fixture' })],
+  claude: [
+    plugin('Design tools', 'agent', {
+      icon: `data:image/svg+xml;base64,${Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>',
+      ).toString('base64')}`,
+    }),
+    plugin('Circuit notes', 'openpe', { id: 'notes@fixture' }),
+    builtinClaude,
+  ],
+  deepseek: [
+    plugin('Harness bundle', 'agent', {
+      id: '@example/harness-bundle',
+      scope: 'acp',
+      marketplace: 'acp profile',
+      enabled: null,
+      managed: true,
+    }),
+  ],
+  pi: [
+    plugin('Pi tools', 'agent', {
+      id: '@example/pi-tools',
+      marketplace: 'npm',
+      enabled: null,
+      managed: true,
+    }),
+  ],
 };
-const reads = { codex: 0, claude: 0 };
+const reads = { codex: 0, claude: 0, deepseek: 0, pi: 0 };
 const mutations = [];
 const workbench = bundledWorkbenchCatalog();
 const nativeCount = workbench.plugins.length;
@@ -151,7 +180,8 @@ try {
           controlsVersion: provider === 'codex' ? codexControlsVersion : 1,
           plugins: provider === 'claude' && unsupportedClaude ? [] : entries[provider],
           browse: !(provider === 'claude' && unsupportedClaude),
-          actions: ['uninstall', 'enable', 'disable'],
+          actions:
+            provider === 'pi' || provider === 'deepseek' ? [] : ['uninstall', 'enable', 'disable'],
           warning:
             provider === 'claude' && unsupportedClaude ? 'Update your CLI to list plugins.' : '',
           updatedAt: Date.now(),
@@ -181,12 +211,31 @@ try {
       .getByRole('button', { name: new RegExp(`^${name} `) })
       .locator('.plugins-count')
       .innerText();
-  await category('Codex').getByRole('button', { name: 'View Design tools' }).waitFor();
-  assert.equal(await count('Claude Code'), '0');
   await category('OpenPE').getByRole('button', { name: 'View SPICE Simulation' }).waitFor();
-  assert.equal(await count('All plugins'), String(nativeCount + 2));
+  await category('Codex').getByRole('button', { name: 'View Design tools' }).waitFor();
+  assert.equal(
+    await nav.getByRole('button', { name: /^All plugins / }).getAttribute('aria-current'),
+    'page',
+  );
+  assert.equal(await nav.getByRole('button', { name: /^Marketplace / }).count(), 0);
+  assert.equal(await count('Claude Code'), '0');
+  for (const [provider, name] of [
+    ['DeepSeek Harness', 'Harness bundle'],
+    ['Pi', 'Pi tools'],
+  ]) {
+    await choose(provider);
+    await category(provider)
+      .getByRole('button', { name: `View ${name}` })
+      .click();
+    const detail = page.locator('.plugin-detail');
+    await detail.getByText('Configured', { exact: true }).waitFor();
+    assert.equal(await detail.getByRole('button', { name: 'Uninstall', exact: true }).count(), 0);
+    await detail.getByRole('button', { name: 'Back to plugins' }).click();
+    assert.equal(await category(provider).getByRole('switch').count(), 0);
+    assert.equal(await count(provider), '1');
+  }
   // Native plugin management remains usable while a provider list is pending.
-  await choose('Marketplace');
+  await choose('OpenPE');
   const pcbCard = category('OpenPE')
     .locator('.plugin-card')
     .filter({ has: page.getByRole('button', { name: 'View PE Layout Skill' }) });
@@ -238,13 +287,13 @@ try {
   assert.match(await nativeDialog.innerText(), /Project design data and model files are kept/);
   await nativeDialog.getByRole('button', { name: 'Uninstall', exact: true }).click();
   await page.getByRole('button', { name: 'Install', exact: true }).waitFor();
-  assert.equal(
-    await count('Marketplace'),
-    String(nativeCount),
-    'Uninstalled native tools stay discoverable.',
-  );
-  assert.equal(await count('All plugins'), String(nativeCount + 1));
   await page.getByRole('button', { name: 'Back to plugins', exact: true }).click();
+  await choose('All plugins');
+  assert.equal(
+    await category('OpenPE').getByRole('button', { name: 'View SPICE Simulation' }).count(),
+    0,
+  );
+  await choose('OpenPE');
   await category('OpenPE').getByRole('button', { name: 'Install', exact: true }).click();
   await category('OpenPE').getByRole('switch', { name: 'SPICE Simulation enabled' }).waitFor();
   assert.deepEqual(
@@ -252,14 +301,37 @@ try {
     ['disable', 'enable', 'uninstall', 'install'],
   );
   assert.deepEqual(mutations, [], 'Native tools never run provider commands.');
-  await choose('All plugins');
+  await choose('Claude Code');
   releaseClaude();
   holdClaude = null;
-  await category('Claude Code').getByRole('button', { name: 'View Design tools' }).waitFor();
-  assert.equal(await count('All plugins'), String(nativeCount + 4));
+  const claudeCard = category('Claude Code').getByRole('button', { name: 'View Design tools' });
+  const checkLogo = (mark) =>
+    mark.locator('.plugin-mark img').evaluate(async (image) => {
+      await image.decode();
+      return image.naturalWidth;
+    });
+  assert.equal(await checkLogo(claudeCard), 16);
+  await claudeCard.click();
+  assert.equal(await checkLogo(page.locator('.plugin-detail')), 16);
+  await page.getByRole('button', { name: 'Back to plugins', exact: true }).click();
   assert.equal(await count('OpenPE'), String(nativeCount + 2));
   assert.equal(await count('Codex'), '1');
   assert.equal(await count('Claude Code'), '1');
+  assert.equal(await category('Claude Code').locator('.plugin-card').count(), 1);
+  await choose('All plugins');
+  assert.equal(await count('All plugins'), String(nativeCount + 6));
+  const overviewSearch = page.getByRole('textbox', { name: 'Search plugins' });
+  await overviewSearch.fill('Design tools');
+  assert.equal(
+    await category('Codex').getByRole('button', { name: 'View Design tools' }).count(),
+    1,
+  );
+  assert.equal(
+    await category('Claude Code').getByRole('button', { name: 'View Design tools' }).count(),
+    1,
+  );
+  assert.equal(await category('OpenPE').count(), 0);
+  await overviewSearch.fill('');
   await page.waitForFunction(() =>
     [...document.images].every((image) => image.complete && image.naturalWidth),
   );
@@ -268,7 +340,7 @@ try {
     document.documentElement.dataset.theme = 'dark';
   });
   await page.screenshot({ path: 'test-results/plugins-dark.png', animations: 'disabled' });
-  for (const width of [1120, 800]) {
+  for (const width of [1120, 800, 640]) {
     await page.setViewportSize({ width, height: 760 });
     const fits = await nav.evaluate((element) =>
       [...element.querySelectorAll('.plugins-nav-item')].every((row) => {
@@ -278,6 +350,24 @@ try {
       }),
     );
     assert.ok(fits, `Navigation overlaps at ${width}px`);
+    const toolbar = await page.locator('.plugins-page-header').evaluate((header) => {
+      const title = header.querySelector('h1').getBoundingClientRect();
+      const controls = [...header.querySelector('.plugins-toolbar').children].map((control) =>
+        control.getBoundingClientRect(),
+      );
+      return {
+        aligned: controls.every((rect, index) => {
+          const first = controls[0];
+          return (
+            Math.abs(rect.top + rect.height / 2 - (first.top + first.height / 2)) < 1 &&
+            (index === 0 || rect.left >= controls[index - 1].right)
+          );
+        }),
+        belowTitle: controls[0].top >= title.bottom,
+      };
+    });
+    assert.ok(toolbar.aligned, `Plugin toolbar controls wrap at ${width}px`);
+    if (width !== 800) assert.equal(toolbar.belowTitle, width === 640);
   }
   await page.setViewportSize({ width: 1120, height: 760 });
   await choose('Claude Code');
@@ -297,7 +387,9 @@ try {
   const dialog = page.getByRole('dialog', { name: 'Uninstall plugin?' });
   assert.match(await dialog.innerText(), /shared Claude Code setup/);
   const details = dialog.locator('summary.dialog-summary');
-  const cacheNotice = dialog.getByText('This also removes the plugin’s local cache.', { exact: true });
+  const cacheNotice = dialog.getByText('This also removes the plugin’s local cache.', {
+    exact: true,
+  });
   assert.equal(await cacheNotice.isVisible(), false);
   await details.press('Enter');
   await cacheNotice.waitFor();
@@ -306,23 +398,34 @@ try {
   assert.deepEqual(mutations[1], { provider: 'claude', id: 'notes@fixture', action: 'uninstall' });
   assert.equal(entries.codex[1].installed, true);
   assert.equal(await count('OpenPE'), String(nativeCount + 1));
-  await choose('All plugins');
   const search = page.getByRole('textbox', { name: 'Search plugins' });
+  await search.focus();
+  for (const name of ['Install plugin from file', 'Refresh plugins']) {
+    await page.keyboard.press('Tab');
+    assert.ok(
+      await page.getByRole('button', { name }).evaluate((button) => button.matches(':focus')),
+    );
+  }
   await search.fill('Circuit notes');
   assert.equal(await page.locator('.plugin-card').count(), 1);
-  assert.equal(await count('All plugins'), String(nativeCount + 3));
+  await choose('Codex');
+  await category('Codex').getByText('No matching plugins.').waitFor();
+  assert.equal(await page.locator('.plugin-card').count(), 0);
   await search.fill('');
   const before = { ...reads };
   await page.getByRole('button', { name: 'Return to workspace' }).click();
   await page.getByRole('region', { name: 'Plugins', exact: true }).waitFor({ state: 'detached' });
   await page.evaluate(() => window.mountPlugins());
+  await category('OpenPE').getByRole('button', { name: 'View SPICE Simulation' }).waitFor();
+  await choose('Claude Code');
   await category('Claude Code').getByRole('button', { name: 'View Design tools' }).waitFor();
   assert.deepEqual(reads, before);
   failClaude = true;
   await page.getByRole('button', { name: 'Refresh plugins' }).click();
   await page.getByRole('alert').filter({ hasText: 'Claude Code: CLI unavailable' }).waitFor();
-  assert.equal(await page.locator('.plugin-card').count(), nativeCount + 3);
+  assert.equal(await category('Claude Code').locator('.plugin-card').count(), 1);
   // A failed provider cannot erase the other's catalog or redirect its operations.
+  await choose('Codex');
   await category('Codex').getByRole('switch', { name: 'Design tools enabled' }).click();
   await page.waitForFunction(
     () =>
@@ -337,9 +440,10 @@ try {
     codexControlsVersion = version;
     await page.getByRole('button', { name: 'Refresh plugins' }).click();
     await page.getByRole('alert').filter({ hasText: 'Codex plugin controls need' }).waitFor();
-    await category('Unknown origin').getByRole('button', { name: 'View Design tools' }).waitFor();
     assert.equal(await category('Codex').getByRole('switch').isDisabled(), true);
-    assert.equal(await category('Unknown origin').getByRole('switch').isEnabled(), true);
+    await choose('Unknown origin');
+    await category('Unknown origin').locator('[role="switch"]:enabled').waitFor();
+    await choose('Codex');
   }
   // An unsupported empty provider must not hide the available list's counts.
   codexControlsVersion = 1;
@@ -351,17 +455,17 @@ try {
   await category('Codex')
     .getByRole('button', { name: 'View Codex tool 16', exact: true })
     .waitFor();
-  await category('Unknown origin').waitFor({ state: 'detached' });
-  assert.equal(await count('All plugins'), String(nativeCount + 16));
+  await nav.getByRole('button', { name: /^Unknown origin / }).waitFor({ state: 'detached' });
   assert.equal(await count('OpenPE'), String(nativeCount));
   assert.equal(await count('Codex'), '16');
   assert.equal(await count('Claude Code'), '0');
-  assert.equal(await category('OpenPE').locator('.plugins-count').innerText(), String(nativeCount));
-  assert.equal(await category('Claude Code').locator('.plugins-count').innerText(), '0');
+  await choose('Claude Code');
+  assert.equal(await category('Claude Code').locator('.plugin-card').count(), 0);
   assert.match(
     await page.getByRole('button', { name: 'Refresh plugins' }).getAttribute('aria-description'),
     /Claude Code: Update your CLI/,
   );
+  await choose('OpenPE');
   await page.getByRole('button', { name: 'Install plugin from file', exact: true }).click();
   await category('OpenPE')
     .getByRole('button', { name: 'View Project Summary', exact: true })
@@ -390,6 +494,19 @@ try {
     await page.getByRole('button', { name: 'Summarize project', exact: true }).count(),
     0,
   );
+  unsupportedClaude = false;
+  entries.claude = [builtinClaude];
+  entries.deepseek = [];
+  await choose('Claude Code');
+  await page.getByRole('button', { name: 'Refresh plugins' }).click();
+  await category('Claude Code').getByText('No plugins.', { exact: true }).waitFor();
+  assert.equal(await count('Claude Code'), '0');
+  await choose('DeepSeek Harness');
+  await category('DeepSeek Harness').getByText('No plugins.', { exact: true }).waitFor();
+  assert.equal(await count('DeepSeek Harness'), '0');
+  await choose('All plugins');
+  assert.equal(await category('Claude Code').count(), 0);
+  assert.equal(await category('DeepSeek Harness').count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     'Plugin renderer checks passed: categories, counts, provider isolation, mutations, cache, errors and layout.',

@@ -165,7 +165,7 @@ export default function FootprintPreview({ footprint }: { footprint: SExpr }) {
                 <g
                   key={i}
                   transform={`translate(${num(at)} ${num(at, 2)}) rotate(${-num(at, 3)})`}
-                  fill="var(--openpe-green)"
+                  fill="var(--profile-accent)"
                 >
                   {n[3] === 'circle' ? (
                     <circle cx={copperX} cy={copperY} r={width / 2} />
@@ -196,7 +196,7 @@ export default function FootprintPreview({ footprint }: { footprint: SExpr }) {
                     y={copperY}
                     textAnchor="middle"
                     dominantBaseline="central"
-                    fill="var(--on-accent)"
+                    fill="var(--profile-accent-foreground)"
                     stroke="none"
                     fontSize={Math.min(extent.x, extent.y) * 0.55}
                   >

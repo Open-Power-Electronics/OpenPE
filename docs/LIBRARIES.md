@@ -142,6 +142,19 @@ Ordinary KiCad symbol search also matches the linked footprint name and ID.
 Scroll or use Load more to continue online package-only searches, including
 after a batch with no matches.
 
+The Model chooser searches for footprints with model references and verifies
+the selected variant's preview before confirmation. It loads the mesh on selection.
+
+The [library search API](API.md#library-capabilities) also supports terminal
+counts derived from distinct nonempty native identifiers. It includes pins from
+all symbol units and excludes non-plated holes from footprint pad counts.
+Assignment validates the pad identifiers against the target symbol. Count and
+model filters check up to 16 online candidates per request and follow the
+provider cursor, including after an empty batch. For KiCad, the library worker
+filters the full ranked search before paging. It derives and retains native
+metadata on demand. Cold searches report progress. KiCad filtered pages return
+up to 16 matches in the original rank order.
+
 Ordinary catalog queries do not read CAD for result rows. The symbol chooser
 requests status-checked pages via `library.search`. Each batch covers up to
 16 KiCad results or 16 raw NextPCB or JLCPCB catalog rows for ordinary searches.
@@ -150,13 +163,14 @@ returns at most 16 matches per status-checked batch. Online batches
 continue across provider page boundaries; filtered or repeated rows consume
 their raw cursor positions and can yield fewer results. KiCad reads the exact
 linked native footprint, and NextPCB checks up to four rows in parallel with a
-ten-second page budget. JLCPCB pages use cached statuses from previously
-validated details. They leave uncached rows unknown until their CAD is opened.
-These statuses describe verified footprints and model references. STEP files
-are read on demand.
+ten-second page budget. JLCPCB checks each row's EasyEDA footprint and linked
+STEP files in order. It reads through the first available STEP or confirms
+that each supported link is absent or unusable. A JLCPCB page completes only
+after all rows have confirmed states. A failed check rejects the batch with
+the part ID and provider error. Retry reuses completed checks. Mesh parsing
+starts when the model is opened.
 The chooser receives the eligible page size and a running count of confirmed
 checks on the same request. A confirmed absence counts as a completed check.
-Denied, failed or skipped checks leave the count below the total.
 
 The symbol chooser shows up to 16 unique results per batch for KiCad, NextPCB
 and JLCPCB, in both browsing and keyword searches. Scrolling or Load more
@@ -176,7 +190,7 @@ footprint assignment uses Core. [DESIGN.md](../DESIGN.md) owns presentation.
 ### Component pricing
 
 The **Price source** dropdown offers LCSC Electronics and HQ Online for selected
-KiCad, NextPCB and JLCPCB entries. A NextPCB selection starts with HQ Online,
+KiCad, NextPCB and JLCPCB symbols. A NextPCB selection starts with HQ Online,
 and a JLCPCB selection starts with LCSC Electronics, which shares its part codes.
 KiCad starts with HQ Online. A manual choice applies to the selected entry until
 the selection changes or the chooser closes. **Check price** or **Refresh price**
@@ -221,9 +235,10 @@ responses and no quote cache.
 
 ### Component datasheet preview
 
-The selected component's **PDF** tab loads page one from **HQ Online** for
-NextPCB and KiCad entries, and from **JLCPCB** for JLCPCB entries. Catalog
-browsing, selection and CAD previews do not download PDFs.
+The Symbol chooser shows the **Datasheet** tab. It is disabled for KiCad symbols.
+Opening it for a NextPCB or JLCPCB symbol loads page one from **HQ Online** or
+**JLCPCB**, respectively.
+Catalog browsing, selection and CAD previews do not download PDFs.
 
 HQ Online uses the NextPCB component detail record. JLCPCB reads a fresh
 catalog page and keeps the signed PDF locator in the host. For their own catalog
@@ -231,22 +246,41 @@ entries the host uses the exact provider identity. For other entries it shares t
 [pricing identity rules](#component-pricing), then requires a unique full
 part-number and available manufacturer match on the first provider page. The
 host checks the JLCPCB PDF locator against the resolved component code.
-Online footprint entries share their component's identity.
 
 The host accepts direct PDF references on approved manufacturer literature
 paths and the documented vendors' dedicated asset hosts. It upgrades supported
 legacy HTTP links to HTTPS, preserves JLCPCB's signed query, and rejects
-redirects. Missing or unsupported references show an empty preview. Download
-and parse failures allow retry.
+redirects. A missing or unsupported reference disables the Datasheet tab for that
+component while the chooser is open and returns to the drawing preview.
+Download and parse failures allow retry.
 
 Each PDF is limited to 32 MiB. A cancellable worker rasterizes only the
 requested page, up to 2,400 pixels on the longest side and 8 MiB per PNG.
 The service allows two concurrent previews with a 45-second deadline and
 briefly retains up to two successfully parsed PDFs in memory for paging.
-Leaving the PDF tab, changing the component or closing the chooser cancels
-pending work. The inline and expanded views share the same reader while the
-component remains selected. The reader retains up to two rendered pages for
-back/forward navigation.
+Leaving the Datasheet tab, changing the component or closing the chooser cancels
+pending work. Pages scroll continuously from top to bottom in both the inline
+preview and the expanded window. The reader loads nearby pages on demand, one
+at a time, and retains up to eight raster pages.
+
+Type a page number in the toolbar and press Enter to go to it. The toolbar
+also shows the total page count and offers clockwise rotation. Both views
+open with the collapsible sidebar.
+Select a thumbnail or an internal outline entry to go to its page. Thumbnails can display already
+rendered pages immediately and fetch reduced-size previews when the main reader
+is idle. The thumbnail reader retains up to 20 reduced-size pages at a time.
+External outline links carry no navigation authority.
+
+The reader's [Find bar](../DESIGN.md#properties-and-library-choosers) submits searches of
+embedded PDF text. The worker scans it in batches of
+up to 24 pages and returns bounded snippets and highlight boxes. The viewer
+retains up to 512 matches and reports when results exceed its limits.
+Switching between the inline preview and expanded window retains the reading
+position, zoom, rotation and search results while the component remains selected.
+
+Download saves the original catalog PDF. Print prepares a selected page range
+as raster pages and opens the browser's print dialog. If the range exceeds
+32 million pixels or 64 MiB of encoded images, select a smaller range.
 The preview stays outside design data and Agent context. [Reviewed example
 datasheets](DATASHEETS.md) have a separate binding and verification contract.
 
@@ -265,8 +299,7 @@ path. Both symbol and footprint choosers retain the same authenticated routes an
 capabilities as Agents.
 
 Selected details group native information into Basic information, Symbol details,
-Package, 3D models and Description; missing fields are omitted rather than
-guessed. Pin counts refer to the selected unit.
+Package, 3D models and Description.
 
 `components/LibrarySourceSelect.tsx` owns source/category presentation and cancels
 obsolete category reads. Selecting NextPCB loads its categories; merely opening
@@ -364,12 +397,17 @@ model record; its transform is retained. The asset uses the same fixed HTTPS CDN
 and no redirects, with a 32 MiB limit and STEP parsing before acceptance. Without
 a provider STEP asset, an explicit official KiCad reference resolves through the
 versioned KiCad model store; `.wrl` references resolve the corresponding STEP
-basename in that store. Missing/ambiguous assets remain explicit retryable errors;
-models are never inferred from a package name. NextPCB SPICE downloads and
+basename in that store. Confirmed unavailable STEP assets are omitted from the
+prepared package without discarding the verified footprint. Transient reads
+remain retryable. Models are never inferred from a package name. NextPCB SPICE downloads and
 arbitrary model URLs/local paths are unsupported.
 
 Schematic placement prepares supported linked packages for both online catalogs,
-including additional sheets and Virtual components. Placement adds the native
+including additional sheets and Virtual components. Verify the selected symbol's
+footprint and model records in the chooser. **Place** prepares the supported
+package and its available STEP assets before arming the canvas. A left click
+commits the symbol and the prepared package in one edit. Transient preparation
+errors stay in the chooser and allow retry. Placement adds the native
 `.kicad_mod` under `footprints/<catalog>.pretty/` and its `fp-lib-table` entry in
 the same Core edit as the symbol. Existing project packages are reused offline.
 Filenames follow native limits. Differing files and library mappings reject
@@ -401,9 +439,10 @@ Package-only search sends the package text as a keyword and filters the
 returned candidates by their declared package.
 The host returns up to 100 catalog rows per page in provider order. A row
 with a declared or verified package is eligible. An exact part-number search
-can also find a part whose package label is missing. An earlier detail check
-can establish that a part lacks a usable footprint and exclude it from later
-searches. Detail requires the requested part number in both the EasyEDA product
+can also find a part whose package label is missing. Ordinary catalog queries
+omit parts already known to lack a usable footprint. Status-checked symbol
+pages keep eligible parts visible and mark confirmed absence. Detail requires
+the requested part number in both the EasyEDA product
 and the embedded symbol's LCSC `Supplier Part` field. The product and symbol
 UUIDs identify their respective records. The linked footprint must match the
 symbol's package UUID and its own document UUID.
@@ -414,16 +453,17 @@ The same endpoint supplies the two-level category tree. Category IDs are the
 provider's canonical decimal `componentSortKeyId` values. The host validates
 each selected ID against the current tree and sends its source name and parent
 name when needed. Repeated identical leaf entries appear once.
-Selected details read the EasyEDA international component endpoint
+Status-checked symbol pages and selected details use the EasyEDA international component endpoint
 `easyeda.com/api/products/<code>/components`. The service serializes uncached
-CAD reads and spaces their starts at least one second apart. Only component detail requests read
-CAD, so browsing and appending catalog pages can finish independently of
-EasyEDA. Up to eight JLCPCB operations can run at once. Five-minute caches retain 16 catalog
-pages, 1,024 verified footprint/model statuses and 16 converted details. Checked
-rows reuse cached statuses after converted geometry expires or is evicted. Preview reuses cached
-catalog metadata and CAD. A direct ID without a cached catalog
-entry requires an exact catalog lookup first. Each response is capped at 2 MB.
-Requests time out at 20 seconds and cancel on disconnect. Desktop requests to
+CAD reads and spaces their starts at least one second apart. Up to eight JLCPCB
+operations can run at once. Five-minute caches retain 16 catalog pages, 16
+converted details, 1,024 component footprint records and 1,024 STEP availability
+results. The availability cache retains the result of reading bounded STEP
+bytes and checking their format header. HTTP 404 and invalid STEP headers
+confirm unavailability for that reference. A direct ID without a cached
+catalog entry requires an exact catalog lookup first. Catalog and CAD responses
+are capped at 2 MB. CAD requests and the STEP checks for each row each have
+20 seconds. The batch continues across rows and cancels on disconnect. Desktop requests to
 JLCPCB and EasyEDA use Electron's system-network transport. Errors identify the
 catalog, EasyEDA CAD or EasyEDA STEP request that failed. For CAD HTTP 403 or
 429, the service honours a valid upstream `Retry-After`. A first HTTP 403
@@ -433,9 +473,8 @@ successive pauses increasing to at most five minutes. An initial HTTP 429
 without the header starts with a 60-second pause. The error reports the
 remaining wait. Requests during a pause leave its deadline unchanged. The
 first eligible request after a pause probes EasyEDA, and a verified CAD
-response resets the backoff. Unconfirmed availability remains unknown. The chooser retains
-catalog results and shows metadata for the selected part. Successful detail
-loads update the corresponding row. An in-flight preview retry keeps that
+response resets the backoff. A failed append keeps previously accepted
+results and the selected preview. An in-flight preview retry keeps that
 selection. Only validated metadata and converted geometry
 reach the renderer or Agent.
 
@@ -528,6 +567,9 @@ Accepted footprints use the shared package transaction and persist in
 Browse and detail leave project files alone. The catalog does not bundle vendor
 geometry. Each converted symbol and footprint preserves its supplied notice and
 identifies the **JLCEDA/EasyEDA Official Library** in detail and native metadata.
+Converted symbols store the supplied attribution, source links and terms in a
+single native `license` field. The field appears in Properties and is hidden
+on the schematic.
 The final chooser card shows the source name and both official website links.
 Its collapsed chevron opens the English terms from the supplied notice.
 The links open in the system browser on desktop.
@@ -716,7 +758,7 @@ results and retry the remaining identities in a new output directory.
 | `npm run examples:check-models -- --render`                                                                         | Real parsing of 46 reference/31 EMC files and all ten Home Assembly views; 83 visible EMC model instances, five mounting-hole notices                                                                                       |
 | `tests/libraries.test.ts`, `tests/core-integration.test.ts`, `tests/project-core.test.ts`                           | Catalog/access boundaries, placement/assignment and atomic synchronization                                                                                                                                               |
 | `tests/library-prices.test.ts`                                                                                   | Mocked pricing across the three CAD catalogs and both suppliers, with exact match filtering and reviewed LM2596 orderable identities.                                                                                     |
-| `tests/datasheet-pages.test.ts`, `tests/browser-previews.test.ts`, `node scripts/check-nextpcb-library-ui.mjs` | Exact datasheet identities, bounded fetching, PDF rasterization and chooser paging, retry and focus with mocked catalog responses |
+| `tests/datasheet-pages.test.ts`, `tests/browser-previews.test.ts`, `node scripts/check-nextpcb-library-ui.mjs` | Exact datasheet identities, bounded fetching, PDF rasterization and chooser scrolling, retry and focus with mocked catalog responses |
 | `tests/nextpcb-library.test.ts`, `node scripts/check-nextpcb-library-ui.mjs`                                        | Mocked online catalog boundaries, native validation, retry/cancellation and chooser/IME behavior                                                                                                                         |
 | `node scripts/check-nextpcb-models.mjs --count 10000`                                                               | Opt-in live NextPCB sweep of unique catalog identities, native symbols, footprints and each supported STEP reference. Records per-asset outcomes in `test-results/nextpcb-models/` and resumes from recorded components. |
 | `node scripts/check-nextpcb-prices.mjs --cad test-results/nextpcb-models/components.jsonl`                         | Opt-in live HQ Online quote audit for identities with validated NextPCB symbols and footprints. Repeat `--cad` for additional reports. |

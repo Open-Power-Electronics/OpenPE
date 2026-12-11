@@ -89,6 +89,25 @@ test('selecting one project file reads bounded sibling sources; schematic entry 
   }
 });
 
+test('the native reader counts sources discovered before walking the project only once', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'openpe-native-files-'));
+  try {
+    const expected = bundle();
+    const entry = path.join(directory, expected.entry);
+    const model = '* model';
+    for (let index = expected.files.length; index < 128; index++) {
+      expected.files.push({ name: `models/reference-${index}.lib`, source: model });
+    }
+    await writeNativeProject(entry, expected, atomicWrite);
+    const loaded = await readNativeProject(entry);
+    assert.equal(loaded.files.length, 128);
+    await writeFile(path.join(directory, 'models', 'extra.lib'), model);
+    await assert.rejects(readNativeProject(entry), /maximum 128/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('opening a named root leaves detached sheet files on disk and outside the project', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'openpe-native-files-'));
   try {

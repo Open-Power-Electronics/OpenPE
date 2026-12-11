@@ -6,6 +6,7 @@ import { schematicPolylines, schematicTextBoxes } from './schematic-text';
 import { child, children, num } from './sexpr';
 import { symbolBodyBounds, symbolPointOnSheet } from './symbol-bounds';
 import { schematicSheetBlocks } from './schematic-hierarchy';
+import { segmentTouchesRectangle, type Rectangle } from './schematic-geometry';
 
 export type SelectionMode = 'replace' | 'add' | 'toggle' | 'subtract';
 export type SchematicSelectionBounds = { x: number; y: number; width: number; height: number };
@@ -58,7 +59,6 @@ export function applySelection(
   });
 }
 
-type Rectangle = { minX: number; minY: number; maxX: number; maxY: number };
 type Shape = {
   polygons: Point[][];
   segments: [Point, Point][];
@@ -77,27 +77,6 @@ const corners = (r: Rectangle): Point[] => [
   { x: r.minX, y: r.maxY },
 ];
 const emptyShape = (): Shape => ({ polygons: [], segments: [], disks: [] });
-
-// Clip the actual line rather than its axis-aligned bounding box. Edge contact counts.
-function segmentTouches(a: Point, b: Point, rectangle: Rectangle) {
-  let enter = 0,
-    leave = 1;
-  for (const [origin, delta, min, max] of [
-    [a.x, b.x - a.x, rectangle.minX, rectangle.maxX],
-    [a.y, b.y - a.y, rectangle.minY, rectangle.maxY],
-  ]) {
-    if (Math.abs(delta) <= epsilon) {
-      if (origin < min - epsilon || origin > max + epsilon) return false;
-    } else {
-      const t1 = (min - origin) / delta,
-        t2 = (max - origin) / delta;
-      enter = Math.max(enter, Math.min(t1, t2));
-      leave = Math.min(leave, Math.max(t1, t2));
-      if (enter > leave + epsilon) return false;
-    }
-  }
-  return true;
-}
 
 function inPolygon(point: Point, polygon: Point[]) {
   let result = false;
@@ -122,10 +101,12 @@ function shapeMatches(shape: Shape, rectangle: Rectangle, contained: boolean) {
       shape.disks.every((disk) => inside(disk.at, rectangle, disk.radius))
     );
   return (
-    shape.segments.some(([a, b]) => segmentTouches(a, b, rectangle)) ||
+    shape.segments.some(([a, b]) => segmentTouchesRectangle(a, b, rectangle)) ||
     shape.polygons.some(
       (polygon) =>
-        polygon.some((p, i) => segmentTouches(p, polygon[(i + 1) % polygon.length], rectangle)) ||
+        polygon.some((p, i) =>
+          segmentTouchesRectangle(p, polygon[(i + 1) % polygon.length], rectangle),
+        ) ||
         corners(rectangle).some((p) => inPolygon(p, polygon)),
     ) ||
     shape.disks.some(({ at, radius }) => {

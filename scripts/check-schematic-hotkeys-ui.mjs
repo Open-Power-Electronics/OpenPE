@@ -15,6 +15,7 @@ import {
 } from './source-editor-test-helpers.mjs';
 import { openSchematicPanel } from './schematic-visualization-test-helpers.mjs';
 import { closeDisplayDrawer } from './visualization-test-helpers.mjs';
+import { waitForAsync } from './async-browser-test-helpers.mjs';
 
 const { emptyCircuit, createPart, libraries, pinPositions, serializeCircuit, snap, uid } = await tsImport(
   '../lib/circuit.ts',
@@ -820,12 +821,10 @@ try {
         const initialFrame = await frameSize();
         const revisionBeforeResize = (await partsSearchState(t)).revision;
         const resize = async () => {
-          await t.move({ x: initialFrame[0] + initialFrame[2], y: initialFrame[1] + initialFrame[3] });
+          const start = { x: initialFrame[0] + initialFrame[2], y: initialFrame[1] + initialFrame[3] };
+          await t.move(start);
           await t.page.mouse.down();
-          await t.move({
-            x: initialFrame[0] + initialFrame[2] + 5.08,
-            y: initialFrame[1] + initialFrame[3] + 5.08,
-          });
+          await t.move({ x: start.x + 5.08, y: start.y + 5.08 });
           const shown = await frameSize();
           assert.deepEqual(shown.slice(0, 2), initialFrame.slice(0, 2));
           assert.ok(shown[2] > initialFrame[2] && shown[3] > initialFrame[3]);
@@ -1093,7 +1092,7 @@ try {
         assert.equal(await action('Properties').count(), 0);
         assert.equal(await action('Move').isEnabled(), true);
         await t.page.keyboard.press('Escape');
-        await properties.getByLabel('Sheet name').waitFor();
+        await properties.getByLabel('Reference', { exact: true }).waitFor();
         await t.canvas.press('e');
         assert.equal(await t.page.getByRole('dialog').count(), 0);
         assert.deepEqual(await propertyMetrics(), componentMetrics);
@@ -1101,7 +1100,7 @@ try {
         const removeSheet = properties.getByRole('button', { name: 'Delete object', exact: true });
         assert.equal(await removeSheet.locator('xpath=..').getAttribute('class'), 'property-tabs-action');
         assert.equal(await properties.getByRole('tabpanel', { name: 'General' }).getByRole('combobox').count(), 1);
-        const name = properties.getByLabel('Sheet name');
+        const name = properties.getByLabel('Reference', { exact: true });
         assert.equal(await name.evaluate((input) => input === document.activeElement), true);
         await name.fill('Power stage');
         await name.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
@@ -1236,6 +1235,98 @@ try {
     await t.undo();
   }, defaultAppearance, source, true);
 
+  const blockedSheetCase = 'Connected sheet drag holds the nearest valid preview at a blocked position';
+  if (!casePattern || casePattern.test(blockedSheetCase)) {
+    const { createBlankProject } = await tsImport('../lib/create-blank-project.ts', import.meta.url);
+    const { ProjectCore } = await tsImport('../core/project-core.ts', import.meta.url);
+    const { schematicSheetBlocks } = await tsImport('../lib/schematic-hierarchy.ts', import.meta.url);
+    const base = createBlankProject();
+    const core = new ProjectCore(base);
+    const schematicId = base.schematic.id;
+    core.execute('schematic.sheet.create', {
+      schematicId,
+      name: 'Stage',
+      fileName: 'stage.kicad_sch',
+      position: { x: 25.4, y: 38.1 },
+      pins: [{ name: 'OUT', shape: 'output' }],
+    });
+    const [frame] = schematicSheetBlocks(core.getSnapshot().project.schematic);
+    const [pin] = frame.pins;
+    const x = snap(pin.x + 2.54);
+    core.execute('schematic.wires', {
+      schematicId,
+      routes: [
+        [{ x: pin.x, y: pin.y }, { x: snap(pin.x + 12.7), y: pin.y }],
+        [{ x, y: snap(pin.y + 1.27) }, { x, y: snap(pin.y + 7.62) }],
+      ],
+    });
+    await run(blockedSheetCase, async (t) => {
+      const notice = t.page.locator('.workbench-operation-notice');
+      const anchor = { x: snap(frame.x + frame.width / 2), y: snap(frame.y + frame.height / 2) };
+      const approach = { x: anchor.x, y: snap(anchor.y + 2.54) };
+      const blocked = { x: snap(anchor.x + 2.54), y: snap(anchor.y + 2.54) };
+      const accepted = { x: snap(anchor.x + 5.08), y: snap(anchor.y + 2.54) };
+      const boundary = { x: snap(frame.x + 1.27), y: snap(frame.y + 2.54) };
+      const jumpTo = async (position) => {
+        const client = await t.canvas.evaluate((svg, point) => {
+          const at = new DOMPoint(point.x, point.y).matrixTransform(svg.getScreenCTM());
+          return { x: at.x, y: at.y };
+        }, position);
+        await t.page.mouse.move(client.x, client.y);
+      };
+      const framePose = () => t.canvas.locator('.schematic-sheet-frame').evaluate((node) => ({
+        x: Number(node.getAttribute('x')), y: Number(node.getAttribute('y')),
+      }));
+      const checkCursor = (expected) => waitForAsync(t.page, (expected) => {
+        const surface = document.querySelector('[data-testid="schematic-canvas"]')?.parentElement;
+        return surface && (getComputedStyle(surface).cursor === 'not-allowed') === expected;
+      }, expected);
+      const baseline = await t.currentNativeFiles();
+
+      await t.click(anchor);
+      await t.page.mouse.down();
+      await t.move(approach);
+      await jumpTo(blocked);
+      await checkCursor(true);
+      assert.deepEqual(await framePose(), boundary);
+      assert.equal(await notice.count(), 0);
+      await t.page.mouse.up();
+      assert.deepEqual(await framePose(), boundary);
+      assert.equal(await notice.count(), 0);
+      await t.undo();
+      assert.deepEqual(await t.currentNativeFiles(), baseline);
+
+      await t.click(anchor);
+      await t.canvas.press('g');
+      await t.move(approach);
+      await jumpTo(blocked);
+      await checkCursor(true);
+      assert.deepEqual(await framePose(), boundary);
+      await t.click(blocked);
+      assert.deepEqual(await framePose(), boundary);
+      assert.equal(await notice.count(), 0);
+      assert.equal(await t.canvas.getAttribute('data-move-preview'), null);
+      await t.undo();
+      assert.deepEqual(await t.currentNativeFiles(), baseline);
+
+      await t.click(anchor);
+      await t.page.mouse.down();
+      await t.move(approach);
+      await jumpTo(blocked);
+      await checkCursor(true);
+      assert.deepEqual(await framePose(), boundary);
+      await t.move(accepted);
+      await checkCursor(false);
+      await t.page.mouse.up();
+      assert.equal(await notice.count(), 0);
+      const [dragged] = schematicSheetBlocks((await t.currentProject()).schematic);
+      assert.equal(dragged.x, snap(frame.x + 5.08));
+      assert.equal(dragged.y, boundary.y);
+      await t.button('Undo').click();
+      assert.deepEqual(await t.currentNativeFiles(), baseline);
+    }, defaultAppearance, serializeProject(core.getSnapshot().project));
+  }
+
   const dividerCase = 'The extracted LM2596 divider paints captions above wires and drags connected pins by name';
   if (!casePattern || casePattern.test(dividerCase)) {
     const stem = 'lm2596-to220-5-buck';
@@ -1344,10 +1435,9 @@ try {
         await thumbnail.locator(':scope > svg > circle').first().evaluate((node) => getComputedStyle(node).fill),
         thumbnailInk,
       );
-      assert.notEqual(
-        thumbnailInk,
-        await sheet.locator(':scope > .schematic-sheet-frame').evaluate((node) => getComputedStyle(node).stroke),
-      );
+      const frameInk = await sheet.locator(':scope > .schematic-sheet-frame')
+        .evaluate((node) => getComputedStyle(node).stroke);
+      assert.notEqual(thumbnailInk, frameInk);
       const originalFiles = await t.currentNativeFiles();
       const parentFile = originalFiles.entry.replace(/\.kicad_pro$/, '.kicad_sch');
       const root = (bundle) => parseSExpr(bundle.files.find(({ name }) => name === parentFile).source);
@@ -1400,6 +1490,13 @@ try {
       const selectedCaption = pin.locator('[data-selection-only] text');
       const selectedSquare = t.canvas.locator(`[data-schematic-sheet-pin-mark="${pinId}"][data-selection-only]`);
       const pinColor = await caption.evaluate((node) => getComputedStyle(node).fill);
+      const pinSquare = t.canvas.locator(`[data-schematic-sheet-pin-mark="${pinId}"]:not([data-selection-only])`);
+      assert.notEqual(pinColor, frameInk);
+      assert.equal(await pinSquare.evaluate((node) => getComputedStyle(node).fill), pinColor);
+      const wire = t.canvas.locator('[data-selection-id] line[stroke="var(--wire)"]').first();
+      const wireInk = await wire.evaluate((node) => getComputedStyle(node).stroke);
+      assert.notEqual(wireInk, frameInk);
+      assert.notEqual(wireInk, pinColor);
       const views = [
         { target: { x, y: 38.1 }, angle: 180, input: 'label' },
         { target: { x: 50.8, y }, angle: 90, input: 'mouse' },
@@ -1489,7 +1586,7 @@ try {
       const apply = properties.getByRole('button', { name: 'Apply', exact: true });
       assert.equal(await name.inputValue(), 'VIN');
       assert.equal(await type.textContent(), 'Input');
-      assert.equal(await properties.getByLabel('Sheet name', { exact: true }).count(), 0);
+      assert.equal(await properties.getByLabel('Reference', { exact: true }).count(), 0);
       assert.equal(await apply.isDisabled(), true);
       await t.canvas.press('e');
       assert.equal(await name.evaluate((node) => node === document.activeElement), true);
@@ -1538,7 +1635,7 @@ try {
       assert.equal(await vinName.inputValue(), 'VIN');
       assert.equal(await vinType.textContent(), 'Input');
       await t.canvas.press('e');
-      assert.equal(await general.getByLabel('Sheet name').evaluate((node) => node === document.activeElement), true);
+      assert.equal(await general.getByLabel('Reference', { exact: true }).evaluate((node) => node === document.activeElement), true);
 
       await vinName.fill('PGND');
       await apply.click();
@@ -2323,6 +2420,104 @@ try {
     const placed = (await t.currentProject()).schematic.parts.find(({ libId }) => libId === ground.id);
     assert.deepEqual({ x: placed.x, y: placed.y, value: placed.value },
       { x: snap(at.x), y: snap(at.y), value: 'GND' });
+    await t.undo();
+  });
+
+  await run('online symbol preparation finishes before the first left click places it', async (t) => {
+    const id = 'NextPCB:123_fixture';
+    const symbol = structuredClone(libraries['Device:R']);
+    symbol[1] = JSON.stringify(id);
+    for (const graphic of children(symbol, 'symbol'))
+      graphic[1] = JSON.stringify(val(graphic).replace(/^R/, '123_fixture'));
+    const field = children(symbol, 'property').find((item) => val(item) === 'Footprint');
+    if (field) field[2] = JSON.stringify(id);
+    else symbol.push(parseSExpr(`(property "Footprint" "${id}" (at 0 0 0) (effects (font (size 1.27 1.27))))`));
+    const entry = {
+      id, name: 'Online fixture', library: 'NextPCB', description: 'Resistor',
+      keywords: 'resistor', footprint: id,
+    };
+    const preparedPackage = {
+      ...entry,
+      projectAssets: true,
+      pads: ['1', '2'],
+      models: [],
+      footprint: parseSExpr(`(footprint "123_fixture" (layer "F.Cu")
+        (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Paste" "F.Mask"))
+        (pad "2" smd rect (at 2.54 0) (size 1 1) (layers "F.Cu" "F.Paste" "F.Mask")))`),
+    };
+    await t.page.route('http://localhost/api/libraries/symbols?*', (route) => {
+      const { searchParams } = new URL(route.request().url());
+      if (searchParams.has('categories'))
+        return route.fulfill({ json: { categories: [{ id: '1737', name: 'Amplifiers', children: [] }] } });
+      if (searchParams.has('id'))
+        return route.fulfill({ json: { ...entry, symbol, units: 1, footprintPreview: '2d-and-3d' } });
+      const entries = searchParams.get('library') === 'NextPCB' ? [entry] : [];
+      const result = { entries, libraries: [], total: entries.length, nextOffset: null };
+      return route.request().headers().accept === 'application/x-ndjson'
+        ? route.fulfill({
+            contentType: 'application/x-ndjson',
+            body: JSON.stringify({ type: 'result', result }) + '\n',
+          })
+        : route.fulfill({ json: result });
+    });
+    let attempts = 0;
+    const release = Promise.withResolvers();
+    await t.page.route('http://localhost/api/library-package', async (route) => {
+      assert.deepEqual(route.request().postDataJSON(), { id });
+      if (++attempts === 1)
+        return route.fulfill({ status: 422, json: { error: 'Catalog temporarily unavailable.' } });
+      if (attempts === 2) {
+        await release.promise;
+        await route.fulfill({ json: preparedPackage }).catch(() => {});
+        return;
+      }
+      return route.fulfill({ json: preparedPackage });
+    });
+
+    const chooser = t.page.getByRole('dialog', { name: 'Components', exact: true });
+    const openOnlineChooser = async () => {
+      await t.button('Add component').click();
+      await chooser.getByRole('combobox', { name: 'Library source' }).click();
+      await chooser.getByRole('option', { name: 'NextPCB', exact: true }).click();
+      const row = chooser.locator('.library-results button[data-index]').first();
+      await row.getByTitle('Footprint: Available').waitFor();
+      await row.getByTitle('Model: Available').waitFor();
+    };
+    await openOnlineChooser();
+    assert.equal(attempts, 0, 'Browsing does not prepare project assets.');
+    const place = chooser.getByRole('button', { name: 'Place', exact: true });
+    await place.click();
+    await chooser.getByRole('alert').filter({ hasText: 'Catalog temporarily unavailable.' }).waitFor();
+    await t.expectClean();
+    const preparing = t.page.waitForRequest(
+      (request) => new URL(request.url()).pathname === '/api/library-package',
+    );
+    await place.click();
+    await preparing;
+    assert.equal(await place.getAttribute('aria-busy'), 'true');
+    await t.expectClean();
+    const cancelled = t.page.waitForEvent('requestfailed', {
+      predicate: (request) => new URL(request.url()).pathname === '/api/library-package',
+    });
+    await chooser.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await cancelled;
+    await chooser.waitFor({ state: 'hidden' });
+    release.resolve();
+    await t.expectClean();
+
+    await openOnlineChooser();
+    await place.click();
+    await chooser.waitFor({ state: 'hidden' });
+    const at = { x: 41, y: 58 };
+    await t.move(at);
+    await t.click(at);
+    const placed = (await t.currentProject()).schematic.parts.find(({ libId }) => libId === id);
+    assert.deepEqual({ x: placed.x, y: placed.y, footprint: partFields(placed).Footprint },
+      { x: snap(at.x), y: snap(at.y), footprint: id });
+    assert.equal(attempts, 3, 'The canvas click commits prepared assets without fetching again.');
+    const { files } = await t.currentNativeFiles();
+    assert.ok(files.some(({ name }) => name === 'footprints/NextPCB.pretty/123_fixture.kicad_mod'));
+    assert.ok(files.some(({ name }) => name === 'fp-lib-table'));
     await t.undo();
   });
 

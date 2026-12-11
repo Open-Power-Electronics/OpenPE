@@ -24,6 +24,13 @@ export const agentProviders = [
 
 type AgentProviderId = (typeof agentProviders)[number]['id'];
 export const agentProviderIds = agentProviders.map(({ id }) => id);
+export const mutablePluginProviders = ['codex', 'claude'] as const;
+
+export function canManageProviderPlugins(
+  provider: unknown,
+): provider is (typeof mutablePluginProviders)[number] {
+  return mutablePluginProviders.some((id) => id === provider);
+}
 
 /** Native protocol values; providers do not share an off/none alias. */
 export const reasoningEfforts = [

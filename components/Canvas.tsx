@@ -72,6 +72,7 @@ import {
   saveLabel,
   placeNoConnect,
 } from '@/lib/schematic-edit';
+import { SchematicConnectionConflict } from '@/lib/schematic-connectivity';
 import { hasOpenOverlay } from './Dialog';
 import {
   defaultLeftButtonDrag,
@@ -88,7 +89,11 @@ import {
 import { captureSchematicPNG, saveDrawingPNG } from '@/lib/drawing-export';
 import type { CapabilityHost } from '@/api/capabilities';
 import { useDrawingImageExport } from './useDrawingImageExport';
-import { previewSchematicMove, type SchematicMoveOperation } from '@/lib/schematic-move';
+import {
+  previewSchematicMove,
+  previewSchematicSheetDrag,
+  type SchematicMoveOperation,
+} from '@/lib/schematic-move';
 import {
   createSchematicWireDraft,
   extendSchematicWireDraft,
@@ -151,6 +156,8 @@ type Pickup = {
   axis: 'x' | 'y' | null;
   sheetPin?: SheetPinTarget;
   preview: Circuit;
+  appliedTarget?: Point;
+  blocked?: boolean;
 };
 type PointerDrag = {
   basis: Circuit;
@@ -165,6 +172,8 @@ type PointerDrag = {
   pinOffsets: Point[];
   axis: 'x' | 'y' | null;
   preview: Circuit | null;
+  appliedTarget?: Point;
+  blocked?: boolean;
   error: string | null;
 };
 type SheetGeometryEdit =
@@ -240,7 +249,7 @@ type Props = {
   onAnnotationAdd?: () => void;
   onCommit: (d: Circuit) => boolean;
   getRevision?: () => number;
-  onPlacePart?: (d: Circuit, id: string, signal: AbortSignal) => boolean | Promise<boolean>;
+  onPlacePart?: (d: Circuit, id: string) => boolean;
   setTool: (t: Tool) => void;
   fitKey: number;
   onPosition: (p: Point) => void;
@@ -411,15 +420,6 @@ export default function Canvas({
   const placementLibId = catalog.find((entry) => entry.kind === kind)!.libId;
   const placementLibrary =
     placement?.symbol ?? doc.libraries[placementLibId] ?? libraries[placementLibId];
-  const placementRequest = useRef<AbortController | null>(null);
-  function cancelPlacement() {
-    placementRequest.current?.abort();
-    placementRequest.current = null;
-  }
-  useLayoutEffect(
-    () => cancelPlacement,
-    [active, doc, editingBlocked, placement, placementRotation, sectionView, tool],
-  );
   const pendingWire = useRef<Point | null>(null);
   const pointerPosition = useRef<{ clientX: number; clientY: number } | null>(null);
   const pointerInside = useRef(false);
@@ -887,16 +887,30 @@ export default function Canvas({
       : hit && selectableIds.has(hit.id) ? [hit.id] : [];
     return applySelection([], targets.filter(accept), 'replace');
   }
-  function updatePickup(next: Omit<Pickup, 'preview'>) {
+  function movesSheetBlock(move: Pick<Pickup, 'connected' | 'ids'>) {
+    return move.connected && sheetBlocks.some(({ id }) => move.ids.includes(id));
+  }
+  function blockedSheetMove(error: unknown, move: Pick<Pickup, 'connected' | 'ids'>) {
+    return error instanceof SchematicConnectionConflict && movesSheetBlock(move);
+  }
+  function updatePickup(next: Omit<Pickup, 'preview' | 'appliedTarget' | 'blocked'>) {
     try {
       const { sheetPin } = next;
+      const current = pickupRef.current;
+      const guide = current?.basis === next.basis && current.operations === next.operations
+        ? current.appliedTarget : undefined;
+      const sheetPose = movesSheetBlock(next)
+        ? previewSchematicSheetDrag(next.basis, next.ids, next.anchor, next.target, next.operations, guide)
+        : undefined;
       const value = {
         ...next,
-        preview: sheetPin
+        blocked: sheetPose?.blocked ?? false,
+        appliedTarget: sheetPose?.position,
+        preview: sheetPose?.preview ?? (sheetPin
           ? moveSchematicSheetPin(next.basis, sheetPin.block.id, sheetPin.pin.id, next.target)
           : previewSchematicMove(
               next.basis, next.ids, next.anchor, next.target, next.operations, next.connected,
-            ),
+            )),
       };
       pickupRef.current = value;
       pickupRejected.current = null;
@@ -904,7 +918,14 @@ export default function Canvas({
       return true;
     } catch (error) {
       pickupRejected.current = (error as Error).message;
-      onError?.(pickupRejected.current);
+      const blocked = blockedSheetMove(error, next);
+      const current = pickupRef.current;
+      if (current && Boolean(current.blocked) !== blocked) {
+        const value = { ...current, blocked };
+        pickupRef.current = value;
+        setPickup(value);
+      }
+      if (!blocked) onError?.(pickupRejected.current);
       return false;
     }
   }
@@ -996,11 +1017,23 @@ export default function Canvas({
       y: current.axis === 'x' ? current.target.y : at.y,
     };
   }
-  function finishPickup() {
+  function pointerDragTarget(drag: PointerDrag, raw: Point) {
+    const position = {
+      x: drag.origin.x + raw.x - drag.start.x,
+      y: drag.origin.y + raw.y - drag.start.y,
+    };
+    return resolvePinPlacement(position, drag.pinOffsets, (view.width / canvasWidth) * 9, drag.ids) ?? {
+      x: drag.axis === 'y' ? drag.origin.x : snap(position.x),
+      y: drag.axis === 'x' ? drag.origin.y : snap(position.y),
+    };
+  }
+  function finishPickup(at?: Point) {
     const current = pickupRef.current;
     if (!current) return;
+    if (at && movesSheetBlock(current) && !samePoint(pickupTarget(at, current), current.target))
+      return;
     if (pickupRejected.current) {
-      onError?.(pickupRejected.current);
+      if (!current.blocked) onError?.(pickupRejected.current);
       return;
     }
     if (!active || editingBlocked || current.basis !== doc ||
@@ -1516,7 +1549,6 @@ export default function Canvas({
     }
     const p = tool === 'wire' ? wirePoint(e) : tool === 'place' ? placementPoint(e) : point(e);
     if (tool === 'place') {
-      if (placementRequest.current) return;
       const d = structuredClone(doc);
       const part = placement
         ? createLibraryPart(d, placement.symbol, p.x, p.y, placement.unit, reservedReferences)
@@ -1533,23 +1565,7 @@ export default function Canvas({
         sectionView === 'simulation' ? 'simulation' : 'hardware',
       );
       if (onPlacePart) {
-        const request = new AbortController();
-        const accepted = onPlacePart(prepared, part.id, request.signal);
-        if (typeof accepted !== 'boolean') {
-          placementRequest.current = request;
-          void accepted
-            .then((placed) => {
-              if (placed) setTool('select');
-            })
-            .catch((error: Error) => {
-              if (!request.signal.aborted) onError?.(error.message);
-            })
-            .finally(() => {
-              if (placementRequest.current === request) placementRequest.current = null;
-            });
-          return;
-        }
-        if (!accepted) return;
+        if (!onPlacePart(prepared, part.id)) return;
       } else {
         if (!onCommit(prepared)) return;
         onSelect(part.id);
@@ -1715,26 +1731,21 @@ export default function Canvas({
         Math.hypot(e.clientX - currentDrag.screen.x, e.clientY - currentDrag.screen.y) > 3)
     ) {
       probeClick.current = null;
-      const position = {
-        x: currentDrag.origin.x + raw.x - currentDrag.start.x,
-        y: currentDrag.origin.y + raw.y - currentDrag.start.y,
-      };
-      const target = resolvePinPlacement(
-        position,
-        currentDrag.pinOffsets,
-        (view.width / canvasWidth) * 9,
-        currentDrag.ids,
-      ) ?? {
-        x: currentDrag.axis === 'y' ? currentDrag.origin.x : snap(position.x),
-        y: currentDrag.axis === 'x' ? currentDrag.origin.y : snap(position.y),
-      };
+      const target = pointerDragTarget(currentDrag, raw);
       if (target.x === currentDrag.current.x && target.y === currentDrag.current.y) return;
       try {
+        const sheetPose = movesSheetBlock(currentDrag)
+          ? previewSchematicSheetDrag(
+              currentDrag.basis, currentDrag.ids, currentDrag.origin, target, [], currentDrag.appliedTarget,
+            )
+          : undefined;
         storeDrag({
           ...currentDrag,
           moved: true,
           current: target,
-          preview: previewSchematicMove(
+          blocked: sheetPose?.blocked ?? false,
+          appliedTarget: sheetPose?.position,
+          preview: sheetPose?.preview ?? previewSchematicMove(
             currentDrag.basis,
             currentDrag.ids,
             currentDrag.origin,
@@ -1746,8 +1757,11 @@ export default function Canvas({
         });
       } catch (error) {
         const message = (error as Error).message;
-        storeDrag({ ...currentDrag, moved: true, current: target, preview: null, error: message });
-        if (message !== currentDrag.error) onError?.(message);
+        const blocked = blockedSheetMove(error, currentDrag);
+        storeDrag({
+          ...currentDrag, moved: true, current: target, preview: null, error: message, blocked,
+        });
+        if (!blocked && message !== currentDrag.error) onError?.(message);
       }
     }
   }
@@ -1846,12 +1860,15 @@ export default function Canvas({
       }
     }
     const currentDrag = dragRef.current;
+    const currentPose = currentDrag?.moved && currentDrag.basis === doc && (
+      !movesSheetBlock(currentDrag) ||
+      samePoint(currentDrag.current, pointerDragTarget(currentDrag, point(e, false)))
+    );
+    const appliedTarget = currentDrag?.appliedTarget ?? currentDrag?.current;
     const commitPreview =
-      currentDrag?.moved &&
-      currentDrag.basis === doc &&
+      currentPose &&
       currentDrag.preview &&
-      (currentDrag.current.x !== currentDrag.origin.x ||
-        currentDrag.current.y !== currentDrag.origin.y)
+      (appliedTarget?.x !== currentDrag.origin.x || appliedTarget?.y !== currentDrag.origin.y)
         ? currentDrag.preview
         : null;
     if (box) {
@@ -2081,7 +2098,6 @@ export default function Canvas({
       label: 'Cancel tool',
       icon: X,
       run: () => {
-        cancelPlacement();
         cancelGesture();
         updateWireDraft(null);
         pendingWire.current = null;
@@ -2141,7 +2157,8 @@ export default function Canvas({
         {
           '--schematic-selection-tone': darkCanvas ? '#ffffff' : '#000000',
           '--schematic-selection-ink': darkCanvas ? '#66b3ff' : '#1d4ed8',
-          cursor: ruleTargetPicker && !panning ? 'var(--rule-target-cursor, default)' : undefined,
+          cursor: !panning && (drag?.blocked || pickup?.blocked) ? 'not-allowed' :
+            ruleTargetPicker && !panning ? 'var(--rule-target-cursor, default)' : undefined,
         } as React.CSSProperties
       }
       data-probe-kind={canProbe ? probeHover?.kind : undefined}
@@ -2193,7 +2210,7 @@ export default function Canvas({
             e.preventDefault();
             e.stopPropagation();
             probeClick.current = null;
-            finishPickup();
+            finishPickup(movesSheetBlock(pickupRef.current) ? point(e) : undefined);
             return;
           }
           const target = canProbe && e.button === 0 ? probeTarget(e) : null;
@@ -2285,7 +2302,6 @@ export default function Canvas({
           }
           const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
           const currentPickup = pickupRef.current;
-          if (e.key === 'Escape') cancelPlacement();
           if (
             e.key === 'Escape' &&
             (currentPickup || drag || box || pan.current || annotationGesture || sheetGestureRef.current)
@@ -2463,6 +2479,7 @@ export default function Canvas({
             e.stopPropagation();
             const ids = selection.filter(canMove);
             if (!ids.length) return;
+            const connected = tool === 'drag' || movesWithConnections(ids);
             try {
               onCommit(
                 moveSelection(
@@ -2472,12 +2489,12 @@ export default function Canvas({
                     x: e.key === 'ArrowLeft' ? -1.27 : e.key === 'ArrowRight' ? 1.27 : 0,
                     y: e.key === 'ArrowUp' ? -1.27 : e.key === 'ArrowDown' ? 1.27 : 0,
                   },
-                  tool === 'drag' || movesWithConnections(ids),
+                  connected,
                   isOwnedCircuit(doc),
                 ),
               );
             } catch (error) {
-              onError?.((error as Error).message);
+              if (!blockedSheetMove(error, { ids, connected })) onError?.((error as Error).message);
             }
           }
           if (plain && !e.shiftKey && e.key === '/' && tool === 'wire') {

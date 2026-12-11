@@ -31,6 +31,9 @@ export async function readLibrarySearch(
     category = '',
     offset = 0,
     includeAssetStatus = false,
+    terminalCount,
+    matchFootprintPads = false,
+    requireModel = false,
   }: {
     kind: 'symbols' | 'footprints';
     query?: string;
@@ -38,6 +41,9 @@ export async function readLibrarySearch(
     category?: string;
     offset?: number;
     includeAssetStatus?: boolean;
+    terminalCount?: number;
+    matchFootprintPads?: boolean;
+    requireModel?: boolean;
   },
   signal: AbortSignal,
   onProgress?: (value: LibrarySearchProgress) => void,
@@ -45,7 +51,12 @@ export async function readLibrarySearch(
   const params = new URLSearchParams({ q: query, library, offset: String(offset) });
   if (category) params.set('category', category);
   if (includeAssetStatus) params.set('includeAssetStatus', '1');
-  const stream = includeAssetStatus && onProgress;
+  if (terminalCount !== undefined) params.set('terminalCount', String(terminalCount));
+  if (matchFootprintPads) params.set('matchFootprintPads', '1');
+  if (requireModel) params.set('requireModel', '1');
+  const stream =
+    (includeAssetStatus || terminalCount !== undefined || matchFootprintPads || requireModel) &&
+    onProgress;
   const response = await api(`libraries/${kind}?${params}`, {
     signal,
     ...(stream && { headers: { Accept: 'application/x-ndjson' } }),

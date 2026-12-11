@@ -572,8 +572,7 @@ function convertSymbol(entry, document, unitDocuments, name) {
     property('Value', entry.name),
     property('Footprint', entry.footprint ?? '', true),
     property('Description', entry.description, true),
-    property('OpenPE.LibrarySource', [attributionSource, ...homepages].join(' · '), true),
-    property('OpenPE.LibraryLicense', document.notice, true),
+    property('license', document.notice, true),
     ...(units.length === 1 ? [['symbol', quote(name + '_0_1'), ...units[0].graphics]] : []),
     ...nativeUnits,
   ];

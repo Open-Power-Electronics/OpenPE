@@ -12,6 +12,7 @@ node_modules/
 
 # Local workspace state, experiments and verification output
 /.openpe/
+/arena/
 /test-results/
 /promotion/
 /tmp/

@@ -1,5 +1,5 @@
 'use client';
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentProcessEntry } from '@/lib/agent-process';
 import type { AgentToolActivity } from '@/lib/agent-tool-activity';
 import type { ChatOutcome, ChatTimings } from '@/lib/chat-stream';
@@ -14,26 +14,34 @@ export default function AgentTurn({
   progress,
   tools,
   running,
+  status,
   visible = true,
-  heading,
+  mark,
+  name,
   startedAt,
   timings,
   outcome,
   renderText,
   renderTool,
+  hasQuestionHistory = false,
+  renderQuestions,
 }: {
   text: string;
   anchors: ActivityAnchor[];
   progress: AgentProcessEntry[];
   tools: AgentToolActivity[];
   running: boolean;
+  status?: string;
   visible?: boolean;
-  heading: ReactNode;
+  mark?: ReactNode;
+  name?: string;
   startedAt?: number;
   timings?: ChatTimings;
   outcome?: ChatOutcome;
   renderText: (text: string) => ReactNode;
-  renderTool: (tool: AgentToolActivity) => ReactNode;
+  renderTool: (tool: AgentToolActivity, animateEntry?: boolean) => ReactNode;
+  hasQuestionHistory?: boolean;
+  renderQuestions?: (historyTarget: HTMLDivElement | null) => ReactNode;
 }) {
   const { work, answer, reviews } = agentTurnSections(
     agentTurnTimeline(text, anchors, progress, tools),
@@ -41,6 +49,7 @@ export default function AgentTurn({
   const answerKey = answer?.key;
   const answerText = answer?.text;
   const answerElement = useRef<HTMLDivElement>(null);
+  const [questionHistoryTarget, setQuestionHistoryTarget] = useState<HTMLDivElement | null>(null);
   const previous = useRef({
     key: undefined as string | undefined,
     tail: null as Element | null,
@@ -82,13 +91,13 @@ export default function AgentTurn({
     answerMotion.current = appearing
       ? element.animate(
           [
-            { opacity: 0.55, translate: '0 3px' },
+            { opacity: 0.7, translate: '0 2px' },
             { opacity: 1, translate: 'none' },
           ],
           {
             id: 'agent-answer-entry',
-            duration: 180,
-            easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)',
+            duration: 320,
+            easing: 'cubic-bezier(0.25, 0.65, 0.35, 1)',
           },
         )
       : tail?.animate([{ opacity: 0.5 }, { opacity: 1 }], {
@@ -98,7 +107,8 @@ export default function AgentTurn({
         });
   }, [answerKey, answerText, running, visible]);
   const latestTools = work.findLast((part) => part.kind === 'tools');
-  const latestCallId = latestTools?.kind === 'tools' ? latestTools.entries.at(-1)?.id : undefined;
+  const latestCall = latestTools?.kind === 'tools' ? latestTools.entries.at(-1) : undefined;
+  const hasRunningTools = tools.some((tool) => tool.status === 'running');
   return (
     <>
       <AgentProcess
@@ -106,10 +116,13 @@ export default function AgentTurn({
         visible={visible}
         timings={timings}
         outcome={outcome}
-        heading={heading}
+        mark={mark}
+        name={name}
         startedAt={startedAt}
-        hasWork={work.length > 0}
-        answerKey={tools.some((tool) => tool.status === 'running') ? undefined : answerKey}
+        hasWork={work.length > 0 || hasQuestionHistory}
+        answerKey={answerKey}
+        status={status && (hasRunningTools ? 'Running tools…' : !answer ? status : undefined)}
+        animatedTool={hasRunningTools}
         issues={
           running
             ? undefined
@@ -117,36 +130,48 @@ export default function AgentTurn({
                 work.flatMap((part) => (part.kind === 'tools' ? part.entries : [])),
               )
         }
-      >
-        {work.map((part) =>
-          part.kind === 'tools' ? (
-            <AgentToolList
-              key={part.key}
-              latestCallId={latestCallId}
-              running={part.entries.some((entry) => entry.status === 'running')}
-              issues={summarizeToolIssues(part.entries)}
-            >
-              {part.entries.map(renderTool)}
-            </AgentToolList>
-          ) : (
-            <div
-              className="agent-process-text"
-              key={part.key}
-              role={running ? undefined : 'region'}
-              aria-label={running ? undefined : 'Work note'}
-              tabIndex={running ? undefined : 0}
-            >
-              {renderText(part.kind === 'text' ? part.text : part.entry.text)}
-            </div>
-          ),
+        renderWork={(live, animateEntry) => (
+          <>
+            {work.map((part) =>
+              part.kind === 'tools' ? (
+                <AgentToolList
+                  key={part.key}
+                  live={live}
+                  latestCallId={latestCall?.id}
+                  issues={summarizeToolIssues(part.entries)}
+                  pending={part.entries.some((entry) => entry.status === 'running')}
+                  animateEntry={animateEntry}
+                  succeeded={part.entries.every(
+                    (entry) => entry.status === 'completed' || entry.status === 'applied',
+                  )}
+                >
+                  {part.entries.map((entry) => renderTool(entry, animateEntry))}
+                </AgentToolList>
+              ) : (
+                <div
+                  className="agent-process-text"
+                  key={part.key}
+                  role={live ? undefined : 'region'}
+                  aria-label={live ? undefined : 'Work note'}
+                  tabIndex={live ? undefined : 0}
+                >
+                  {renderText(part.kind === 'text' ? part.text : part.entry.text)}
+                </div>
+              ),
+            )}
+            {hasQuestionHistory && live === running && (
+              <div className="agent-question-history" ref={setQuestionHistoryTarget} />
+            )}
+          </>
         )}
-      </AgentProcess>
+      />
       {answer && (
         <div ref={answerElement} className="agent-answer-part">
           {renderText(answer.text)}
         </div>
       )}
-      {reviews.map(renderTool)}
+      {reviews.map((entry) => renderTool(entry))}
+      {renderQuestions?.(questionHistoryTarget)}
     </>
   );
 }

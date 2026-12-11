@@ -5,6 +5,7 @@ import { homeExampleCatalog, type HomeExampleId as ExampleId } from '@/lib/home-
 import HomeProjectCard from './HomeProjectCard';
 import HomeProjectSection from './HomeProjectSection';
 import HomeBackdrop from './HomeBackdrop';
+import HomeUpdateNotice from './HomeUpdateNotice';
 import AgentComposer, { type AgentComposerProps } from './AgentComposer';
 import NavigationButton from './NavigationButton';
 import DesktopUpdateButton from './DesktopUpdateButton';
@@ -186,6 +187,7 @@ export default function Home({
             ))}
           </div>
         </div>
+        {active && <HomeUpdateNotice />}
       </section>
     </div>
   );

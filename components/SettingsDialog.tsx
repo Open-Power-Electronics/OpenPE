@@ -3,7 +3,6 @@ import { useId, useRef, useState } from 'react';
 import {
   Bot,
   CheckCircle2,
-  LoaderCircle,
   RotateCw,
   Sun,
   Unplug,
@@ -18,6 +17,7 @@ import AppearanceSettings, {
 import AgentLogo from './AgentLogo';
 import Dialog from './Dialog';
 import FooterAction from './FooterAction';
+import LoadingSignal from './LoadingSignal';
 import { agentProviders } from '@/lib/agent-providers';
 import { defaultAppearance } from '@/lib/appearance';
 import { useAgentSettings } from './AgentSettings';
@@ -252,10 +252,11 @@ export default function SettingsDialog({
                 className="icon-button"
                 aria-label="Detect agents"
                 title="Detect agents"
+                aria-busy={detecting}
                 onClick={() => void onDetect()}
                 disabled={detecting}
               >
-                {detecting ? <LoaderCircle className="spin" size={17} /> : <RotateCw size={17} />}
+                <RotateCw size={17} aria-hidden="true" />
               </button>
             </div>
             {error && (
@@ -285,7 +286,7 @@ export default function SettingsDialog({
                       </span>
                     </div>
                     {detecting ? (
-                      <LoaderCircle size={18} className="spin muted" />
+                      <LoadingSignal size={18} />
                     ) : a?.available ? (
                       <span role="img" aria-label="CLI detected; sign-in not verified">
                         <CheckCircle2 size={19} className="green" />

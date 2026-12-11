@@ -65,6 +65,7 @@ const bundle = await build({
           active={active===id} sidebarVisible={panelVisible} sessionId={id} conversationTitle={'Session '+id}
           input={sessions[id].draft} setInput={value=>update(id,'draft',value)}
           onRunningChange={ignore}
+          getWorkspaceContext={()=>window.holdContext ? new Promise(resolve=>{window.releaseContext=resolve;}) : undefined}
           annotations={sessions[id].annotations} setAnnotations={value=>update(id,'annotations',value)}
           capabilities={capabilities}/>)}</main></>;
       }
@@ -184,7 +185,47 @@ try {
   // Cancellation while awaiting the first token releases the composer and retains a new draft.
   const literalPrompt =
     'Stop before the first token\n```openpe\nKeep this user text literally.\n```\nΩ';
-  const beforeText = await send(literalPrompt);
+  await page.evaluate(() => {
+    window.holdContext = true;
+    const observer = new MutationObserver(() => {
+      const badge = document.querySelector('.agent-header-status');
+      if (!badge) return;
+      const slide = badge.getAnimations().find((animation) => animation.transitionProperty === 'translate');
+      window.badgeEntrance = slide?.effect.getKeyframes().map((frame) => parseFloat(frame.translate));
+      observer.disconnect();
+    });
+    observer.observe(document.querySelector('main'), { childList: true, subtree: true });
+  });
+  const starting = send(literalPrompt);
+  const initialStatus = visibleChat.locator('.agent-header-status .chat-progress');
+  await initialStatus.getByText('Preparing context', { exact: true }).waitFor();
+  assert.equal(await initialStatus.locator('.agent-spinner').count(), 1);
+  assert.deepEqual(await page.evaluate(() => window.badgeEntrance), [-8, 0]);
+  const authorPosition = () =>
+    visibleChat.locator('.message-author').last().evaluate((header) => {
+      const bounds = header.getBoundingClientRect();
+      return [...header.querySelectorAll('.tiny-agent, .message-agent-name, .message-timing')].map((element) => {
+        const rect = element.getBoundingClientRect();
+        return [rect.left - bounds.left, rect.top - bounds.top];
+      });
+    });
+  const preparationPosition = await authorPosition();
+  assert.equal(requests.length, 0);
+  await page.evaluate(() => {
+    window.holdContext = false;
+    window.releaseContext();
+  });
+  const beforeText = await starting;
+  await initialStatus.getByText('Waiting for the model', { exact: true }).waitFor();
+  assert.deepEqual(await authorPosition(), preparationPosition);
+  const initialBadge = initialStatus.locator('..');
+  const initialHeader = visibleChat.locator('.message.assistant').last().locator('.agent-process-shell');
+  await mkdir('test-results/agent-stop', { recursive: true });
+  await initialHeader.screenshot({ path: 'test-results/agent-stop/waiting-status.png' });
+  const headerHeightBeforeStop = await initialHeader.evaluate((element) => {
+    element.style.setProperty('--font-caption', '17px');
+    return element.querySelector('.message-author').getBoundingClientRect().height;
+  });
   await input.fill('Draft typed while waiting');
   await input.dispatchEvent('compositionstart');
   await input.dispatchEvent('keydown', { key: 'Escape', keyCode: 27, isComposing: false });
@@ -233,6 +274,13 @@ try {
   assert.equal(await permission.getAttribute('aria-expanded'), 'false');
   assert.equal(beforeText.closed, false, 'Escape in a permission menu closes only the menu.');
   await stop(beforeText, true);
+  await initialBadge.waitFor({ state: 'detached' });
+  const { height: headerHeightAfterStop } = await initialHeader.locator('.message-author').boundingBox();
+  assert.ok(
+    Math.abs(headerHeightAfterStop - headerHeightBeforeStop) <= 1,
+    'Removing the live badge preserves the Agent title row height at large type sizes.',
+  );
+  await initialHeader.evaluate((element) => element.style.removeProperty('--font-caption'));
   assert.equal(await input.inputValue(), 'Draft typed while waiting');
   assert.equal(await input.getAttribute('aria-keyshortcuts'), null);
   await input.press('Escape');
@@ -245,12 +293,13 @@ try {
   let assistant = (await messages()).at(-1);
   assert.equal(assistant.outcome, 'cancelled');
   assert.equal(assistant.text, '');
-  await visibleChat
-    .locator('.message.assistant')
-    .last()
-    .locator('.message-author')
-    .getByText('Stopped', { exact: true })
-    .waitFor();
+  const stoppedReply = visibleChat.locator('.message.assistant').last();
+  const stopNotice = stoppedReply.getByText('Generation stopped', { exact: true });
+  const stopStatus = stoppedReply.locator(':scope > p.agent-stop-notice[role="status"]');
+  assert.equal(await stopStatus.textContent(), 'Generation stopped');
+  assert.equal(await stopNotice.count(), 1);
+  assert.equal(await stopStatus.locator('svg').count(), 0);
+  assert.equal(await stoppedReply.locator('.agent-response-outcome').count(), 0);
   const firstUser = visibleChat.locator('.message.user').first();
   assert.equal(
     await visibleChat.getByRole('button', { name: 'Edit original prompt', exact: true }).count(),
@@ -285,24 +334,35 @@ try {
   const partial = await send('Inspect the inductor ripple');
   const partialText = 'Partial Ω analysis before interruption.';
   emit(partial, { type: 'status', stage: 'waiting', text: 'Waiting for the model…' });
+  const liveBadge = visibleChat.locator('.agent-header-status');
+  await liveBadge.getByText('Waiting for the model', { exact: true }).waitFor();
+  await liveBadge.evaluate(async (element) => {
+    await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
+    window.badgeExit = null;
+    const observer = new MutationObserver(() => {
+      if (!element.hasAttribute('data-exiting')) return;
+      const slide = element.getAnimations().find((animation) => animation.transitionProperty === 'translate');
+      window.badgeExit = {
+        duration: slide?.effect.getTiming().duration,
+        translation: slide?.effect.getKeyframes().map((frame) => parseFloat(frame.translate)),
+        hidden: element.getAttribute('aria-hidden'),
+      };
+      observer.disconnect();
+    });
+    observer.observe(element, { attributeFilter: ['data-exiting'] });
+  });
   emit(partial, { type: 'text-delta', delta: partialText });
   await visibleChat.getByText(partialText, { exact: true }).waitFor();
   assert.equal(
     await visibleChat.locator('.message.assistant').last().locator('.message-actions').count(),
     0,
   );
-  assert.ok(
-    await visibleChat.locator('.chat-transcript').evaluate((transcript) => {
-      const progress = transcript.querySelector('.chat-progress');
-      const reply = transcript.querySelector('.message.assistant:last-of-type');
-      return (
-        transcript.lastElementChild === progress &&
-        progress.getBoundingClientRect().top >= reply.getBoundingClientRect().bottom &&
-        !reply.querySelector('.chat-progress')
-      );
-    }),
-    'Live model status stays below all conversation content.',
-  );
+  await visibleChat.locator('.chat-progress').waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => window.badgeExit), {
+    duration: 240,
+    translation: [0, -8],
+    hidden: 'true',
+  });
   assert.match(
     await visibleChat
       .locator('.message.assistant')
@@ -311,17 +371,25 @@ try {
       .innerText(),
     /^(?:<1s|\d+s|\d+m(?: \d+s)?)$/,
   );
-  assert.equal(await visibleChat.locator('.chat-progress [aria-label="Elapsed time"]').count(), 0);
-  assert.equal(
-    await visibleChat.locator('.chat-progress [role="status"]').innerText(),
-    'Receiving response…',
+  const timingBesideName = (header) => {
+    const time = header.querySelector('.message-timing').getBoundingClientRect();
+    const name = header.querySelector('.message-agent-name').getBoundingClientRect();
+    const style = getComputedStyle(header.querySelector('.agent-author-text'));
+    return (
+      Math.abs(time.left - name.right - parseFloat(style.columnGap)) < 1 &&
+      style.alignItems === 'baseline'
+    );
+  };
+  assert.ok(
+    await visibleChat
+      .locator('.message.assistant')
+      .last()
+      .locator('.message-author')
+      .evaluate(timingBesideName),
+    'Running replies place elapsed time beside the Agent name.',
   );
-  assert.equal(await visibleChat.locator('.chat-progress svg.spin').count(), 1);
   emit(partial, { type: 'status', stage: 'thinking', text: 'Model reasoning…' });
-  await visibleChat
-    .locator('.chat-progress')
-    .getByText('Model reasoning…', { exact: true })
-    .waitFor();
+  assert.equal(await visibleChat.locator('.chat-progress').count(), 0);
   await input.fill('Continue with a different question');
   await stop(partial);
   assert.equal(await visibleChat.locator('.chat-progress').count(), 0);
@@ -330,26 +398,14 @@ try {
   assert.equal(assistant.outcome, 'cancelled');
   assert.equal(assistant.text, partialText);
   const partialReply = visibleChat.locator('.message.assistant').last();
-  await partialReply.locator('.message-author').getByText('Stopped', { exact: true }).waitFor();
+  await partialReply.getByText('Generation stopped', { exact: true }).waitFor();
+  assert.equal(await partialReply.locator('.agent-response-outcome').count(), 0);
   assert.equal(await partialReply.locator('.message-actions').count(), 0);
   assert.ok(
-    await visibleChat
-      .locator('.message.assistant')
-      .last()
-      .evaluate(
-        (reply) =>
-          reply.querySelector('.message-author .message-timing') &&
-          Math.abs(
-            reply.querySelector('.message-timing').getBoundingClientRect().right -
-              reply.querySelector('.message-author').getBoundingClientRect().right,
-          ) < 1 &&
-          reply.querySelector('.message-timing').getBoundingClientRect().left >=
-            reply.querySelector('.message-agent-name').getBoundingClientRect().right &&
-          !reply.querySelector('.agent-process > summary') &&
-          !reply.querySelector('.chat-progress'),
-      ),
-    'Plain replies keep finished elapsed time at the right of the Agent header without an empty disclosure.',
+    await partialReply.locator('.message-author').evaluate(timingBesideName),
+    'Stopped replies place elapsed time beside the Agent name.',
   );
+  assert.equal(await partialReply.locator('.agent-process > summary, .chat-progress').count(), 0);
   assert.match(
     await visibleChat.locator('.message.assistant').last().locator('.message-timing').innerText(),
     /^(?:<1s|\d+s|\d+m(?: \d+s)?)$/,
@@ -364,7 +420,7 @@ try {
     ),
     'The next message retains the interrupted assistant content as conversation context.',
   );
-  assert.ok(next.body.history.every((message) => !message.text.includes('Generation stopped.')));
+  assert.ok(next.body.history.every((message) => !message.text.includes('Generation stopped')));
   assert.ok(
     next.body.history.every((message) => message.role !== 'assistant' || message.text.trim()),
     'An interrupted response without text is not added to provider history.',
@@ -414,11 +470,6 @@ try {
   await button('Toggle conversation panel').click();
   assert.equal(await page.evaluate(() => window.liveClockIntervals.size), 0);
   emit(firstRun, { type: 'text-delta', delta: ' Panel-hidden output.' });
-  emit(firstRun, { type: 'status', stage: 'waiting', text: 'Background panel checkpoint.' });
-  await page
-    .locator('.chat-panel:not([hidden]) .chat-progress')
-    .getByText('Background panel checkpoint.', { exact: true })
-    .waitFor({ state: 'attached' });
   assert.equal(firstRun.closed, false, 'Collapsing the Agent panel cannot cancel its stream.');
   await button('Toggle conversation panel').click();
   const firstText = 'First session remains active. Panel-hidden output.';
@@ -473,7 +524,7 @@ try {
   assert.equal((await messages()).at(-1).outcome, 'completed');
   assert.equal(await page.evaluate(() => window.chatStopFixture.applied), 1);
 
-  // A folded group shows running activity; Stop seals the card in its originating history.
+  // Live calls appear individually; Stop seals each card in its originating history.
   const toolRun = await send('Observe a slow OpenPE query');
   emit(toolRun, { type: 'process', id: 'query-progress', text: 'Preparing the query' });
   emit(toolRun, {
@@ -486,7 +537,8 @@ try {
     token: 'private-tool-token',
   });
   const toolReply = visibleChat.locator('.message.assistant').last();
-  await toolReply.getByRole('status', { name: 'Running tool calls', exact: true }).waitFor();
+  await toolReply.locator('.agent-live-work .agent-tool-history > summary').click();
+  await toolReply.locator('.agent-tool-call .tool-identity').getByText('project.snapshot', { exact: true }).waitFor();
   const thinking = toolReply.getByRole('button', { name: 'Thinking process', exact: true });
   const liveWork = toolReply.locator('.agent-live-work');
   assert.equal(await thinking.getAttribute('aria-expanded'), 'true');
@@ -502,6 +554,10 @@ try {
   assert.equal(await thinking.getAttribute('aria-expanded'), 'true');
   await thinking.press('Enter');
   assert.equal(await thinking.getAttribute('aria-expanded'), 'false');
+  await toolReply
+    .locator('.agent-header-status')
+    .getByText('Running tools', { exact: true })
+    .waitFor();
   assert.equal(await liveWork.getAttribute('aria-hidden'), 'true');
   assert.notEqual(await liveWork.getAttribute('inert'), null);
   await liveWork.evaluate(async (element) => {
@@ -517,18 +573,19 @@ try {
   assert.equal(await liveWork.getAttribute('inert'), null);
   await foldedUpdate.waitFor();
   assert.ok(await thinking.evaluate((element) => document.activeElement === element));
-  assert.equal(await toolReply.locator('.agent-tool-call').count(), 0);
-  assert.equal(await toolReply.locator('.agent-tool-history > summary').innerText(), '1 tool call');
+  const liveCalls = liveWork.locator('.agent-tool-call');
+  const firstCall = liveCalls.first();
+  assert.equal(await liveCalls.count(), 1);
+  const liveHistory = liveWork.locator('.agent-tool-history > summary');
+  assert.equal(await liveHistory.count(), 1);
+  assert.equal(await firstCall.locator('.tool-details').count(), 0);
   const toolProgress = visibleChat.locator('.chat-progress');
-  await toolProgress.getByText('Running project.snapshot', { exact: true }).waitFor();
+  await toolProgress.waitFor({ state: 'detached' });
   await mkdir('test-results/agent-stop', { recursive: true });
-  await visibleChat.screenshot({ path: 'test-results/agent-stop/running-tools.png' });
-  const liveToolSummary = toolReply.locator('.agent-tool-history > summary');
-  await liveToolSummary.click();
-  await liveToolSummary.focus();
-  await liveToolSummary.evaluate((element) => {
-    window.retainedToolSummary = element;
-  });
+  await liveWork.screenshot({ path: 'test-results/agent-stop/running-tools.png' });
+  await firstCall.locator('summary').press('Enter');
+  const inspected = firstCall.getByLabel('project.snapshot arguments', { exact: true });
+  await inspected.focus();
   const anotherTool = (requestId) =>
     emit(toolRun, {
       type: 'capability-request',
@@ -540,37 +597,31 @@ try {
       token: 'private-tool-token',
     });
   anotherTool('slow-query-two');
-  await toolProgress.getByText('Running core.state', { exact: true }).waitFor();
-  await liveToolSummary.getByText('2 tool calls', { exact: true }).waitFor();
-  assert.equal(await toolReply.locator('.agent-tool-history[open]').count(), 0);
-  assert.equal(
-    await liveToolSummary.evaluate(
-      (element) => element === window.retainedToolSummary && document.activeElement === element,
-    ),
-    true,
-    'New calls fold history without replacing its focused summary.',
-  );
-  await liveToolSummary.press('Enter');
-  const expandedToolSummary = toolReply.locator('.agent-tool-call').last().locator('summary');
-  await expandedToolSummary.focus();
+  await liveCalls.nth(1).getByText('core.state', { exact: true }).waitFor();
+  assert.deepEqual(await liveCalls.locator('.tool-identity').allTextContents(), [
+    'project.snapshot',
+    'core.state',
+  ]);
+  assert.equal(await liveHistory.count(), 1);
+  assert.equal(await inspected.evaluate((element) => element === document.activeElement), true);
   anotherTool('slow-query-three');
-  await liveToolSummary.getByText('3 tool calls', { exact: true }).waitFor();
-  assert.equal(await toolReply.locator('.agent-tool-history[open]').count(), 0);
-  assert.equal(
-    await liveToolSummary.evaluate((element) => document.activeElement === element),
-    true,
-    'Folding a focused tool row returns focus to its group, without moving the composer.',
-  );
-  await input.focus();
+  await liveCalls.nth(2).waitFor();
+  assert.equal(await liveHistory.count(), 1);
+  assert.equal(await inspected.evaluate((element) => element === document.activeElement), true);
   anotherTool('slow-query-four');
-  await liveToolSummary.getByText('4 tool calls', { exact: true }).waitFor();
+  await liveCalls.nth(3).waitFor();
+  assert.equal(await liveHistory.count(), 1);
+  assert.equal(await liveWork.locator('.agent-tool-call:visible').count(), 4);
+  assert.equal(await inspected.evaluate((element) => element === document.activeElement), true);
+  assert.equal(await firstCall.locator('details').evaluate((element) => element.open), true);
+  await input.focus();
+  anotherTool('slow-query-five');
+  await liveCalls.nth(4).waitFor();
   assert.equal(
     await input.evaluate((element) => document.activeElement === element),
     true,
-    'A new tool call cannot steal focus from a draft outside its history.',
+    'An open group keeps its rows and the composer focus when more calls arrive.',
   );
-  await liveToolSummary.focus();
-  await liveToolSummary.press('Enter');
   const toolCard = visibleChat.locator('.agent-tool-call').last();
   await toolCard.locator('.tool-state').getByText('Running…', { exact: true }).waitFor();
   await toolCard.locator('summary').focus();
@@ -584,21 +635,21 @@ try {
   await stop(toolRun);
   assert.equal(await toolProgress.count(), 0);
   await toolReply.locator('.agent-live-work').waitFor({ state: 'detached' });
-  assert.equal(
-    await visibleChat.getByRole('status', { name: 'Running tool calls', exact: true }).count(),
-    0,
-  );
+  assert.equal(await visibleChat.locator('.agent-tool-call[data-tool-status=running]').count(), 0);
   const summary = toolReply.locator('.agent-process > summary');
-  const stopped = summary.getByText('Stopped', { exact: true });
-  await stopped.waitFor();
-  assert.equal(await summary.getAttribute('aria-describedby'), await stopped.getAttribute('id'));
-  assert.equal(await summary.locator('.agent-process-chevron').count(), 1);
-  assert.equal(await summary.locator('svg.spin, .chat-tool-scope').count(), 0);
+  const workStopStatus = toolReply.locator(':scope > p.agent-stop-notice[role="status"]');
+  assert.equal(await workStopStatus.textContent(), 'Generation stopped');
+  assert.equal(await summary.locator('.agent-response-outcome').count(), 0);
+  assert.equal(await summary.getAttribute('aria-describedby'), null);
+  const workChevron = summary.locator('.agent-process-identity > .agent-process-chevron');
+  assert.equal(await workChevron.count(), 1);
+  assert.equal(await summary.locator('.loading-signal, .tool-kind-icon').count(), 0);
   assert.equal(await toolReply.locator('.message-author .message-timing').count(), 1);
   await summary.getByLabel('Elapsed time', { exact: true }).waitFor();
+  assert.ok(await summary.evaluate(timingBesideName));
   assert.doesNotMatch(await summary.innerText(), /Work details/);
   assert.equal(await summary.locator('.message-agent-name').innerText(), 'Codex');
-  await summary.getByLabel('Elapsed time', { exact: true }).click();
+  await workChevron.click();
   assert.equal(await toolReply.locator('.agent-process[open]').count(), 1);
   await summary.getByLabel('Elapsed time', { exact: true }).click();
   assert.equal(await toolReply.locator('.agent-process[open]').count(), 0);
@@ -631,8 +682,9 @@ try {
       .first()
       .locator('.message.assistant')
       .last();
+    await completionReply.locator('.agent-live-work .agent-tool-history > summary').click();
     await completionReply
-      .getByRole('status', { name: 'Running tool calls', exact: true })
+      .locator('.agent-tool-call[data-tool-status=running]')
       .waitFor();
     const resultCount = toolResults.length + 1;
     await page.evaluate(() => window.releaseToolQuery({ revision: 'current-revision' }));
@@ -640,7 +692,6 @@ try {
       () => toolResults.length === resultCount,
       'The controlled query did not finish.',
     );
-    await completionReply.locator('.agent-tool-history > summary').click();
     await completionReply.locator('.agent-tool-call > details > summary').focus();
     if (mode === 'control')
       await completionReply.getByRole('button', { name: 'Thinking process', exact: true }).focus();
@@ -715,7 +766,7 @@ try {
         selection.addRange(range);
       }),
   );
-  await button('Latest messages').waitFor();
+  assert.equal(await button('Latest messages').count(), 0, 'Selecting at the latest reply keeps the return arrow hidden.');
   const readingOffset = await chatScroll.evaluate((element) => element.scrollTop);
   emit(scrollingRun, { type: 'text-delta', delta: '\n\nOutput while selecting.\n\n'.repeat(10) });
   await visibleChat

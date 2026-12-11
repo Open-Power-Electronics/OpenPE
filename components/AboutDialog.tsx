@@ -1,5 +1,6 @@
 'use client';
 
+import { version as appVersion } from '../package.json';
 import Dialog from './Dialog';
 import LibraryLicenses from './LibraryLicenses';
 import Logo from './Logo';
@@ -17,9 +18,7 @@ export default function AboutDialog({ onClose }: { onClose: () => void }) {
     >
       <div className={styles.introduction}>
         <p className={styles.descriptor}>AI-Native Workbench for Power Electronic Engineer</p>
-        <p className={styles.description}>
-          A local workbench for circuit design, PCB layout, 3D modeling, and simulation.
-        </p>
+        <p className={styles.version}>Version {appVersion}</p>
       </div>
       <LibraryLicenses />
     </Dialog>

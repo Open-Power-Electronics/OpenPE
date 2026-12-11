@@ -32,13 +32,15 @@ function pdf() {
     'BT /F1 16 Tf 40 160 Td (Second page: feedback) Tj ET\n40 50 80 40 re S',
   ];
   const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Catalog /Pages 2 0 R /Outlines 8 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 200] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>',
     `<< /Length ${streams[0].length} >>\nstream\n${streams[0]}\nendstream`,
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 200] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>',
     `<< /Length ${streams[1].length} >>\nstream\n${streams[1]}\nendstream`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Type /Outlines /First 9 0 R /Last 9 0 R /Count 1 >>',
+    '<< /Title (Feedback loop) /Parent 8 0 R /Dest [5 0 R /Fit] >>',
   ];
   let source = '%PDF-1.4\n';
   const offsets = [0];
@@ -47,10 +49,10 @@ function pdf() {
     source += `${index + 1} 0 obj\n${object}\nendobj\n`;
   });
   const xref = source.length;
-  source += `xref\n0 8\n0000000000 65535 f \n${offsets
+  source += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets
     .slice(1)
     .map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`)
-    .join('')}trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    .join('')}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(source);
 }
 const bytes = pdf();
@@ -205,6 +207,27 @@ test('chooser previews switch suppliers by exact part identity and isolate PDF b
       assert.match(preview.image.data, /^iVBORw0KGgo/);
     }
     assert.deepEqual(downloads, [next, jlc]);
+    const identity = { id: 'Device:Fixture', kind: 'symbols', source: 'huaqiu' };
+    const thumbnail = await request({ ...identity, operation: 'thumbnail', page: 2 });
+    assert.equal(thumbnail.status, 200);
+    assert.equal((await thumbnail.json()).image.width, 144);
+    const outline = await request({ ...identity, operation: 'outline' });
+    assert.deepEqual(await outline.json(), { entries: [{ title: 'Feedback loop', page: 2, depth: 0 }] });
+    const search = await request({ ...identity, operation: 'search', page: 1, query: 'FEEDBACK' });
+    assert.equal(search.status, 200);
+    const { matches, nextPage, truncated } = await search.json();
+    assert.equal(nextPage, null);
+    assert.equal(truncated, false);
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].page, 2);
+    assert.match(matches[0].text, /feedback/);
+    assert.ok(matches[0].boxes.length > 0);
+    assert.equal((await request({ ...identity, operation: 'search', page: 1, query: ' ' })).status, 400);
+    assert.equal((await request({ ...identity, operation: 'download', path: 'example.pdf' })).status, 400);
+    const original = await request({ ...identity, operation: 'download' });
+    assert.equal(original.headers.get('content-type'), 'application/pdf');
+    assert.deepEqual(Buffer.from(await original.arrayBuffer()), bytes);
+    assert.deepEqual(downloads, [next, jlc]);
     for (const [id, kind, source, url] of [
       [nextInput.id, 'symbols', 'huaqiu', next],
       [nextInput.id, 'symbols', 'jlcpcb', jlc],
@@ -333,6 +356,34 @@ test('service uses verified local originals, preserves altered files and retries
     assert.equal(calls, 2);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('reviewed datasheet service accepts four overlapping page requests', async () => {
+  const service = createDatasheetService({
+    resolveRecord: () => structuredClone(record),
+    request: async () => new Response(bytes),
+    render: async (_bytes, page, image) => ({ page, text: image ? 'with image' : 'text only' }),
+  });
+  const input = { exampleId: record.example.id, page: 1 };
+  try {
+    const results = await Promise.all([
+      service.page({ ...input, image: false }, signal()),
+      service.page({ ...input, page: 2, image: false }, signal()),
+      service.page({ ...input, image: true }, signal()),
+      service.page({ ...input, page: 2, image: true }, signal()),
+    ]);
+    assert.deepEqual(
+      results.map(({ page, text }) => [page, text]),
+      [
+        [1, 'text only'],
+        [2, 'text only'],
+        [1, 'with image'],
+        [2, 'with image'],
+      ],
+    );
+  } finally {
+    service.close();
   }
 });
 

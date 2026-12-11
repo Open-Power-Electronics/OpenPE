@@ -1,10 +1,8 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LoaderCircle, MessageCircleQuestion } from 'lucide-react';
-import type { AgentToolActivity } from '@/lib/agent-tool-activity';
 import type { ChatTimings } from '@/lib/chat-stream';
-
-const scopeTrace = 'M4.5 10h3l1.5-3.5 2 7 1.5-3.5h3';
+import LoadingSignal from './LoadingSignal';
 
 function elapsedTime(ms: number) {
   const seconds = Math.floor(Math.max(0, ms) / 1000);
@@ -45,16 +43,51 @@ export function ChatLiveTiming({
     </span>
   );
 }
+
+export function AgentHeaderStatus({ status, visible }: { status?: string; visible: boolean }) {
+  const label = status?.replace(/(?:…|\.{3,})+\s*$/u, '').trimEnd();
+  const [retainedStatus, setRetainedStatus] = useState(visible ? label : undefined);
+  if (!visible && retainedStatus) setRetainedStatus(undefined);
+  else if (visible && label && label !== retainedStatus) setRetainedStatus(label);
+  const badge = useRef<HTMLSpanElement>(null);
+  const exiting = visible && !label && !!retainedStatus;
+  useLayoutEffect(() => {
+    if (!exiting) return;
+    const motion = badge.current?.getAnimations();
+    if (!motion?.length) {
+      setRetainedStatus(undefined);
+      return;
+    }
+    let active = true;
+    void Promise.allSettled(motion.map((animation) => animation.finished)).then(() => {
+      if (active) setRetainedStatus(undefined);
+    });
+    return () => {
+      active = false;
+    };
+  }, [exiting]);
+  if (!visible || !retainedStatus) return null;
+  return (
+    <span
+      ref={badge}
+      className="agent-header-status"
+      data-exiting={exiting || undefined}
+      aria-hidden={exiting || undefined}
+    >
+      <ChatProgress status={retainedStatus} inline />
+    </span>
+  );
+}
+
 export function ChatProgress({
   status,
   questionState,
-  tool,
+  inline = false,
 }: {
-  status: string;
+  status?: string;
   questionState?: 'waiting' | 'sending';
-  tool?: Pick<AgentToolActivity, 'id' | 'name'>;
+  inline?: boolean;
 }) {
-  const activeTool = questionState ? undefined : tool;
   const label =
     questionState === 'waiting'
       ? 'Waiting for your answer…'
@@ -62,48 +95,21 @@ export function ChatProgress({
         ? 'Sending answers…'
         : status;
   return (
-    <div className="chat-progress">
+    <span className="chat-progress" data-inline={inline || undefined}>
       <span className="chat-stage-icon" aria-hidden="true">
         {questionState === 'waiting' ? (
           <MessageCircleQuestion size={14} />
-        ) : activeTool ? (
-          <svg
-            key={activeTool.id}
-            className="chat-tool-scope"
-            width={17}
-            height={17}
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.4}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x={1.75} y={2.75} width={16.5} height={14.5} rx={2.75} />
-            <path d={scopeTrace} />
-            <path className="chat-tool-scope-sweep" d={scopeTrace} pathLength={1} />
-          </svg>
+        ) : inline ? (
+          <LoaderCircle size={14} className="agent-spinner" />
         ) : (
-          <LoaderCircle size={14} className="spin" />
+          <LoadingSignal />
         )}
       </span>
       <span className="chat-stage-text" role="status" aria-atomic="true">
-        <span
-          className={activeTool ? 'chat-stage-label chat-tool-status' : 'chat-stage-label'}
-          key={activeTool ? `tool:${activeTool.id}` : label}
-        >
-          {activeTool ? (
-            <>
-              <span>Running </span>
-              <span className="chat-tool-name" title={activeTool.name}>
-                {activeTool.name}
-              </span>
-            </>
-          ) : (
-            label
-          )}
+        <span className="chat-stage-label" key={label}>
+          {label}
         </span>
       </span>
-    </div>
+    </span>
   );
 }

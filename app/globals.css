@@ -48,17 +48,14 @@
   --field-border: var(--line);
   --shadow-panel: 0 1px 2px rgb(32 32 32 / 3%), 0 4px 12px rgb(32 32 32 / 2%);
   --shadow-floating: 0 8px 28px rgb(32 32 32 / 9%), 0 2px 6px rgb(32 32 32 / 4%);
-  --openpe-green: #4ba340;
+  --openpe-green: #77ce51;
   --openpe-green-deep: #2e742a;
-  --openpe-green-hover: #46943b;
-  --brand: var(--openpe-green);
-  --brand-ink: var(--openpe-green-hover);
-  --brand-text: var(--openpe-green-deep);
-  --brand-soft: #e9f4e8;
-  --brand-surface: #f1f8f0;
-  --send-background: var(--openpe-green);
-  --send-hover: var(--openpe-green-hover);
-  --send-foreground: #101b13;
+  --openpe-green-hover: #47933c;
+  --profile-accent: var(--openpe-green-hover);
+  --profile-accent-foreground: contrast-color(var(--profile-accent));
+  --profile-accent-soft: color-mix(in srgb, var(--profile-accent) 12%, var(--surface));
+  --profile-accent-surface: color-mix(in srgb, var(--profile-accent) 8%, var(--surface));
+  accent-color: var(--profile-accent);
   --selection-shadow: rgb(102 179 255 / 80%);
   --selection-area: rgb(102 179 255 / 12%);
   --selection-edge: #66b3ff;
@@ -71,8 +68,8 @@
   --schematic-field: var(--schematic-note);
   --schematic-pin-name: var(--schematic-reference);
   --schematic-pin-number: var(--schematic-reference);
-  --schematic-net-label: var(--brand-text);
-  --schematic-global-label: var(--brand-text);
+  --schematic-net-label: var(--profile-accent);
+  --schematic-global-label: var(--profile-accent);
   --schematic-note: #576579;
   --schematic-guide: var(--schematic-note);
   --grid-dot: color-mix(in srgb, var(--border-strong) 45%, transparent);
@@ -80,7 +77,7 @@
   --waveform-2: #2563bf;
   --waveform-3: #a65c17;
   --waveform-4: #8854bf;
-  --wire: var(--brand-ink);
+  --wire: var(--profile-accent);
   --symbol: var(--symbol-physical);
   --symbol-physical: #202020;
   --symbol-virtual: #b45309;
@@ -91,11 +88,6 @@
   --overlay: rgb(32 32 32 / 22%);
   --caption-background: #202020;
   --caption-text: #fafafa;
-  --preview-light-surface: #ffffff;
-  --preview-light-ink: #353535;
-  --preview-dark-surface: #202020;
-  --preview-dark-ink: #ededed;
-  --preview-wire: var(--openpe-green-hover);
   --source-key: #0451a5;
   --source-string: #a31515;
   --source-number: var(--openpe-green-deep);
@@ -160,10 +152,6 @@
   --tint: #353535;
   --shadow-panel: 0 1px 2px rgb(0 0 0 / 16%), 0 4px 12px rgb(0 0 0 / 10%);
   --shadow-floating: 0 8px 28px rgb(0 0 0 / 30%), 0 2px 6px rgb(0 0 0 / 18%);
-  --brand-ink: var(--brand);
-  --brand-text: var(--brand-ink);
-  --brand-soft: color-mix(in srgb, var(--brand) 12%, var(--surface));
-  --brand-surface: color-mix(in srgb, var(--brand) 8%, var(--surface));
   --error-ink: #ff9696;
   --overlay: rgb(0 0 0 / 55%);
   --source-key: #9cdcfe;
@@ -630,56 +618,6 @@ p {
   max-width: 100%;
   padding-inline: var(--space-2);
 }
-.determinate-progress,
-.indeterminate-progress {
-  position: relative;
-  display: block;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--line-soft);
-}
-.indeterminate-progress::after {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 40%;
-  border-radius: inherit;
-  background: var(--text-strong);
-  content: '';
-  animation: indeterminate-progress-sweep 1.1s ease-in-out infinite;
-}
-@keyframes indeterminate-progress-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(350%);
-  }
-}
-:root[data-motion='reduced'] .indeterminate-progress::after {
-  animation: none;
-  transform: translateX(75%);
-}
-@media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion='full']) .indeterminate-progress::after {
-    animation: none;
-    transform: translateX(75%);
-  }
-}
-.loading-progress {
-  display: grid;
-  justify-items: stretch;
-  gap: 6px;
-  width: 144px;
-  max-width: 100%;
-  text-align: center;
-}
-.determinate-progress > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--brand-ink);
-}
 .loading-caption {
   color: var(--muted);
   font-family: var(--ui-font);
@@ -706,9 +644,10 @@ p {
   line-height: 1.3;
 }
 .loading-mark {
+  display: inline-block;
+  flex: none;
   position: relative;
-  width: 80px;
-  height: 80px;
+  vertical-align: middle;
   background: url('/brand/openpe-loading-body.svg') center / contain no-repeat;
 }
 .loading-mark > img {
@@ -716,45 +655,31 @@ p {
   visibility: hidden;
 }
 .loading-signal {
-  /* Start and end outside the 64 px master's signal path. */
-  --scan-start: 14%;
-  --scan-end: 91%;
-  --scan-gap: 4%;
   position: absolute;
   inset: 0;
+  background-color: color-mix(in srgb, var(--openpe-green) 36%, #292929);
   mask: url('/brand/openpe-signal.svg') center / contain no-repeat;
 }
-.loading-signal::before,
 .loading-signal::after {
   content: '';
   position: absolute;
-  inset: 0;
-  background: var(--openpe-green);
-  animation: 1.6s linear infinite;
-}
-.loading-signal::before {
-  opacity: 0.4;
-  animation-name: loading-signal-persistence;
-}
-.loading-signal::after {
-  animation-name: loading-signal-scan;
-}
-@keyframes loading-signal-persistence {
-  from {
-    clip-path: inset(0 0 0 calc(var(--scan-start) + var(--scan-gap)));
-  }
-  92%,
-  to {
-    clip-path: inset(0 0 0 calc(var(--scan-end) + var(--scan-gap)));
-  }
+  inset: 0 100% 0 -100%;
+  background-color: var(--openpe-green);
+  border-right: 2px solid color-mix(in srgb, var(--openpe-green) 60%, white);
+  animation: loading-signal-scan 1.4s linear infinite;
 }
 @keyframes loading-signal-scan {
-  from {
-    clip-path: inset(0 calc(100% - var(--scan-start)) 0 0);
-  }
-  92%,
+  /* The waveform spans x = 12–55 in the 64-unit master. */
+  from,
   to {
-    clip-path: inset(0 calc(100% - var(--scan-end)) 0 0);
+    transform: translateX(18.75%);
+  }
+  82% {
+    transform: translateX(85.9375%);
+  }
+  94% {
+    transform: translateX(85.9375%);
+    animation-timing-function: step-start;
   }
 }
 :root[data-motion='reduced'] .loading-mark {
@@ -803,14 +728,6 @@ p {
   margin-top: 20px;
   font-size: var(--font-caption);
 }
-.spin {
-  animation: spin 1s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 .proposal-invalid {
   font-size: var(--font-caption);
   color: var(--muted);
@@ -843,14 +760,6 @@ button:where(:hover:not(:disabled)) {
 }
 .breadcrumb {
   color: var(--muted);
-}
-.send-button {
-  background: var(--accent);
-  color: var(--text-strong);
-  font-weight: 600;
-}
-.send-button:hover:not(:disabled) {
-  background: var(--line);
 }
 .suggestion {
   border-color: var(--line);
@@ -932,16 +841,12 @@ button:where(:hover:not(:disabled)) {
 .brand strong {
   color: var(--text-strong);
 }
-.send-button:disabled {
-  background: var(--tint);
-  color: var(--soft);
-}
 .tool-button.active {
   background: var(--tint);
   color: var(--accent);
 }
 .green {
-  color: var(--brand-text);
+  color: var(--profile-accent);
 }
 .proposal-invalid {
   color: var(--error);

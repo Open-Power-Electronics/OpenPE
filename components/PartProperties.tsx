@@ -20,7 +20,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
-import { type Part, type Circuit } from '@/lib/circuit';
+import type { Circuit, Part } from '@/lib/circuit';
 import { displayPartValue, footprintSearchTerm, onlineFootprintLibrary, partFields, partFootprint } from '@/lib/library';
 import {
   preparePartProperties,
