@@ -248,7 +248,7 @@ export function transientSupportHint(product) {
           : 'parameter_rule',
       family: binding?.family ?? controller?.ic.family,
     };
-  return { status: 'no_registered_binding', scope: 'installed OpenPE resolver' };
+  return { status: 'no_registered_binding', scope: 'locally registered transient models' };
 }
 
 export function componentModelReference(component) {
