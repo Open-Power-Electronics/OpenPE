@@ -55,6 +55,61 @@ export const agentCapabilityTools = [
   },
 ];
 
+/** Optional function declarations supplied by a trusted headless tool host. The
+ * desktop bridge keeps its fixed vocabulary when no registry is supplied.
+ * @param {unknown} value
+ * @returns {Array<{name:string, description:string, inputSchema:object, kind:string, image?:boolean}> | undefined}
+ */
+export function hostToolRegistry(value) {
+  if (value === undefined) return undefined;
+  const entries = JSON.parse(boundedAgentJSON(value, 64 * 1024));
+  if (!Array.isArray(entries) || !entries.length || entries.length > 64)
+    throw new Error('Invalid scoped function registry.');
+  const names = new Set([
+    'openpe_query',
+    'openpe_execute',
+    'openpe_observe',
+    'ask_user_question',
+    'request_user_input',
+    'openpe_ask_user',
+    'AskUserQuestion',
+  ]);
+  for (const entry of entries) {
+    if (
+      !entry ||
+      typeof entry.name !== 'string' ||
+      !/^[a-z][a-z0-9_]{0,63}$/.test(entry.name) ||
+      names.has(entry.name) ||
+      typeof entry.description !== 'string' ||
+      !entry.description.trim() ||
+      entry.inputSchema?.type !== 'object' ||
+      !['command', 'query'].includes(entry.kind) ||
+      (entry.image !== undefined && (entry.image !== true || entry.kind !== 'query')) ||
+      Object.keys(entry).some(
+        (k) => !['name', 'description', 'inputSchema', 'kind', 'image'].includes(k),
+      )
+    )
+      throw new Error('Invalid or duplicate scoped function declaration.');
+    names.add(entry.name);
+  }
+  return entries;
+}
+
+export function registeredAgentTools(registry) {
+  return (
+    registry?.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) ??
+    agentCapabilityTools
+  );
+}
+
+export function agentRegistryFromEnv(env) {
+  const encoded = env.OPENPE_AGENT_TOOL_REGISTRY;
+  if (!encoded) return undefined;
+  if (Buffer.byteLength(encoded) > 64 * 1024)
+    throw new Error('Oversized scoped function registry.');
+  return hostToolRegistry(JSON.parse(encoded));
+}
+
 /** Reject oversized/non-JSON data rather than silently truncate a command or result. */
 export function boundedAgentJSON(value, maxBytes) {
   let nodes = 0;
@@ -84,11 +139,16 @@ const imageQueries = new Set([
   'schematic.preview',
 ]);
 
-/** Only explicit page or schematic preview queries may attach host-rendered images to tools. */
-export function agentCapabilityContent(tool, args, result) {
+/** Only explicit image queries may attach host-rendered images to tools.
+ * @param {string} tool @param {any} args @param {any} result @param {ReturnType<typeof hostToolRegistry>} [registry]
+ */
+export function agentCapabilityContent(tool, args, result, registry = undefined) {
   const json = boundedAgentJSON(result, agentCapabilityLimits.resultBytes);
-  if (tool !== 'openpe_query' || !imageQueries.has(args?.name) || !result?.image)
-    return { text: json };
+  if (!result?.image) return { text: json };
+  if (registry) {
+    if (!registry.some((entry) => entry.name === tool && entry.image === true))
+      throw new Error('This scoped function cannot return an image.');
+  } else if (tool !== 'openpe_query' || !imageQueries.has(args?.name)) return { text: json };
   const { image, ...metadata } = result;
   if (
     image.mimeType !== 'image/png' ||
@@ -110,6 +170,7 @@ export function agentCapabilityContent(tool, args, result) {
     text: boundedAgentJSON(
       {
         ...metadata,
+        ...(registry && { imageDelivery: 'image' }),
         image: { mimeType: image.mimeType, width: image.width, height: image.height },
       },
       agentCapabilityLimits.resultBytes,
@@ -118,12 +179,14 @@ export function agentCapabilityContent(tool, args, result) {
   };
 }
 
-export function validateAgentCapabilityCall(tool, args) {
-  if (!agentCapabilityTools.some((entry) => entry.name === tool))
+/** @param {unknown} tool @param {any} args @param {ReturnType<typeof hostToolRegistry>} [registry] */
+export function validateAgentCapabilityCall(tool, args, registry = undefined) {
+  if (!(registry ?? agentCapabilityTools).some((entry) => entry.name === tool))
     throw new Error('Unknown OpenPE capability tool.');
   boundedAgentJSON(args, agentCapabilityLimits.inputBytes);
   if (!args || Array.isArray(args) || typeof args !== 'object')
     throw new Error('Capability arguments must be an object.');
+  if (registry) return args; // The bound host owns the business schema and charged error receipt.
   const keys = tool === 'openpe_observe' ? ['after'] : ['name', 'input'];
   if (Object.keys(args).some((key) => !keys.includes(key)))
     throw new Error('Unsupported capability argument.');
@@ -231,7 +294,7 @@ export async function requestAgentLoopback(
 }
 
 /** Share the same bounded request and result projection across external tool adapters.
- * @param {{url?:string, token?:string}} connection
+ * @param {{url?:string, token?:string, registry?:any[]}} connection
  * @param {string} tool
  * @param {unknown} args
  * @param {{signal?:AbortSignal, request?:typeof fetch | typeof requestAgentLoopback}} [options]
@@ -243,9 +306,14 @@ export async function requestAgentCapability(
   { signal, request = requestAgentLoopback } = {},
 ) {
   const { url, token } = agentCapabilityConnection(connection?.url, connection?.token);
-  validateAgentCapabilityCall(tool, args);
+  const registry = connection.registry;
+  validateAgentCapabilityCall(tool, args, registry);
   let deliverySignal = signal;
-  if (tool !== 'openpe_execute') {
+  if (
+    registry
+      ? registry.find((entry) => entry.name === tool)?.kind !== 'command'
+      : tool !== 'openpe_execute'
+  ) {
     const timeout = AbortSignal.timeout(agentCapabilityLimits.timeoutMs + 5000);
     deliverySignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   }
@@ -262,7 +330,7 @@ export async function requestAgentCapability(
   const body = JSON.parse(text);
   if (!response.ok || body?.error)
     throw new Error(typeof body?.error === 'string' ? body.error : 'OpenPE rejected the request.');
-  return agentCapabilityContent(tool, args, body?.result);
+  return agentCapabilityContent(tool, args, body?.result, registry);
 }
 
 function sameSecret(value, expected) {

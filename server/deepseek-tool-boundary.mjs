@@ -1,7 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 import {
   agentCapabilityConnection,
-  agentCapabilityTools,
+  registeredAgentTools,
+  agentRegistryFromEnv,
   requestAgentCapability,
 } from './agent-capabilities.mjs';
 
@@ -13,7 +14,7 @@ export const inject = ['tools'];
 const denial = 'OpenPE permits only its scoped engineering and user-question tools.';
 const unsupported = 'This DeepSeek Harness version cannot enforce the OpenPE tool boundary.';
 
-async function attachImage(ctx, text, image, { agent, signal }) {
+async function attachImage(ctx, text, image, { agent, signal }, directName) {
   try {
     const attachments = ctx.get('attachments');
     const llm = ctx.get('llm');
@@ -32,6 +33,14 @@ async function attachImage(ctx, text, image, { agent, signal }) {
   } catch {
     signal.throwIfAborted();
   }
+  if (directName) {
+    const metadata = JSON.parse(text);
+    metadata.imageDelivery =
+      directName === 'read_datasheet'
+        ? 'text-only; read the returned page text'
+        : 'text-only; use view_schematic geometry';
+    return { text: JSON.stringify(metadata) };
+  }
   return { text: text + '\n[The current DeepSeek model route could not receive the PNG result.]' };
 }
 
@@ -41,7 +50,9 @@ export function apply(ctx) {
     throw new Error(unsupported);
   const { OPENPE_AGENT_BRIDGE_URL: url, OPENPE_AGENT_BRIDGE_TOKEN: token } = process.env;
   const connection =
-    url === undefined && token === undefined ? undefined : agentCapabilityConnection(url, token);
+    url === undefined && token === undefined
+      ? undefined
+      : { ...agentCapabilityConnection(url, token), registry: agentRegistryFromEnv(process.env) };
   if (
     connection &&
     (typeof tools.register !== 'function' ||
@@ -62,7 +73,7 @@ export function apply(ctx) {
   if (connection) {
     if (tools.checkGuards({ name: 'openpe_boundary_probe' })?.reason !== denial)
       throw new Error(unsupported);
-    for (const { name, description, inputSchema } of agentCapabilityTools) {
+    for (const { name, description, inputSchema } of registeredAgentTools(connection.registry)) {
       const definition = {
         name,
         description,
@@ -82,7 +93,9 @@ export function apply(ctx) {
           const { text, image } = await requestAgentCapability(connection, name, args, {
             signal: execution.signal,
           });
-          return image ? attachImage(ctx, text, image, execution) : { text };
+          return image
+            ? attachImage(ctx, text, image, execution, connection.registry && name)
+            : { text };
         },
       };
       tools.register(definition);

@@ -693,3 +693,58 @@ test('ACP cancellation retains received text and cleans the private process and 
     await mock.assertCleaned();
   }
 });
+
+test('DeepSeek registers the direct host definitions and restricts the agent to those functions', (t) => {
+  const declaration = {
+    name: 'read_geometry',
+    description: 'Read geometry',
+    inputSchema: { type: 'object', properties: {} },
+    kind: 'query',
+  };
+  const env = {
+    OPENPE_AGENT_BRIDGE_URL:
+      'http://127.0.0.1:1234/api/agent-tools/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+    OPENPE_AGENT_BRIDGE_TOKEN: 'f'.repeat(64),
+    OPENPE_AGENT_TOOL_REGISTRY: JSON.stringify([declaration]),
+  };
+  for (const [k, v] of Object.entries(env)) {
+    const old = process.env[k];
+    process.env[k] = v;
+    t.after(() => {
+      if (old === undefined) delete process.env[k];
+      else process.env[k] = old;
+    });
+  }
+  const registered = new Map<string, any>();
+  let guard: any, created: any, allow: any;
+  installDeepSeekBoundary({
+    tools: {
+      guard: (fn: any) => {
+        guard = fn;
+      },
+      restrict() {},
+      checkGuards: (call: any) => ({ reason: guard(call) }),
+      register: (def: any) => registered.set(def.name, def),
+      executable: (name: string) => registered.get(name),
+    },
+    on: (_name: string, fn: any) => {
+      created = fn;
+    },
+    provide() {},
+  });
+  created({
+    agent: {
+      ctx: {
+        tools: {
+          restrict: (rule: any) => {
+            allow = rule.allow;
+          },
+        },
+      },
+    },
+  });
+  assert.deepEqual(allow, ['read_geometry']);
+  assert.deepEqual(registered.get('read_geometry').parameters, declaration.inputSchema);
+  assert.equal(guard({ name: 'read_geometry' }), undefined);
+  assert.ok(guard({ name: 'openpe_execute' }));
+});

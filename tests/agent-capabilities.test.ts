@@ -7,6 +7,9 @@ import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  hostToolRegistry,
+  registeredAgentTools,
+  agentCapabilityContent,
   createAgentCapabilityBridge,
   agentQuestionConnection,
   validateAgentCapabilityCall,
@@ -746,4 +749,80 @@ test('Claude launch uses the scoped stdio MCP helper through the authenticated r
   } finally {
     server.close();
   }
+});
+
+test('a trusted registry advertises the same direct names over MCP and restricts image results', async (t) => {
+  const view = {
+    name: 'view_drawing',
+    description: 'Read geometry',
+    inputSchema: { type: 'object', properties: {} },
+    kind: 'query',
+    image: true,
+  };
+  const commit = { ...view, name: 'apply_drawing', kind: 'command', image: undefined };
+  const registry = hostToolRegistry([
+    view,
+    {
+      name: commit.name,
+      description: 'Apply changes',
+      inputSchema: view.inputSchema,
+      kind: 'command',
+    },
+  ]);
+  assert.throws(() => hostToolRegistry([view, view]), /duplicate/);
+  assert.throws(() => hostToolRegistry([{ ...view, name: 'openpe_query' }]), /declaration/);
+  assert.throws(() =>
+    validateAgentCapabilityCall('openpe_query', { name: 'core.state' }, registry),
+  );
+  assert.doesNotThrow(() =>
+    validateAgentCapabilityCall('view_drawing', { unknownField: true }, registry),
+  );
+  assert.throws(
+    () => agentCapabilityContent('apply_drawing', {}, { image: {} }, registry),
+    /cannot return an image/,
+  );
+  const input = new PassThrough(),
+    output = new PassThrough();
+  const replies: any[] = [];
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+pHH8AAAAASUVORK5CYII=';
+  const calls: any[] = [];
+  output.on('data', (bytes) => replies.push(JSON.parse(bytes.toString())));
+  const adapter = startAgentMCP({
+    input,
+    output,
+    env: {
+      OPENPE_AGENT_BRIDGE_URL:
+        'http://127.0.0.1:1234/api/agent-tools/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      OPENPE_AGENT_BRIDGE_TOKEN: 'f'.repeat(64),
+      OPENPE_AGENT_TOOL_REGISTRY: JSON.stringify(registry),
+    },
+    request: async (_url, options) => {
+      calls.push(JSON.parse(String(options?.body)));
+      return Response.json({
+        result: {
+          summary: 'preview',
+          image: { data: png, mimeType: 'image/png', width: 1, height: 1 },
+        },
+      });
+    },
+  });
+  t.after(() => {
+    adapter.close();
+    input.end();
+    output.end();
+  });
+  for (const [id, method, params] of [
+    [1, 'tools/list', {}],
+    [2, 'tools/call', { name: 'view_drawing', arguments: {} }],
+    [3, 'tools/call', { name: 'openpe_query', arguments: { name: 'core.state' } }],
+  ])
+    input.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  for (let i = 0; i < 100 && replies.length < 3; i++) await pause(5);
+  assert.deepEqual(replies.find((r) => r.id === 1).result.tools, registeredAgentTools(registry));
+  const content = replies.find((r) => r.id === 2).result.content;
+  assert.equal(JSON.parse(content[0].text).imageDelivery, 'image');
+  assert.equal(content[1].data, png);
+  assert.equal(replies.find((r) => r.id === 3).result.isError, true);
+  assert.deepEqual(calls, [{ tool: 'view_drawing', arguments: {} }]);
 });

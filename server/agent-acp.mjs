@@ -14,7 +14,7 @@ import {
 import {
   agentCapabilityConnection,
   agentCapabilityLimits,
-  agentCapabilityTools,
+  registeredAgentTools,
 } from './agent-capabilities.mjs';
 import { assertCanonicalParent, assertContainedPath, canonicalDirectory } from './host-path.cjs';
 import { stopOwnedProcess } from './owned-process.mjs';
@@ -22,6 +22,7 @@ import { stopOwnedProcess } from './owned-process.mjs';
 const bridgeEnvironment = new Set([
   'OPENPE_AGENT_BRIDGE_URL',
   'OPENPE_AGENT_BRIDGE_TOKEN',
+  'OPENPE_AGENT_TOOL_REGISTRY',
   'OPENPE_QUESTIONS_URL',
   'OPENPE_QUESTIONS_TOKEN',
   'OPENPE_DSH_COMPACTION_PROOF',
@@ -30,7 +31,6 @@ const acpRecordLimit = 32_000_000;
 // A native tool update can JSON-escape the bounded result again and include
 // its native image projection. These echoes never enter the OpenPE chat stream.
 const acpToolEchoLimit = 2 * agentCapabilityLimits.resultBytes + 16 * 1024 * 1024;
-const projectToolNames = new Set(agentCapabilityTools.map(({ name }) => name));
 const acpPhase = new Map([
   ['initialize', 'startup'],
   ['session/new', 'ACP session creation'],
@@ -299,10 +299,14 @@ async function withACPSession(provider, signal, options, task) {
   const capabilities = options.capabilities
     ? agentCapabilityConnection(options.capabilities.url, options.capabilities.token)
     : undefined;
+  const registry = options.capabilities?.registry;
+  const registryScope = JSON.stringify(registry ?? null);
+  const projectToolNames = new Set(registeredAgentTools(registry).map(({ name }) => name));
   const rawRecordLimit = capabilities ? acpToolEchoLimit : acpRecordLimit;
   const native = options.nativeSession;
   const saved = native?.continuing ? native.session : undefined;
-  if (native?.continuing && !acpSessions.has(saved)) throw new Error(acpSessionError);
+  if (native?.continuing && (!acpSessions.has(saved) || saved.registryScope !== registryScope))
+    throw new Error(acpSessionError);
   const workspace = saved?.workspace ?? (await prepareACPWorkspace(provider, options.questions));
   const proofFile = native && `openpe-compaction-${randomUUID()}`;
   const closeWorkspace = async () => {
@@ -333,6 +337,7 @@ async function withACPSession(provider, signal, options, task) {
         DSH_TELEMETRY_DISABLED: '1',
         OPENPE_AGENT_BRIDGE_URL: capabilities?.url,
         OPENPE_AGENT_BRIDGE_TOKEN: capabilities?.token,
+        OPENPE_AGENT_TOOL_REGISTRY: registry ? JSON.stringify(registry) : undefined,
         OPENPE_QUESTIONS_URL: options.questions?.url,
         OPENPE_QUESTIONS_TOKEN: options.questions?.token,
         OPENPE_DSH_COMPACTION_PROOF: proofFile,
@@ -546,7 +551,12 @@ async function withACPSession(provider, signal, options, task) {
     }
     if (closedSession && closed && !signal.aborted && automaticCompaction) {
       if (!saved) {
-        const session = Object.freeze({ workspace, id: sessionId, close: closeWorkspace });
+        const session = Object.freeze({
+          workspace,
+          id: sessionId,
+          registryScope,
+          close: closeWorkspace,
+        });
         acpSessions.add(session);
         native.session = session;
       }

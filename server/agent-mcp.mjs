@@ -2,7 +2,8 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import {
   agentCapabilityConnection,
-  agentCapabilityTools,
+  registeredAgentTools,
+  agentRegistryFromEnv,
   agentCapabilityLimits,
   requestAgentCapability,
 } from './agent-capabilities.mjs';
@@ -21,7 +22,9 @@ export function startAgentMCP({
   env = process.env,
   request,
 } = {}) {
-  const connection = agentMCPConnection(env);
+  const registry = agentRegistryFromEnv(env);
+  const connection = { ...agentMCPConnection(env), registry };
+  const tools = registeredAgentTools(registry);
   const lines = createInterface({ input, crlfDelay: Infinity });
   const controls = new Set();
   const send = (message) => output.write(JSON.stringify(message) + '\n');
@@ -51,7 +54,7 @@ export function startAgentMCP({
         serverInfo: { name: 'openpe', version: '1.0.0' },
       });
     if (message.method === 'ping') return reply({});
-    if (message.method === 'tools/list') return reply({ tools: agentCapabilityTools });
+    if (message.method === 'tools/list') return reply({ tools });
     if (message.method !== 'tools/call')
       return send({
         jsonrpc: '2.0',

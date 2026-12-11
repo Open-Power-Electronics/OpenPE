@@ -1,5 +1,6 @@
 import { spawn, execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,7 +17,8 @@ import {
 } from './agent-claude-session.mjs';
 import { agentQuestions } from './agent-questions.mjs';
 import {
-  agentCapabilityTools,
+  hostToolRegistry,
+  registeredAgentTools,
   validateAgentCapabilityCall,
   boundedAgentJSON,
   agentCapabilityLimits,
@@ -389,19 +391,23 @@ ${
   scoped
     ? 'Use openpe_query, openpe_execute and openpe_observe with the operations advertised by this host. Use capabilities.list for their schemas. Report applied changes and measurements only from tool results.'
     : capabilities
-    ? `Use openpe_query for current state, openpe_execute for workbench commands and openpe_observe for bounded events. The workbench can expose schematic, Layout and Model edits, project files and history, ERC/DRC, SPICE and thermal analysis, and reviewed datasheets. ${agentDiscoveryGuidance}
+      ? `Use openpe_query for current state, openpe_execute for workbench commands and openpe_observe for bounded events. The workbench can expose schematic, Layout and Model edits, project files and history, ERC/DRC, SPICE and thermal analysis, and reviewed datasheets. ${agentDiscoveryGuidance}
 The initial overview can become stale. Query only the detail the task needs. Use core.state for a compact state summary, schematic.get for a sheet, layout.get or modelCad.get for geometry, and workbench.state for UI or analysis. Fetch full project or native data only when needed, including before a whole-project replacement. Use project.datasheet for reviewed parameters and project.datasheet.page with image:false for text or with an image for diagrams and equations.
 Before planning or changing PCB placement that involves pads, use pad.rules.list to refresh pad-owned rules and page through relevant results. Use part.rules.get for rules owned by the affected components, including any with targetKind: "pad".
 ${agentExecutionGuidance} Report applied actions only from host results. Use commands for edits and keep pending reviews out of fenced proposals. ${agentSimulationGuidance}`
-    : `Use only the supplied context and history and the user's input for design evidence. The context includes bounded active-sheet components, pins and connections, relevant view and analysis observations, and any reviewed controller parameters. Explain missing evidence when it matters. Live workbench tools are unavailable.
+      : `Use only the supplied context and history and the user's input for design evidence. The context includes bounded active-sheet components, pins and connections, relevant view and analysis observations, and any reviewed controller parameters. Explain missing evidence when it matters. Live workbench tools are unavailable.
 You can propose schematic changes in one fenced openpe JSON array of up to 100 operations. Use only {"type":"setValue","ref":"C1","value":"100uF"}, {"type":"addPart","kind":"R","x":50.8,"y":101.6,"value":"10k"} or {"type":"removePart","ref":"R1"}. addPart uses coordinates in millimetres within ±1000, an optional value and one of R, C, L, D, NMOS, GND or Port. OpenPE validates proposals against the originating sheet. Review requires Apply and Auto can apply after successful completion. When no edits are proposed, answer normally without a proposal code block.`
 }
 ${questionTool ? `Use ${questionTool} for clarification and wait for the user's answer. Answers grant no tool or host permissions.` : ''}
-${scoped ? '' : `<schematic-drafting-guidance>
+${
+  scoped
+    ? ''
+    : `<schematic-drafting-guidance>
 ${schematicDraftingInstructions(capabilities)}
 </schematic-drafting-guidance>
 ${pcbDesignInstructions ? `<bundled-pcb-design-guidance>\n${pcbDesignInstructions}\n</bundled-pcb-design-guidance>` : ''}
-Use PCB placement rules when advising on layout. The minimumMm and maximumMm fields measure Euclidean gaps. The minimumRoutedMm and maximumRoutedMm fields measure the shortest supported path along existing same-net traces. Use routed distance by default when creating a rule. A null routed bound or a null Euclidean bound with a pad endpoint records a qualitative Keep away or Keep close preference. A null Euclidean minimum between whole components inherits the project clearance. Weigh qualitative preferences between feasible placements without inventing distance targets. Numeric limits are millimetre constraints. Describe an unavailable endpoint or routed path before relying on that measurement.`}
+Use PCB placement rules when advising on layout. The minimumMm and maximumMm fields measure Euclidean gaps. The minimumRoutedMm and maximumRoutedMm fields measure the shortest supported path along existing same-net traces. Use routed distance by default when creating a rule. A null routed bound or a null Euclidean bound with a pad endpoint records a qualitative Keep away or Keep close preference. A null Euclidean minimum between whole components inherits the project clearance. Weigh qualitative preferences between feasible placements without inventing distance targets. Numeric limits are millimetre constraints. Describe an unavailable endpoint or routed path before relying on that measurement.`
+}
 Use accepted design data, separate from pending Source. Report checks only from actual results. Live samples are provisional. Use seconds and each trace's V/A unit. A transient result alone cannot establish ERC, DRC, thermal performance or hardware qualification. Explain limits from incomplete collections or reduced curves. For datasheets, verify controller binding, units, min/typ/max and test conditions. Cite revision and one-based PDF page. Separate operating values from stress ratings. Peak switch-current limits are not output-current ratings.
 ${requestTitle ? 'Begin the reply with one fenced openpe_session block containing only JSON {"title":"short descriptive title"}. Give the topic in the language of the user request, with 2–4 words or 6–12 characters for Chinese and at most 24 characters total. Preserve essential part numbers and electrical terms. Then answer normally.' : ''}
 <circuit>
@@ -434,7 +440,7 @@ User request: ${prompt}`;
  * @param {string} cwd
  * @param {(event:any)=>void} emit
  * @param {AbortSignal} signal
- * @param {{resolve?:typeof resolveAgent, timeoutMs?:number, pcbDesignInstructions?:string, promptContext?:unknown, input?:ReturnType<typeof import('./agent-input.mjs').createAgentInputBridge>, questions?:{url:string, token:string}, capabilities?:{call:(tool:string,args:unknown)=>Promise<unknown>,url?:string,token?:string,catalogOnly?:boolean}, nativeSession?:{continuing:boolean, session?:{close():void|Promise<void>,isAvailable?():boolean}}}} options
+ * @param {{resolve?:typeof resolveAgent, timeoutMs?:number, pcbDesignInstructions?:string, promptContext?:unknown, input?:ReturnType<typeof import('./agent-input.mjs').createAgentInputBridge>, questions?:{url:string, token:string}, capabilities?:{call:(tool:string,args:unknown)=>Promise<unknown>,url?:string,token?:string,catalogOnly?:boolean,registry?:any[]}, nativeSession?:{continuing:boolean, session?:{close():void|Promise<void>,isAvailable?():boolean}}}} options
  */
 export async function runAgent(provider, request, cwd, emit, signal, options = {}) {
   return runAgentTransport(provider, request, cwd, emit, signal, options, false);
@@ -478,6 +484,10 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
   const annotations = request.annotations || [];
   const capabilities = raw ? undefined : options.capabilities;
   const capabilityEnabled = typeof capabilities?.call === 'function';
+  const registry = capabilityEnabled ? hostToolRegistry(capabilities.registry) : undefined;
+  if (registry && provider === 'pi')
+    throw new Error('Custom host registries require Codex, Claude Code or DeepSeek Harness.');
+  const tools = registeredAgentTools(registry);
   const questionTool = options.questions && agentQuestionTools[provider];
   const codexOwner = provider === 'codex' && !raw ? options.nativeSession : undefined;
   const claudeOwner = provider === 'claude' && !raw ? options.nativeSession : undefined;
@@ -486,6 +496,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
     request.model,
     request.effort,
     capabilityEnabled,
+    registry,
     !!questionTool,
   ]);
   const retainedClaude = retainedClaudeSession(claudeOwner, claudeScope);
@@ -501,6 +512,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
       request.model,
       request.effort,
       capabilityEnabled,
+      registry,
       Boolean(questionTool),
     ]);
   const retainedCodex = codexOwner?.continuing && codexNativeSessions.get(codexOwner.session);
@@ -519,19 +531,20 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
     throw new Error('Invalid model ID.');
   // Prepare once, before launching a provider. Oversized input must fail through
   // the ordinary request error path, never throw inside a child-process callback.
-  const providerPrompt = raw
-    ? request.prompt
-    : makePrompt(
-        {
-          ...request,
-          ...((retainedCodex || retainedClaude) && { history: [] }),
-          capabilities: capabilityEnabled,
-          questionTool,
-        },
-        options.pcbDesignInstructions,
-        options.promptContext,
-        capabilities?.catalogOnly === true,
-      );
+  const providerPrompt =
+    raw || registry
+      ? request.prompt
+      : makePrompt(
+          {
+            ...request,
+            ...((retainedCodex || retainedClaude) && { history: [] }),
+            capabilities: capabilityEnabled,
+            questionTool,
+          },
+          options.pcbDesignInstructions,
+          options.promptContext,
+          capabilities?.catalogOnly === true,
+        );
   const images = annotations.map(({ image }) => ({
     mimeType: 'image/png',
     data: image.dataUrl.slice('data:image/png;base64,'.length),
@@ -559,7 +572,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
         launch,
         timeoutMs: options.timeoutMs,
         questions: options.questions,
-        capabilities: capabilityEnabled ? capabilities : undefined,
+        capabilities: capabilityEnabled ? { ...capabilities, registry } : undefined,
         nativeSession: raw ? undefined : options.nativeSession,
         images,
       },
@@ -574,7 +587,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
       throw new Error('This Pi runtime no longer supports reopening the private OpenPE session.');
     return runPiAgent(request, providerPrompt, launch, cwd, emit, signal, {
       ...options,
-      capabilities: capabilityEnabled ? capabilities : undefined,
+      capabilities: capabilityEnabled ? { ...capabilities, registry } : undefined,
       nativeSession: supportsNativeSession ? nativeSession : undefined,
       images,
     });
@@ -612,6 +625,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
               ELECTRON_RUN_AS_NODE: '1',
               OPENPE_AGENT_BRIDGE_URL: capabilities.url,
               OPENPE_AGENT_BRIDGE_TOKEN: capabilities.token,
+              OPENPE_AGENT_TOOL_REGISTRY: registry ? JSON.stringify(registry) : '',
             },
           },
         }
@@ -655,7 +669,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
           '--mcp-config',
           JSON.stringify({ mcpServers: claudeOwner ? {} : claudeServers }),
           ...(capabilityEnabled
-            ? ['--allowedTools', ...agentCapabilityTools.map((tool) => `mcp__openpe__${tool.name}`)]
+            ? ['--allowedTools', ...tools.map((tool) => `mcp__openpe__${tool.name}`)]
             : []),
           ...(request.effort ? ['--effort', request.effort] : []),
           ...(request.model ? ['--model', request.model] : []),
@@ -883,31 +897,55 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
         handledToolCalls.add(params.callId);
         const args =
           typeof params.arguments === 'string' ? JSON.parse(params.arguments) : params.arguments;
-        validateAgentCapabilityCall(params.tool, args);
+        validateAgentCapabilityCall(params.tool, args, registry);
         const result = await capabilities.call(params.tool, args);
-        const content = agentCapabilityContent(params.tool, args, result);
-        if (!finished && !signal.aborted)
+        const content = agentCapabilityContent(params.tool, args, result, registry);
+        if (!finished && !signal.aborted) {
           send({
             id: event.id,
             result: {
               contentItems: [
                 { type: 'inputText', text: content.text },
                 ...(content.image
-                  ? [{ type: 'inputImage', imageUrl: `data:image/png;base64,${content.image}` }]
+                  ? [{ type: 'inputImage', imageUrl: 'data:image/png;base64,' + content.image }]
                   : []),
               ],
               success: true,
             },
           });
+          if (registry)
+            emit({
+              type: 'tool-delivery',
+              transport: 'codex',
+              status: 'sent_to_cli',
+              input: args,
+              tool: params.tool,
+              callId: params.callId,
+              text: content.text,
+              ...(content.image && {
+                imageSha256: createHash('sha256')
+                  .update(Buffer.from(content.image, 'base64'))
+                  .digest('hex'),
+              }),
+            });
+        }
       } catch (error) {
-        if (!finished && !signal.aborted)
+        if (!finished && !signal.aborted) {
+          const text = String(error.message).slice(0, 4000);
           send({
             id: event.id,
-            result: {
-              contentItems: [{ type: 'inputText', text: String(error.message).slice(0, 4000) }],
-              success: false,
-            },
+            result: { contentItems: [{ type: 'inputText', text }], success: false },
           });
+          if (registry)
+            emit({
+              type: 'tool-delivery',
+              transport: 'codex',
+              status: 'transport_error',
+              tool: event.params?.tool,
+              callId: event.params?.callId,
+              text,
+            });
+        }
       }
     };
     const startCodexTurn = () => {
@@ -983,7 +1021,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
             event.message?.content?.some(
               (item) =>
                 item.type === 'tool_use' &&
-                agentCapabilityTools.some((tool) => item.name === `mcp__openpe__${tool.name}`),
+                tools.some((tool) => item.name === `mcp__openpe__${tool.name}`),
             );
       if (!capabilityEvent && line.length > agentEventLimit)
         return fail('Agent event exceeds the 2 MB limit.');
@@ -1102,6 +1140,15 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
           send({ method: 'initialized', params: {} });
           status('preparing', 'Opening Codex conversation…');
           threadStartId = requestId();
+          const dynamicTools = registry
+            ? tools.map((tool) => ({ type: 'function', ...tool, deferLoading: false }))
+            : tools;
+          if (registry)
+            emit({
+              type: 'tool-registration',
+              transport: 'codex-thread/start',
+              tools: dynamicTools,
+            });
           send({
             id: threadStartId,
             method: 'thread/start',
@@ -1111,7 +1158,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
               approvalPolicy: raw || codex.native ? 'never' : 'untrusted',
               approvalsReviewer: 'user',
               ephemeral: true,
-              ...(capabilityEnabled ? { dynamicTools: agentCapabilityTools } : {}),
+              ...(capabilityEnabled ? { dynamicTools } : {}),
               ...(request.model ? { model: request.model } : {}),
               config: {
                 'features.default_mode_request_user_input': !!questionTool,
