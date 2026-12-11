@@ -391,8 +391,8 @@ Public Beta releases with numeric tags qualify. Explicit Update starts the
 download over HTTPS from the fixed release route with one permitted redirect to
 GitHub's release-asset origin. The host streams to a private temporary file,
 bounds the download by the declared size and GitHub's 2 GiB asset limit, and
-verifies its digest before publishing restart intent. The Windows release
-descriptor binds the installer to the non-terminating NSIS update protocol.
+verifies its SHA-256 against the GitHub asset metadata before publishing restart
+intent.
 
 The native update relaunch passes `--updated` to the installed app. A packaged
 launch with that flag offers the installed version to Home through trusted IPC.

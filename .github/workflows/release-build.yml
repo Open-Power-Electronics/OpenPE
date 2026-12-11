@@ -118,10 +118,6 @@ jobs:
             for await (const chunk of createReadStream(artifact)) hash.update(chunk);
             const sha256 = hash.digest('hex');
             sums.push(`${sha256}  ${name}`);
-            if (process.platform === 'win32') {
-              const marker = path.join(directory, `OpenPE-${version}-x64.update.json`);
-              await writeFile(marker, JSON.stringify({ version, sha256 }) + '\n');
-            }
           }
           await writeFile(path.join(directory, 'SHA256SUMS'), sums.join('\n') + '\n');
           NODE

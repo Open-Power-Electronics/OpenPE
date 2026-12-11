@@ -27,7 +27,7 @@ await writeFile(
 await writeFile(at('public/brand/openpe-signal.svg'), loadingLayer('Loading signal', signal));
 
 const charcoal = '#292929';
-const lightHeading = '#000000';
+const lightHeading = '#1f2622';
 const darkHeading = '#f0f0f0';
 const mono = master
   .replace(
@@ -41,25 +41,33 @@ await writeFile(at('public/brand/openpe-mark-mono.svg'), mono);
 const wordmark = paths(await readFile(at('assets/openpe-wordmark.svg'), 'utf8'));
 if (!wordmark) throw new Error('The OpenPE wordmark must contain SVG paths.');
 
-function lockup(markPaths, foreground) {
-  // Match the website navigation: a 28 px mark, a 10 px gap and a 19 px wordmark.
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="121" height="38" viewBox="0 0 121 38">
+// Match the website hero at its desktop size, where the wordmark is 0.72 of the mark size.
+const markSize = 59;
+const gap = 10;
+const padding = 5;
+const wordmarkScale = (markSize * 0.72) / 19;
+const wordmarkHeight = 28 * wordmarkScale;
+const lockupWidth = Math.ceil(2 * padding + markSize + gap + 70 * wordmarkScale);
+const lockupHeight = Math.ceil(2 * padding + Math.max(markSize, wordmarkHeight));
+
+function lockup(foreground) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${lockupWidth}" height="${lockupHeight}" viewBox="0 0 ${lockupWidth} ${lockupHeight}">
   <title>OpenPE</title>
-  <g transform="translate(5 5) scale(0.4375)">${markPaths}</g>
-  <g transform="translate(43 5)" fill="${foreground}">${wordmark}</g>
+  <g transform="translate(${padding} ${(lockupHeight - markSize) / 2}) scale(${markSize / 64})">${geometry}</g>
+  <g transform="translate(${padding + markSize + gap} ${((lockupHeight - wordmarkHeight) / 2).toFixed(3)}) scale(${wordmarkScale.toFixed(5)})" fill="${foreground}">${wordmark}</g>
 </svg>
 `;
 }
-await writeFile(at('public/brand/openpe-lockup.svg'), lockup(geometry, lightHeading));
-await writeFile(at('public/brand/openpe-lockup-dark.svg'), lockup(geometry, darkHeading));
+await writeFile(at('public/brand/openpe-lockup.svg'), lockup(lightHeading));
+await writeFile(at('public/brand/openpe-lockup-dark.svg'), lockup(darkHeading));
 await mkdir(at('build'), { recursive: true });
 await sharp(Buffer.from(master)).resize(512, 512).png().toFile(at('public/brand/openpe-icon.png'));
 await sharp(at('public/brand/openpe-lockup.svg'))
-  .resize(1089, 342)
+  .resize(lockupWidth * 4, lockupHeight * 4)
   .png()
   .toFile(at('public/brand/openpe-lockup.png'));
 await sharp(at('public/brand/openpe-lockup-dark.svg'))
-  .resize(1089, 342)
+  .resize(lockupWidth * 4, lockupHeight * 4)
   .png()
   .toFile(at('public/brand/openpe-lockup-dark.png'));
 

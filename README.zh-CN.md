@@ -1,11 +1,9 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="public/brand/openpe-lockup-dark.png">
-    <img src="public/brand/openpe-lockup.png" alt="OpenPE" width="350">
+    <img src="public/brand/openpe-lockup.png" alt="OpenPE" width="236">
   </picture>
 </p>
-
-<h1 align="center">AI-Native Workbench for Power Electronics Engineer</h1>
 
 <p align="center">
   <a href="https://github.com/Open-Power-Electronics/OpenPE/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status"></a>
@@ -27,7 +25,7 @@
 
 > 本文是 [README.md](README.md) 的简体中文翻译，两者内容保持一致。链接指向的项目文档为英文。
 
-OpenPE 是面向电力电子工程师的开源桌面工作台，基于 [KiCad 10 原生工程文件](docs/FORMAT.md)。你可以与 Agent 对话，同时使用 Schematic（原理图）、Layout（PCB 布局）、Assembly（整板装配）和 Source（原生文件）编辑器。各编辑器共用同一个本地工程和撤销历史。
+OpenPE 是面向电力电子工程师的开源 AI 原生桌面工作台，基于 [KiCad 10 原生工程文件](docs/FORMAT.md)。你可以与 Agent 对话，同时使用 Schematic（原理图）、Layout（PCB 布局）、Assembly（整板装配）和 Source（原生文件）编辑器。各编辑器共用同一个本地工程和撤销历史。
 
 ![OpenPE 打开 EMC Flyback 布局并选中变压器 T1](assets/readme/workspace.webp)
 

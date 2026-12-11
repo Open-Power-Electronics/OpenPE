@@ -1,11 +1,9 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="public/brand/openpe-lockup-dark.png">
-    <img src="public/brand/openpe-lockup.png" alt="OpenPE" width="350">
+    <img src="public/brand/openpe-lockup.png" alt="OpenPE" width="236">
   </picture>
 </p>
-
-<h1 align="center">AI-Native Workbench for Power Electronics Engineer</h1>
 
 <p align="center">
   <a href="https://github.com/Open-Power-Electronics/OpenPE/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status"></a>
@@ -25,7 +23,7 @@
   <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-OpenPE is an open-source desktop workbench built on [native KiCad 10 project files](docs/FORMAT.md). Work with an Agent alongside the Schematic, Layout, Assembly and Source editors. The editors share one local project and undo history.
+OpenPE is an open-source, AI-native desktop workbench for power electronics engineers, built on [native KiCad 10 project files](docs/FORMAT.md). Work with an Agent alongside the Schematic, Layout, Assembly and Source editors. The editors share one local project and undo history.
 
 ![OpenPE with the EMC Flyback layout open and transformer T1 selected](assets/readme/workspace.webp)
 

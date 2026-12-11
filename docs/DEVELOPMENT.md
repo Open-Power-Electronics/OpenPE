@@ -137,12 +137,13 @@ The manual [Release build workflow](../.github/workflows/release-build.yml) buil
 Windows x64 and macOS arm64 on native runners and Linux x64 in a digest-pinned
 Debian 13 container. The requested version must match `package.json`. It runs
 documentation, type and full test checks before packaging, and uploads the
-matching installers, SHA-256 checksums and the Windows update descriptor as
-workflow artifacts. It does not push code, create tags or publish GitHub Releases.
+matching installers and their SHA-256 checksums as workflow artifacts. It does
+not push code, create tags or publish GitHub Releases.
 Review all platform results before approving publication.
 
-Publish the generated `OpenPE-<version>-x64.update.json` beside its exact NSIS
-installer to enable in-app discovery of that Windows release.
+Publish the four installers listed above and put the verified SHA-256 values in
+the release notes. The workflow checksum files serve build verification. GitHub
+adds two source archives, for six entries on the Release page.
 
 The Linux job rebuilds the existing pinned solver archives with the documented
 toolchain, then prepares them locally. File or archive hash differences fail

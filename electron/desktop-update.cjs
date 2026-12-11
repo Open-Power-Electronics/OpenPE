@@ -10,7 +10,6 @@ const releaseDownloads = `https://github.com/${repository}/releases/download`;
 const assetOrigin = 'https://release-assets.githubusercontent.com';
 const maxReleaseBytes = 1024 * 1024;
 const maxPackageBytes = 2 * 1024 * 1024 * 1024 - 1;
-const maxMarkerBytes = 4096;
 const checkTimeout = 8000;
 const downloadTimeout = 60 * 60 * 1000;
 const installErrors = new Map([
@@ -29,13 +28,13 @@ function versionParts(version) {
   return parts.every(Number.isSafeInteger) ? parts : null;
 }
 
-function uploadedAsset(release, name, limit) {
+function uploadedAsset(release, name) {
   const item = release.assets.find((asset) => asset?.state === 'uploaded' && asset.name === name);
   if (
     !item ||
     !Number.isSafeInteger(item.size) ||
     item.size < 1 ||
-    item.size > limit ||
+    item.size > maxPackageBytes ||
     typeof item.digest !== 'string' ||
     !/^sha256:[a-f0-9]{64}$/.test(item.digest) ||
     item.digest.length !== 71
@@ -62,13 +61,10 @@ function newerRelease(releases, installed, installer) {
     if (!parts) continue;
     const changed = parts.findIndex((part, index) => part !== best[index]);
     if (changed === -1 || parts[changed] < best[changed]) continue;
-    const asset = uploadedAsset(release, installer.assetName(version), maxPackageBytes);
+    const asset = uploadedAsset(release, installer.assetName(version));
     if (!asset) continue;
-    const markerName = installer.markerName?.(version);
-    const marker = markerName ? uploadedAsset(release, markerName, maxMarkerBytes) : null;
-    if (markerName && !marker) continue;
     best = parts;
-    latest = { version, asset, marker };
+    latest = { version, asset };
   }
   return latest;
 }
@@ -121,36 +117,20 @@ async function downloadAsset(fetcher, asset, signal, onChunk) {
   }
 }
 
-async function verifyMarker(fetcher, { marker, asset, version }, signal) {
-  if (!marker) return;
-  const chunks = [];
-  await downloadAsset(fetcher, marker, signal, (chunk) => {
-    chunks.push(chunk);
-  });
-  const manifest = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  if (
-    manifest?.version !== version ||
-    manifest.sha256 !== asset.hash ||
-    Object.keys(manifest).length !== 2
-  )
-    throw new Error('Invalid Windows update manifest.');
-}
-
 async function removeDownload(stage) {
   await fs.unlink(stage.file).catch(() => {});
   await fs.rmdir(stage.directory).catch(() => {});
 }
 
-async function stageDownload(fetcher, offer, signal, onProgress) {
-  await verifyMarker(fetcher, offer, signal);
+async function stageDownload(fetcher, asset, signal, onProgress) {
   const directory = await fs.mkdtemp(path.join(tmpdir(), 'openpe-update-'));
-  const stage = { directory, file: path.join(directory, offer.asset.name) };
+  const stage = { directory, file: path.join(directory, asset.name) };
   try {
     const file = await fs.open(stage.file, 'wx', 0o600);
     try {
-      await downloadAsset(fetcher, offer.asset, signal, async (bytes, length) => {
+      await downloadAsset(fetcher, asset, signal, async (bytes, length) => {
         await file.writeFile(bytes);
-        onProgress(Math.min(99, Math.floor((length * 100) / offer.asset.size)));
+        onProgress(Math.min(99, Math.floor((length * 100) / asset.size)));
       });
       await file.sync();
     } finally {
@@ -229,7 +209,7 @@ function createDesktopUpdate({ installedVersion, installer, fetcher, onChange })
           publish('downloading', { progress: 0 });
           const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(downloadTimeout)]);
           try {
-            staged = await stageDownload(fetcher, offer, signal, (progress) => {
+            staged = await stageDownload(fetcher, offer.asset, signal, (progress) => {
               if (update.progress !== progress) publish('downloading', { progress });
             });
           } catch {
