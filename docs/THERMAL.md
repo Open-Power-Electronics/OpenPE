@@ -46,6 +46,10 @@ Top/bottom source flux is normalized by the actual selected mesh area to retain 
 
 `scripts/prepare-thermal.mjs` prepares pinned Gmsh 4.15.2 and Elmer 26.1 resources for the host platform and the corresponding source archives. `resources/thermal-lock.json` records shared sources plus explicit `win32-x64`, `darwin-arm64` and `linux-x64` manifests. An unknown or missing platform is an error. Runtime files live in ignored `resources/thermal/1/`, packaged as `thermal/1`; notices are available in About OpenPE. The host-owned `server/engineering-resources.mjs` validates these shared engineering executables and files; thermal detection/execution remains gated by its plugin lifecycle. It does not search PATH or accept executable/environment overrides. Missing/changed resources report repair guidance. Run never downloads resources.
 
+Preparation downloads the Gmsh source archive from the MacPorts mirror in the
+lock. It checks the archive against the pinned upstream size and SHA-256 and
+records the upstream URL in the source notices.
+
 Windows uses official Gmsh and Elmer nogui/nompi archives. macOS and Linux use pinned release archives; shared access, verification, rebuild toolchains and publication rules are in [solver bundle maintenance](DEVELOPMENT.md#solver-release-access).
 
 macOS/Linux builds use source-built OpenBLAS 0.3.13 and Elmer 26.1 with MPI, ElmerGUI, OpenMP and Mumps disabled and UMFPACK enabled. macOS Gmsh uses the official 4.15.2 MacOSARM SDK with OpenCASCADE 7.8.1. Linux uses the pinned official PyPI native library through `scripts/gmsh-linux.c`, disabling configuration-file reads; Python is only a build dependency. Mach-O/ELF solver dependencies use bundle-relative loader paths; Linux glibc and graphics/font libraries remain host prerequisites.

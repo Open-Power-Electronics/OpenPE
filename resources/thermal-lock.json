@@ -7,6 +7,7 @@
     {
       "name": "gmsh-4.15.2-source.tgz",
       "url": "https://gmsh.info/src/gmsh-4.15.2-source.tgz",
+      "mirror": "https://distfiles.macports.org/gmsh/gmsh-4.15.2-source.tgz",
       "size": 18496049,
       "sha256": "be3f66f225d27ba9fa014f07e83169285da8a051b0e8ab7103d88066b39bdd3e"
     },

@@ -153,7 +153,7 @@ async function copy(from, to) {
     });
   }
 }
-async function windowsDownload(item, temporary, cache) {
+async function windowsDownload(item, url, temporary, cache) {
   const curl = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'curl.exe');
   const options = [
     '--silent',
@@ -183,7 +183,7 @@ async function windowsDownload(item, temporary, cache) {
         ...(range ? ['--range', range] : []),
         '--output',
         file,
-        item.url,
+        url.href,
       ],
       { windowsHide: true, maxBuffer: 1000000 },
     );
@@ -225,7 +225,7 @@ async function windowsDownload(item, temporary, cache) {
   await pipeline(Readable.from(contents()), createWriteStream(temporary, { flags: 'wx' }));
 }
 async function download(item, file) {
-  const url = new URL(item.url);
+  const url = new URL(item.mirror ?? item.url);
   if (
     url.protocol !== 'https:' ||
     !Number.isSafeInteger(item.size) ||
@@ -246,7 +246,7 @@ async function download(item, file) {
     try {
       if (process.platform === 'win32') {
         // Native curl follows the system proxy. TLS verification remains enabled.
-        await windowsDownload(item, temporary, cache);
+        await windowsDownload(item, url, temporary, cache);
       } else {
         let current = url,
           response;
