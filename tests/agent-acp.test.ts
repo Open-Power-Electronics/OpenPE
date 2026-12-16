@@ -11,8 +11,6 @@ import { listAgentModels } from '../server/agent-models.mjs';
 import type { ChatEvent } from '../lib/chat-stream';
 import { annotationFixture as annotation } from './fixtures/annotation';
 
-const providers = ['deepseek'] as const;
-type ACPProvider = (typeof providers)[number];
 const request = { prompt: 'Fixture question', context: { title: 'Fixture' }, history: [] };
 const firstModel = '["deepseek-official","deepseek-v4-flash"]';
 const secondModel = '["fixture-provider","vendor/second:v2"]';
@@ -43,13 +41,13 @@ async function startBridge(
   };
 }
 
-async function fixture(t: TestContext, provider: ACPProvider, mode: string) {
+async function fixture(t: TestContext, mode: string) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-acp-test-'));
   const log = path.join(directory, 'transcript.jsonl');
   t.after(() => rm(directory, { recursive: true, force: true }));
   const launch = {
     file: process.execPath,
-    args: [path.resolve('tests/fixtures/agent-acp-cli.mjs'), provider, mode],
+    args: [path.resolve('tests/fixtures/agent-acp-cli.mjs'), mode],
     env: { ...process.env, OPENPE_ACP_FIXTURE_LOG: log },
   };
   const records = async () =>
@@ -116,60 +114,55 @@ test('DeepSeek installs its execution guard and session tool scope before publis
 });
 
 test('DeepSeek ACP private workspaces contain the tool guard and readiness patch', async () => {
-  for (const provider of providers) {
-    const workspace = await prepareACPWorkspace(provider);
-    try {
-      assert.match(path.basename(workspace.directory), /^openpe-agent-/);
-      const patch = JSON.parse(await readFile(workspace.args.at(-1)!, 'utf8'));
-      assert.deepEqual(patch.find((entry: { id: string }) => entry.id === 'acp').inject, [
-        'acpAppStartup',
-        'openpeToolBoundary',
-      ]);
-      assert.equal(
-        await readFile(path.join(workspace.directory, 'boundary.mjs'), 'utf8'),
-        await readFile('server/deepseek-tool-boundary.mjs', 'utf8'),
-      );
-      assert.equal(
-        await readFile(path.join(workspace.directory, 'agent-capabilities.mjs'), 'utf8'),
-        await readFile('server/agent-capabilities.mjs', 'utf8'),
-      );
-    } finally {
-      await rm(workspace.directory, { recursive: true, force: true });
-    }
+  const workspace = await prepareACPWorkspace('deepseek');
+  try {
+    assert.match(path.basename(workspace.directory), /^openpe-agent-/);
+    const patch = JSON.parse(await readFile(workspace.args.at(-1)!, 'utf8'));
+    assert.deepEqual(patch.find((entry: { id: string }) => entry.id === 'acp').inject, [
+      'acpAppStartup',
+      'openpeToolBoundary',
+    ]);
+    assert.equal(
+      await readFile(path.join(workspace.directory, 'boundary.mjs'), 'utf8'),
+      await readFile('server/deepseek-tool-boundary.mjs', 'utf8'),
+    );
+    assert.equal(
+      await readFile(path.join(workspace.directory, 'agent-capabilities.mjs'), 'utf8'),
+      await readFile('server/agent-capabilities.mjs', 'utf8'),
+    );
+  } finally {
+    await rm(workspace.directory, { recursive: true, force: true });
   }
-  await assert.rejects(prepareACPWorkspace('claude'), /Unknown ACP/);
   await assert.rejects(prepareACPWorkspace('claude'), /Unknown ACP/);
 });
 
-test('ACP model discovery reads provider session catalogs without submitting a prompt', async (t) => {
-  for (const provider of providers) {
-    const mock = await fixture(t, provider, 'catalog');
-    const result = await listAgentModels(provider, mock.directory, new AbortController().signal, {
-      resolve: async () => mock.launch,
-    });
-    assert.deepEqual(
-      result.models.map(({ id, label }: { id: string; label: string }) => ({ id, label })),
-      [
-        { id: firstModel, label: 'First' },
-        { id: secondModel, label: 'Second' },
-      ],
-    );
-    assert.equal(result.defaultModel, firstModel);
-    const methods = (await mock.records())
-      .filter((entry) => entry.type === 'request')
-      .map((entry) => entry.method);
-    assert.ok(methods.includes('session/new'));
-    assert.equal(methods.includes('session/prompt'), false);
-    assert.equal(methods.includes('thread/start'), false);
-    await mock.assertCleaned();
-  }
+test('DeepSeek ACP model discovery reads provider session catalogs without submitting a prompt', async (t) => {
+  const mock = await fixture(t, 'catalog');
+  const result = await listAgentModels('deepseek', mock.directory, new AbortController().signal, {
+    resolve: async () => mock.launch,
+  });
+  assert.deepEqual(
+    result.models.map(({ id, label }: { id: string; label: string }) => ({ id, label })),
+    [
+      { id: firstModel, label: 'First' },
+      { id: secondModel, label: 'Second' },
+    ],
+  );
+  assert.equal(result.defaultModel, firstModel);
+  const methods = (await mock.records())
+    .filter((entry) => entry.type === 'request')
+    .map((entry) => entry.method);
+  assert.ok(methods.includes('session/new'));
+  assert.equal(methods.includes('session/prompt'), false);
+  assert.equal(methods.includes('thread/start'), false);
+  await mock.assertCleaned();
 });
 
 test('DeepSeek resumes its private ACP session only after the runtime proves automatic compaction', async (t) => {
   type NativeSession = NonNullable<NonNullable<Parameters<typeof runAgent>[5]>['nativeSession']>;
   const first: NativeSession = { continuing: false };
-  const enabled = await fixture(t, 'deepseek', 'native-session');
-  const disabled = await fixture(t, 'deepseek', 'native-session-auto-off');
+  const enabled = await fixture(t, 'native-session');
+  const disabled = await fixture(t, 'native-session-auto-off');
   const run = (turn: string, nativeSession: NativeSession, mock = enabled) =>
     runAgent(
       'deepseek',
@@ -221,7 +214,7 @@ test('DeepSeek discovers native reasoning on the current and explicitly queried 
     ['reasoning-catalog', secondModel],
     ['reasoning-no-second', secondModel],
   ] as const) {
-    const mock = await fixture(t, 'deepseek', mode);
+    const mock = await fixture(t, mode);
     const result = await listAgentModels('deepseek', mock.directory, new AbortController().signal, {
       model,
       resolve: async () => mock.launch,
@@ -276,7 +269,7 @@ test('DeepSeek discovers native reasoning on the current and explicitly queried 
 
 test('DeepSeek applies exact native reasoning after the model and retains its advertised default without an override', async (t) => {
   for (const effort of [nativeEffort, '', 'fast', undefined]) {
-    const mock = await fixture(t, 'deepseek', 'reasoning-turn');
+    const mock = await fixture(t, 'reasoning-turn');
     const events: ChatEvent[] = [];
     const result = await runACPAgent(
       'deepseek',
@@ -311,73 +304,64 @@ test('DeepSeek applies exact native reasoning after the model and retains its ad
   }
 });
 
-test('ACP selected-model and image requests use explicit protocols without Claude/Codex fallback', async (t) => {
-  for (const provider of providers) {
-    const mock = await fixture(t, provider, 'images');
-    const events: any[] = [];
-    const result = await runAgent(
-      provider,
-      { ...request, model: secondModel, annotations: [annotation()] },
-      mock.directory,
-      (event: any) => events.push(event),
-      new AbortController().signal,
-      {
-        resolve: async () => mock.launch,
-      },
-    );
-    assert.equal(result.outcome, 'completed');
-    assert.equal(
-      events
-        .filter((event) => event.type === 'text-delta')
-        .map((event) => event.delta)
-        .join(''),
-      '电感 ripple.',
-    );
-    assert.equal(
-      events.some((event) => event.type === 'capability-request'),
-      false,
-    );
-    assert.ok(events.some((event) => event.type === 'agent-info' && event.model === secondModel));
-    const records = await mock.records();
-    const methods = records
-      .filter((entry) => entry.type === 'request')
-      .map((entry) => entry.method);
-    assert.ok(methods.indexOf('session/new') < methods.indexOf('session/prompt'));
-    assert.ok(methods.indexOf('session/set_config_option') < methods.indexOf('session/prompt'));
-    const prompt = records.find((entry) => entry.method === 'session/prompt').params.prompt;
-    assert.match(prompt[0].text, /Use only the supplied context and history/);
-    assert.doesNotMatch(prompt[0].text, /openpe_(query|execute|observe)/);
-    assert.equal(prompt[1].data, png);
-    await mock.assertCleaned();
-  }
+test('DeepSeek ACP selected-model and image requests use explicit protocols without Claude/Codex fallback', async (t) => {
+  const mock = await fixture(t, 'images');
+  const events: any[] = [];
+  const result = await runAgent(
+    'deepseek',
+    { ...request, model: secondModel, annotations: [annotation()] },
+    mock.directory,
+    (event: any) => events.push(event),
+    new AbortController().signal,
+    {
+      resolve: async () => mock.launch,
+    },
+  );
+  assert.equal(result.outcome, 'completed');
+  assert.equal(
+    events
+      .filter((event) => event.type === 'text-delta')
+      .map((event) => event.delta)
+      .join(''),
+    '电感 ripple.',
+  );
+  assert.equal(
+    events.some((event) => event.type === 'capability-request'),
+    false,
+  );
+  assert.ok(events.some((event) => event.type === 'agent-info' && event.model === secondModel));
+  const records = await mock.records();
+  const methods = records.filter((entry) => entry.type === 'request').map((entry) => entry.method);
+  assert.ok(methods.indexOf('session/new') < methods.indexOf('session/prompt'));
+  assert.ok(methods.indexOf('session/set_config_option') < methods.indexOf('session/prompt'));
+  const prompt = records.find((entry) => entry.method === 'session/prompt').params.prompt;
+  assert.match(prompt[0].text, /Use only the supplied context and history/);
+  assert.doesNotMatch(prompt[0].text, /openpe_(query|execute|observe)/);
+  assert.equal(prompt[1].data, png);
+  await mock.assertCleaned();
 });
 
-test('ACP client filesystem, terminal and permission requests always receive denials', async (t) => {
-  for (const provider of providers) {
-    const mock = await fixture(t, provider, 'tools');
-    const events: any[] = [];
-    const result = await runACPAgent(
-      provider,
-      request,
-      (event: any) => events.push(event),
-      new AbortController().signal,
-      { launch: mock.launch, timeoutMs: 2000 },
-    );
-    assert.equal(result.outcome, 'completed');
-    assert.equal(
-      (await mock.records()).filter((entry) => entry.type === 'tool-rejected').length,
-      5,
-    );
-    assert.equal(
-      events.some((event) => event.type === 'capability-request'),
-      false,
-    );
-    await mock.assertCleaned();
-  }
+test('DeepSeek ACP client filesystem, terminal and permission requests always receive denials', async (t) => {
+  const mock = await fixture(t, 'tools');
+  const events: any[] = [];
+  const result = await runACPAgent(
+    'deepseek',
+    request,
+    (event: any) => events.push(event),
+    new AbortController().signal,
+    { launch: mock.launch, timeoutMs: 2000 },
+  );
+  assert.equal(result.outcome, 'completed');
+  assert.equal((await mock.records()).filter((entry) => entry.type === 'tool-rejected').length, 5);
+  assert.equal(
+    events.some((event) => event.type === 'capability-request'),
+    false,
+  );
+  await mock.assertCleaned();
 });
 
 test('DeepSeek Workbench relays the three canonical tools and returns the host review result', async (t) => {
-  const mock = await fixture(t, 'deepseek', 'live');
+  const mock = await fixture(t, 'live');
   const results: Record<string, unknown> = {
     openpe_query: { available: ['schematic.setValue'] },
     openpe_execute: { status: 'review-required', reviewId: 'reviewed-fixture' },
@@ -440,7 +424,7 @@ test('DeepSeek Workbench relays the three canonical tools and returns the host r
 });
 
 test('DeepSeek refuses an incomplete capability bridge before launching ACP', async (t) => {
-  const mock = await fixture(t, 'deepseek', 'live');
+  const mock = await fixture(t, 'live');
   await assert.rejects(
     runACPAgent('deepseek', request, () => {}, new AbortController().signal, {
       launch: mock.launch,
@@ -452,7 +436,7 @@ test('DeepSeek refuses an incomplete capability bridge before launching ACP', as
 });
 
 test('DeepSeek passes reviewed datasheet page images through its native image route', async (t) => {
-  const mock = await fixture(t, 'deepseek', 'live-image');
+  const mock = await fixture(t, 'live-image');
   const capabilities = await startBridge(t, (req, res) => {
     req.resume();
     req.on('end', () => {
@@ -482,7 +466,7 @@ test('DeepSeek passes reviewed datasheet page images through its native image ro
 
 test('DeepSeek discards bounded native tool echoes while rejecting oversized assistant text', async (t) => {
   for (const mode of ['live-large', 'live-large-text']) {
-    const mock = await fixture(t, 'deepseek', mode);
+    const mock = await fixture(t, mode);
     const deltas: string[] = [];
     const promise = runACPAgent(
       'deepseek',
@@ -508,7 +492,7 @@ test('DeepSeek discards bounded native tool echoes while rejecting oversized ass
 });
 
 test('DeepSeek Raw KiCad discards inherited live credentials and retains its question-only guard', async (t) => {
-  const mock = await fixture(t, 'deepseek', 'raw');
+  const mock = await fixture(t, 'raw');
   const result = await runRawAgent(
     'deepseek',
     { prompt: request.prompt },
@@ -536,7 +520,7 @@ test('DeepSeek Raw KiCad discards inherited live credentials and retains its que
 });
 
 test('DeepSeek cancellation stops its pending live call and preserves received text', async (t) => {
-  const mock = await fixture(t, 'deepseek', 'live-cancel');
+  const mock = await fixture(t, 'live-cancel');
   const controller = new AbortController();
   const deltas: string[] = [];
   let reachedHost = false;
@@ -569,74 +553,72 @@ test('DeepSeek cancellation stops its pending live call and preserves received t
   await mock.assertCleaned();
 });
 
-test('ACP unsupported model, effort and images fail before a prompt is sent', async (t) => {
-  for (const provider of providers)
-    for (const [mode, change, message] of [
-      ['catalog', { model: 'not-advertised' }, /not advertised/],
-      ['rejected-model', { model: secondModel }, /did not apply the selected model/],
-      ['catalog', { effort: 'high' }, /configured reasoning effort/],
-      ['reasoning-turn', { deepseekReasoningEffort: nativeEffort }, /requires a valid model/],
-      ['reasoning-turn', { model: secondModel, deepseekReasoningEffort: 'high' }, /not advertised/],
-      ['reasoning-turn', { model: firstModel, deepseekReasoningEffort: '' }, /not advertised/],
-      [
-        'reasoning-no-second',
-        { model: secondModel, deepseekReasoningEffort: 'fast' },
-        /not advertised/,
-      ],
-      ['reasoning-malformed', {}, /invalid reasoning effort metadata/],
-      [
-        'reasoning-set-error',
-        { model: secondModel, deepseekReasoningEffort: nativeEffort },
-        /authentication failed during reasoning effort selection/,
-      ],
-      [
-        'reasoning-not-applied',
-        { model: secondModel, deepseekReasoningEffort: nativeEffort },
-        /did not apply the selected reasoning effort/,
-      ],
-      [
-        'reasoning-model-drift',
-        { model: secondModel, deepseekReasoningEffort: nativeEffort },
-        /did not apply the selected reasoning effort/,
-      ],
-      ['no-images', { annotations: [annotation()] }, /does not advertise image support/],
-    ] as const) {
-      const mock = await fixture(t, provider, mode);
-      await assert.rejects(
-        runACPAgent(provider, { ...request, ...change }, () => {}, new AbortController().signal, {
-          launch: mock.launch,
-          timeoutMs: 2000,
-        }),
-        message,
-      );
-      assert.equal(
-        (await mock.records()).some((entry) => entry.method === 'session/prompt'),
-        false,
-      );
-      await mock.assertCleaned();
-    }
+test('DeepSeek ACP unsupported model, effort and images fail before a prompt is sent', async (t) => {
+  for (const [mode, change, message] of [
+    ['catalog', { model: 'not-advertised' }, /not advertised/],
+    ['rejected-model', { model: secondModel }, /did not apply the selected model/],
+    ['catalog', { effort: 'high' }, /configured reasoning effort/],
+    ['reasoning-turn', { deepseekReasoningEffort: nativeEffort }, /requires a valid model/],
+    ['reasoning-turn', { model: secondModel, deepseekReasoningEffort: 'high' }, /not advertised/],
+    ['reasoning-turn', { model: firstModel, deepseekReasoningEffort: '' }, /not advertised/],
+    [
+      'reasoning-no-second',
+      { model: secondModel, deepseekReasoningEffort: 'fast' },
+      /not advertised/,
+    ],
+    ['reasoning-malformed', {}, /invalid reasoning effort metadata/],
+    [
+      'reasoning-set-error',
+      { model: secondModel, deepseekReasoningEffort: nativeEffort },
+      /authentication failed during reasoning effort selection/,
+    ],
+    [
+      'reasoning-not-applied',
+      { model: secondModel, deepseekReasoningEffort: nativeEffort },
+      /did not apply the selected reasoning effort/,
+    ],
+    [
+      'reasoning-model-drift',
+      { model: secondModel, deepseekReasoningEffort: nativeEffort },
+      /did not apply the selected reasoning effort/,
+    ],
+    ['no-images', { annotations: [annotation()] }, /does not advertise image support/],
+  ] as const) {
+    const mock = await fixture(t, mode);
+    await assert.rejects(
+      runACPAgent('deepseek', { ...request, ...change }, () => {}, new AbortController().signal, {
+        launch: mock.launch,
+        timeoutMs: 2000,
+      }),
+      message,
+    );
+    assert.equal(
+      (await mock.records()).some((entry) => entry.method === 'session/prompt'),
+      false,
+    );
+    await mock.assertCleaned();
+  }
 });
 
-test('ACP failed, incomplete, empty and invalid protocol responses never complete successfully', async (t) => {
-  for (const provider of providers)
-    for (const [mode, error] of [
-      ['error', /failed during the model turn/],
-      ['stopped', /stopped before completing/],
-      ['empty', /no response content/],
-      ['invalid-json', /invalid ACP response/],
-      ['bad-version', /ACP version 1/],
-      ['handshake-hang', /did not answer initialize/],
-    ] as const) {
-      const mock = await fixture(t, provider, mode);
-      await assert.rejects(
-        runACPAgent(provider, request, () => {}, new AbortController().signal, {
-          launch: mock.launch,
-          timeoutMs: 2000,
-        }),
-        error,
-      );
-      await mock.assertCleaned();
-    }
+test('DeepSeek ACP failed, incomplete, empty and invalid protocol responses never complete successfully', async (t) => {
+  for (const [mode, error] of [
+    ['error', /failed during the model turn/],
+    ['stopped', /stopped before completing/],
+    ['empty', /no response content/],
+    ['invalid-json', /invalid ACP response/],
+    ['bad-version', /ACP version 1/],
+    ['handshake-hang', /did not answer initialize/],
+  ] as const) {
+    const mock = await fixture(t, mode);
+    await assert.rejects(
+      runACPAgent('deepseek', request, () => {}, new AbortController().signal, {
+        launch: mock.launch,
+        timeoutMs: 2000,
+      }),
+      error,
+    );
+    await mock.assertCleaned();
+  }
 });
 
 test('DeepSeek diagnoses the failing phase and keeps native details out of chat errors', async (t) => {
@@ -645,7 +627,7 @@ test('DeepSeek diagnoses the failing phase and keeps native details out of chat 
     ['session-auth-error', /authentication failed during ACP session creation/, false],
     ['connection-error', /could not connect during the model turn/, true],
   ] as const) {
-    const mock = await fixture(t, 'deepseek', mode);
+    const mock = await fixture(t, mode);
     const deltas: string[] = [];
     await assert.rejects(
       runACPAgent(
@@ -670,26 +652,24 @@ test('DeepSeek diagnoses the failing phase and keeps native details out of chat 
   }
 });
 
-test('ACP cancellation retains received text and cleans the private process and workspace', async (t) => {
-  for (const provider of providers) {
-    const mock = await fixture(t, provider, 'cancel');
-    const controller = new AbortController();
-    const events: any[] = [];
-    const result = await runACPAgent(
-      provider,
-      request,
-      (event: any) => {
-        events.push(event);
-        if (event.type === 'text-delta') controller.abort();
-      },
-      controller.signal,
-      { launch: mock.launch, timeoutMs: 2000 },
-    );
-    assert.equal(result.outcome, 'cancelled');
-    assert.deepEqual(
-      events.filter((event) => event.type === 'text-delta').map((event) => event.delta),
-      ['电感'],
-    );
-    await mock.assertCleaned();
-  }
+test('DeepSeek ACP cancellation retains received text and cleans the private process and workspace', async (t) => {
+  const mock = await fixture(t, 'cancel');
+  const controller = new AbortController();
+  const events: any[] = [];
+  const result = await runACPAgent(
+    'deepseek',
+    request,
+    (event: any) => {
+      events.push(event);
+      if (event.type === 'text-delta') controller.abort();
+    },
+    controller.signal,
+    { launch: mock.launch, timeoutMs: 2000 },
+  );
+  assert.equal(result.outcome, 'cancelled');
+  assert.deepEqual(
+    events.filter((event) => event.type === 'text-delta').map((event) => event.delta),
+    ['电感'],
+  );
+  await mock.assertCleaned();
 });

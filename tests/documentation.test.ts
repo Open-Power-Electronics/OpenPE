@@ -83,6 +83,27 @@ test('documentation ignores external URLs and link examples inside code fences',
   assert.equal(result.links, 0);
 });
 
+test('verification references resolve exact test and script names while allowing patterns', async (t) => {
+  const result = await fixture(t, {
+    'README.md': [
+      '`npm test -- tests/active.test.ts tests/removed.test.ts`',
+      '`node --import tsx scripts/check-current.ts` and `check-removed.mjs --quick`',
+      '`tests/*.test.ts` and `node scripts/<name>.mjs`',
+      '`benchmark-active.mjs`',
+    ].join('\n'),
+    'tests/active.test.ts': '',
+    'scripts/check-current.ts': '',
+    'scripts/benchmark-active.mjs': '',
+  });
+  assert.equal(result.links, 5);
+  assert.deepEqual(
+    result.issues.map(({ line }) => line),
+    [1, 2],
+  );
+  assert.match(result.issues[0].message, /removed\.test\.ts/);
+  assert.match(result.issues[1].message, /check-removed\.mjs/);
+});
+
 test('documentation reads real HTML attributes and excludes tags from heading anchors', async (t) => {
   const result = await fixture(t, {
     'README.md':

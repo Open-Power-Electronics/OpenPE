@@ -16,11 +16,8 @@ import { ownProject } from '../lib/immutable-project';
 import { partFields } from '../lib/library';
 import { createProject, projectFromNativeFiles } from '../lib/project';
 import { fieldId, saveAnnotation } from '../lib/schematic-edit';
-import {
-  partSchematicSection,
-  prepareSchematicSection,
-} from '../lib/schematic-section';
-import { child, parseSExpr, quote, val } from '../lib/sexpr';
+import { partSchematicSection, prepareSchematicSection } from '../lib/schematic-section';
+import { child, parseSExpr, val } from '../lib/sexpr';
 import { PCBProjectSync } from '../lib/pcb-project-sync';
 import { updatePCBFromSchematic } from '../lib/pcb-sync';
 
@@ -31,8 +28,8 @@ const footprint = {
     (pad "2" thru_hole circle (at 2.54 0) (size 2 2) (drill 1) (layers "*.Cu" "*.Mask")))`),
 };
 
-function drawingFixture() {
-  let circuit = emptyCircuit();
+function boardInclusionFixture() {
+  const circuit = emptyCircuit();
   const hardware = createPart(circuit, 'R', 20.32, 20.32);
   hardware.fields = { Footprint: footprint.id };
   hardware.excludeFromSimulation = true;
@@ -44,57 +41,16 @@ function drawingFixture() {
     'Sim.Pins': '1=+ 2=-',
   };
   circuit.parts.push(hardware, simulation);
-  circuit = prepareSchematicSection(circuit, [simulation.id], 'simulation');
-  const [ha, hb] = pinPositions(hardware, circuit.libraries[hardware.libId]);
-  const [sa, sb] = pinPositions(simulation, circuit.libraries[simulation.libId]);
-  const hardwareWire = { id: uid(), a: { x: 10.16, y: ha.y }, b: ha };
-  const simulationWire = { id: uid(), a: { x: 60.96, y: sa.y }, b: sa };
-  const neutralWire = { id: uid(), a: { x: 101.6, y: 101.6 }, b: { x: 111.76, y: 101.6 } };
-  circuit.wires = [hardwareWire, simulationWire, neutralWire];
-  circuit.labels = [
-    { id: uid(), ...hardwareWire.a, text: 'VIN' },
-    { id: uid(), ...simulationWire.a, text: 'VIN' },
-    { id: uid(), ...neutralWire.a, text: 'FREE' },
-  ];
-  const ground = createPart(circuit, 'GND', sb.x, sb.y);
-  circuit.parts.push(ground);
-  const neutralGround = createPart(circuit, 'GND', 142.24, 50.8);
-  circuit.parts.push(neutralGround);
-  circuit.noConnects = [
-    { id: uid(), ...hb },
-    { id: uid(), x: 200.66, y: 200.66 },
-  ];
-  circuit = saveAnnotation(circuit, 'Shared note', { x: 50.8, y: 50.8 }).circuit;
-  const outlineId = uid();
-  circuit.original!.push([
-    'polyline',
-    ['pts', ['xy', '100', '100'], ['xy', '120', '100']],
-    ['stroke', ['width', '0.1'], ['type', 'default']],
-    ['uuid', quote(outlineId)],
-  ]);
-  return {
-    circuit,
-    hardware,
-    simulation,
-    ground,
-    neutralGround,
-    hardwareWire,
-    simulationWire,
-    neutralWire,
-    outlineId,
-  };
+  const [a] = pinPositions(hardware, circuit.libraries[hardware.libId]);
+  const [b] = pinPositions(simulation, circuit.libraries[simulation.libId]);
+  circuit.wires = [{ id: uid(), a, b }];
+  return prepareSchematicSection(circuit, [simulation.id], 'simulation');
 }
 
 test('Hardware requires an assigned Footprint and board inclusion independently of library identity and SPICE participation', () => {
-  const { circuit, hardware, simulation } = drawingFixture();
-  assert.equal(
-    partSchematicSection(circuit.parts.find((part) => part.id === hardware.id)!),
-    'hardware',
-  );
-  assert.equal(
-    partSchematicSection(circuit.parts.find((part) => part.id === simulation.id)!),
-    'simulation',
-  );
+  const circuit = boardInclusionFixture();
+  assert.equal(partSchematicSection(circuit.parts[0]), 'hardware');
+  assert.equal(partSchematicSection(circuit.parts[1]), 'simulation');
   const source = createPart(circuit, 'Port', 0, 0);
   source.libId = 'Simulation_SPICE:VDC';
   source.excludeFromSimulation = false;
@@ -144,19 +100,16 @@ test('native inclusion intent is prepared independently of effective Footprint m
 });
 
 test('section preparation retains existing records, native fields and shared units without mutating input', () => {
-  const { circuit, hardware, simulation } = drawingFixture();
+  const circuit = boardInclusionFixture();
   const before = serializeCircuit(circuit);
-  const target = circuit.parts.find((part) => part.id === simulation.id)!;
+  const [hardware, target] = circuit.parts;
   const changed = prepareSchematicSection(circuit, [fieldId(target.id, 'Value')], 'hardware');
   assert.equal(serializeCircuit(circuit), before);
-  assert.equal(
-    changed.parts.find((part) => part.id === hardware.id),
-    circuit.parts.find((part) => part.id === hardware.id),
-  );
+  assert.equal(changed.parts[0], hardware);
   assert.equal(changed.libraries, circuit.libraries);
   assert.equal(changed.wires, circuit.wires);
   assert.equal(changed.original, circuit.original);
-  const edited = changed.parts.find((part) => part.id === simulation.id)!;
+  const edited = changed.parts[1];
   assert.deepEqual(partFields(edited), partFields(target));
   assert.equal(edited.excludeFromSimulation, target.excludeFromSimulation);
   assert.equal(partSchematicSection(edited), 'hardware');
@@ -292,7 +245,7 @@ test('generic PCB synchronization drops no-board linked packages while retaining
   assert.equal(partFields(next.parts[0]).Footprint, footprint.id);
 });
 
-test('new section-aware operations and human/Agent section commands use the same native preparation', async () => {
+test('placement and human/Agent board-inclusion commands use the same native preparation', async () => {
   const source = createProject(emptyCircuit());
   for (const actor of ['human', 'agent'] as const) {
     const core = new ProjectCore(source);
@@ -359,7 +312,6 @@ test('native footprint-free V1 section changes preserve the complete loaded PCB 
   const source = before.project!.schematic.parts.find((part) => part.ref === 'V1')!;
   assert.equal(partFields(source).Footprint ?? '', '');
   assert.equal(partSchematicSection(source), 'simulation');
-  assert.equal(partSchematicSection(source), 'simulation');
   const boardBytes = (files: typeof native) =>
     files.files.find((file) => file.name.endsWith('.kicad_pcb'))!.source;
   for (const section of ['simulation', 'hardware'] as const) {
@@ -378,7 +330,7 @@ test('native footprint-free V1 section changes preserve the complete loaded PCB 
   assert.deepEqual(core.getNativeFiles(), native);
 });
 
-test('Simulation visibility does not remove an imported linked package whose source assignment is unspecified', () => {
+test('editing a value preserves an imported linked package with no explicit Footprint field', () => {
   const { project, part } = physicalFixture();
   project.schematic.parts[0].fields = { 'OpenPE.ModelSource': 'basic', 'Sim.Pins': '1=+ 2=-' };
   project.schematic = parseCircuit(serializeCircuit(project.schematic));

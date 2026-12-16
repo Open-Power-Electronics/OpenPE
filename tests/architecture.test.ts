@@ -122,22 +122,29 @@ test('transitive engine and Context dependencies cannot hide runtime adapters in
   );
 });
 
-test('Node-only template factory is allowed for tooling but cannot enter renderer dependencies', async (t) => {
+test('domain modules reject Node imports and renderer types even through re-exports', async (t) => {
   const allowed = await fixture(t, {
-    'lib/default-examples.ts': "import { createHash } from 'node:crypto'; export { createHash };",
     'lib/project-validator.mjs': 'const text = \'require("node:fs")\'; export default () => text;',
     'lib/chat-sessions.ts': 'export type Message = { text: string };',
     'components/Chat.tsx': "import type { Message } from '../lib/chat-sessions';",
   });
   assert.deepEqual(allowed.issues, []);
   const forbidden = await fixture(t, {
-    'app/page.tsx': "import '../lib/helper';",
-    'lib/helper.ts': "export * from './default-examples';",
-    'lib/default-examples.ts': "import 'node:crypto';",
+    'core/state.ts': "import '../lib/helper';",
+    'lib/helper.ts': "export { createHash } from 'node:crypto';",
     'lib/chat-sessions.ts': "import type { Message } from '@/components/Chat';",
     'components/Chat.tsx': 'export type Message = { text: string };',
   });
-  assert.ok(forbidden.issues.some((issue) => issue.code === 'node-only'));
+  assert.ok(
+    forbidden.issues.some((issue) => issue.file === 'lib/helper.ts' && issue.code === 'platform'),
+  );
+  assert.ok(
+    forbidden.issues.some(
+      (issue) =>
+        issue.code === 'core-runtime' &&
+        issue.message.includes('core/state.ts -> lib/helper.ts -> node:crypto'),
+    ),
+  );
   assert.ok(
     forbidden.issues.some(
       (issue) => issue.file === 'lib/chat-sessions.ts' && issue.code === 'layer',

@@ -395,10 +395,8 @@ try {
     'Successful solver diagnostics are details, not visible error messages.',
   );
   const completedStatus = panel.getByRole('status');
-  for (const diagnostic of result.diagnostics) {
+  for (const diagnostic of result.diagnostics)
     assert.ok((await completedStatus.getAttribute('aria-description')).includes(diagnostic));
-    assert.ok((await completedStatus.getAttribute('aria-description')).includes(diagnostic));
-  }
   console.log(
     `Actual Thermal UI completed: ${result.statistics.nodeCount} nodes, ${result.statistics.minC.toFixed(2)}–${result.statistics.maxC.toFixed(2)} °C.`,
   );

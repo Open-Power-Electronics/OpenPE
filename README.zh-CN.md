@@ -61,7 +61,8 @@ OpenPE 可连接你单独安装的 Codex、Claude Code、DeepSeek Harness、Pi �
 ## 功能
 
 - **KiCad 10 原生文件。**在 Source 中编辑 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb`，保存包含配套资源的可移植工程。保存会逐字节保留未修改的原生文件。
-- **元件标签。**选中元件后，在 **Properties → Setup** 中为它分配彩色标签。未分配标签的元件保持空白。在 **Visualization → Tags** 中点击标签左侧色块，可选择预设色、手动调色或输入六位十六进制颜色值。点击对勾即可应用到整个标签。点击标签名称，原理图、PCB 布局和装配视图会同步高亮。选择另一个标签即可切换，再次点击当前标签即可取消。原理图会高亮标签内元件之间的导线。在 **Visualization → Nets** 中搜索并选中网络，可查看包括其他分支在内的整网连接。点击原理图网络旁的眼睛图标可隐藏该网的导线、连接点和标签。高亮网络会取消共享的标签高亮，选中标签会清除三个视图中的网络高亮。仅切换选项卡会保留当前高亮。布局和装配视图高亮[外露走线和整块连通的铺铜](docs/LAYOUT.md#tag-connections)，回流也按同样的方式显示。走线高亮到达铜皮边界即停止，布局视图用淡色显示铺铜。虚线飞线标出未连通的位置。在这两个视图的 **Nets** 中，点击网络旁的眼睛图标可显示或隐藏该网络的飞线。在装配视图中还可查看整网的焊盘连接。可在 **Settings → Workspace → Highlight transparency** 中调节高亮元件、其他元件和铜层的透明度。打开 **Views → Explosion** 后可调整爆炸方向和层间距离，关闭后恢复装配视图。
+- **元件标签与网络。**在 **Properties → Setup** 中分配标签，再到 **Visualization → Tags** 选择标签，即可在三个编辑器中追踪导线、[PCB 走线和铺铜](docs/LAYOUT.md#tag-connections)。在 **Visualization → Nets** 中选择网络，可查看该网络的所有分支。[高亮操作说明](DESIGN.md#properties-visualization-and-selection)
+- **装配检查。**查看[焊盘与连接](docs/LAYOUT.md#assembly-tag-inspection)，调整高亮透明度，或在[爆炸视图](docs/LAYOUT.md#exploded-presentation)中分开查看各层和元件。设计中的位置保持不变。
 - **本地检查和制造文件。**无需安装 KiCad，即可运行只读 ERC、DRC 和装配规则检查（ARC），或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
 - **层级原理图。**通过图页引脚连接各页，使用图页路径或层级树切换页面，并将各页的封装和网络同步到 Layout。[原生层级支持范围](docs/FORMAT.md#schematic-hierarchy)
 - **绘制元器件。**在 Draw component 中，用 Symbol 绘制原理图符号，用 Footprint 绘制焊盘和封装图形，用 Model 绘制元器件的 STEP 模型。在 Assembly 中查看整板装配。

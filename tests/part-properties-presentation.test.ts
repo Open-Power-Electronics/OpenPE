@@ -9,6 +9,21 @@ import { createEmptyPCB } from '../lib/pcb-layout';
 import type { Footprint } from '../lib/pcb';
 import { parameterizedHomeProject } from './fixtures/model-parameters';
 
+test('assigned and unassigned parts share General and Setup without a section picker', () => {
+  const circuit = emptyCircuit();
+  for (const footprint of ['', 'Resistor_SMD:R_0805_2012Metric']) {
+    const part = createPart(circuit, 'R', 0, 0);
+    if (footprint) part.fields = { Footprint: footprint };
+    const html = renderToStaticMarkup(
+      createElement(PartProperties, { circuit, part, onSave: () => true }),
+    );
+    assert.match(html, /aria-label="General" aria-selected="true"/);
+    assert.match(html, /aria-label="Setup" aria-selected="false"/);
+    assert.match(html, /aria-label="Component reference"/);
+    assert.doesNotMatch(html, /aria-label="Schematic section"/);
+  }
+});
+
 test('General keeps the value read-only when the SPICE tab owns source parameters', () => {
   for (const type of ['DC', 'PULSE'] as const) {
     const project = parameterizedHomeProject(type);

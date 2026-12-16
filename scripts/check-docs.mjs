@@ -103,6 +103,15 @@ export async function checkDocumentation(root, files) {
     }
     const references = [];
     visit(tree, (node) => {
+      // Verification tables use bare script names. Commands use repository paths.
+      if (node.type === 'inlineCode') {
+        for (const word of node.value.split(/\s+/)) {
+          if (/^(?:tests|scripts)\/[\w./-]+\.(?:[cm]?js|tsx?|py)$/.test(word))
+            references.push({ url: '/' + word, line: node.position.start.line });
+          else if (/^(?:check|benchmark)-[\w-]+\.(?:mjs|ts|py)$/.test(word))
+            references.push({ url: '/scripts/' + word, line: node.position.start.line });
+        }
+      }
       // Product copy uses one spelling. Code spans/fences can represent current
       // protocol and storage identifiers, or quoted source evidence.
       if (node.type === 'text' || node.type === 'image') {

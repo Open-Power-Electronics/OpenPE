@@ -145,7 +145,7 @@ explicitly. Layout and export use the accepted native arcs and saved contours.
 | `assets/`, `docs/`, root Markdown | Architecture source, subsystem/design/setup contracts                     | This map                                              |
 | `references/`                     | Research snapshots; never imported runtime styling                        | [Reference boundaries](../references/README.md)       |
 
-`npm run check:architecture` checks imports/re-exports and transitive runtime dependencies, including generated modules. It rejects Node/service/native imports in the renderer, UI/I/O reachable from Core, reverse implementation dependencies from API, Context mutations and host imports of live renderer/engine code. Plugin `domain/`, `renderer/`, `host/` and `electron/` sources retain the corresponding domain, GUI, service and native import rules. Hosts may import the shared pure manifest/catalog modules; plugin code never grants host authority. Explicit exceptions document concrete ownership reasons. It runs before typecheck/tests/build.
+`npm run check:architecture` checks imports/re-exports and transitive runtime dependencies, including generated modules. It rejects Node and Electron imports throughout `lib/`, Node/service/native imports in the renderer, UI/I/O reachable from Core, reverse implementation dependencies from API, Context mutations and host imports of live renderer/engine code. Plugin `domain/`, `renderer/`, `host/` and `electron/` sources retain the corresponding domain, GUI, service and native import rules. Hosts may import the shared pure manifest/catalog modules; plugin code never grants host authority. Explicit exceptions document concrete ownership reasons. It runs before typecheck/tests/build.
 
 Changes identify their layer, update the owning contract and regenerate formats from TypeScript. Update the diagram when ownership, execution or artifacts change. Import checks establish module boundaries, not electrical correctness or runtime security.
 
@@ -774,9 +774,8 @@ the Home catalog's explicit roots, directories and filenames. [Examples](EXAMPLE
 owns generation, required KiCad versions and portable assets.
 [Test fixtures](../tests/fixtures/README.md) documents the retained regression inputs.
 
-`scripts/dev.mjs` supplies the preparation steps shared by development and
-production builds. `npm run examples:prepare` generates formats, generates the two OpenPE analytical STEP bodies, downloads the WE-CMB manufacturer model and shared simulation libraries, and prepares
-Home assets. The same step generates and verifies the [bundled component display
+`scripts/dev.mjs` shares format and [Home preparation](EXAMPLES.md#regeneration-and-resource-preparation)
+between development and production builds. This includes the [bundled component display
 meshes](LIBRARIES.md#assembly-lifetime-and-caches). The library STEP worker checks
 the source and display mesh digests before reuse. `npm run build` generates formats before checking architecture
 alongside Home preparation, while bundled solver preparation runs in parallel.
@@ -837,24 +836,6 @@ ignored `next-env.d.ts`.
 
 [AGENTS](../AGENTS.md#verification-and-delivery) defines checks and authorization by change tier and host. [Development](DEVELOPMENT.md#checks-and-generation) lists the common commands.
 
-| Agent or renderer concern                                                           | Focused checks                                                                                                                                                                            |
-| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Questions and answer delivery                                                       | `tests/agent-questions.test.ts`, `check-agent-questions-ui.mjs`, `check-agent-reading-ui.mjs`                                                                                             |
-| Transcript reading, search, Edit, prompt history and focus                          | `check-agent-reading-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-stop-ui.mjs`                                                                                                  |
-| Markdown, user messages, code, tables and formulas                                  | `tests/agent-markdown.test.ts`, `check-agent-message-ui.mjs`, `check-agent-code-ui.mjs`, `check-agent-table-ui.mjs`, `check-agent-math-ui.mjs`                                            |
-| Tool reviews, history and diagnostics                                               | `check-agent-tools-ui.mjs`, `check-agent-history-ui.mjs`, `check-agent-review-navigation-ui.mjs`                                                                                          |
-| Queued messages and attachments                                                     | `check-agent-queue-preview-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-attachments-ui.mjs`, `check-agent-files-ui.mjs`, `check-annotations.mjs`                                                            |
-| Component drawing                                                                   | `tests/component-drawing-parity.test.ts`, `tests/component-drawing-geometry.test.ts`, `tests/symbol-drawing.test.ts`, `tests/footprint-drawing.test.ts`, `check-component-drawing-ui.mjs` |
-| Component STEP                                                                      | `tests/component-step-scene.test.ts`, `tests/model-resource-capabilities.test.ts`, `tests/component-model-service.test.ts`, opt-in `tests/model-cad-kernel-native.test.ts`                |
-| [Panel Find](../DESIGN.md#panel-find)                                               | `tests/panel-find.test.ts`, `check-panel-find-ui.mjs`, `check-model-checks-ui.mjs`                                                                                                        |
-| [Cross-mode component highlighting](../DESIGN.md#cross-mode-component-highlighting) | `tests/component-highlight.test.ts`                                                                                                                                                       |
-
-`tests/gui-agent-parity.test.ts` compares native KiCad bytes and undo for GUI
-and Agent edits behind revision, Source and close gates. Host parity checks
-include `tests/model-resource-capabilities.test.ts`,
-`tests/project-file-capabilities.test.ts` and
-`tests/workbench-project-actions.test.ts`. See the [API parity matrix](API.md).
-
 `scripts/test.mjs` runs every `tests/*.test.ts` file in Node's process-isolated
 runner with bounded concurrency. Complete successful runs update
 `.openpe/test-timings-v1.json`, which schedules slower files first on later runs.
@@ -862,22 +843,49 @@ The runner executes every selected file on each run.
 
 `npm test -- --test-concurrency=2` lowers the full suite's memory pressure.
 
-| Concern                     | Representative checks                                                                                                                                                                                                                                                                            |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Architecture/Core/API       | `npm run check:architecture`; Core, capabilities, lifecycle and Agent-capability tests                                                                                                                                                                                                           |
-| Native Source/save/recovery | Native-save/materialization, workspace-state/storage/recovery-store/recovery-ipc/bridge/close tests; `check-native-source-ui.mjs`                                                                                                                                                                |
-| Recent projects             | `tests/recent-projects.test.ts`, `tests/desktop-recent.test.ts`, `check-recent-ui.mjs`                                                                                                                                                                                                           |
-| Desktop update checks       | `tests/desktop-update.test.ts`, `tests/desktop-update-install.test.ts`, `tests/desktop-update-macos.test.ts`, `tests/desktop-update-debian.test.ts`, `tests/desktop-update-relaunch.test.ts`, `tests/desktop-startup.test.ts`, `tests/desktop-identity.test.ts`, `tests/workspace-close.test.ts` |
-| Full editing workflows      | `check-home-editing-ui.mjs`; `check-emc-editing-workflow-ui.mjs`                                                                                                                                                                                                                                 |
-| Board inclusion and canvas modes | `tests/schematic-section.test.ts`, `tests/schematic-section-controls.test.ts`, `check-annotations.mjs` and `check-layout-priority-ui.mjs`                                                                                                                                                   |
-| Deferred loading/retention  | `check-startup-ui.mjs`; `check-render-isolation-ui.mjs`; `check-source-retention-ui.mjs`                                                                                                                                                                                                         |
-| Presentation work           | `check-canvas-render-performance-ui.mjs`; `check-layout-render-performance-ui.mjs`; `check-model-render-performance-ui.mjs`; `check-analysis-sidebar-resize-ui.mjs` (SPICE and Layout Thermal grips, shared widths and camera/native retention)                                                  |
-| 2D graphics                 | `tests/drawing-gpu.test.ts`, `tests/drawing-grid.test.ts`, `check-drawing-gpu.mjs` (backend, SVG, reversal, loss and export pixels), `check-desktop-drawing.mjs` (isolated production Electron, WebGPU recovery, SVG, EMC Flyback preview, commit, undo and native files) |
-| Annotation presentation     | `check-annotation-outlines.mjs` (curved/transformed SVG geometry, zoom, capture/export); `check-annotations.mjs` (Schematic/Layout/Assembly workflows)                                                                                                                                           |
-| Domain/runtime measurements | `benchmark-emc-interaction.mjs`; `benchmark-project-runtime.ts`; `benchmark-startup.mjs`                                                                                                                                                                                                         |
-| Plugin/solver boundary      | Workbench-plugin, participation, runtime and model-adapter tests; isolated simulation/thermal/Agent UI checks; `check-thermal-workbench-ui.mjs --parasitics-dock` (selected-net extraction through the actual Workbench with mocked host services)                                               |
-| CAD geometry and admission  | `tests/model-cad.test.ts`; `tests/model-cad-sketch.test.ts`; `tests/model-cad-host.test.ts`; `tests/model-cad-kernel.test.ts`; `tests/model-cad-step.test.ts`; opt-in `OPENPE_TEST_MODEL_CAD=1` native-kernel tests                                                                              |
-| Explicit desktop checks     | `check-desktop-startup.mjs`; `benchmark-desktop-startup.mjs`; `benchmark-desktop-interaction.mjs`; `benchmark-editor-experience.mjs`                                                                                                                                                             |
+`tests/gui-agent-parity.test.ts` compares native KiCad bytes and undo for GUI
+and Agent edits behind revision, Source and close gates. Host parity checks
+include `tests/model-resource-capabilities.test.ts`,
+`tests/project-file-capabilities.test.ts` and
+`tests/workbench-project-actions.test.ts`. See the [API parity matrix](API.md).
+
+### Agent and editor checks
+
+<!-- prettier-ignore -->
+| Agent or renderer concern | Focused checks |
+| --- | --- |
+| Agent adapters | `tests/agent-acp.test.ts` (DeepSeek), `tests/antigravity.test.ts`, `tests/agent-provider-runtime.test.ts` |
+| Questions and answer delivery | `tests/agent-questions.test.ts`, `check-agent-questions-ui.mjs`, `check-agent-reading-ui.mjs` |
+| Transcript reading, search, Edit, prompt history and focus | `check-agent-reading-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-stop-ui.mjs` |
+| Markdown, user messages, code, tables and formulas | `tests/agent-markdown.test.ts`, `check-agent-message-ui.mjs`, `check-agent-code-ui.mjs`, `check-agent-table-ui.mjs`, `check-agent-math-ui.mjs` |
+| Tool reviews, history and diagnostics | `check-agent-tools-ui.mjs`, `check-agent-history-ui.mjs`, `check-agent-review-navigation-ui.mjs` |
+| Queued messages and attachments | `check-agent-queue-preview-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-attachments-ui.mjs`, `check-agent-files-ui.mjs`, `check-annotations.mjs` |
+| Component drawing | `tests/component-drawing-parity.test.ts`, `tests/component-drawing-geometry.test.ts`, `tests/symbol-drawing.test.ts`, `tests/footprint-drawing.test.ts`, `check-component-drawing-ui.mjs` |
+| Component STEP | `tests/component-step-scene.test.ts`, `tests/model-resource-capabilities.test.ts`, `tests/component-model-service.test.ts`, opt-in `tests/model-cad-kernel-native.test.ts` |
+| [Panel Find](../DESIGN.md#panel-find) | `tests/panel-find.test.ts`, `check-panel-find-ui.mjs`, `check-model-checks-ui.mjs` |
+| Tags and net highlighting | `tests/component-tags.test.ts`, `tests/schematic-net-highlight.test.ts`, `tests/pcb-tag-paths.test.ts`, `check-layout-tag-paths-ui.mjs`, `check-assembly-tags-ui.mjs` |
+| [Cross-mode component highlighting](../DESIGN.md#cross-mode-component-highlighting) | `tests/component-highlight.test.ts` |
+
+### Project, runtime and desktop checks
+
+<!-- prettier-ignore -->
+| Concern | Representative checks |
+| --- | --- |
+| Architecture/Core/API | `npm run check:architecture`; Core, capabilities, lifecycle and Agent-capability tests |
+| Native Source/save/recovery | Native-save/materialization, workspace-state/storage/recovery-store/recovery-ipc/bridge/close tests; `check-native-source-ui.mjs` |
+| Home catalog, discovery and recovery | `tests/reference-home.test.ts`, `tests/example-projects.test.ts`, `tests/prepared-examples.test.ts`, [fixture index](../tests/fixtures/README.md) |
+| Recent projects | `tests/recent-projects.test.ts`, `tests/desktop-recent.test.ts`, `check-recent-ui.mjs` |
+| Desktop update checks | `tests/desktop-update.test.ts`, `tests/desktop-update-install.test.ts`, `tests/desktop-update-macos.test.ts`, `tests/desktop-update-debian.test.ts`, `tests/desktop-update-relaunch.test.ts`, `tests/desktop-startup.test.ts`, `tests/desktop-identity.test.ts`, `tests/workspace-close.test.ts` |
+| Full editing workflows | `check-home-editing-ui.mjs`; `check-emc-editing-workflow-ui.mjs` |
+| Board inclusion and canvas modes | `tests/schematic-section.test.ts`, `tests/part-properties-presentation.test.ts`, `check-annotations.mjs` and `check-layout-priority-ui.mjs` |
+| Deferred loading/retention | `check-startup-ui.mjs`; `check-render-isolation-ui.mjs`; `check-source-retention-ui.mjs` |
+| Presentation work | `check-canvas-render-performance-ui.mjs`; `check-layout-render-performance-ui.mjs`; `check-model-render-performance-ui.mjs`; `check-analysis-sidebar-resize-ui.mjs` (SPICE and Layout Thermal grips, shared widths and camera/native retention) |
+| 2D graphics | `tests/drawing-gpu.test.ts`, `tests/drawing-grid.test.ts`, `check-drawing-gpu.mjs` (backend, SVG, reversal, loss and export pixels), `check-desktop-drawing.mjs` (isolated production Electron, WebGPU recovery, SVG, EMC Flyback preview, commit, undo and native files) |
+| Annotation presentation | `check-annotation-outlines.mjs` (curved/transformed SVG geometry, zoom, capture/export); `check-annotations.mjs` (Schematic/Layout/Assembly workflows) |
+| Domain/runtime measurements | `benchmark-emc-interaction.mjs`; `benchmark-project-runtime.ts`; `benchmark-startup.mjs` |
+| Plugin/solver boundary | Workbench-plugin, participation, runtime and model-adapter tests; isolated simulation/thermal/Agent UI checks; `check-thermal-workbench-ui.mjs --parasitics-dock` (selected-net extraction through the actual Workbench with mocked host services) |
+| CAD geometry and admission | `tests/model-cad.test.ts`; `tests/model-cad-sketch.test.ts`, `tests/model-cad-parameters.test.ts`, `check-model-cad-ui.mjs --profile` (mocked kernel), `tests/model-cad-host.test.ts`; `tests/model-cad-kernel.test.ts`; `tests/model-cad-step.test.ts`; opt-in `OPENPE_TEST_MODEL_CAD=1` native-kernel tests |
+| Explicit desktop checks | `check-desktop-startup.mjs`; `benchmark-desktop-startup.mjs`; `benchmark-desktop-interaction.mjs`; `benchmark-editor-experience.mjs` |
 
 Run browser scripts with `node scripts/<script>.mjs`. They use isolated renderer
 fixtures and controlled services. Native dialogs, clipboard permissions,

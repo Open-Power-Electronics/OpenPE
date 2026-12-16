@@ -114,7 +114,8 @@ const changes: [string, (object: ModelCadObject) => ModelCadObject][] = [
   ['length', (object) => ({ ...object, size: { ...object.size, x: 24 } })],
   ['width', (object) => ({ ...object, size: { ...object.size, y: 18 } })],
   ['height', (object) => ({ ...object, size: { ...object.size, z: 12 } })],
-  ['material', (object) => ({ ...object, material: 'pmma' })],
+  ['PMMA material', (object) => ({ ...object, material: 'pmma' })],
+  ['plastic material', (object) => ({ ...object, material: 'plastic' })],
   ['opacity', (object) => ({ ...object, opacity: 0.35 })],
   ['color', (object) => ({ ...object, color: '#d94838' })],
 ];
@@ -144,7 +145,8 @@ for (const [label, change] of changes)
       if (next.color) assert.equal(replacement.material.color.getHexString(), next.color.slice(1));
       assert.equal(replacement.material.transparent, next.opacity < 1);
       assert.equal(replacement.material.depthWrite, next.opacity === 1);
-      assert.equal(replacement.material.metalness, next.material === 'aluminium' ? 0.82 : 0.05);
+      const metalness = { aluminium: 0.82, pmma: 0, plastic: 0.05 };
+      assert.equal(replacement.material.metalness, metalness[next.material]);
       scene.update([structuredClone(next), other]);
       assert.equal(mesh(first.id), replacement, 'Equivalent next data must not replace resources');
     } finally {
@@ -172,7 +174,7 @@ test('CAD scene snapshots shape keys and detects mutations even when callers reu
   }
 });
 
-test('native object order, names and hole identities retain meshes while a new body ID replaces ownership', () => {
+test('reordering and renaming solids retain meshes while a new body ID replaces ownership', () => {
   const { root, scene, mesh } = fixture();
   const first = body(),
     second = body(),

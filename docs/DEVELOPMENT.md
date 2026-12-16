@@ -96,7 +96,7 @@ Prepare missing CAD/thermal resources with `npm run thermal:prepare`, ngspice wi
 
 | Command                    | Purpose                                                           |
 | -------------------------- | ----------------------------------------------------------------- |
-| `npm run check:docs`       | Check documentation names, links and commands                     |
+| `npm run check:docs`       | Check names, links, npm commands and inline test and script paths  |
 | `npm run typecheck`        | Check architecture boundaries and TypeScript                      |
 | `npm test`                 | Regenerate formats, check architecture and run data/runtime tests |
 | `npm run build:format`     | Generate schemas, validators and service bundles                  |
@@ -104,9 +104,11 @@ Prepare missing CAD/thermal resources with `npm run thermal:prepare`, ngspice wi
 | `npm run build`            | Prepare resources and build the renderer                          |
 | `npm run package`          | Build and check the host installer                                |
 
-Pass test paths after `npm test --` for focused Node checks. See
-[Verification](ARCHITECTURE.md#verification) for the feature index and
-[example regeneration](EXAMPLES.md#regeneration-and-resource-preparation) for
+Use the [verification index](ARCHITECTURE.md#verification) to select Node tests
+and pass their paths after `npm test --`. For example, check the Home catalog,
+native opening and recovery with `npm test -- tests/reference-home.test.ts tests/example-projects.test.ts`.
+The [fixture index](../tests/fixtures/README.md) lists the inputs.
+[Example regeneration](EXAMPLES.md#regeneration-and-resource-preparation) covers
 the native projects and pinned KiCad versions.
 
 Before a standalone typecheck on a fresh checkout, run `npx next typegen` to
