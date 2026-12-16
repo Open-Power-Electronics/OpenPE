@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 're
 import { RotateCw } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createModelPreviewSurface } from './model-preview-surface';
 import { modelMeshGroup, disposeModelGroup, type MeshData } from '@/lib/model-mesh';
 import { api } from '@/lib/bridge';
 import { isLibraryAssetUnavailable } from '@/lib/library';
@@ -58,6 +59,7 @@ export default function ModelPreview({
   const currentModel = useRef(model);
   currentModel.current = model;
   const libraryPlacement = useRef<FootprintModel | undefined>(undefined);
+  const redraw = useRef<(() => void) | null>(null);
   const groupRef = useRef<THREE.Group | null>(null);
   const fit = useRef<(() => void) | null>(null);
   const isActive = useRef(active);
@@ -72,7 +74,9 @@ export default function ModelPreview({
     setRendering.current?.(active);
   }, [active]);
   useEffect(() => {
-    if (groupRef.current) place(groupRef.current, model ?? libraryPlacement.current);
+    if (!groupRef.current) return;
+    place(groupRef.current, model ?? libraryPlacement.current);
+    redraw.current?.();
   }, [model]);
   useEffect(() => {
     const control = new AbortController();
@@ -105,11 +109,10 @@ export default function ModelPreview({
         ])[0];
       }
       const el = host.current;
-      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-      renderer.domElement.tabIndex = 0;
-      renderer.domElement.setAttribute('aria-label', 'Rotate and zoom 3D preview');
-      el.appendChild(renderer.domElement);
+      const canvas = document.createElement('canvas');
+      canvas.tabIndex = 0;
+      canvas.setAttribute('aria-label', 'Rotate and zoom 3D preview');
+      el.appendChild(canvas);
       const scene = new THREE.Scene(),
         group = modelMeshGroup(meshes);
       groupRef.current = group;
@@ -121,14 +124,37 @@ export default function ModelPreview({
       scene.add(light);
       const camera = new THREE.PerspectiveCamera(40, 1, 0.001, 10000);
       camera.up.set(0, 0, 1);
-      const orbit = new OrbitControls(camera, renderer.domElement);
+      const orbit = new OrbitControls(camera, canvas);
       orbit.enableDamping = true;
+      let damping = false;
+      const renderer = createModelPreviewSurface(canvas, scene, camera, {
+        update: () => {
+          if (!damping) return;
+          damping = false;
+          orbit.update();
+        },
+        ready: () => {
+          setStatus('');
+          reportReady();
+        },
+        failed: (message) => {
+          orbit.enabled = false;
+          setStatus(message);
+          setFailed(true);
+        },
+      });
+      redraw.current = renderer.render;
+      orbit.addEventListener('change', () => {
+        damping = true;
+        renderer.render();
+      });
       const stopMomentum = () => {
         orbit.saveState();
         orbit.enableDamping = false;
         orbit.update();
         orbit.reset();
         orbit.enableDamping = true;
+        damping = false;
       };
       fit.current = () => {
         const bounds = new THREE.Box3().setFromObject(group);
@@ -152,31 +178,25 @@ export default function ModelPreview({
       };
       const observer = new ResizeObserver(resize);
       observer.observe(el);
-      const render = () => {
-        orbit.update();
-        renderer.render(scene, camera);
-      };
       setRendering.current = (visible) => {
         orbit.enabled = visible;
         if (visible) resize();
         else stopMomentum();
-        renderer.setAnimationLoop(visible ? render : null);
+        renderer.setActive(visible);
       };
       setRendering.current(isActive.current);
       cleanup = () => {
         setRendering.current = null;
         observer.disconnect();
         orbit.dispose();
-        renderer.setAnimationLoop(null);
+        redraw.current = null;
         disposeModelGroup(group);
         renderer.dispose();
-        renderer.domElement.remove();
+        canvas.remove();
         groupRef.current = null;
         libraryPlacement.current = undefined;
         fit.current = null;
       };
-      setStatus('');
-      reportReady();
     })().catch((e) => {
       if (!control.signal.aborted) {
         if (isLibraryAssetUnavailable(e)) reportUnavailable(e.message);

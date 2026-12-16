@@ -79,6 +79,7 @@ export function createModelExplodedView(
   layers: ModelBoardDisplayGroups,
 ) {
   const componentPoses = new WeakMap<Object3D, Vector3>();
+  const componentOffsets = new Map<string, Vector3>();
   const geometry = new WeakMap<Object3D, AssemblyGeometry>();
   const layerPoses = new WeakMap<Object3D, Vector3>();
   const anchors = new Map(board.footprints.map((f) => [f.id, f]));
@@ -115,10 +116,12 @@ export function createModelExplodedView(
     return vector.normalize().multiplyScalar(amount);
   };
   return {
+    componentOffsets: componentOffsets as ReadonlyMap<string, Readonly<Vector3>>,
     apply(settings: ModelExplodedView) {
       if (!Number.isFinite(settings.distance) || settings.distance < 0 || settings.distance > 1000)
         throw new Error('Exploded distance must be between 0 and 1000 mm.');
       const amount = settings.distance;
+      componentOffsets.clear();
       applyModelSolderMaskExplosion(layers.mask, amount > 0);
       for (const group of Object.values(layers))
         for (const object of group.children) {
@@ -144,15 +147,18 @@ export function createModelExplodedView(
         }
         object.position.copy(base);
       }
-      components.updateWorldMatrix(true, true);
-      const assembled = new Map<string, AssemblyGeometry>();
       if (amount) {
+        const assembled = new Map<string, AssemblyGeometry>();
+        // Only a new instance needs assembled world matrices for its area
+        // measurement. Existing meshes go straight to their displayed pose.
+        components.updateWorldMatrix(true, false);
         const frameInverse = components.matrixWorld.clone().invert();
         for (const object of components.children) {
           const id = object.userData.footprintId as string;
           if (!anchors.has(id) || object.userData.estimated) continue;
           let measured = geometry.get(object);
           if (!measured) {
+            object.updateWorldMatrix(false, true);
             measured = assemblyGeometry(object, frameInverse, board.thickness);
             geometry.set(object, measured);
           }
@@ -168,27 +174,33 @@ export function createModelExplodedView(
           combined.moment.add(measured.moment);
           assembled.set(id, combined);
         }
-      }
-      for (const object of components.children) {
-        const footprint = anchors.get(object.userData.footprintId);
-        if (!footprint) continue;
-        let side = footprint.side === 'back' ? -1 : 1;
-        const measured = assembled.get(footprint.id);
-        // Require substantial geometry outside the laminate and a 3:1 side
-        // majority. Balanced/embedded geometry and estimates retain native side.
-        if (measured && measured.above + measured.below > measured.area * 0.1) {
-          if (measured.above > measured.below * 3) side = 1;
-          else if (measured.below > measured.above * 3) side = -1;
+        for (const object of components.children) {
+          const footprint = anchors.get(object.userData.footprintId);
+          if (!footprint) continue;
+          const existing = componentOffsets.get(footprint.id);
+          if (existing) {
+            object.position.add(existing);
+            continue;
+          }
+          let side = footprint.side === 'back' ? -1 : 1;
+          const measured = assembled.get(footprint.id);
+          // Require substantial geometry outside the laminate and a 3:1 side
+          // majority. Balanced/embedded geometry and estimates retain native side.
+          if (measured && measured.above + measured.below > measured.area * 0.1) {
+            if (measured.above > measured.below * 3) side = 1;
+            else if (measured.below > measured.above * 3) side = -1;
+          }
+          const anchor =
+            measured && measured.area > 0
+              ? measured.moment.clone().divideScalar(measured.area)
+              : new Vector3(footprint.x, -footprint.y, (side * board.thickness) / 2);
+          // Radial spread uses the actual XY centre and the resolved side. A long
+          // lead crossing the board cannot give radial movement the opposite Z.
+          anchor.z = side * Math.max(Math.abs(anchor.z), board.thickness / 2);
+          const delta = offset(anchor, side, amount * (half + 3), settings.direction);
+          componentOffsets.set(footprint.id, delta);
+          object.position.add(delta);
         }
-        const anchor =
-          measured && measured.area > 0
-            ? measured.moment.clone().divideScalar(measured.area)
-            : new Vector3(footprint.x, -footprint.y, (side * board.thickness) / 2);
-        // Radial spread uses the actual XY centre and the resolved side. A long
-        // lead crossing the board cannot give radial movement the opposite Z.
-        anchor.z = side * Math.max(Math.abs(anchor.z), board.thickness / 2);
-        if (amount)
-          object.position.add(offset(anchor, side, amount * (half + 3), settings.direction));
       }
       components.updateWorldMatrix(true, true);
       for (const group of Object.values(layers)) group.updateWorldMatrix(true, true);

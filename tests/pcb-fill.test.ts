@@ -87,6 +87,64 @@ function fixture() {
   return board;
 }
 
+function detailedPours() {
+  const board = fixture();
+  board.tracks = [];
+  board.vias = [];
+  const high = board.zones[0];
+  high.priority = 2;
+  high.outline = Array.from({ length: 1500 }, (_, i) => {
+    const angle = (i * 2 * Math.PI) / 1500;
+    return { x: 10 + 6 * Math.cos(angle), y: 10 + 6 * Math.sin(angle) };
+  });
+  const low = { ...high, id: uid(), priority: 1, netId: board.nets[1].id };
+  return { board, high, low };
+}
+
+test('detailed priority pours preserve nested zones, near clearances and independent copper', () => {
+  const { board, high, low } = detailedPours();
+  function pour(outline: BoardZone['outline']) {
+    const result = filledCopperPolygons(
+      fillCopperZones({ ...board, zones: [high, { ...low, outline }] }),
+    );
+    assert.ok(result.get(high.id)![0].outer.length > 1024);
+    return result.get(low.id)!;
+  }
+  assert.deepEqual(pour(rectangle(9, 9, 2, 2)), [], 'Lower zone is inside the higher one.');
+  const around = pour(rectangle(2, 2, 17, 16));
+  assert.ok(contains(around, 18, 10));
+  assert.ok(!contains(around, 10, 10), 'The priority pour leaves a hole in the lower one.');
+  const near = pour(rectangle(16.1, 8, 2, 4));
+  assert.ok(!contains(near, 16.2, 10), 'The clearance extends beyond the higher outline.');
+  assert.ok(contains(near, 16.4, 10));
+  const outside = rectangle(16.5, 8, 2, 4);
+  const separate = filledCopperPolygons(
+    fillCopperZones({ ...board, zones: [{ ...low, outline: outside }] }),
+  );
+  assert.deepEqual(pour(outside), separate.get(low.id));
+});
+
+test('a laterally separate priority zone preserves scanlines at a rounded track intersection', () => {
+  const { board, high, low } = detailedPours();
+  const corners = rectangle(0, 0, 55, 26);
+  board.graphics = board.graphics.map((edge, i) => ({
+    ...edge,
+    start: corners[i],
+    end: corners[(i + 1) % corners.length],
+  }));
+  board.tracks = [
+    { start: { x: 29.6967, y: 15.3817 }, end: { x: 38.5699, y: 10.4484 } },
+    { start: { x: 38.4945, y: 10.1403 }, end: { x: 38.5094, y: 15.8738 } },
+  ].map((span) => ({ ...span, id: uid(), netId: board.nets[0].id, layer: 'F.Cu', width: 0.4 }));
+  board.zones = [high, { ...low, outline: rectangle(19, 5, 28, 12) }];
+  const result = fillCopperZones(board);
+  const points = result.zones[1].filledPolygons!.flatMap((polygon) => polygon.points);
+  // The full integer clip set rounds both boundaries one unit lower than
+  // a calculation that skips the geometrically disjoint priority offset.
+  assert.ok(points.some(({ x, y }) => x === 39.0041 && y === 10.1953));
+  assert.ok(points.some(({ x, y }) => x === 38.998 && y === 10.1715));
+});
+
 test('refill honors inherited footprint connection, pad thermal settings and explicit zero clearance', () => {
   const board = fixture();
   const [ground, signal] = board.nets.map(({ id }) => id);

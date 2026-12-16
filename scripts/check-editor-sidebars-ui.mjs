@@ -608,7 +608,25 @@ try {
   await assertEditorViewControls(page, 'Schematic');
   const rightToggle = button('Toggle right sidebar');
   assert.equal(await rightToggle.isEnabled(), true);
-  assert.equal(await rightToggle.getAttribute('aria-pressed'), 'true');
+  const checkSidebarToggle = async (side, open) => {
+    const name = side === 'right' ? 'Toggle right sidebar' : 'Toggle sidebar';
+    assert.equal(await button(name).getAttribute('aria-pressed'), String(open));
+    await page.waitForFunction(
+      ({ name, side, open }) => {
+        const toggle = document.querySelector(`button[aria-label="${name}"]`);
+        const frame = toggle?.querySelector('svg rect')?.getBBox();
+        const divider = toggle?.querySelector('svg path')?.getBBox();
+        if (!frame || !divider || getComputedStyle(toggle).borderRadius !== '50%') return false;
+        const inset = side === 'left' ? divider.x - frame.x : frame.x + frame.width - divider.x;
+        return open
+          ? inset > frame.width / 4 && divider.height === frame.height
+          : inset < frame.width / 4 && divider.height > 0 && divider.height < frame.height * 0.6;
+      },
+      { name, side, open },
+    );
+  };
+  await checkSidebarToggle('right', true);
+  await checkSidebarToggle('left', true);
   assert.equal(
     await page
       .locator('.desktop-titlebar')
@@ -660,7 +678,7 @@ try {
   await button('Schematic').click();
   const schematicSidebar = page.getByTestId('schematic-properties-panel');
   await schematicSidebar
-    .getByText('Select a component to view its properties.', { exact: true })
+    .getByText('Select a component or label to inspect its properties.', { exact: true })
     .waitFor();
   const emptyPropertiesStyle = (placeholder) =>
     placeholder.evaluate((element) => {
@@ -699,9 +717,40 @@ try {
     document.documentElement.style.setProperty('--font-step', '4px');
     return previous;
   });
+  const resizeConversation = page.getByRole('separator', {
+    name: 'Resize conversation and schematic',
+  });
   try {
     await displayContentStyle(schematicSidebar);
+    // At maximum chat width, opening a second full name would clip the tabs.
+    await page.mouse.move(0, 0);
+    await resizeConversation.press('End');
+    const visibleViewLabel = (name) =>
+      page.waitForFunction((expected) => {
+        const tabs = [...document.querySelectorAll('.editor-view-switch .reveal-button')].filter(
+          (tab) => tab.offsetWidth,
+        );
+        return (
+          tabs.length === 4 &&
+          tabs.every((tab) => {
+            const label = tab.querySelector('.reveal-button-label');
+            const opacity = Number(getComputedStyle(label).opacity);
+            return tab.getAttribute('aria-label') === expected
+              ? opacity === 1 && label.clientWidth >= label.firstElementChild.scrollWidth - 1
+              : opacity === 0;
+          })
+        );
+      }, name);
+    await visibleViewLabel('Schematic');
+    const toggleX = (await rightToggle.boundingBox()).x;
+    await button('Assembly').hover();
+    await visibleViewLabel('Assembly');
+    await button('Schematic').press('Tab');
+    await visibleViewLabel('Layout');
+    assert.equal(await button('Schematic').getAttribute('aria-pressed'), 'true');
+    assert.ok(Math.abs((await rightToggle.boundingBox()).x - toggleX) < 1);
   } finally {
+    await resizeConversation.dblclick();
     await page.evaluate((previous) => {
       if (previous) document.documentElement.style.setProperty('--font-step', previous);
       else document.documentElement.style.removeProperty('--font-step');
@@ -791,8 +840,23 @@ try {
   assert.ok(Math.abs((await schematicSidebar.boundingBox()).width - initialWidth - 16) < 2);
   await resize.press('Home');
   await rightToggle.focus();
+  for (const options of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+    assert.equal(
+      await rightToggle.evaluate((toggle, options) => {
+        const key = new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+          ...options,
+        });
+        return !toggle.dispatchEvent(key);
+      }, options),
+      true,
+    );
+  }
   await rightToggle.press('Enter');
   await schematicSidebar.waitFor({ state: 'hidden' });
+  await checkSidebarToggle('right', false);
   assert.equal(
     await rightToggle.evaluate((element) => element.classList.contains('editor-sidebar-toggle')),
     true,
@@ -1356,6 +1420,8 @@ try {
   await tab('Layers').press('ArrowRight');
   assert.equal(await tab('Objects').getAttribute('aria-selected'), 'true');
   await tab('Objects').press('End');
+  assert.equal(await tab('Tags').getAttribute('aria-selected'), 'true');
+  await tab('Tags').press('ArrowLeft');
   assert.equal(await tab('Nets').getAttribute('aria-selected'), 'true');
   await tab('Nets').press('Home');
   assert.equal(await tab('Layers').getAttribute('aria-selected'), 'true');
@@ -1453,9 +1519,10 @@ try {
     { width: 1120, height: 760 },
   ]) {
     await page.setViewportSize(viewport);
-    // The shell preserves conversation/editor minimums; its existing caption
-    // action makes the full drawing area available in a compact desktop window.
-    if (viewport.width === 900) await button('Toggle sidebar').click();
+    if (viewport.width === 900) {
+      await button('Toggle sidebar').click();
+      await checkSidebarToggle('left', false);
+    }
     await assertDocked(canvas, sidebar);
     await canvas.dblclick({ position: { x: 10, y: 10 } });
     const boardProperties = sidebar.getByRole('complementary', {

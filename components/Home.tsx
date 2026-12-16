@@ -1,10 +1,11 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Blocks, FolderPlus, FolderOpen, Home as HomeIcon, Settings } from 'lucide-react';
+import { Blocks, FolderPlus, FolderOpen, Settings } from 'lucide-react';
 import { homeExampleCatalog, type HomeExampleId as ExampleId } from '@/lib/home-examples';
 import HomeProjectCard from './HomeProjectCard';
 import HomeProjectSection from './HomeProjectSection';
 import HomeBackdrop from './HomeBackdrop';
+import Logo from './Logo';
 import HomeUpdateNotice from './HomeUpdateNotice';
 import AgentComposer, { type AgentComposerProps } from './AgentComposer';
 import NavigationButton from './NavigationButton';
@@ -103,7 +104,6 @@ export default function Home({
   return (
     <div className="home-layout" inert={inert}>
       <nav className="home-sidebar" aria-label="Home navigation">
-        <NavigationButton compact icon={HomeIcon} label="Home" active />
         <NavigationButton compact icon={FolderPlus} label="New project" onClick={() => onNew()} />
         <NavigationButton compact icon={FolderOpen} label="Open project" onClick={onOpen} />
         <NavigationButton compact icon={Blocks} label="Plugins" onClick={onPlugins} />
@@ -126,13 +126,7 @@ export default function Home({
             <div className="home-intro">
               <div className="home-hero">
                 <div className="home-brand">
-                  <img
-                    src="/brand/openpe-mark.svg"
-                    width="48"
-                    height="48"
-                    alt=""
-                    draggable={false}
-                  />
+                  <Logo size={48} />
                   <span>OpenPE</span>
                 </div>
                 <h1>
@@ -162,6 +156,7 @@ export default function Home({
                 input={brief}
                 setInput={setBrief}
                 inputLabel="Describe your circuit"
+                placeholder="Describe your circuit. Include the input, output and load."
                 submitLabel="Start project"
                 maxLength={16000}
                 onSubmit={() => onNew(brief.trim())}
@@ -170,18 +165,22 @@ export default function Home({
             {sections.map((section) => (
               <HomeProjectSection key={section.id} title={section.title}>
                 {(expanded) =>
-                  section.examples.map((example) => (
-                    <HomeProjectCard
-                      key={example.id}
-                      entry={example}
-                      active={active && expanded}
-                      recent={section.id === 'recent-heading'}
-                      revision={revision}
-                      preview={previews.get(example.id)}
-                      onOpen={onExample}
-                      onError={setActionError}
-                    />
-                  ))
+                  section.id === 'recent-heading' && !section.examples.length ? (
+                    <p className="home-recent-empty">Projects you open or save will appear here.</p>
+                  ) : (
+                    section.examples.map((example) => (
+                      <HomeProjectCard
+                        key={example.id}
+                        entry={example}
+                        active={active && expanded}
+                        recent={section.id === 'recent-heading'}
+                        revision={revision}
+                        preview={previews.get(example.id)}
+                        onOpen={onExample}
+                        onError={setActionError}
+                      />
+                    ))
+                  )
                 }
               </HomeProjectSection>
             ))}

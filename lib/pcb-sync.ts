@@ -5,7 +5,7 @@ import { invalidatePCBFill, type PCB, type Footprint, type Pad } from './pcb';
 import { createEmptyPCB, createPCBFootprint, flipPCBFootprint, pcbBounds } from './pcb-layout';
 import { isOwnedCircuit, isOwnedPCB } from './immutable-project';
 import { type SchematicSymbols, type SheetPage } from './schematic-hierarchy';
-import { pcbPinKey, schematicConnectivity, type Pin } from './schematic-connectivity';
+import { pcbPinKey, preferredNetNames, schematicConnectivity, schematicNetName, type Pin } from './schematic-connectivity';
 export { pcbPinKey } from './schematic-connectivity';
 import { padApertureLayers, padHasElectricalPin } from './pcb-pad-role';
 
@@ -50,13 +50,7 @@ function computeSchematicPCBNets(pages: readonly SheetPage[]): SchematicNet[] {
     if (!groups.has(r)) groups.set(r, []);
     groups.get(r)!.push(p);
   });
-  const groupNames = new Map<number, (typeof names)[number][]>();
-  names.forEach((n) => {
-    const r = root(n.index);
-    const existing = groupNames.get(r);
-    if (!existing || n.priority < existing[0].priority) groupNames.set(r, [n]);
-    else if (n.priority === existing[0].priority) existing.push(n);
-  });
+  const groupNames = preferredNetNames(names, root);
   const wireRoots = new Set(wireAnchors.map(root));
   const result: SchematicNet[] = [];
   for (const [r, members] of groups) {
@@ -83,10 +77,8 @@ function computeSchematicPCBNets(pages: readonly SheetPage[]): SchematicNet[] {
       continue;
     }
     if (!connected) continue;
-    const first = [...members].sort((a, b) => a.key.localeCompare(b.key))[0];
     result.push({
-      name:
-        labels.map(({ name }) => name).sort()[0] || `Net-(${first.part.ref}-Pad${first.number})`,
+      name: schematicNetName(labels, members),
       pins: unique,
     });
   }

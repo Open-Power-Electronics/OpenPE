@@ -1,6 +1,7 @@
 import type { ChatOutcome, ChatTimings } from './chat-stream';
 import { annotationContext, validateAnnotations, type AgentAnnotation } from './agent-annotations';
 import { displayName } from './display-name';
+import { agentFileMetadata, validateAgentFiles, type AgentFile } from './agent-files';
 import { compactSessionTitle, validSuggestedTitle, withoutSessionTitle } from './session-title';
 
 export type Message = {
@@ -16,15 +17,16 @@ export type Message = {
   timings?: ChatTimings;
   model?: string;
   annotations?: AgentAnnotation[];
+  files?: AgentFile[];
 };
 
 export function chatRequestHistory(messages: readonly Message[]) {
   const history: Pick<Message, 'role' | 'text'>[] = [];
   for (const message of messages) {
     if (message.error && message.outcome !== 'cancelled') continue;
-    const { role, text, annotations } = message;
+    const { role, text, annotations, files } = message;
     const visibleText = withoutSessionTitle(text);
-    if (!visibleText && !annotations?.length) continue;
+    if (!visibleText && !annotations?.length && !files?.length) continue;
     history.push({
       role,
       text:
@@ -32,6 +34,10 @@ export function chatRequestHistory(messages: readonly Message[]) {
         (annotations?.length
           ? '\nPrevious annotation metadata (screenshots remain in the conversation UI; not reattached): ' +
             JSON.stringify(annotationContext(annotations))
+          : '') +
+        (files?.length
+          ? '\nPrevious file metadata (contents not reattached): ' +
+            JSON.stringify(agentFileMetadata(files)).replaceAll('<', '\\u003c')
           : ''),
     });
   }
@@ -44,6 +50,7 @@ export type ChatSession = {
   messages: Message[];
   draft: string;
   annotations?: AgentAnnotation[];
+  files?: AgentFile[];
   pinned?: true;
   archived?: true;
 };
@@ -115,7 +122,7 @@ export function renameSession(state: SessionState, id: string, value: string): S
 export function sessionTitle(session: ChatSession): string {
   if (session.name !== undefined) return session.name;
   const message = session.messages.find((message) => message.role === 'user');
-  const prompt = message?.text || message?.annotations?.[0]?.comment;
+  const prompt = message?.text || message?.annotations?.[0]?.comment || message?.files?.[0]?.name;
   return compactSessionTitle(prompt?.trim().replace(/\s+/g, ' ') || 'New session');
 }
 
@@ -173,7 +180,13 @@ export function restoreSessions(state: { sessions?: ChatSession[]; activeSession
     )
       throw new Error('Invalid saved conversation name. The recovery file was preserved.');
     validateAnnotations(session.annotations);
-    for (const message of session.messages) validateAnnotations(message.annotations);
+    validateAgentFiles(session.files);
+    for (const message of session.messages) {
+      validateAnnotations(message.annotations);
+      if (message.role !== 'user' && message.files !== undefined)
+        throw new Error('Only user messages can have file attachments.');
+      validateAgentFiles(message.files);
+    }
   }
   if (typeof state.activeSessionId !== 'string' || !ids.has(state.activeSessionId))
     throw new Error('The active conversation is missing from the saved sessions.');

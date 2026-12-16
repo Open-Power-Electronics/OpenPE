@@ -1,13 +1,15 @@
+import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
-// Real Three/WebGL only: no Electron, destinations, providers, solver or network.
+// Actual Three geometry on the editing WebGPU pipeline.
 const bundle = await build({
   stdin: {
     contents: `
 import * as THREE from 'three';
+import { requestModelGPUViewport } from './components/model-gpu-viewport';
 import {createProject,projectNativeFiles} from './lib/project';
 import {createEmptyPCB} from './lib/pcb-layout';
 import {uid} from './lib/circuit';
@@ -31,11 +33,10 @@ const body={id:uid(),name:'PMMA block',kind:'box',position:{x:50,y:38,z:3},
 const saved=withModelCad(project,{version:1,objects:[body]});
 const native=()=>JSON.stringify(projectNativeFiles(saved,'transparent.kicad_pro'));
 const before=native();
-const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true});
-renderer.setSize(700,600);renderer.setPixelRatio(1);renderer.setClearColor(0xffffff,1);
-document.body.append(renderer.domElement);
-const gl=renderer.getContext();
-const scene=new THREE.Scene();
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xffffff);
+const copy=document.createElement('canvas');copy.width=700;copy.height=600;
+const ctx=copy.getContext('2d',{willReadFrequently:true});
+let renderer;
 scene.add(new THREE.HemisphereLight(0xffffff,0x444444,3));
 const lamp=new THREE.DirectionalLight(0xffffff,3);lamp.position.set(50,-70,100);scene.add(lamp);
 const camera=new THREE.OrthographicCamera(-65,65,55.714,-55.714,1,500);
@@ -61,13 +62,13 @@ function exteriorFace(mesh,direction){
 }
 function pixel(point){
   const projected=point.clone().project(camera);
-  const x=Math.round((projected.x+1)*350),y=Math.round((projected.y+1)*300);
-  const values=new Uint8Array(3*3*4);gl.readPixels(x-1,y-1,3,3,gl.RGBA,gl.UNSIGNED_BYTE,values);
-  return Array.from(values);
+  const x=Math.round((projected.x+1)*350),y=Math.round((1-projected.y)*300);
+  return Array.from(ctx.getImageData(x-1,y-1,3,3).data);
 }
 function frame(mesh,support,samples){
   const meshParent=mesh.parent,supportParent=support.parent;
   scene.add(support,mesh);renderer.render(scene,camera);
+  ctx.clearRect(0,0,700,600);ctx.drawImage(renderer.domElement,0,0);
   const values=samples.map(pixel);scene.remove(support,mesh);
   meshParent?.add(mesh);supportParent?.add(support);return values;
 }
@@ -79,7 +80,9 @@ function compare(actual,expected){
   }
   return {maximum,changed};
 }
-window.verifyTransparentSolids=baseline=>{
+window.verifyTransparentSolids=async()=>{
+  renderer=await requestModelGPUViewport(new AbortController().signal,error=>{throw error;});
+  renderer.setSize(700,600);document.body.append(renderer.domElement);
   const results=[],negativeControls=[],screenshots={};
   const panels=new THREE.Group();for(const object of assembly.objects)panels.add(modelCadMesh(object));
   const solids=assembly.objects.map(object=>({size:object.size,origin:{x:object.position.x-object.size.x/2,y:object.position.y-object.size.y/2,z:object.position.z-object.size.z/2}}));
@@ -98,6 +101,36 @@ window.verifyTransparentSolids=baseline=>{
   const supportObject={...body,id:uid(),name:'Opaque support',material:'aluminium',opacity:1,
     position:{...body.position,z:body.position.z-body.size.z}};
   const glass=modelCadMesh(body),support=modelCadMesh(supportObject);
+  scene.add(panels,reviewBoard,glass,support);
+  await renderer.compileAsync(scene);
+  scene.remove(panels,reviewBoard,glass,support);
+  // Compare the same coloured supports with and without a single PMMA face.
+  // A uniform grey alpha wash would hide too much contrast between them.
+  const targets=new THREE.Group();
+  for(const [x,color] of [[-6,0x073686],[6,0xc34b82]]){
+    const post=new THREE.Mesh(new THREE.CylinderGeometry(4,4,8,6),new THREE.MeshBasicMaterial({color}));
+    post.rotation.x=Math.PI/2;
+    post.position.copy(glass.position).add(new THREE.Vector3(x,0,-6));
+    targets.add(post);
+  }
+  const points=targets.children.map(post=>post.position);
+  camera.position.copy(glass.position).add(new THREE.Vector3(0,0,100));
+  camera.lookAt(glass.position);camera.zoom=3;camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+  const unobstructed=frame(new THREE.Group(),targets,points);
+  const acrylic=frame(glass,targets,points);
+  screenshots.acrylic=copy.toDataURL();
+  const contrast=([left,right])=>right[0]-left[0];
+  const retained=contrast(acrylic)/contrast(unobstructed);
+  check(retained>0.84&&retained<0.95,'PMMA must transmit detail while retaining its surface: '+retained);
+  const plain=glass.clone();
+  plain.material=glass.material.clone();
+  plain.material.transmission=0;
+  const flat=frame(plain,targets,points);
+  screenshots.flat=copy.toDataURL();
+  check(Math.abs(contrast(flat)/contrast(unobstructed)-0.7)<0.02,'Ordinary alpha must retain authored opacity.');
+  check(glass.material.opacity===0.3,'PMMA must keep its authored opacity.');
+  plain.material.dispose();disposeModelGroup(targets);
+  camera.zoom=1;camera.updateProjectionMatrix();
   const cases=[
     {name:'enclosure cover',mesh:cover,support:wall,center:new THREE.Vector3(enclosure.center.x,-enclosure.center.y,coverSolid.origin.z),
       top:coverSolid.origin.z+coverSolid.size.z,bottom:coverSolid.origin.z,
@@ -122,7 +155,7 @@ window.verifyTransparentSolids=baseline=>{
     check(negative.maximum>2,item.name+' negative control must expose the former hidden-face blending.');
     if(item===cases[0])captureAssembly('before');
     disposeModelGroup(topReference);
-    item.mesh.material.side=baseline?THREE.DoubleSide:side;item.mesh.material.needsUpdate=true;
+    item.mesh.material.side=side;item.mesh.material.needsUpdate=true;
     for(const direction of [1,-1]){
       const reference=exteriorFace(item.mesh,direction);
       for(const angle of [-0.06,-0.01,0,0.01,0.06]){
@@ -153,7 +186,7 @@ window.verifyTransparentSolids=baseline=>{
   captureAssembly('overview');
   scene.add(panels,reviewBoard);renderer.render(scene,camera);
   disposeModelGroup(glass);disposeModelGroup(support);
-  return {results,negativeControls,screenshots};
+  return {results,negativeControls,screenshots,retained};
 };
 `,
     resolveDir: process.cwd(),
@@ -168,10 +201,10 @@ const browser = await chromium.launch({
   headless: true,
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
-  args: ['--enable-unsafe-swiftshader'],
 });
 try {
   const page = await browser.newPage({ viewport: { width: 700, height: 600 } });
+  await page.addInitScript(observeGraphicsContexts);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('http://localhost/**', (route) =>
@@ -182,13 +215,12 @@ try {
   );
   await page.goto('http://localhost/');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  const results = await page.evaluate(
-    (baseline) => window.verifyTransparentSolids(baseline),
-    process.argv.includes('--baseline'),
-  );
+  const results = await page.evaluate(() => window.verifyTransparentSolids());
   assert.equal(results.results.length, 20);
   assert.equal(results.negativeControls.length, 2);
   assert.deepEqual(errors, []);
+  console.log('Graphics', await verifyGraphicsContexts(page));
+  console.log('Contrast through 30% PMMA', results.retained);
   await mkdir('test-results', { recursive: true });
   for (const [name, data] of Object.entries(results.screenshots))
     await writeFile(

@@ -1,4 +1,5 @@
 import { PadDrillGraphic } from './PadDrillGraphic';
+import { padLabelBand } from './drawing/labels';
 import { memo } from 'react';
 import {
   resolvePCBGraphic,
@@ -10,7 +11,7 @@ import {
 } from '@/lib/pcb';
 import { padHasElectricalPin } from '@/lib/pcb-pad-role';
 import { pcbPadOnLayer } from '@/lib/pcb-padstack';
-import { padCopperLayers } from '@/lib/pcb-connectivity';
+import { visibleDrillPads } from './layoutLayerPasses';
 import { padPosition, padRotation } from '@/lib/pcb-layout';
 import {
   pcbLayerColor,
@@ -25,8 +26,10 @@ import {
 import { pcbPadPath } from '@/lib/pcb-geometry';
 import { nativeCustomPadGraphics } from '@/lib/pcb-native-custom-pad';
 import { pcbZoneOutlineDisplayPath } from '@/lib/pcb-polygons';
-import PCBGraphic from './PCBGraphic';
-import PCBSelectionPaint from './PCBSelectionPaint';
+import PCBGraphic, { pcbTextEm } from './PCBGraphic';
+import PCBSelectionPaint, { netOpacity } from './PCBSelectionPaint';
+import { acceleratedPad, padInk } from './drawing/layout';
+import { acceleratedGraphic } from './drawing/artwork';
 import { useLayoutSelection, type LayoutSelection } from './LayoutSelection';
 
 const zoneOutlineWidth = 0.08;
@@ -103,8 +106,6 @@ export const LayoutFootprintGraphic = memo(function LayoutFootprintGraphic({
     Boolean(layers[name as BoardLayer]) &&
     (!onlyLayer || name === onlyLayer) &&
     name !== excludedLayer;
-  const netOpacity = (netId: string | null, picked = false) =>
-    !picked && highlightNets.size && (!netId || !highlightNets.has(netId)) ? 0.2 : 1;
   const graphics = f.graphics.filter((g) => visibleLayer(g.layer) && g.kind !== 'text');
   const points = (f.referencePoints ?? []).filter((point) => visibleLayer(point.layer));
   const zones = layers.zoneOutlines
@@ -166,7 +167,7 @@ export const LayoutFootprintGraphic = memo(function LayoutFootprintGraphic({
             locked={f.locked || g.locked}
           >
             {(color) => (
-              <g data-footprint-graphic={g.id}>
+              <g data-footprint-graphic={g.id} data-vector-ink={acceleratedGraphic(g) || undefined}>
                 <PCBGraphic
                   graphic={resolvePCBGraphic(
                     g,
@@ -206,13 +207,8 @@ export const LayoutFootprintGraphic = memo(function LayoutFootprintGraphic({
       {pads.map(({ pad, displayedLayer, silkscreen }) => {
         const p = padPosition(f, pad);
         const padSelected = selected || inspectedPadId === pad.id;
-        const fill = silkscreen
-          ? layerColor(displayedLayer)
-          : pad.type === 'np_thru_hole'
-            ? 'var(--canvas)'
-            : pad.type === 'thru_hole'
-              ? 'var(--pcb-through)'
-              : layerColor(displayedLayer);
+        const fill = silkscreen ? layerColor(displayedLayer) : padInk(pad, displayedLayer);
+        const vectorInk = !silkscreen && displayedLayer.endsWith('.Cu') && acceleratedPad(pad);
         const labels = silkscreen
           ? undefined
           : pcbPadLabels(
@@ -221,6 +217,8 @@ export const LayoutFootprintGraphic = memo(function LayoutFootprintGraphic({
               pad.netId ? netNames.get(pad.netId) : undefined,
               layers,
             );
+        const band = vectorInk && labels ? padLabelBand(labels.lines) : undefined;
+        const bandClass = band === undefined ? undefined : 'layout-label-band-' + band;
         const pinLabel = padHasElectricalPin(pad)
           ? ` · ${netNames.get(pad.netId ?? '') ?? 'Unassigned'}`
           : '';
@@ -231,8 +229,8 @@ export const LayoutFootprintGraphic = memo(function LayoutFootprintGraphic({
             data-pad-silkscreen={silkscreen ? displayedLayer : undefined}
             aria-label={`${reference ?? f.reference ?? f.libraryId} · ${pcbPadTypeLabel(pad)}${pad.number ? ` ${pad.number}` : ''}${pinLabel}`}
             data-pad-type={pad.type}
-            opacity={netOpacity(pad.netId, padSelected)}
-            data-export-opacity={netOpacity(pad.netId)}
+            opacity={netOpacity(pad.netId, highlightNets, padSelected)}
+            data-export-opacity={netOpacity(pad.netId, highlightNets)}
             data-net-id={pad.netId ?? undefined}
             transform={`translate(${p.x} ${p.y}) rotate(${-padRotation(f, pad)})`}
           >
@@ -263,11 +261,16 @@ export const LayoutFootprintGraphic = memo(function LayoutFootprintGraphic({
                     ))}
                   </g>
                 ) : pad.shape === 'circle' ? (
-                  <circle r={pad.size.x / 2} fill={color} />
+                  <circle
+                    data-vector-ink={vectorInk || undefined}
+                    r={pad.size.x / 2}
+                    fill={color}
+                  />
                 ) : pad.shape === 'roundrect' || pad.shape === 'trapezoid' || pad.outline ? (
-                  <path d={pcbPadPath(pad)} fill={color} />
+                  <path data-vector-ink={vectorInk || undefined} d={pcbPadPath(pad)} fill={color} />
                 ) : (
                   <rect
+                    data-vector-ink={vectorInk || undefined}
                     x={-pad.size.x / 2}
                     y={-pad.size.y / 2}
                     width={pad.size.x}
@@ -303,18 +306,20 @@ export const LayoutFootprintGraphic = memo(function LayoutFootprintGraphic({
             )}
             {labels && (
               <g
-                className="layout-pad-labels"
+                className={bandClass ? 'layout-pad-labels ' + bandClass : 'layout-pad-labels'}
+                data-vector-label={band}
                 transform={`translate(${labels.origin.x} ${labels.origin.y}) rotate(${labels.rotation})`}
                 aria-hidden="true"
               >
                 {labels.lines.map((line) => (
                   <text
                     key={line.kind}
+                    className={bandClass}
                     data-pad-label={line.kind}
-                    y={line.y}
+                    transform={`translate(0 ${line.y}) scale(${line.size / pcbTextEm})`}
                     textAnchor="middle"
                     dominantBaseline="central"
-                    fontSize={line.size}
+                    fontSize={pcbTextEm}
                   >
                     {line.text}
                   </text>
@@ -350,17 +355,8 @@ export const LayoutFootprintDrills = memo(function LayoutFootprintDrills({
   | 'highlightNets'
 >) {
   const selected = useLayoutSelection(selection, f.id);
-  const pcb = { layers: copperLayers };
-  const pads = f.pads.filter(
-    (pad) =>
-      pad.drill &&
-      (pad.removeUnusedLayers ? padCopperLayers(pcb, f, pad) : pcbPadBodyLayers(pcb, f, pad)).some(
-        (layer) => layers[layer],
-      ),
-  );
-  if (!layers.footprints || !pads.length) return null;
-  const netOpacity = (netId: string | null, picked = false) =>
-    !picked && highlightNets.size && (!netId || !highlightNets.has(netId)) ? 0.2 : 1;
+  const pads = visibleDrillPads({ layers: copperLayers }, f, layers);
+  if (!pads.length) return null;
   return (
     <g data-footprint-drills={f.id} pointerEvents="none" opacity={placement ? 0.65 : undefined}>
       {pads.map((pad) => {
@@ -369,8 +365,8 @@ export const LayoutFootprintDrills = memo(function LayoutFootprintDrills({
         return (
           <g
             key={pad.id}
-            opacity={netOpacity(pad.netId, padSelected)}
-            data-export-opacity={netOpacity(pad.netId)}
+            opacity={netOpacity(pad.netId, highlightNets, padSelected)}
+            data-export-opacity={netOpacity(pad.netId, highlightNets)}
             transform={`translate(${at.x} ${at.y}) rotate(${-padRotation(f, pad)})`}
           >
             <PCBSelectionPaint
@@ -383,7 +379,6 @@ export const LayoutFootprintDrills = memo(function LayoutFootprintDrills({
                   pad={pad}
                   surface={layer === 'F.Cu' ? 'front' : layer === 'B.Cu' ? 'back' : undefined}
                   data-pad-drill={selection ? undefined : pad.id}
-
                   fill="var(--pcb-hole)"
                   stroke={pad.type === 'np_thru_hole' ? color : undefined}
                   strokeWidth={0.08}
@@ -444,11 +439,11 @@ export const LayoutFootprintCaptions = memo(function LayoutFootprintCaptions({
           {(color) => (
             <text
               data-pcb-layer={f.side === 'front' ? 'F.SilkS' : 'B.SilkS'}
-              transform={`translate(0 -3.5) rotate(${f.rotation})`}
+              transform={`translate(0 -3.5) rotate(${f.rotation}) scale(${1.2 / pcbTextEm})`}
               textAnchor="middle"
               className="layout-reference"
               style={{ fill: color }}
-              fontSize="1.2"
+              fontSize={pcbTextEm}
             >
               {reference ?? f.reference ?? ''}
             </text>

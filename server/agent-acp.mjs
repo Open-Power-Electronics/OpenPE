@@ -18,6 +18,13 @@ import {
 } from './agent-capabilities.mjs';
 import { assertCanonicalParent, assertContainedPath, canonicalDirectory } from './host-path.cjs';
 import { stopOwnedProcess } from './owned-process.mjs';
+import { verifyAntigravity } from './agent-provider-runtime.mjs';
+import {
+  antigravityServers,
+  antigravityToolGate,
+  antigravityThinking,
+  prepareAntigravity,
+} from './agent-antigravity.mjs';
 
 const bridgeEnvironment = new Set([
   'OPENPE_AGENT_BRIDGE_URL',
@@ -25,6 +32,7 @@ const bridgeEnvironment = new Set([
   'OPENPE_QUESTIONS_URL',
   'OPENPE_QUESTIONS_TOKEN',
   'OPENPE_DSH_COMPACTION_PROOF',
+  'OPENPE_MCP_QUESTIONS',
 ]);
 const acpRecordLimit = 32_000_000;
 // A native tool update can JSON-escape the bounded result again and include
@@ -89,13 +97,23 @@ async function hasACPCompactionProof(directory, proofFile, sessionId) {
   }
 }
 
-function acpFailure(phase, error, exitCode) {
+function acpFailure(provider, phase, error, exitCode) {
   const detail = [error?.message, error?.data, error?.data?.message]
     .filter((value) => typeof value === 'string')
     .map((value) => value.slice(0, 12000))
     .join('\n');
   // The native error can contain a URL, credential reference or provider body.
   // Give the phase and actionable diagnosis without forwarding that detail.
+  if (provider === 'antigravity') {
+    if (
+      error?.code === -32000 ||
+      /authentication required|not logged in|not signed in/i.test(detail)
+    )
+      return new Error('Sign in with agy login, then use Detect agents in Settings.');
+    return new Error(
+      `Antigravity CLI failed during ${phase}. Check agy login --status and your CLI version.`,
+    );
+  }
   if (
     error?.code === -32000 ||
     /\b(?:HTTP[_ ](?:401|403)|authentication[_ ](?:error|required|failed)|unauthorized|no API key|missing[_ ]credential|invalid API key)\b/i.test(
@@ -137,12 +155,13 @@ function acpFailure(phase, error, exitCode) {
 // All paths/configuration here are service-owned, temporary and never renderer
 // inputs. The installed CLI retains responsibility for its own authentication.
 export async function prepareACPWorkspace(provider, questions = undefined) {
-  if (provider !== 'deepseek') throw new Error('Unknown ACP agent.');
+  if (provider !== 'deepseek' && provider !== 'antigravity') throw new Error('Unknown ACP agent.');
   const created = await mkdtemp(path.join(tmpdir(), 'openpe-agent-'));
   try {
     const { canonical: directory } = await canonicalDirectory(created, {
       message: 'The ACP workspace must be a real directory.',
     });
+    if (provider === 'antigravity') return await prepareAntigravity(directory);
     await writeFile(
       path.join(directory, 'boundary.mjs'),
       await readFile(new URL('./deepseek-tool-boundary.mjs', import.meta.url)),
@@ -233,7 +252,7 @@ function reasoningCatalog(session) {
   return { options: choices, currentValue };
 }
 
-function modelCatalog(session) {
+function modelCatalog(provider, session) {
   const options = session.configOptions?.find((option) => option.id === 'model');
   function flatten(entries) {
     if (entries === undefined) return [];
@@ -255,17 +274,22 @@ function modelCatalog(session) {
   }
   const models = new Map();
   for (const { value, name, description } of flatten(options?.options)) {
-    if (!validAgentModelId('deepseek', value) || models.has(value)) continue;
+    if (!validAgentModelId(provider, value) || models.has(value)) continue;
     models.set(value, {
       id: value,
       label: typeof name === 'string' && name.trim() ? name.slice(0, 100) : value,
       ...(typeof description === 'string' && { description: description.slice(0, 300) }),
     });
   }
-  const defaultModel = validAgentModelId('deepseek', options?.currentValue)
+  const defaultModel = validAgentModelId(provider, options?.currentValue)
     ? options.currentValue
     : undefined;
-  if (models.has(defaultModel))
+  if (provider === 'antigravity') {
+    if (!models.has(defaultModel) || options.type !== 'select')
+      throw new Error('Antigravity CLI returned no valid current model. Check agy login --status.');
+    const { efforts } = antigravityThinking(session);
+    models.set(defaultModel, { ...models.get(defaultModel), efforts });
+  } else if (models.has(defaultModel))
     models.set(defaultModel, {
       ...models.get(defaultModel),
       deepseekReasoning: reasoningCatalog(session),
@@ -277,30 +301,40 @@ function currentReasoning({ models, defaultModel }) {
   return models.find(({ id }) => id === defaultModel)?.deepseekReasoning ?? null;
 }
 
-async function selectModel(call, sessionId, catalog, requested) {
-  if (requested === undefined) return catalog;
+async function selectModel(provider, call, sessionId, session, requested) {
+  const catalog = modelCatalog(provider, session);
+  if (requested === undefined) return { catalog, session };
   if (!catalog.models.some(({ id }) => id === requested))
     throw new Error('The selected model is not advertised by this Agent.');
-  if (catalog.defaultModel === requested) return catalog;
-  const configured = modelCatalog(
-    (await call('session/set_config_option', { sessionId, configId: 'model', value: requested })) ??
-      {},
-  );
+  if (catalog.defaultModel === requested) return { catalog, session };
+  const updated = await call('session/set_config_option', {
+    sessionId,
+    configId: 'model',
+    value: requested,
+  });
+  const configured = modelCatalog(provider, updated ?? {});
   if (
     configured.defaultModel !== requested ||
     !configured.models.some(({ id }) => id === requested)
   )
     throw new Error('The Agent did not apply the selected model.');
-  return configured;
+  return { catalog: configured, session: updated };
 }
 
 async function withACPSession(provider, signal, options, task) {
   if (signal.aborted) throw new Error('Agent request cancelled.');
+  const antigravity = provider === 'antigravity';
+  if (antigravity)
+    await verifyAntigravity(options.launch, { signal, timeoutMs: options.timeoutMs });
   const capabilities = options.capabilities
     ? agentCapabilityConnection(options.capabilities.url, options.capabilities.token)
     : undefined;
   const rawRecordLimit = capabilities ? acpToolEchoLimit : acpRecordLimit;
-  const native = options.nativeSession;
+  const mcpServers = antigravity ? antigravityServers(capabilities, options.questions) : [];
+  const toolGate = mcpServers.length
+    ? antigravityToolGate(mcpServers[0], capabilities, options.questions)
+    : undefined;
+  const native = antigravity ? undefined : options.nativeSession;
   const saved = native?.continuing ? native.session : undefined;
   if (native?.continuing && !acpSessions.has(saved)) throw new Error(acpSessionError);
   const workspace = saved?.workspace ?? (await prepareACPWorkspace(provider, options.questions));
@@ -314,7 +348,7 @@ async function withACPSession(provider, signal, options, task) {
         retryDelay: 100,
       });
     } catch {
-      throw new Error('DeepSeek Harness could not remove its private OpenPE session.');
+      throw new Error(`${agentName(provider)} could not remove its private OpenPE session.`);
     }
   };
   let retained = false;
@@ -330,12 +364,14 @@ async function withACPSession(provider, signal, options, task) {
             ([name]) => !bridgeEnvironment.has(name.toUpperCase()),
           ),
         ),
-        DSH_TELEMETRY_DISABLED: '1',
-        OPENPE_AGENT_BRIDGE_URL: capabilities?.url,
-        OPENPE_AGENT_BRIDGE_TOKEN: capabilities?.token,
-        OPENPE_QUESTIONS_URL: options.questions?.url,
-        OPENPE_QUESTIONS_TOKEN: options.questions?.token,
-        OPENPE_DSH_COMPACTION_PROOF: proofFile,
+        ...(!antigravity && {
+          DSH_TELEMETRY_DISABLED: '1',
+          OPENPE_AGENT_BRIDGE_URL: capabilities?.url,
+          OPENPE_AGENT_BRIDGE_TOKEN: capabilities?.token,
+          OPENPE_QUESTIONS_URL: options.questions?.url,
+          OPENPE_QUESTIONS_TOKEN: options.questions?.token,
+          OPENPE_DSH_COMPACTION_PROOF: proofFile,
+        }),
       },
       shell: false,
       windowsHide: true,
@@ -380,12 +416,12 @@ async function withACPSession(provider, signal, options, task) {
     }
     signal.addEventListener('abort', abort, { once: true });
     const pendingPhase = () => pending.values().next().value?.phase ?? 'startup';
-    proc.stdin.on('error', (error) => rejectAll(acpFailure(pendingPhase(), error)));
-    proc.on('error', (error) => rejectAll(acpFailure(pendingPhase(), error)));
+    proc.stdin.on('error', (error) => rejectAll(acpFailure(provider, pendingPhase(), error)));
+    proc.on('error', (error) => rejectAll(acpFailure(provider, pendingPhase(), error)));
     const exited = new Promise((resolve) =>
       proc.on('close', (code) => {
         closed = true;
-        rejectAll(acpFailure(pendingPhase(), { message: stderr }, code));
+        rejectAll(acpFailure(provider, pendingPhase(), { message: stderr }, code));
         resolve();
       }),
     );
@@ -438,9 +474,18 @@ async function withACPSession(provider, signal, options, task) {
           return rejectProtocol('Agent protocol response is too large.');
         }
         if (message.method && message.id !== undefined) {
-          if (message.method === 'session/request_permission')
-            send({ jsonrpc: '2.0', id: message.id, result: { outcome: { outcome: 'cancelled' } } });
-          else
+          if (message.method === 'session/request_permission') {
+            const outcome =
+              sessionId &&
+              message.params?.sessionId === sessionId &&
+              pending.values().next().value?.method === 'session/prompt' &&
+              toolGate?.(message.params);
+            send({
+              jsonrpc: '2.0',
+              id: message.id,
+              result: { outcome: outcome || { outcome: 'cancelled' } },
+            });
+          } else
             send({
               jsonrpc: '2.0',
               id: message.id,
@@ -461,7 +506,7 @@ async function withACPSession(provider, signal, options, task) {
           if (!waiter) continue;
           pending.delete(message.id);
           clearTimeout(waiter.timer);
-          if (message.error) waiter.reject(acpFailure(waiter.phase, message.error));
+          if (message.error) waiter.reject(acpFailure(provider, waiter.phase, message.error));
           else waiter.resolve(message.result);
         }
       }
@@ -471,7 +516,8 @@ async function withACPSession(provider, signal, options, task) {
       return new Promise((resolve, reject) => {
         const id = ++nextId;
         const phase =
-          method === 'session/set_config_option' && params.configId === 'reasoning_effort'
+          method === 'session/set_config_option' &&
+          ['reasoning_effort', 'thought_level'].includes(params.configId)
             ? 'reasoning effort selection'
             : (acpPhase.get(method) ?? 'an ACP request');
         const timer = timeoutMs
@@ -481,7 +527,7 @@ async function withACPSession(provider, signal, options, task) {
               kill();
             }, timeoutMs)
           : undefined;
-        pending.set(id, { phase, resolve, reject, timer });
+        pending.set(id, { method, phase, resolve, reject, timer });
         send({ jsonrpc: '2.0', id, method, params });
       });
     }
@@ -500,7 +546,11 @@ async function withACPSession(provider, signal, options, task) {
       const resume = initialized.agentCapabilities?.sessionCapabilities?.resume;
       const canResume = Boolean(resume && typeof resume === 'object' && !Array.isArray(resume));
       if (saved && !canResume) throw new Error(acpSessionError);
-      const params = { cwd: workspace.directory, mcpServers: [] };
+      const params = {
+        cwd: workspace.directory,
+        mcpServers,
+        ...(toolGate && { _meta: { antigravity: { eagerMcpServers: [mcpServers[0].name] } } }),
+      };
       const session = saved
         ? await call('session/resume', { ...params, sessionId: saved.id })
         : await call('session/new', params);
@@ -563,15 +613,19 @@ async function withACPSession(provider, signal, options, task) {
 
 export async function listACPModels(provider, signal, options) {
   return withACPSession(provider, signal, options, async ({ call, session, sessionId }) => {
-    const catalog = modelCatalog(session);
-    if (options.model === undefined) return catalog;
-    const configured = await selectModel(call, sessionId, catalog, options.model);
-    const reasoning = currentReasoning(configured);
+    const catalog = modelCatalog(provider, session);
+    if (options.model === undefined || options.model === catalog.defaultModel) return catalog;
+    const { catalog: configured } = await selectModel(
+      provider,
+      call,
+      sessionId,
+      session,
+      options.model,
+    );
+    const selected = configured.models.find(({ id }) => id === options.model);
     return {
       ...catalog,
-      models: catalog.models.map((model) =>
-        model.id === options.model ? { ...model, deepseekReasoning: reasoning } : model,
-      ),
+      models: catalog.models.map((model) => (model.id === options.model ? selected : model)),
     };
   });
 }
@@ -584,22 +638,50 @@ export async function runACPAgent(provider, request, emit, signal, options) {
       signal,
       options,
       async ({ call, session, sessionId, initialized, listen }) => {
-        if (request.effort !== undefined)
+        if (provider !== 'antigravity' && request.effort !== undefined)
           throw new Error(`${agentName(provider)} uses its configured reasoning effort.`);
         const effort = request.deepseekReasoningEffort;
         if (!validDeepSeekReasoningOverride(provider, request.model, effort)) {
           throw new Error('DeepSeek reasoning effort requires a valid model and effort value.');
         }
-        const catalog = await selectModel(call, sessionId, modelCatalog(session), request.model);
+        const { catalog, session: active } = await selectModel(
+          provider,
+          call,
+          sessionId,
+          session,
+          request.model,
+        );
         const model = catalog.defaultModel;
         let reasoning = currentReasoning(catalog);
-        if (effort !== undefined) {
+        if (provider === 'antigravity') {
+          reasoning = antigravityThinking(active);
+          if (request.effort !== undefined) {
+            if (!reasoning.efforts.includes(request.effort))
+              throw new Error(
+                'The selected thinking level is not available for this Antigravity model.',
+              );
+            if (request.effort !== reasoning.currentValue) {
+              const updated = await call('session/set_config_option', {
+                sessionId,
+                configId: 'thought_level',
+                value: request.effort,
+              });
+              if (
+                modelCatalog(provider, updated ?? {}).defaultModel !== model ||
+                antigravityThinking(updated).currentValue !== request.effort
+              )
+                throw new Error('Antigravity CLI did not apply the selected thinking level.');
+              reasoning = antigravityThinking(updated);
+            }
+          }
+        } else if (effort !== undefined) {
           if (!reasoning?.options.some(({ value }) => value === effort))
             throw new Error(
               'The selected reasoning effort is not advertised for this DeepSeek model.',
             );
           if (reasoning.currentValue !== effort) {
             const configured = modelCatalog(
+              provider,
               (await call('session/set_config_option', {
                 sessionId,
                 configId: 'reasoning_effort',
@@ -633,7 +715,7 @@ export async function runACPAgent(provider, request, emit, signal, options) {
           )
             emit({
               type: 'process',
-              id: 'deepseek-thought',
+              id: `${provider}-thought`,
               text: update.content.text,
               append: true,
             });
@@ -670,7 +752,9 @@ export async function runACPAgent(provider, request, emit, signal, options) {
           emit({
             type: 'agent-info',
             model,
-            ...(reasoning && { reasoningEffort: reasoning.currentValue }),
+            ...(reasoning?.currentValue !== undefined && {
+              reasoningEffort: reasoning.currentValue,
+            }),
           });
         return { outcome: 'completed' };
       },

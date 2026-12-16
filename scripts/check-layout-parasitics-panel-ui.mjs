@@ -83,7 +83,7 @@ try {
   const measurements = terminalPanel.getByRole('region', { name: 'Results' });
   const connections = panel.getByRole('region', { name: 'Connections', exact: true });
   const retry = panel.getByRole('button', { name: 'Retry analysis' });
-  const calculating = panel.getByRole('img', { name: 'Calculating…' });
+  const calculating = panel.getByRole('status', { name: 'Calculating…' });
   const expectResultSections = async (pane) => {
     const sections = ['Selection', 'Parameters', 'Results'];
     const headings = await pane.getByRole('heading').allTextContents();
@@ -408,6 +408,11 @@ try {
   await expectRequest(5, updated, '2');
   await calculating.waitFor();
   await netTab.press('End');
+  const tagsTab = tabList.getByRole('tab', { name: 'Tags', exact: true });
+  await panel.getByRole('tabpanel', { name: 'Tags' }).waitFor();
+  assert.equal(await tagsTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await requests(), 6);
+  await tagsTab.press('ArrowLeft');
   await terminalPanel.waitFor();
   await terminalPanel
     .getByText('Select two pads or vias on the same net.', { exact: true })
@@ -646,7 +651,7 @@ try {
   await reply(15, measured);
   assert.deepEqual(errors, []);
   console.log(
-    'Layout Parasitics panel passed: Net and Terminal tabs, DC and SI frequency settings, frequency-aware extraction, measurement and import requests, pad and junction connections, SPICE copy, invalid/stale results, IME and cancellation.',
+    'Layout Parasitics panel passed: Net, Terminal and Tags navigation, DC and SI frequency settings, frequency-aware extraction, measurement and import requests, pad and junction connections, SPICE copy, invalid/stale results, IME and cancellation.',
   );
 } finally {
   await browser.close();

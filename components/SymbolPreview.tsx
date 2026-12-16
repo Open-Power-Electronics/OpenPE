@@ -160,7 +160,7 @@ export default function SymbolPreview({
   interactive?: boolean;
 }) {
   const drawing = useRef<SVGGElement>(null);
-  const [viewBox, setViewBox] = useState('-8 -8 16 16');
+  const [viewBox, setViewBox] = useState(measurementViewBox);
   const voltageSource = symbolVoltageSource(library, part);
 
   useLayoutEffect(() => {
@@ -170,6 +170,10 @@ export default function SymbolPreview({
     const fonts = svg.ownerDocument.fonts;
     const epoch = fontEpoch(fonts);
     const owned = isOwnedProjectNode(library);
+    const fit = (value: string) => {
+      if (interactive) setViewBox(value);
+      else if (svg.getAttribute('viewBox') !== value) svg.setAttribute('viewBox', value);
+    };
     const measure = () => {
       const styles = stylesheetEpoch(svg.ownerDocument);
       const scope = JSON.stringify([
@@ -180,7 +184,7 @@ export default function SymbolPreview({
       const scoped =
         owned && fonts.status !== 'loading' ? scopedViewBoxes.get(library)?.get(scope) : null;
       if (scoped) {
-        setViewBox(scoped);
+        fit(scoped);
         return;
       }
       const style = getComputedStyle(group);
@@ -201,7 +205,7 @@ export default function SymbolPreview({
       const cached = owned && fonts.status !== 'loading' ? viewBoxes.get(library)?.get(key) : null;
       if (cached) {
         remember(scopedViewBoxes, library, scope, cached);
-        setViewBox(cached);
+        fit(cached);
         return;
       }
       // Hidden dialogs can report empty bounds; wait until they become visible.
@@ -216,9 +220,13 @@ export default function SymbolPreview({
         remember(viewBoxes, library, key, fitted);
         remember(scopedViewBoxes, library, scope, fitted);
       }
-      setViewBox(fitted);
+      fit(fitted);
     };
-    measure();
+    // The inspector thumbnail has a fixed CSS size. Its initial ResizeObserver
+    // delivery follows layout and precedes paint. Fit it there without forcing
+    // a second workbench layout inside the selection event. The interactive
+    // preview owns a React camera and needs its fit before handling input.
+    if (interactive) measure();
     // Resize may reveal a hidden dialog, but an unchanged drawing/font/size context
     // reuses its exact bounds instead of forcing another synchronous SVG layout.
     const observer = new ResizeObserver(measure);
@@ -257,7 +265,7 @@ export default function SymbolPreview({
     );
   return (
     <span className="component-preview" aria-hidden="true">
-      <svg viewBox={viewBox} focusable="false">
+      <svg viewBox={measurementViewBox} focusable="false">
         {graphic}
       </svg>
     </span>

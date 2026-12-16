@@ -17,6 +17,26 @@ export function setModelCadPose(
   );
 }
 
+export const acrylicOptics = { transmission: 0.92, ior: 1.49 } as const;
+
+function cadMaterial(object: ModelCadObject, preview: boolean) {
+  const opacity = preview ? Math.min(object.opacity, 0.45) : object.opacity;
+  const acrylic = object.material === 'pmma';
+  const surface = {
+    color: modelCadColor(object),
+    metalness: object.material === 'aluminium' ? 0.82 : acrylic ? 0 : 0.05,
+    roughness: acrylic ? 0.16 : 0.34,
+    transparent: opacity < 1,
+    opacity,
+    depthWrite: opacity === 1,
+    // Both the primitive and kernel meshes include the entire outer shell.
+    side: THREE.FrontSide,
+  };
+  return acrylic && surface.transparent
+    ? new THREE.MeshPhysicalMaterial({ ...surface, ...acrylicOptics })
+    : new THREE.MeshStandardMaterial(surface);
+}
+
 /** Native PCB axes are reflected across Y for the existing Three scene. */
 export function modelCadMesh(object: ModelCadObject, preview = false) {
   if (modelCadRequiresPreparation(object))
@@ -38,20 +58,7 @@ export function modelCadMesh(object: ModelCadObject, preview = false) {
     curveSegments: 48,
   });
   geometry.translate(0, 0, -size.z / 2);
-  const opacity = preview ? Math.min(object.opacity, 0.45) : object.opacity;
-  const mesh = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({
-      color: modelCadColor(object),
-      metalness: object.material === 'aluminium' ? 0.82 : 0.05,
-      roughness: object.material === 'pmma' ? 0.16 : 0.34,
-      transparent: opacity < 1,
-      opacity,
-      depthWrite: opacity === 1,
-      // Extrusion already supplies every exterior face, without duplicate interior caps.
-      side: THREE.FrontSide,
-    }),
-  );
+  const mesh = new THREE.Mesh(geometry, cadMaterial(object, preview));
   mesh.name = object.name;
   setModelCadPose(mesh, object);
   mesh.userData.modelCadId = object.id;
@@ -67,7 +74,6 @@ export function modelCadKernelMesh(
   preview = false,
 ): THREE.Group {
   const group = new THREE.Group();
-  const opacity = preview ? Math.min(object.opacity, 0.45) : object.opacity;
   try {
     for (const source of meshes) {
       const positions = [...source.attributes.position.array];
@@ -82,18 +88,7 @@ export function modelCadKernelMesh(
       geometry.setIndex(indices);
       if (normals) geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
       else geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(
-        geometry,
-        new THREE.MeshStandardMaterial({
-          color: modelCadColor(object),
-          metalness: object.material === 'aluminium' ? 0.82 : 0.05,
-          roughness: object.material === 'pmma' ? 0.16 : 0.34,
-          transparent: opacity < 1,
-          opacity,
-          depthWrite: opacity === 1,
-          side: THREE.FrontSide,
-        }),
-      );
+      const mesh = new THREE.Mesh(geometry, cadMaterial(object, preview));
       mesh.userData.modelCadId = object.id;
       mesh.userData.modelCadMaterial = object.material;
       mesh.userData.modelCadPreview = preview;

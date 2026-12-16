@@ -25,10 +25,6 @@ const licensePaths = new Set([
     'pdf-reader',
     'opencascade',
     'three',
-    'three-gpu-pathtracer',
-    'glsl-smart-denoise',
-    'three-mesh-bvh',
-    'xatlas-web',
     'vscode-codicons',
     'kicad-icons',
     'clipper',
@@ -292,7 +288,7 @@ try {
       await button('Settings').click();
       const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
       await dialog
-        .getByRole('radiogroup', { name: 'Theme', exact: true })
+        .getByRole('radiogroup', { name: 'Mode', exact: true })
         .getByRole('radio', { name, exact: true })
         .check();
       await dialog.getByRole('button', { name: 'Done', exact: true }).click();
@@ -306,8 +302,11 @@ try {
     await theme('Light');
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     const composer = await home.locator('.home-composer').boundingBox();
+    const surface = await home.boundingBox();
     assert.ok(
-      composer.x >= 52 && composer.x + composer.width <= 1100 && composer.y + composer.height < 740,
+      composer.x >= surface.x &&
+        composer.x + composer.width <= surface.x + surface.width &&
+        composer.y + composer.height < 740,
     );
     assert.ok(await homeScroll.evaluate((el) => el.scrollWidth <= el.clientWidth));
     await page.screenshot({ path: 'test-results/openpe-home-compact.png' });
@@ -488,8 +487,7 @@ async function checkAbout(page, errors) {
     const compact = await checkBounds();
     assert.ok(compact.height < 240, 'The collapsed About dialog fits its contents.');
     const header = dialog.locator('.dialog-header');
-    const mark = header.locator('img');
-    assert.equal(await mark.getAttribute('src'), '/brand/openpe-mark.svg');
+    const mark = header.locator('.openpe-logo');
     assert.deepEqual(
       await mark.evaluate((image) => {
         const { width, height } = image.getBoundingClientRect();

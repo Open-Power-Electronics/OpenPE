@@ -14,13 +14,21 @@ OpenPE is an Electron desktop application with a Next.js/React renderer and auth
 flowchart TB
     Human[Human] <--> GUI[GUI: app / components]
     GUI --> Context[Context Management: context]
+    GUI -->|Explicit attachments| Agent
+    GUI <-->|Selected PDF bytes and extracted text| AttachmentWorker[Local PDF text worker]
+    GUI --> Drawing["Schematic and Layout · WebGPU and SVG"]
+    GUI --> Assembly["WebGPU · Assembly, library and STEP previews"]
+    Assembly <-->|Private geometry and material data| StudioWorkers["Board, component mesh and Render workers"]
     Context --> Agent[Agent: restricted provider adapters]
     Agent <--> API[Uniform API: api]
     GUI <--> API
     API --> Core[Core: ProjectCore]
     Core --> Domain[Pure domain models / geometry: lib]
-    GUI <-->|Board and native rule context| CopperWorker[Renderer copper preview Worker]
+    GUI <-->|Board and native rule context| CopperWorker[Saved copper display and preview Workers]
     CopperWorker --> Domain
+    GUI -->|Calculation ports| Core
+    Core <-->|Checked fill and read-only DRC inputs| PCBWorkers[Dedicated renderer Workers]
+    PCBWorkers --> Domain
     API --> Plugin[Plugin: SPICE / Layout Thermal / PCB guidance]
     API --> Parasitics[Plugin: Layout Parasitics]
     API --> EMC[Plugin: EMC Analysis · intent / geometric review / reports]
@@ -44,8 +52,24 @@ prepares both files for sheet commands through `lib/kicad-project.ts`.
 `lib/schematic-hierarchy.ts` projects the native interface
 geometry used by the canvas and wire tools.
 `lib/schematic-connectivity.ts` compiles sheet-local contacts and cross-sheet
-links for PCB synchronization, ERC, KiCad XML and hierarchical SPICE. Native PCB paths use the
+links for PCB synchronization, ERC, KiCad XML, hierarchical SPICE and
+schematic highlighting. Native PCB paths use the
 project-wide symbol index from `lib/kicad-project.ts`.
+
+The mounted Schematic visualization requests [net and tag highlights](../DESIGN.md#schematic-canvas)
+from `lib/schematic-net-highlight.ts` on demand. It observes wire contacts
+and logical links during that same compilation. It shares name priority and
+generated pin names with PCB sync and isolates conflicting references as in ERC.
+The inspector splits each wire at contacts and visits physical neighbors before
+following labels, shared pins or sheet ports. For each net shared by distinct
+tagged components it traces the tree back from tagged pins to the first one.
+Only physical spans receive paint. Their fractional positions follow the
+displayed wires during movement. Both drawing backends use these spans.
+The inspector reports a warning above 150,000 wire contacts or when connectivity
+cannot be compiled. Component tags remain visible without wire paths.
+Workbench holds hidden schematic connections against the current sheet set.
+Drawing, picking and wire targeting use the same excluded object IDs.
+Only the base layer preferences reach saved appearance.
 
 | Layer               | Implementation                                                                              | Boundary                                                                        |
 | ------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -86,7 +110,9 @@ component drawing route accepts bounded local solids validated by the generated
 `lib/component-step.ts` service bundle. The analytical kernel generates STEP
 and the host tessellates and caches the verified bytes. The shared library
 capability assigns the prepared resource through Core. Project-level Model CAD
-remains independent. The renderer gains no file or process authority.
+can [represent a footprint](LAYOUT.md#model-resolution-and-alignment) by UUID.
+Core validates the link against the PCB. The Assembly viewport and ARC share
+the committed links. The renderer gains no file or process authority.
 
 Sketch corner fillet/chamfer and Boolean extrusion use pure `lib/model-cad-sketch.ts` through `modelCad.sketch.extrude`, compiling original corner indices to analytical vertical-edge treatment before the shared prepared-shape gate; analytic operands persist as bounded solid recipes. Dedicated local-hole fields are unsupported. The host reads/writes bounded native KiCad projects and publishes design exchange and manufacturing files through the export adapters. Source edits supporting text and displays local PDFs through grant-bound host adapters. Recovery, Git history and SPICE/thermal records remain private stores; snapshots are internal adapters, never public design formats. PE Layout Skill supplies bundled guidance. Transient SPICE and steady PCB thermal execution remain distinct from whole-assembly 3D simulation.
 
@@ -115,6 +141,7 @@ explicitly. Layout and export use the accepted native arcs and saved contours.
 | `examples/`, `examples/project/`  | Nine Example projects and the EMC Flyback Recent project                  | [Examples](EXAMPLES.md), [Format](FORMAT.md)          |
 | `resources/`                      | Shared catalog, pinned sources/assets and host resources                  | [Examples](EXAMPLES.md), [Libraries](LIBRARIES.md)    |
 | `tests/`, `scripts/`              | Regressions, generators and opt-in integrations                           | [Engineering](../AGENTS.md#verification-and-delivery) |
+| `rust/pcb-geometry/`              | Offline contact geometry comparison in the Node benchmark only            | [Layout verification](LAYOUT.md#examples-and-verification) |
 | `assets/`, `docs/`, root Markdown | Architecture source, subsystem/design/setup contracts                     | This map                                              |
 | `references/`                     | Research snapshots; never imported runtime styling                        | [Reference boundaries](../references/README.md)       |
 
@@ -129,21 +156,23 @@ Changes identify their layer, update the owning contract and regenerate formats 
 - `window.openpe` is a narrow preload bridge. Native calls verify the originating main frame and resolve grants. Host filesystem destinations and grant IDs never enter projects or recovery; native model paths and portable relative references remain valid design metadata. The library chooser opens its two fixed attribution homepages in the system browser through a trusted main-frame action. [Electron bridge](API.md#electron-bridge) owns the selectors.
 - The centered SPICE chooser uses the plugin renderer and authenticated host routes for live TI product-page metadata and selected archive inspection. The SPICE host reuses the pinned model store, bounded in-memory ZIP reading and the shared declaration scanner. Staged library bytes become native sidecars through the existing Save writer. The renderer applies the declaration through ordinary Properties preparation.
 - `plugins/spice-simulation/electron/spice-model-picker.cjs` opens a single native SPICE file picker for a live project grant, including an unsaved project. The current library may supply a bounded display-only dialog location. Explicit local selection returns its path and bounded declaration metadata, with frame/grant and regular-file checks; it creates no general renderer file-read or solver authority. The same module automatically inspects project-relative libraries through a private bounded directory observation and the shared declaration scanner. The scanner hides helper dependencies and uses generated exact-hash public-entry metadata from canonical TI/reference records for pinned vendor libraries; absolute external references require native selection. This read returns metadata only and leaves Core, undo and native bytes unchanged. Properties applies the selected binding through Core. External references stay external through Save, recovery and history.
+- Workbench Chat reads user-selected browser File objects through `components/readAgentFiles.ts`. The renderer decodes images and text. `server/agent-pdf.mjs` isolates PDF text extraction from catalog and reviewed document selection, using the existing PDF worker with cancellation on disconnect and shutdown. [Chat attachments](API.md#chat-attachments) defines the payloads and limits. No file grants or automatic context reads are involved.
 - Express binds loopback and validates hosts/origins/request bounds. Renderer APIs/SSE/tool results require process authentication. The separate Agent bridge uses a scoped turn token; one-time result tokens also bind request/run/session/origin.
 - `server/datasheets.mjs` owns read-only pinned PDF page access through `/api/datasheets/page`. It verifies original bundled PDFs or fixed vendor downloads and retains two verified buffers in memory. `server/datasheet-worker.mjs` parses or rasterizes the requested page. Workbench binds live reads to the validated controller and rejects stale results. `context/agent-prompt-context.ts` derives the reference identity or reviewed parameter excerpt from the validated submission. [Datasheets](DATASHEETS.md#submission-and-on-demand-context) owns access and bounds.
 - `server/component-models.mjs` owns approved immutable local STEP bytes, bounded online package adoption, project-grant model reads and Save/Save as sidecars. Electron component-model selection grants file access only through its native picker. The preview route resolves a validated PCB instance or downloaded project footprint and model index through a project location or the approved STEP cache. PCB instances also support exact portable assets from `server/example-footprints.mjs`. All share the bounded STEP worker pool. `lib/library-package.ts` shares preparation across GUI/Agent placement. Pure `lib/library-project-assets.ts` prepares the native package files and library table for the same Core transaction as the placement. Shared component Properties commits native PCB model records through Core.
 - Provider CLIs and solvers use restricted child-process adapters. Library indexing and STEP conversion use bounded workers. These are implementation mechanisms, not independent plugin processes.
 - `server/library-worker.mjs` ranks one KiCad catalog using official entries and pinned example footprints. It derives and retains native count and model metadata for filtering before pagination. `server/example-footprints.mjs` supplies pinned search metadata and verified model bytes on demand.
 - The shared STEP worker retains original tessellated geometry and recovers surface colours for four hash-pinned Würth assemblies through `server/step-appearance.mjs`. Library previews, imported component models and the Assembly view consume the same mesh format. [Libraries](LIBRARIES.md#step-access-and-previews) owns the recovery bounds.
-- `server/nextpcb-library.mjs` is a read-only host adapter behind the existing authenticated library service. Explicit NextPCB selection reads fixed HTTPS catalog endpoints and allowlisted native assets; shared validators and generated PCB preparation retain Core document authority. `server/jlcpcb-library.mjs` reads JLCPCB search metadata and resolves exact EasyEDA CAD over fixed HTTPS. Symbol chooser search pages use the same host CAD readers before delivery. JLCPCB verifies the linked STEP file during the status check. Model preview parses meshes on demand. `server/jlcpcb-cad.mjs` converts the supported subset and validates symbol and footprint records independently using the generated project and PCB validators. Both online sources share the authenticated library routes, bounded response reader and Electron system-network adapter on desktop. Provider pages never run in the renderer. [Libraries](LIBRARIES.md#catalog-service-and-chooser) owns access and geometry/model limits.
-- The authenticated library service resolves KiCad, NextPCB and JLCPCB identities for explicit chooser price checks. `server/library-prices.mjs` owns LCSC Electronics transport and cross-catalog identity matching. `server/nextpcb-prices.mjs` owns HQ Online quote transport. Desktop requests use the host network adapter. [Libraries](LIBRARIES.md#component-pricing) owns quote matching and retention.
-- Chooser and scoped Agent catalog reads use `lib/library-references.ts`. The datasheet reader shares the pricing identity resolver and selects the HQ Online or JLCPCB adapter. `server/library-datasheets.mjs` checks host-resolved PDF references and bounds downloads. A shared PDF worker returns raster pages, thumbnails, outline entries and search matches. The chooser also supports explicit original PDF downloads from the same resolver. Agent capability discovery retains the raster-page query. [Libraries](LIBRARIES.md#component-datasheet-preview) owns matching and reader limits.
-- All four Workbench Agent adapters route scoped tools into the same per-project capability host. The service owns the separate origin-bound user-question bridge in `server/agent-questions.mjs`. Its credentials grant access only to that turn's questions. `server/agent-native-sessions.mjs` owns idle native continuation handles for the service, with adapter-specific runtime proof and fresh per-turn bridges. UI Review and Auto enforce the same provider restrictions and native grants. [Agent tools](API.md#agent-tools) owns the transport and isolation contracts.
+- `server/nextpcb-library.mjs` is a read-only host adapter behind the existing authenticated library service. Explicit NextPCB selection searches the HQ Online storefront through `server/hq-catalog.mjs`, resolves manufacturer and order numbers against the NextPCB CAD index, then reads allowlisted native assets; shared validators and generated PCB preparation retain Core document authority. `server/jlcpcb-library.mjs` reads JLCPCB search metadata and resolves exact EasyEDA CAD over fixed HTTPS. The authenticated stream delivers provisional symbol rows as soon as the active filters pass. The NextPCB metadata lookup can overlap the first HQ search for a submitted part number. Verified joins gate native reads. JLCPCB ranks exact codes before drawing checks and keeps storefront searches usable through EasyEDA interruptions. The KiCad worker resolves linked packages and filters ranked native facts. `server/libraries.mjs` combines checked CAD, PDF metadata and requested supplier evidence before releasing filtered rows. Provider cursors remain independent of the number of matches. NextPCB shares pending native reads with previews and caches symbol and footprint details separately. JLCPCB prioritizes waiting previews between serialized CAD reads and overlaps bounded STEP header checks. The host can publish fixed catalog membership and order before optional drawing checks finish. The chooser can then overlap one preceding page of status updates with the current search. Agent results always await completion. Model preview parses meshes on demand. `server/jlcpcb-cad.mjs` converts the supported subset and validates symbol and footprint records independently using the generated project and PCB validators. Both online sources share the authenticated library routes, bounded response reader and Electron system-network adapter on desktop. Provider pages never run in the renderer. [Libraries](LIBRARIES.md#catalog-service-and-chooser) owns access and geometry/model limits.
+- The authenticated library service rejects KiCad price requests. `lib/library.ts` defines the permitted sources for online catalogs. The chooser uses JLCPCB assembly prices from `server/jlcpcb-library.mjs` and HQ Online prices for NextPCB. The host resolves bundled symbol identities for explicit datasheet queries. `server/library-prices.mjs` owns LCSC Electronics transport and cross-catalog identity matching. `server/hq-catalog.mjs` checks storefront SKU and tier identities and shares the manufacturer checks in `server/hq-product.mjs` with the separate supply audit. `server/nextpcb-library.mjs` shares the in-memory availability index between checked symbol searches and individual HQ price checks. Desktop requests use the host network adapter. [Libraries](LIBRARIES.md#component-pricing) owns quote matching and retention.
+- Chooser and scoped Agent catalog reads use `lib/library-references.ts`. The datasheet reader resolves the bundled KiCad symbol for manufacturer literature and shares the pricing identity resolver for HQ Online and JLCPCB. `server/catalog-pdf-url.mjs` validates PDF references for both search indicators and previews. `server/library-datasheets.mjs` bounds downloads. A shared PDF worker returns raster pages, thumbnails, outline entries and search matches. The chooser also supports explicit original PDF downloads from the same resolver. Agent capability discovery retains the raster-page query. [Libraries](LIBRARIES.md#component-datasheet-preview) owns matching and reader limits.
+- All Workbench Agent adapters route scoped tools into the same per-project capability host. The service owns the separate origin-bound user-question bridge in `server/agent-questions.mjs`. Its credentials grant access only to that turn's questions. `server/agent-native-sessions.mjs` owns idle native continuation handles for the service, with adapter-specific runtime proof and fresh per-turn bridges. UI Review and Auto enforce the same provider restrictions and native grants. [Agent tools](API.md#agent-tools) owns the transport and isolation contracts.
+- `components/schematic-agent-actions.ts` defines the Schematic canvas menu actions, their bounded inputs and permitted queries. Workbench scopes each request to its sheet and dispatches the chosen command through [Core](CORE.md#agent-transport-and-review).
 - `server/plugins.mjs` serves the provider catalogs separately from conversation execution. `server/configured-plugins.mjs` normalizes the read-only Pi list and DeepSeek Harness profile declarations. [Provider discovery and management](PLUGINS.md#provider-discovery-and-management) owns the sources and supported operations.
 
 `server/agent-models.mjs` owns bounded provider model/effort discovery before
 inference, including Claude's initialization control exchange and the
-DeepSeek and Pi session catalogs. The DeepSeek ACP adapter reads the selected
+DeepSeek, Pi and Antigravity session catalogs. `server/agent-acp.mjs` owns the shared ACP transport. `server/agent-antigravity.mjs` defines the isolated workspace agent and the per-turn MCP server. The DeepSeek ACP adapter reads the selected
 model's native effort choices in an isolated session. The renderer shares those
 reads across composers. Native effort values share the generated provider
 contract with renderer preferences and chat admission. [API](API.md#chat-requests-and-sse) owns their protocol limits.
@@ -174,7 +203,7 @@ issuing a preview token. Token-gated routes provide CAD previews, read-only
 library previews and fixed plugin operations. CAD and library previews share
 the desktop geometry and STEP parser code through one serial parse queue and
 one bounded parser pool. Library IDs and model indices resolve prepared
-resources without downloads or cache/project writes. Explicit price checks use
+resources without downloads or cache/project writes. Chooser price checks use
 the same host library service and supplier adapters as desktop. Native project grants,
 Agent chat and workspace recovery are desktop-only. Packaged builds use the
 Electron bridge. [Preview transport](API.md#browser-development-preview-transport)
@@ -198,7 +227,14 @@ Electron bridge. [Preview transport](API.md#browser-development-preview-transpor
 
 Simulation participation, model mappings and portable model references remain native data editable through Source/Core commands, undoable and exportable while SPICE is unavailable. The Schematic SPICE Simulation action, Properties parameter section and settings-dock participation switches require confirmed installed/enabled plugin state; Layout has no SPICE controls. Plugin removal cannot remove document attributes or portable files. Model selection/execution belongs to SPICE; hash-checked copying/Save portability belongs to host persistence. The native model picker inspects only its explicitly selected bounded file and returns declarations/issues without bodies or include access; pure binding checks validate symbols and model ports. Active model source is Core data, while declaration catalogs remain renderer presentation.
 
-Model CAD parameters belong to Core and native `.kicad_pro` settings. Sketches on the shared Assembly canvas and local tool/property previews belong to presentation. `lib/model-cad.ts` owns bounded profiles, semantic base-edge catalogues, extrusion/edge-treatment/Boolean recipes, conservative envelopes and canonical geometry keys. `lib/model-cad-selection.ts` owns pure typed selection, geometry eligibility filters and stale-entity pruning; `components/model-cad-edges.ts` and `components/model-cad-faces.ts` own visible analytic topology picking and disposable highlights. These adapters store no document mutations. Boolean operand roles remain presentation until the existing two-body Core command commits. `core/register-project.ts` wraps human/Agent commands with asynchronous host preflight; `ProjectCore` remains pure and rejects changed advanced geometry without an exact privately retained prepared key. Unchanged geometry permits pose/material edits; Source apply and whole-project replacement use the same gate. Native admission remains structural so imported data is preserved before lazy preview.
+Model CAD parameters belong to Core and native `.kicad_pro` settings. Sketches on the shared Assembly canvas and local tool/property previews belong to presentation. `components/model-cad-parameters.ts` maps a selected operand to editable local contours, reuses the Sketch extrusion compiler and returns edited geometry through `modelCad.update`. `lib/model-cad.ts` owns bounded profiles, semantic base-edge catalogues, extrusion/edge-treatment/Boolean recipes, conservative envelopes and canonical geometry keys. `lib/model-cad-selection.ts` owns pure typed selection, geometry eligibility filters and stale-entity pruning; `components/model-cad-edges.ts` and `components/model-cad-faces.ts` own visible analytic topology picking and disposable highlights. These adapters store no document mutations. Boolean operand roles remain presentation until the existing two-body Core command commits. `core/register-project.ts` wraps human/Agent commands with asynchronous host preflight; `ProjectCore` remains pure and rejects changed advanced geometry without an exact privately retained prepared key. Unchanged geometry permits pose/material edits; Source apply and whole-project replacement use the same gate. Native admission remains structural so imported data is preserved before lazy preview.
+
+`lib/model-cad-machining.ts` compiles dimensions into bounded stock and
+cutter Booleans for preview and Core. Drawing dimensions for EMC Flyback
+stay in the offline example generator under `scripts/`. The renderer
+queues distinct uncached shape requests in `lib/model-cad-preview.ts` to
+respect the two concurrent host jobs. Consumers share only the exact shape
+key. The last cancellation drops queued work or aborts the active request.
 
 File Export selects an exchange or manufacturing format independently of native Save. `lib/manufacturing-export.ts` dispatches pure exporters for the schematic tree (`lib/schematic-netlist-export.ts`), native PCB outline (`lib/pcb-dxf.ts`), PCB fabrication and assembly, and OpenSCAD (`lib/model-cad-scad.ts`). Full fabrication and standalone stencil/drill archives share layer and drill generation. `server/manufacturing-format.mjs` is the generated host facade and shares the project validator. `electron/native-export.cjs` validates requests, protects open sources and linked destinations, and writes one compiled file after a format-specific picker. Browser downloads use the same compiler. Source application remains a Core transaction. [Design exchange](FORMAT.md#design-exchange) · [Manufacturing export](FORMAT.md#manufacturing-export)
 
@@ -210,33 +246,83 @@ owns capture and native output bounds.
 
 Authenticated `/api/model-cad/preview` passes one validated object to `server/model-cad-kernel.mjs`. Fixed bundled Gmsh/OpenCASCADE construction produces analytical STEP, then the bundled STEP parser returns bounded local meshes. `server/enclosure-step.mjs` reuses the same construction for native STEP export, preserving independent bodies. Retired enclosure extensions are rejected. Preview cancellation/failure stays retryable. Meshes and preparation receipts stay outside native design and recovery. This host geometry service runs independently of simulation plugins. Explicit treatments resolve semantic base-edge bounds to exactly one current OCC curve. Ambiguous or missing edges fail. [Model CAD limits](LAYOUT.md#model-cad)
 
-ERC/DRC are pure, lazy Core queries. Workbench owns severity overrides, the project Rules draft, reports and locate markers. Workbench and Agent use the same Core commands for native board minima and placement rules. Properties reads eligible component and pad targets through Core. DRC reads accepted rules from the current native project and checks numerical gaps involving pads through the Pad distance rule. The PCB domain builds the routed-distance graph from accepted native copper when a DRC run needs routed measurements. Send captures bounded pad-owned rules for Agent guidance. Scoped Core queries expose rules from either owner. This path is independent of simulation lifecycle. [Design rules](DESIGN-RULES.md) defines supported coverage and partial-report semantics.
+ERC/DRC are pure, lazy Core queries. Workbench owns severity overrides, the project Rules draft, reports and locate markers. The project-scoped tag provider and the shared `useNetHighlight` hook coordinate [mutually exclusive highlights](../DESIGN.md#properties-visualization-and-selection). Each mounted editor owns its net choice. The tag color editor keeps a separate project draft and submits the shared [tag command](API.md#component-tags) through an existing member. Layout and interactive Assembly send the displayed board and one selected tag and its members to a dedicated [tag connection](LAYOUT.md#tag-connections) worker. Assembly can instead request a single board net. All three editors share the Nets panel. It requests a [net deletion preview](CORE.md#net-deletion) from ProjectCore and submits the reviewed target against the same revision. Layout and Assembly keep local airwire visibility. Opening Assembly Nets uses prepared PCB connectivity when available. For the exact internally owned board, the mounted Assembly view retains up to six successful, warning-free results keyed by the tag ID, ordered membership and color or by the net ID alone. It skips caching keys over 65,536 characters or results over 8,192 combined nets, gaps, paths, steps and vertices of distinct fill polygons. The worker treats each connected saved pour as a junction for tags and resolves individual paths for net inspection. Layout and Assembly group exposed traces by layer and share one contour per participating sheet. Assembly projects hollow plated walls from drill contours at the displayed layer heights. Exploded pin guides follow the footprint offsets. Identical camera, layer and instance transforms skip projection updates. A scene shares background material variants by source material and releases them on disposal. Tinted or selected meshes keep their own copies. The view terminates superseded work and accepts results only for the same board and highlight request. Core owns [component assignments](CORE.md#component-tags) in the native project. Workbench and Agent use the same Core commands for native board minima and placement rules. Properties reads eligible component and pad targets through Core. DRC reads accepted rules from the current native project and checks numerical gaps involving pads through the Pad distance rule. The PCB domain builds the routed-distance graph from accepted native copper when a DRC run needs routed measurements. Send captures bounded pad-owned rules for Agent guidance. Scoped Core queries expose rules from either owner. This path is independent of simulation lifecycle. [Design rules](DESIGN-RULES.md) defines supported coverage and partial-report semantics.
 
-Assembly's optional Render mode remains entirely within the GUI.
-`components/model-studio-renderer.ts` owns a progressive WebGL path
-tracer backed by the pinned `three-gpu-pathtracer` scene generator/renderer and
-`three-mesh-bvh`, without the unused timed/low-resolution wrapper.
-Workbench lazy-loads the Assembly view, which statically owns its Render
-implementation. Retained scene callbacks do not dynamically import modules from
-an implementation that Fast Refresh may have retired.
-`components/model-render-scene.ts` creates disposable render-only geometry,
-material and texture-state copies, a procedural studio
-environment, softboxes and floor; image bytes are shared read-only and the retained
-editable scene remains independent.
-Assembly triangulates silkscreen ink from the pure `lib/pcb-stroke-text.ts` layout
-shared with Gerber, using the existing pinned glyph data. The ink meshes follow
-the same Assembly visibility, explosion and Render paths as other board artwork.
-`components/model-render-environment.ts` prepares the owned studio map and its
-importance distributions using current Three texture APIs.
-`components/model-render-guides.ts` caches private first-surface normal/depth and
-albedo/optical render targets. `components/model-render-denoise.ts` uses those
-guides for three spatial reconstruction passes over accumulated radiance; all
-guide materials and targets share the Render owner's disposal lifecycle and
-never alter tracing samples or document geometry.
-Viewport and completed PNG output share the same accumulated image. No native
-Blender process, downloaded environment, host capability or document state is
-added. [Layout](LAYOUT.md) owns convergence, cancellation and appearance limits;
-[Libraries](LIBRARIES.md#licenses-and-replaceable-parser) owns dependency notices.
+Assembly owns one active drawing surface per mounted scene. The GUI's
+`PCBModelPreview` keeps the Three.js scene, camera and orbit controls.
+`model-board-preparation.ts` sends the board artwork and resolved captions to
+`model-board-geometry.worker.ts` while `model-gpu-viewport.ts` requests a device.
+The view releases the worker on completion, failure or replacement. The worker
+returns transferable mesh attributes. `model-board-meshes.ts` attaches them
+to the scene with its materials and any canvas text. [Component mesh decoding](LIBRARIES.md#assembly-lifetime-and-caches)
+shares CPU data across views. Each view shares its device
+and canvas across editing, live preview, tracing, reconstruction and display.
+`model-gpu-scene.ts` collects supported visible draws. `model-gpu-raster.ts`
+uses geometry and texture bindings from `model-gpu-resources.ts`. Selection
+and measurements use CPU ray queries in `lib/model-picking.ts`.
+
+During highlighted navigation, `PCBModelPreview` adjusts the WebGPU
+backing resolution independently of the CSS viewport used for projection
+and picking. The [inspection overlay](LAYOUT.md#assembly-tag-inspection)
+reuses the displayed camera and logical size. Within an orthographic frame
+equal round drills on the same pair of copper faces share a projected wall
+contour. Perspective and slotted holes are projected separately. Offscreen
+walls and pin guides retain their path contacts. The Visualization controls
+apply distance changes to the scene directly. Crossing zero also updates
+the editor's tool availability and the pin overlay.
+
+`model-viewport.ts` owns the WebGPU session for each 3D canvas. Assembly,
+the library and footprint previews, and the standalone STEP editor reconfigure
+their existing canvas once after device loss. This preserves the scene,
+controls and camera. `model-preview-surface.ts` coalesces changes and stops
+drawing idle previews. If no device is available, a required feature exceeds
+device limits or recovery fails, the preview reports an error with a retry
+action. A failure confined to Render leaves the editing viewport usable.
+
+Settings → Workspace and mounted Assembly views share the local
+`openpe.model-transparency` record through `components/useModelTransparency.ts`.
+`lib/model-transparency.ts` validates the complete record. An invalid or
+unreadable record leaves the defaults active without a write on read.
+
+Assembly's optional Render mode belongs to the GUI. Workbench lazy-loads the
+Assembly view with its static Render dependency. Retired callbacks cannot
+dynamically import a replacement implementation after Fast Refresh.
+The Assembly gear opens the Render section of the shared Settings dialog
+through Workbench without starting or stopping a render.
+`components/useModelRenderSettings.ts` subscribes mounted views to the local
+`openpe.model-render-settings` preference. `lib/model-render-settings.ts`
+validates the complete record. An unreadable record keeps the renderer on
+defaults and Settings offers an explicit reset without overwriting it on
+read. Render preferences stay outside project data, undo and recovery.
+`components/model-studio-renderer.ts` owns the camera, preparation, convergence
+and release. `components/model-render-scene.ts` copies visible geometry,
+material state and texture transforms into a disposable physical scene. It
+stages material groups across frames and releases an unfinished partition on
+invalidation. Source image bytes remain read-only. WebGPU draws the live
+preview and cached shadows during preparation and motion.
+
+Two scene-scoped module Workers prepare the HDR environment and copper relief
+(`model-render-images.worker.ts`) and the merged geometry and BVH
+(`model-render-geometry.worker.ts`). They receive only the required geometry
+and display inputs. `model-render-geometry.ts` packs transformed positions,
+normals, paint slots, colours and UVs directly from shared source attributes.
+`model-render-tree.ts` builds a threaded hierarchy and `model-render-triangles.ts`
+orders triangle edges for traversal. The workers transfer the new buffers back
+to the owning view. Without module Worker support the same preparation runs
+in the renderer.
+
+`model-render-webgpu.ts` binds the WGSL integrator in `model-render-kernel.ts`
+to the viewport device. `model-gpu-filter.ts` reads radiance and ray-derived
+surface guides on that device. `model-gpu-present.ts` resolves the filtered
+image and the viewport draws selection feedback into the canvas texture.
+The GPU retains the image through ordinary display. Only explicit captures
+need pixels outside this path. These presentation modules have no document or
+host access.
+
+Assembly triangulates silkscreen from the pure `lib/pcb-stroke-text.ts` layout
+shared with Gerber. The ink follows the board's visibility, explosion and
+Render paths. [Layout](LAYOUT.md) owns convergence, cancellation and appearance
+limits. [Libraries](LIBRARIES.md#licenses-and-replaceable-parser) owns dependency notices.
 
 Layout Thermal settings and fields stay in the feature session. Workbench selects the active right analysis panel for Layout and supplies drawing and readout slots for Layout Thermal. Layout displays the selected-surface raster and real-node probes in its existing camera without storing fields as PCB data or introducing another execution path.
 
@@ -250,7 +336,10 @@ fills or overlapping copper contacts. The extraction query assembles
 R/L branches for the net, while the measurement query evaluates the same graph
 between two pad or via anchors. Both queries use the pure plugin domain to
 prepare SPICE subcircuit text for the completed analysis. Workbench drives the
-dock's Net and Terminal picking modes through shared canvas hit testing. Query
+dock's Net and Terminal picking modes through shared canvas hit testing. The
+Tags tab and the retained canvas share a temporary tag selection and worker
+result. The dock submits connected pad pairs to the existing measurement
+capability in sequence and cancels superseded batches. Query
 results stay in the panel or scoped Agent response. A shared domain reduction
 retains physical trace junctions and supplies the Net connection rows, Branches
 count and native import.
@@ -294,7 +383,7 @@ EMC Flyback’s external electrical testbench is native Core-owned schematic con
 ```mermaid
 flowchart LR
     UI[Human controls] --> Host[Per-project capability host]
-    Agent[Four Workbench Agent adapters] <--> Bridge[Scoped service / Chat bridge]
+    Agent[Workbench Agent adapters] <--> Bridge[Scoped service / Chat bridge]
     Bridge <--> Host
     UI --> Preview[Local gesture preview]
     Preview --> Core[ProjectCore]
@@ -325,17 +414,49 @@ board/net-class settings and custom clearance text, extracted by
 `lib/pcb-clearance-sources.ts`; rule changes revoke the worker generation.
 The shared fill engine uses these same accepted rules for Core commits and
 immediate preview masks, without passing unrelated project files or host access to the Worker.
-Request IDs and generations guard responses;
-the newest completed result can advance presentation while newer motion remains
-pending. `components/pcbFillPreview.ts` prepares temporary conservative masks that adapt the solved fill to immediate pointer
+The first submission uses a single idle callback with a 32 ms timeout so new
+pointer poses can replace it before the board is cloned. Later submissions may
+send tracks alone when every other field is identical to the owned fill-free
+basis. The Worker returns display paths and IDs of zones with contours. The
+client pairs them with its exact submitted candidate by generation and request
+ID. The latest result can advance presentation while newer motion is pending.
+`components/pcbFillPreview.ts` prepares temporary conservative masks that adapt the solved fill to immediate pointer
 geometry. Source, revision, visibility, cancellation and disposal gates discard
 inapplicable results. Airwire analysis stays on the renderer thread using the
-fill-free candidate during motion. Neither worker results nor masks enter Core,
-capability data or native files. Edits with automatic refresh independently
-prepare current fills and validate geometry plus contours in one Core transaction. See
+fill-free candidate during motion. Neither preview results nor masks enter Core,
+capability data or native files. See
 [Layout](LAYOUT.md#saved-zone-fills) for geometry limits and preserved rules.
 
-Workbench prepares accepted project data at open and adds current observations at Send. The service reuses the project parsed during request validation when `context/agent-prompt-context.ts` projects the context for the selected provider. Prompt assembly checks its character bound before starting a provider process. The projection never becomes Core input. [Core](CORE.md#agent-transport-and-review) owns preparation and [API](API.md#chat-requests-and-sse) owns provider context fields and scoped query access.
+On first explicit Layout entry with saved fills and no pending Source, Workbench
+loads the editor and starts `components/pcbDisplay.worker.ts` together. The
+Worker reads the accepted board to prepare connectivity, display polygons and
+triangles. These read-only results survive a suspended mount under the exact
+immutable board key. The first drawing upload consumes the transferred buffers.
+Each editor can retain up to 8 MiB and 256 recent zone meshes for Undo. Their
+keys reference neither the board nor the original polygons. A masked or changed
+fill pass leaves unchanged layers on the GPU.
+An active Workbench can keep that display Worker and its initial owned board.
+During scheduled footprint placement, `components/pcbDisplayInput.ts` compares
+all other board fields with this basis. Only exact matches permit sending
+the new ordered footprint and track arrays with markers for unchanged slots.
+The Worker reconstructs an owned pose to prepare airwires concurrently with
+native serialization. At most one request runs on the channel. The transaction
+never waits for the result. A missing, busy or incompatible display uses local
+analysis. Failure, cancellation during a request, project deactivation and
+disposal release the Worker.
+
+Workbench supplies calculation ports through `components/pcbCommitFill.ts`.
+Each checked solve runs `components/pcbCommitFill.worker.ts` on an independent
+Core plan. The Worker transfers only the requested contour coordinates back
+to the transaction. Optional connectivity, display polygons and triangles
+belong to the GUI and can be reused only for that exact immutable result.
+`components/pcbRuleCheck.worker.ts` executes a separate read-only DRC query.
+Each solve and DRC Worker terminates on completion, failure or cancellation. Core calls the
+same pure functions directly in hosts without module Workers. Neither path
+grants file access. [Core](CORE.md#immutable-data-and-bounded-caches) owns
+validation, cancellation and publication.
+
+Workbench prepares the accepted project at first use and adds current observations at Send. The service reuses the project parsed during request validation when `context/agent-prompt-context.ts` projects the context for the selected provider. Prompt assembly checks its character bound before starting a provider process. The projection never becomes Core input. [Core](CORE.md#agent-transport-and-review) owns preparation and [API](API.md#chat-requests-and-sse) owns provider context fields and scoped query access.
 
 Workbench owns applied ERC, DRC and ARC severities for GUI and Agent. Core receives the effective ERC or DRC map as rule-query input. The renderer retains Assembly preview observations and applies ARC severities before displaying the report or exposing diagnostic codes through the per-project capability host. [API](API.md#rule-check-queries)
 
@@ -346,6 +467,8 @@ A live tool call retains its originating project/run/session. Review checks live
 ## Renderer and document lifecycle
 
 Up to 12 projects remain mounted with independent Core/undo/Source/sessions; inactive Workbenches live in detached DOM. Only the active editor handles global keys. Closing blocks edits and cancels/suspends capabilities before recovery and grant release; failures resume editing.
+
+Each mounted Workbench owns the shared [canvas mode](../DESIGN.md#annotations) through `useCanvasModes`. Schematic, Layout and editable Assembly mount the floating switch inside the active viewport, outside the drawing transform and exported artwork. The active editor owns tool handlers and availability checks. Source and read-only previews have no switch.
 
 Workbench retains pending component drawings while switching views. Its project
 Save prepares them through the drawing capabilities before native writes. Close
@@ -362,11 +485,148 @@ and selection adapters. [Panel Find](../DESIGN.md#panel-find) · [Cross-mode hig
 
 Layout's numerical camera belongs to GUI and remains current independently of
 paint. One pending animation frame consumes its latest pose; drawing commits
-apply synchronously. Pointer mapping accounts for the presented pose. The
-browser-only `lib/layout-camera-presentation.ts` registry consumes pending work
-and rebases its mounted SVG before bounds, PNG/annotation capture and explicit
-Agent presentation observations. It grants no Core or host authority; accepted
-geometry, native bytes and undo remain in Core.
+apply synchronously. Pointer mapping accounts for the presented pose.
+Schematic and Layout share `components/drawing/compositorViewport.ts` for
+bounded CSS transforms. The browser-only `lib/layout-camera-presentation.ts`
+registry consumes pending work and rebases the corresponding mounted SVG before
+bounds, PNG/annotation capture and explicit Agent presentation observations.
+It grants no Core or host authority. Accepted geometry, native bytes and undo
+remain in Core.
+
+### Shared 2D drawing
+
+`components/drawing/` is a browser-only GUI adapter for the main Schematic
+and PCB Layout canvases. Each active surface requests one WebGPU device and
+pipeline. Missing adapters, initialization failures and GPU errors leave SVG
+visible. On device loss the controller restores SVG and tries one fresh
+device. Deactivation releases targets, buffers and the device. Reactivation
+starts a new session. Pending initialization cannot publish to a retired
+surface.
+
+Geometry uses millimetres relative to a local origin. Each WebGPU frame submits all changed
+layers together. Short pans can translate the existing image within a bounded
+margin at the same scale. During a transient pan beyond that margin, a
+geometry pass reuses its image if the previous raster covers the intersection
+of the new viewport and its packed bounds including the sampling fringe.
+Newly exposed ink and the grid redraw on a coverage miss. If the pixel
+budget leaves no pan margin, geometry that needs redrawing can cover an
+extra 6% on each side at unchanged pixel count until the pan ends. Reuse
+requires matching physical and logical dimensions and both scales of the
+original or expanded raster. The grid retains exact spacing. During temporary
+Layout zoom a pass can reuse a fully covering image within two 1.12× wheel
+steps in either direction.
+Zoom-in spreads refreshes over three groups of layers. Padded views start
+the groups on the second and fourth camera updates. With no margin the
+first two updates start the rotation. When zoom adds passes and reduces
+the available density, the first two inward steps can retain denser
+crops on the same CSS viewport. The first step reserves a full attachment
+for each new draw and keeps the smallest eligible resting crops first.
+The second keeps at most half the remaining candidates. Every retained
+surface must fit the combined pixel budget and pass the same coverage
+and label checks. A reversal
+through the exact native width keeps the current zoom attachments while
+the observed scale is changing. A layer that loses coverage or exceeds
+the scale limit always redraws immediately.
+When zooming out, the compositor can draw the next two steps of coverage
+around the inferred wheel anchor using the same physical pixel budget.
+In either direction the raster adds 1/8192 of the projected extent at each
+edge to cover rounding in pointer transforms. A reversal can return to
+the pass drawn on the preceding step. Every update checks the entire
+visible area and scale, including after a reversal or anchor change.
+Grid spacing updates immediately.
+Native rebasing redraws the exact final scale. Neither operation
+uploads geometry. Edits upload changed ranges. Track previews retain unaffected
+pad, artwork and fill preparations. `drawing/fillMask.ts` packs eligible
+[track masks](LAYOUT.md) separately from the retained triangles. The fragment
+shader clips each zone in its original drawing order. A layer that needs a vector mask
+releases its GPU target and retains its pixel allowance until the pass returns.
+The other layers keep their resolution and backing stores.
+The combined framebuffer budget is 24 million pixels per editor, subject to
+device limits. Each geometry pass crops its backing surface to packed primitive
+bounds on the shared physical pixel lattice, allowing a sampling fringe.
+During navigation, a crop can retain its current allocation or reserve room for
+two steps of growth, rounded up to 32 pixels within that pass's budget.
+When the margin can spare a device pixel, both its leading edge and the
+bitmap span align to whole device pixels. Crops preserve that sampling
+lattice with integer pixel offsets and fractional CSS dimensions.
+When zoom has no margin and a geometry pass grows to the full viewport,
+it can keep a smaller texture if each axis still supplies at least two
+thirds of the requested density after the maximum reprojection. This
+excludes the grid and passes with labels. Rebasing restores the exact
+density and tight crop even when the last transient camera matches the
+committed pose.
+An unlabelled pass of 2 to 512 primitives also keeps individual bounds
+measured from the packed vertices, up to 16 KiB per pass. It can skip an
+empty view inside the overall bounds, for example when all board edges
+are outside the camera margin. The same two-pixel sampling fringe applies.
+A pass outside the camera margin retains its instance buffer and skips drawing. The
+grid covers the whole frame. A pass exceeding one million instances or failing tessellation
+keeps its SVG paint. The display grid uses the same spacing rules as export.
+
+Layout prepares [zoom-only passes](LAYOUT.md) alongside the ordinary
+geometry. Their instance buffers stay ready, with inactive canvases parked
+at one pixel and zero display width. The SVG mount keeps its position when
+a zoom pass starts, moves out of view or lends its geometry to another
+pass. Only the HTML bitmap is hidden. The editor clips the result, so the
+mount can keep a constant overflow style. At rest ordinary offscreen
+crops release their placement. The canvases share the same total framebuffer
+budget during wheel zoom. Where every pass fits at device density, the
+editor reserves the same pan margin at rest and during zoom. Otherwise
+returning to the native camera gives that budget back to the ordinary
+passes and restores their resting density.
+
+When a zoom leaves no margin, a complete group of three adjacent copper
+passes can share the track canvas. WebGPU binds the fill, outline and track
+buffers in paint order, each with its own local camera. The two lower
+canvases stay parked and the track canvas uses one full frame within the
+existing budget. Changes to group inputs or a return to separate passes
+invalidate all three rasters, including the borrowed ink on the track canvas.
+
+Pad labels and PCB captions share a bounded 2048 × 1024 single-channel
+texture. They use separate font and string caches. The browser rasterizes
+each distinct run at 32 px per em. One caption layer can use up to three
+times that scale during motion, then returns as a whole to native text.
+The shader samples five coverage levels. Navigation reuses the
+texture. Five size bands keep both lines on a pad together. As magnification
+exceeds the available texel density in a band, its text returns to SVG.
+When the framebuffer budget leaves no margin, a wheel gesture can
+temporarily magnify pad lettering up to twice its source scale. The
+settled view immediately uses the ordinary density threshold again.
+Crossing that threshold in either direction refreshes the pad pass even
+when its surface still covers the viewport. Each band has a separate paint
+flag on the plane and a matching class on both the group and its text.
+Switching one band leaves the other bands' selectors unchanged. The largest
+band (over 2 mm) switches opacity to keep SVG text metrics across the first
+handoff and its reversal. Covered smaller bands stay out of SVG layout and
+can still share one GPU draw. Unsupported strings or a full texture
+retain the whole pass's native lettering. A font load invalidates the atlas.
+During zoom, the compositor skips native pad text entirely outside the
+retained raster area. The envelope for each pad includes both full padded
+text cells at their display positions and covers any rotation. This keeps
+text at a clipped edge and across reused frames. A settled camera, layer
+replacement or device loss releases the temporary exclusions. Off-screen
+labels retain their SVG nodes for export.
+
+Transparent canvases sit at their drawing positions inside the SVG layer stack.
+An HTML container isolates each canvas's intrinsic size from SVG layout.
+During Layout navigation, an active pass retains its SVG placement and
+positions the canvas relative to that placement. Each update uses the
+current crop's CSS dimensions and absolute board coordinates. A newly
+visible pass establishes its own placement. Parking, returning to native
+coordinates and releasing a pass clear its temporary transform.
+Only successfully submitted passes suppress their corresponding vector paint.
+Layout hides covered SVG shapes from painting while retaining painted-area
+hit testing, explicit pointer exclusions and native labels. The WebGPU
+view keeps transparent body and graphic hit targets out of paint at rest
+and during navigation. For eligible captions it switches opacity on the
+whole SVG group on enlargement. When the SVG shrinks below its native size,
+it also hides the covered glyphs from newly exposed tiles. Export and
+annotation capture restore the corresponding vector styles on their copies.
+SVG retains all export text, hit geometry, guides, unsupported artwork and transient masks.
+It also keeps the drawing visible during initialization or if WebGPU is
+unavailable. Picking, snapping, undo, Source, connectivity and native writes
+never consult pixel data or GPU buffers. [Drawing export](LAYOUT.md#annotations-and-png-export)
+owns capture.
 
 ## Runtime call chains
 
@@ -421,7 +681,7 @@ to replace Electron itself.
 
 ### A live Agent command
 
-Submission validates bounded observed context, then dispatches to the chosen restricted adapter. All four Workbench adapters call the same scoped bridge. Chat routes each request to the originating project's host, where Review and Auto use the same checked handler. Cancellation, disconnect and completion revoke scoped tokens and reject late work.
+Submission validates bounded observed context, then dispatches to the chosen restricted adapter. All Workbench adapters call the same scoped bridge. Chat routes each request to the originating project's host, where Review and Auto use the same checked handler. Cancellation, disconnect and completion revoke scoped tokens and reject late work.
 
 `server/schematic-drafting.mjs` supplies fixed drafting methodology independently
 of optional plugins. Explicit `schematic.drafting` queries use pure
@@ -516,7 +776,9 @@ owns generation, required KiCad versions and portable assets.
 
 `scripts/dev.mjs` supplies the preparation steps shared by development and
 production builds. `npm run examples:prepare` generates formats, generates the two OpenPE analytical STEP bodies, downloads the WE-CMB manufacturer model and shared simulation libraries, and prepares
-Home assets. `npm run build` generates formats before checking architecture
+Home assets. The same step generates and verifies the [bundled component display
+meshes](LIBRARIES.md#assembly-lifetime-and-caches). The library STEP worker checks
+the source and display mesh digests before reuse. `npm run build` generates formats before checking architecture
 alongside Home preparation, while bundled solver preparation runs in parallel.
 All stages must succeed before `next build`. `npm run package` runs
 `scripts/package-desktop.mjs` after `libraries:download`. It regenerates the
@@ -581,7 +843,7 @@ ignored `next-env.d.ts`.
 | Transcript reading, search, Edit, prompt history and focus                          | `check-agent-reading-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-stop-ui.mjs`                                                                                                  |
 | Markdown, user messages, code, tables and formulas                                  | `tests/agent-markdown.test.ts`, `check-agent-message-ui.mjs`, `check-agent-code-ui.mjs`, `check-agent-table-ui.mjs`, `check-agent-math-ui.mjs`                                            |
 | Tool reviews, history and diagnostics                                               | `check-agent-tools-ui.mjs`, `check-agent-history-ui.mjs`, `check-agent-review-navigation-ui.mjs`                                                                                          |
-| Queued messages and attachments                                                     | `check-agent-queue-preview-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-attachments-ui.mjs`, `check-annotations.mjs`                                                            |
+| Queued messages and attachments                                                     | `check-agent-queue-preview-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-attachments-ui.mjs`, `check-agent-files-ui.mjs`, `check-annotations.mjs`                                                            |
 | Component drawing                                                                   | `tests/component-drawing-parity.test.ts`, `tests/component-drawing-geometry.test.ts`, `tests/symbol-drawing.test.ts`, `tests/footprint-drawing.test.ts`, `check-component-drawing-ui.mjs` |
 | Component STEP                                                                      | `tests/component-step-scene.test.ts`, `tests/model-resource-capabilities.test.ts`, `tests/component-model-service.test.ts`, opt-in `tests/model-cad-kernel-native.test.ts`                |
 | [Panel Find](../DESIGN.md#panel-find)                                               | `tests/panel-find.test.ts`, `check-panel-find-ui.mjs`, `check-model-checks-ui.mjs`                                                                                                        |
@@ -607,9 +869,10 @@ The runner executes every selected file on each run.
 | Recent projects             | `tests/recent-projects.test.ts`, `tests/desktop-recent.test.ts`, `check-recent-ui.mjs`                                                                                                                                                                                                           |
 | Desktop update checks       | `tests/desktop-update.test.ts`, `tests/desktop-update-install.test.ts`, `tests/desktop-update-macos.test.ts`, `tests/desktop-update-debian.test.ts`, `tests/desktop-update-relaunch.test.ts`, `tests/desktop-startup.test.ts`, `tests/desktop-identity.test.ts`, `tests/workspace-close.test.ts` |
 | Full editing workflows      | `check-home-editing-ui.mjs`; `check-emc-editing-workflow-ui.mjs`                                                                                                                                                                                                                                 |
-| Schematic sections          | `tests/schematic-section.test.ts`, `tests/schematic-section-views.test.ts`, `tests/schematic-section-controls.test.ts`; `check-thermal-workbench-ui.mjs --schematic-sections` (actual Workbench/Core with mocked host services)                                                                  |
+| Board inclusion and canvas modes | `tests/schematic-section.test.ts`, `tests/schematic-section-controls.test.ts`, `check-annotations.mjs` and `check-layout-priority-ui.mjs`                                                                                                                                                   |
 | Deferred loading/retention  | `check-startup-ui.mjs`; `check-render-isolation-ui.mjs`; `check-source-retention-ui.mjs`                                                                                                                                                                                                         |
 | Presentation work           | `check-canvas-render-performance-ui.mjs`; `check-layout-render-performance-ui.mjs`; `check-model-render-performance-ui.mjs`; `check-analysis-sidebar-resize-ui.mjs` (SPICE and Layout Thermal grips, shared widths and camera/native retention)                                                  |
+| 2D graphics                 | `tests/drawing-gpu.test.ts`, `tests/drawing-grid.test.ts`, `check-drawing-gpu.mjs` (backend, SVG, reversal, loss and export pixels), `check-desktop-drawing.mjs` (isolated production Electron, WebGPU recovery, SVG, EMC Flyback preview, commit, undo and native files) |
 | Annotation presentation     | `check-annotation-outlines.mjs` (curved/transformed SVG geometry, zoom, capture/export); `check-annotations.mjs` (Schematic/Layout/Assembly workflows)                                                                                                                                           |
 | Domain/runtime measurements | `benchmark-emc-interaction.mjs`; `benchmark-project-runtime.ts`; `benchmark-startup.mjs`                                                                                                                                                                                                         |
 | Plugin/solver boundary      | Workbench-plugin, participation, runtime and model-adapter tests; isolated simulation/thermal/Agent UI checks; `check-thermal-workbench-ui.mjs --parasitics-dock` (selected-net extraction through the actual Workbench with mocked host services)                                               |

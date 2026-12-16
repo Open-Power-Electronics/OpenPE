@@ -23,8 +23,6 @@ const pcbDisplayOptions = [
   'airwires',
 ] as const;
 export type PCBDisplay = Record<BoardLayer | (typeof pcbDisplayOptions)[number], boolean>;
-export const pcbInactiveLayerModes = ['Normal', 'Dim', 'Hide'] as const;
-export type PCBInactiveLayerMode = (typeof pcbInactiveLayerModes)[number];
 export const copperFillOpacity = 0.8;
 export const boardOutlineMinWidth = 0.05;
 export function defaultPCBDisplay(): PCBDisplay {

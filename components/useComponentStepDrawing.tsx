@@ -461,7 +461,7 @@ export function useComponentStepDrawing({
       visualization={
         <DrawingVisualizationTabs
           label="Model visualization"
-          tabs={['Views', 'Display']}
+          tabs={['Views', 'Objects']}
           active={presentation.visualizationTab}
           onChange={(visualizationTab) =>
             onPresentationChange({ ...presentation, visualizationTab })

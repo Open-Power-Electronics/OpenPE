@@ -1,49 +1,72 @@
 'use client';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Clock3, Trash2, MessageSquareText } from 'lucide-react';
+import { FileText, Clock3, Trash2, MessageSquareText } from 'lucide-react';
+import { guardButtonActivation } from './button-activation';
+import type { AgentFile } from '@/lib/agent-files';
 import type { AgentAnnotation } from '@/lib/agent-annotations';
 import Dialog from './Dialog';
 import AgentAnnotationDialog, { AnnotationPreview } from './AgentAnnotationDialog';
 
 export default function AnnotationAttachments({
   annotations,
+  files = [],
+  onFilesChange,
+  readingFiles,
   onChange,
   basis,
   layoutBasis,
   onFocusInput,
 }: {
   annotations: AgentAnnotation[];
+  files?: AgentFile[];
+  onFilesChange?: (files: AgentFile[]) => void;
+  readingFiles?: boolean;
   onChange?: (next: AgentAnnotation[]) => void;
   basis?: string;
   layoutBasis?: string;
   onFocusInput?: () => void;
 }) {
+  const [openedFile, setOpenedFile] = useState<AgentFile | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const tray = useRef<HTMLDivElement>(null);
-  const removeButtons = useRef(new Map<string, HTMLButtonElement>());
-  const focusAfterRemove = useRef<{ id: string; index: number } | null>(null);
+  const focusAfterRemove = useRef<number | null>(null);
+  function removing(index: number) {
+    if (annotations.length + files.length === 1) onFocusInput?.();
+    else focusAfterRemove.current = index;
+  }
   useLayoutEffect(() => {
-    const request = focusAfterRemove.current;
-    if (!request || annotations.some((item) => item.id === request.id)) return;
+    const index = focusAfterRemove.current;
+    if (index === null) return;
     focusAfterRemove.current = null;
-    if (document.activeElement && document.activeElement !== document.body) return;
     const container = tray.current;
     if (!container?.getClientRects().length) return;
-    const target = annotations[Math.min(request.index, annotations.length - 1)];
-    const button = target ? removeButtons.current.get(target.id) : undefined;
-    if (!button?.getClientRects().length) return;
+    const buttons = container.querySelectorAll<HTMLButtonElement>('.annotation-attachment-remove');
+    const button = buttons[Math.min(index, buttons.length - 1)];
+    if (
+      !button?.getClientRects().length ||
+      (document.activeElement !== document.body && document.activeElement !== button)
+    )
+      return;
     button.focus({ preventScroll: true });
     const bounds = container.getBoundingClientRect();
     const row = button.getBoundingClientRect();
     if (row.top < bounds.top) container.scrollTop += row.top - bounds.top;
     else if (row.bottom > bounds.bottom) container.scrollTop += row.bottom - bounds.bottom;
-  }, [annotations]);
+  }, [annotations, files]);
   const selected = annotations.find((a) => a.id === opened);
   return (
     <div
       ref={tray}
       className={`annotation-attachments${onChange ? ' annotation-attachments-pending' : ''}`}
-      aria-label={onChange ? 'Pending annotations' : 'Message annotations'}
+      aria-label={
+        files.length
+          ? onChange
+            ? 'Pending attachments'
+            : 'Message attachments'
+          : onChange
+            ? 'Pending annotations'
+            : 'Message annotations'
+      }
       onKeyDown={(event) => {
         if (
           (event.nativeEvent.isComposing || event.keyCode === 229) &&
@@ -110,17 +133,12 @@ export default function AnnotationAttachments({
               <button
                 type="button"
                 className="icon-button annotation-attachment-remove"
-                ref={(button) => {
-                  if (button) removeButtons.current.set(annotation.id, button);
-                  else removeButtons.current.delete(annotation.id);
-                }}
                 aria-label={`Remove annotation ${index + 1}`}
                 title="Remove"
                 aria-description="Remove annotation"
                 onClick={(event) => {
                   if (event.currentTarget === document.activeElement) {
-                    if (annotations.length === 1) onFocusInput?.();
-                    else focusAfterRemove.current = { id: annotation.id, index };
+                    removing(index);
                   }
                   onChange(annotations.filter((a) => a.id !== annotation.id));
                 }}
@@ -131,6 +149,84 @@ export default function AnnotationAttachments({
           </div>
         );
       })}
+      {files.map((file, index) => {
+        const detail =
+          file.kind === 'image'
+            ? file.image.width + ' × ' + file.image.height + ' px'
+            : (file.kind === 'pdf-text' ? 'PDF text only · ' : '') +
+              file.text.length.toLocaleString() +
+              (file.text.length === 1 ? ' character' : ' characters');
+        return (
+          <div key={index} className="annotation-attachment agent-file-row">
+            <button
+              type="button"
+              className="annotation-attachment-preview"
+              aria-label={'Preview ' + file.name}
+              aria-description={detail}
+              onKeyDown={guardButtonActivation}
+              onKeyUp={guardButtonActivation}
+              onClick={() => setOpenedFile(file)}
+            >
+              {file.kind === 'image' ? (
+                <img src={file.image.dataUrl} alt="" />
+              ) : (
+                <FileText size={22} aria-hidden="true" />
+              )}
+              <span>
+                <strong>{file.name}</strong>
+                <small>{detail}</small>
+              </span>
+            </button>
+            {onFilesChange && (
+              <button
+                type="button"
+                className="icon-button annotation-attachment-remove"
+                aria-label={'Remove ' + file.name}
+                title="Remove file"
+                disabled={readingFiles}
+                onKeyDown={guardButtonActivation}
+                onKeyUp={guardButtonActivation}
+                onClick={(event) => {
+                  if (event.currentTarget === document.activeElement) {
+                    removing(annotations.length + index);
+                  }
+                  onFilesChange(files.filter((_, i) => i !== index));
+                }}
+              >
+                <Trash2 size={15} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {openedFile && files.includes(openedFile) && (
+        <Dialog
+          title="File preview"
+          compact
+          wide
+          className="agent-file-dialog"
+          onClose={() => setOpenedFile(null)}
+        >
+          <p className="agent-file-name">{openedFile.name}</p>
+          {openedFile.kind === 'pdf-text' && (
+            <p className="muted">
+              Extracted text only. Attach screenshots to include diagrams or scanned pages.
+            </p>
+          )}
+          {openedFile.kind === 'image' ? (
+            <img src={openedFile.image.dataUrl} alt={openedFile.name} />
+          ) : (
+            <pre tabIndex={0} role="region" aria-label="File contents">
+              {openedFile.text}
+            </pre>
+          )}
+          {onFilesChange && (
+            <p className="muted">
+              Stored with this conversation. Sent to the Agent when you send the message.
+            </p>
+          )}
+        </Dialog>
+      )}
       {selected &&
         (onChange ? (
           <AgentAnnotationDialog

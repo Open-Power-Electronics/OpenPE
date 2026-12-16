@@ -74,9 +74,10 @@ export function pointSegmentDistance(p: Point, a: Point, b: Point): number {
     y = a.y + t * (b.y - a.y);
   return (p.x - x) ** 2 + (p.y - y) ** 2;
 }
+const cross = (p: Point, q: Point, r: Point) =>
+  (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+
 export function segmentDistance(a: Point, b: Point, c: Point, d: Point): number {
-  const cross = (p: Point, q: Point, r: Point) =>
-    (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return 0;
   return Math.min(
     pointSegmentDistance(a, c, d),

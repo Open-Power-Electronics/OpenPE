@@ -52,6 +52,7 @@ import {
 import { loadKiCadPCBDesignRuleLimits, workbenchPCBDesignRules } from './design-rule-checks';
 import {
   edgeBounds,
+  type GeometryBounds,
   insidePolygon,
   makeBoundsIndex,
   pointSegmentDistance,
@@ -118,6 +119,22 @@ export const offsetPolygons = offset;
 function circleSideCount(radius: number): number {
   return Math.min(128, Math.max(24, Math.ceil(Math.PI * Math.sqrt(Math.max(radius, 0.01) / 0.01))));
 }
+
+// Share only the unit directions for bounded subdivisions. Every contour has
+// its own points, with the original angle and coordinate evaluation order.
+const circleDirections = new Map<number, Point[]>();
+function unitCircle(count: number) {
+  let directions = circleDirections.get(count);
+  if (!directions) {
+    directions = Array.from({ length: count }, (_, i) => ({
+      x: Math.cos((i * Math.PI * 2) / count),
+      y: Math.sin((i * Math.PI * 2) / count),
+    }));
+    circleDirections.set(count, directions);
+  }
+  return directions;
+}
+
 function boundedArcSegments(sweep: number, radius: number, tolerance: number): number {
   // The sagitta of one chord is 2r sin²(sweep / 4).
   if (!(radius > 0)) throw new Error('A circular contour has a degenerate radius.');
@@ -132,6 +149,11 @@ export function circlePolygon(at: Point, radius: number, tolerance?: number): Po
     tolerance === undefined
       ? circleSideCount(radius)
       : Math.max(3, boundedArcSegments(2 * Math.PI, radius, tolerance));
+  if (count <= 128)
+    return unitCircle(count).map((direction) => ({
+      x: at.x + radius * direction.x,
+      y: at.y + radius * direction.y,
+    }));
   return Array.from({ length: count }, (_, i) => ({
     x: at.x + radius * Math.cos((i * Math.PI * 2) / count),
     y: at.y + radius * Math.sin((i * Math.PI * 2) / count),
@@ -509,6 +531,13 @@ export function polygonsFromContours(loops: Point[][]): Polygon[] {
 }
 const padCornerSegments = 8;
 const padCornerStep = Math.PI / 2 / padCornerSegments;
+const padCornerDirections = pcbPadCorners.map((_, i) => {
+  const start = Math.PI + (i * Math.PI) / 2;
+  return Array.from({ length: padCornerSegments + 1 }, (_, j) => ({
+    x: Math.cos(start + j * padCornerStep),
+    y: Math.sin(start + j * padCornerStep),
+  }));
+});
 
 function padCornerRadius(p: Pad): number {
   const side = Math.min(p.size.x, p.size.y);
@@ -541,15 +570,14 @@ export function padPolygon(f: Footprint, p: Pad): Polygon {
     const radius = padCornerRadius(p);
     local = pcbPadCorners.flatMap((c, i) => {
       const cut = p.chamfer?.includes(c.name) ? Math.min(w, h) * (p.chamferRatio ?? 0) : 0;
-      const start = Math.PI + (i * Math.PI) / 2;
       if (p.chamfer?.includes(c.name))
         return cut
           ? pcbPadChamferEndpoints(c, p.size, cut)
           : [{ x: (c.x * w) / 2, y: (c.y * h) / 2 }];
       if (!radius) return [{ x: (c.x * w) / 2, y: (c.y * h) / 2 }];
-      return Array.from({ length: padCornerSegments + 1 }, (_, j) => ({
-        x: c.x * (w / 2 - radius) + radius * Math.cos(start + j * padCornerStep),
-        y: c.y * (h / 2 - radius) + radius * Math.sin(start + j * padCornerStep),
+      return padCornerDirections[i].map((direction) => ({
+        x: c.x * (w / 2 - radius) + radius * direction.x,
+        y: c.y * (h / 2 - radius) + radius * direction.y,
       }));
     });
     if (p.chamfer?.length)
@@ -559,11 +587,13 @@ export function padPolygon(f: Footprint, p: Pad): Polygon {
       });
   }
   const at = padPosition(f, p),
-    radians = (-padRotation(f, p) * Math.PI) / 180;
+    radians = (-padRotation(f, p) * Math.PI) / 180,
+    cos = Math.cos(radians),
+    sin = Math.sin(radians);
   return {
     outer: local.map((v) => ({
-      x: at.x + v.x * Math.cos(radians) - v.y * Math.sin(radians),
-      y: at.y + v.x * Math.sin(radians) + v.y * Math.cos(radians),
+      x: at.x + v.x * cos - v.y * sin,
+      y: at.y + v.x * sin + v.y * cos,
     })),
     holes: [],
   };
@@ -695,12 +725,49 @@ export function pcbSavedZoneDisplayPath(zone: BoardZone): string {
 
 export const defaultCopperFillClearance = 0.25;
 
-/** The same native net classes, conditional precedence and board floors as DRC.
- * Only bounded rule texts cross a worker boundary; this preparation stays local. */
-export function preparePCBFillRules(board: PCB, context?: PCBFillRuleContext) {
+// A moving track retains these three inputs. Keep one successfully compiled
+// rule set per owned net list. Never retain a caller's context, mutable
+// operands, courtyard hits or the work counter of a particular evaluation.
+const fillRuleSources = new WeakMap<
+  PCB['nets'],
+  PCBFillRuleContext & {
+    zones: WeakRef<PCB['zones']>;
+    footprints: WeakRef<PCB['footprints']>;
+    sources: ReturnType<typeof readPCBDesignRuleSourceTexts>;
+  }
+>();
+
+function compileFillSources(board: PCB, context?: PCBFillRuleContext) {
+  const { nets, zones, footprints } = board;
+  const reusable =
+    isOwnedProjectNode(nets) && isOwnedProjectNode(zones) && isOwnedProjectNode(footprints);
+  const saved = reusable ? fillRuleSources.get(nets) : undefined;
+  if (
+    saved &&
+    saved.zones.deref() === zones &&
+    saved.footprints.deref() === footprints &&
+    saved.projectSource === context?.projectSource &&
+    saved.rulesSource === context?.rulesSource
+  )
+    return saved.sources;
   const sources = readPCBDesignRuleSourceTexts(board, context?.projectSource, context?.rulesSource);
   if (sources.notes.length)
     throw new Error(`Cannot refill unsupported KiCad clearance rules: ${sources.notes.join(' ')}`);
+  if (reusable)
+    fillRuleSources.set(nets, {
+      zones: new WeakRef(zones),
+      footprints: new WeakRef(footprints),
+      sources,
+      projectSource: context?.projectSource,
+      rulesSource: context?.rulesSource,
+    });
+  return sources;
+}
+
+/** The same native net classes, conditional precedence and board floors as DRC.
+ * Only bounded rule texts cross a worker boundary; this preparation stays local. */
+export function preparePCBFillRules(board: PCB, context?: PCBFillRuleContext) {
+  const sources = compileFillSources(board, context);
   const limits = context
     ? loadKiCadPCBDesignRuleLimits(context.projectSource, workbenchPCBDesignRules)
     : { clearance: 0, copperToEdge: 0, copperToHole: 0 };
@@ -806,15 +873,29 @@ export function preparePCBFillRules(board: PCB, context?: PCBFillRuleContext) {
   };
 }
 
+/** A complete, pure solve input. The committing Core retains the board and
+ * write set separately from any structured clone sent for computation. */
+export type PCBFillPlan = {
+  board: PCB;
+  minimumClearance: number;
+  affectedLayers?: ReadonlySet<CopperLayer>;
+  targets?: ReadonlySet<string>;
+  rules?: PCBFillRuleContext;
+};
+
 /** Enable/fill one board zone and its affected accepted neighbours in one edit.
  * Unfilled peers stay unfilled; changed participation refreshes existing pours.
  */
-export function fillCopperZone(
+export function planCopperFill(
   board: PCB,
-  zoneId: string,
+  zoneId?: string,
   clearance = defaultCopperFillClearance,
   rules?: PCBFillRuleContext,
-): PCB {
+): PCBFillPlan {
+  if (zoneId === undefined) {
+    requireFillNets(board);
+    return { board, minimumClearance: clearance, rules };
+  }
   const zone = board.zones.find((item) => item.id === zoneId);
   if (!zone || zone.keepout || !zone.layer.endsWith('.Cu'))
     throw new Error('Select an existing board copper zone to fill.');
@@ -843,15 +924,22 @@ export function fillCopperZone(
       )
       .map((item) => item.id),
   ]);
-  const calculated = calculateCopperPolygons(
-    enabled,
-    clearance,
-    changed ? undefined : new Set([zone.layer as CopperLayer]),
+  return {
+    board: enabled,
+    minimumClearance: clearance,
+    affectedLayers: changed ? undefined : new Set([zone.layer as CopperLayer]),
     targets,
-    false,
     rules,
-  ).polygons;
-  return withCopperFills(enabled, calculated, clearance, targets);
+  };
+}
+
+export function fillCopperZone(
+  board: PCB,
+  zoneId: string,
+  clearance = defaultCopperFillClearance,
+  rules?: PCBFillRuleContext,
+): PCB {
+  return solveCopperFill(planCopperFill(board, zoneId, clearance, rules));
 }
 
 /** Bounded manual fill calculation. Persist only after the entire operation succeeds. */
@@ -1030,6 +1118,39 @@ const clearanceArcGuard = 3 * clearanceArcTolerance + 4 * polygonResolution;
 
 function clearanceOffset(polygons: Polygon[], gap: number): Polygon[] {
   return offset(polygons, gap + clearanceArcGuard, clearanceArcTolerance);
+}
+
+function ringBounds(points: Point[]): GeometryBounds {
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  for (const { x, y } of points) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+/** Normalized polygons use integer clipping coordinates. Retain the entire
+ * horizontal sweep, including obstacles at distant X positions. Even a
+ * disjoint offset can add intermediate scanlines and change the rounding of
+ * intersecting tracks. Only discard obstacles beyond the whole vertical span. */
+function pourScanBand(region: Polygon[]) {
+  const rounding = 8 * polygonResolution;
+  let minY = Infinity,
+    maxY = -Infinity;
+  for (const { outer } of region) {
+    const bounds = ringBounds(outer);
+    minY = Math.min(minY, bounds.minY - rounding);
+    maxY = Math.max(maxY, bounds.maxY + rounding);
+  }
+  return ({ outer }: Polygon) => {
+    const bounds = ringBounds(outer);
+    return bounds.maxY >= minY && bounds.minY <= maxY;
+  };
 }
 
 function circularClearance(at: Point, radius: number): Polygon {
@@ -1239,6 +1360,16 @@ function calculateCopperPolygons(
         polygon: { outer: padDrillPolygon(f, p), holes: [] },
       })),
   ];
+  // These are private geometries derived above, never caller-owned contours.
+  // Keep one effective offset per generated shape for this calculation only.
+  const inflated = new Map<Polygon, { gap: number; polygons: Polygon[] }>();
+  const obstacle = (shape: Polygon, gap: number) => {
+    const saved = inflated.get(shape);
+    if (saved?.gap === gap) return saved.polygons;
+    const polygons = clearanceOffset([shape], gap);
+    inflated.set(shape, { gap, polygons });
+    return polygons;
+  };
   const stored = fingerprint
     ? { fingerprint, zones: new Map<string, ZoneFillRecord>() }
     : undefined;
@@ -1251,6 +1382,7 @@ function calculateCopperPolygons(
       [zonePolygon(z)],
       offset(boundary, -Math.max(clearance, ruleLimits.edge)),
     );
+    const inBand = pourScanBand(region);
     const blocked: Polygon[] = [];
     for (const other of layers.get(z.layer as CopperLayer) ?? []) {
       if (other.id === z.id) continue;
@@ -1260,17 +1392,15 @@ function calculateCopperPolygons(
         other.fillEnabled !== false &&
         other.netId !== z.netId &&
         priorityOrder.get(other)! < priorityOrder.get(z)!
-      )
-        blocked.push(
-          ...clearanceOffset(
-            result.get(other.id) ?? known.get(other.id) ?? [],
-            ruleLimits.gap(
-              zoneOperand,
-              ruleLimits.zone(other),
-              Math.max(clearance, other.clearance),
-            ),
-          ),
+      ) {
+        const polygons = result.get(other.id) ?? known.get(other.id) ?? [];
+        const gap = ruleLimits.gap(
+          zoneOperand,
+          ruleLimits.zone(other),
+          Math.max(clearance, other.clearance),
         );
+        blocked.push(...clearanceOffset(polygons, gap));
+      }
     }
     for (const { track, operand } of tracks)
       if (track.layer === z.layer && track.netId !== z.netId)
@@ -1303,7 +1433,7 @@ function calculateCopperPolygons(
           blocked.push(circularClearance(padPosition(f, p), p.size.x / 2 + padClearance));
         else {
           const chordLoss = padCornerRadius(p) * (1 - Math.cos(padCornerStep / 2));
-          blocked.push(...clearanceOffset([shape], padClearance + chordLoss));
+          blocked.push(...obstacle(shape, padClearance + chordLoss));
         }
       } else if (connection === 'thermal') {
         const thermalGap = p.thermalGap || z.thermalGap;
@@ -1328,22 +1458,13 @@ function calculateCopperPolygons(
     const holes = drills
       .filter(({ netId }) => !netId || netId !== z.netId)
       .flatMap(({ polygon }) =>
-        ruleLimits.hole > 0 ? clearanceOffset([polygon], ruleLimits.hole) : [polygon],
+        ruleLimits.hole > 0 ? obstacle(polygon, ruleLimits.hole) : [polygon],
       );
-    region = subtractPolygons(region, [...blocked, ...thermal, ...holes]);
+    region = subtractPolygons(region, [...blocked, ...thermal, ...holes].filter(inBand));
     // Remove narrow webs and undersized remnants before expanding the surviving cores.
     const radius = z.minThickness / 2;
     const cores = offset(region, -radius).filter(({ outer }) => {
-      let minX = Infinity,
-        minY = Infinity,
-        maxX = -Infinity,
-        maxY = -Infinity;
-      for (const { x, y } of outer) {
-        minX = Math.min(minX, x);
-        minY = Math.min(minY, y);
-        maxX = Math.max(maxX, x);
-        maxY = Math.max(maxY, y);
-      }
+      const { minX, minY, maxX, maxY } = ringBounds(outer);
       return Math.max(maxX - minX, maxY - minY) + polygonResolution >= z.minThickness;
     });
     const opened = offset(cores, radius);
@@ -1493,16 +1614,25 @@ export function fillCopperZones(
   minimumClearance = defaultCopperFillClearance,
   rules?: PCBFillRuleContext,
 ): PCB {
-  requireFillNets(board);
+  return solveCopperFill(planCopperFill(board, undefined, minimumClearance, rules));
+}
+
+export function solveCopperFill({
+  board,
+  minimumClearance,
+  affectedLayers,
+  targets,
+  rules,
+}: PCBFillPlan): PCB {
   const calculated = calculateCopperPolygons(
     board,
     minimumClearance,
-    undefined,
-    undefined,
+    affectedLayers,
+    targets,
     false,
     rules,
   ).polygons;
-  return withCopperFills(board, calculated, minimumClearance);
+  return withCopperFills(board, calculated, minimumClearance, targets);
 }
 
 function withCopperFills(
@@ -1580,13 +1710,12 @@ function changedTrackLayers(previous: PCB, next: PCB): ReadonlySet<CopperLayer> 
 /** Refresh active saved pours for a copper edit, without enabling other zones.
  * Geometry, effective rules and contours form one complete board candidate.
  * Explicit native contour edits with unchanged copper inputs stay authoritative. */
-export function refreshPCBFill(
+export function planPCBFillRefresh(
   previous: PCB,
   next: PCB,
-  reuseOwned = true,
   rules?: PCBFillRuleContext,
   previousRules = rules,
-): PCB {
+): PCB | PCBFillPlan {
   const rulesChanged =
     !samePCBFillRules(previousRules, rules) ||
     (!!rules?.projectSource && JSON.stringify(previous.nets) !== JSON.stringify(next.nets)) ||
@@ -1652,7 +1781,20 @@ export function refreshPCBFill(
         : { ...footprint, zones };
     }),
   };
-  const minimumClearance = 0.0001;
+  return { board: effective, minimumClearance: 0.0001, affectedLayers, targets: targetIds, rules };
+}
+
+export function refreshPCBFill(
+  previous: PCB,
+  next: PCB,
+  reuseOwned = true,
+  rules?: PCBFillRuleContext,
+  previousRules = rules,
+): PCB {
+  const plan = planPCBFillRefresh(previous, next, rules, previousRules);
+  if (!('board' in plan)) return plan;
+  const { board: effective, minimumClearance, affectedLayers, targets: targetIds } = plan;
+  if (!targetIds) throw new Error('Missing copper refresh targets.');
   const reuse = reuseOwned && !affectedLayers && isOwnedPCB(previous) && isOwnedPCB(next);
   const calculated = calculateCopperPolygons(
     effective,

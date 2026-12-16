@@ -40,8 +40,9 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outfile: 'copper-test.js',
   platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
+  define: { 'import.meta.url': 'undefined', 'process.env.NODE_ENV': '"development"' },
 });
 const browser = await chromium.launch({
   channel: process.platform === 'win32' ? 'msedge' : undefined,
@@ -61,7 +62,10 @@ try {
   for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  for (const file of bundle.outputFiles) {
+    if (file.path.endsWith('.css')) await page.addStyleTag({ content: file.text });
+    else await page.addScriptTag({ content: file.text });
+  }
   const button = (name) => page.getByRole('button', { name, exact: true });
   const state = () => page.evaluate(() => window.readState());
   const canvas = page.getByTestId('layout-canvas');
@@ -118,7 +122,10 @@ try {
   await fillTab.click();
   const fillSettings = panel.getByRole('tabpanel', { name: 'Fill', exact: true });
   const clearance = fillSettings.getByRole('spinbutton', { name: 'Clearance (mm)', exact: true });
-  const minimumWidth = fillSettings.getByRole('spinbutton', { name: 'Minimum width (mm)', exact: true });
+  const minimumWidth = fillSettings.getByRole('spinbutton', {
+    name: 'Minimum width (mm)',
+    exact: true,
+  });
   assert.equal(await minimumWidth.isVisible(), true);
   const initialClearance = await clearance.inputValue();
   await clearance.fill('0.4');

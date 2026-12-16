@@ -5,8 +5,12 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 
-const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
-const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+const { readNativeProject } = (await import('../electron/native-project.cjs')).default;
+const { projectFromNativeFiles } = await tsImport('../lib/kicad-project.ts', import.meta.url);
+const { withoutFills } = await tsImport('../components/pcbFillWorkerProtocol.ts', import.meta.url);
+const project = projectFromNativeFiles(
+  await readNativeProject('examples/project/emc-flyback/emc-flyback.kicad_pro'),
+);
 const trackId = 'e5b79686-7bce-4eeb-bc33-cc09e12ffe67';
 const otherId = '7536b140-2f7b-4625-9db7-77e8da3a4803';
 const pickup = { x: 87, y: 114.24975 };
@@ -20,6 +24,7 @@ const bundle = await build({
   stdin: {
     contents: `import React,{StrictMode,useState,useRef,useMemo,useSyncExternalStore} from 'react';import{createRoot}from'react-dom/client';import{flushSync}from'react-dom';
       import LayoutEditor from './components/LayoutEditor';import{ProjectCore}from'./core/project-core';import{isOwnedPCB}from'./lib/immutable-project';import{pcbFillRuleContext}from'./lib/pcb-clearance-sources';
+      import SidebarToggle from './components/SidebarToggle';
       function Fixture(){
         const[core]=useState(()=>new ProjectCore(window.fixture));
         const snapshot=useSyncExternalStore(core.subscribe,core.getSnapshot,core.getSnapshot);
@@ -33,10 +38,11 @@ const bundle = await build({
         window.clearSource=()=>core.discardSource();
         window.changeTrackWidth=(id,width)=>{const pcb=core.getSnapshot().project.pcb;core.replaceBoard({...pcb,tracks:pcb.tracks.map(track=>track.id===id?{...track,width}:track)})};
         return <LayoutEditor board={snapshot.project.pcb} schematic={snapshot.project.schematic} fillRules={fillRules}
-          active={active} visible={visible} sidebarVisible={sidebar} onToggleSidebar={()=>setSidebar(value=>!value)} onShowSidebar={()=>setSidebar(true)}
+          active={active} visible={visible} sidebarVisible={sidebar} onShowSidebar={()=>setSidebar(true)}
           agentContextRef={context} draftStatus={snapshot.sourceDraft!==null?'Pending Source edits':''}
           onCommit={next=>{window.commitAttempts++;try{const changed=core.replaceBoard(next);window.exactAdoption=isOwnedPCB(next)&&core.getSnapshot().project.pcb===next;if(changed)window.commits++;window.commitError='';return true}catch(error){window.commitError=error.message;return false}}}
-          undoAction={<button aria-label="Undo" disabled={!snapshot.canUndo} onClick={()=>core.undo()}>Undo</button>}
+          undoAction={<><button aria-label="Undo" disabled={!snapshot.canUndo} onClick={()=>core.undo()}>Undo</button>
+            <SidebarToggle visible={sidebar} onToggle={()=>setSidebar(value=>!value)}/></>}
           annotations={[]} annotationSessionId="properties-retention" onAnnotationsChange={()=>{}}/>;
       }
       createRoot(document.getElementById('root')).render(<StrictMode><Fixture/></StrictMode>);`,
@@ -45,6 +51,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outdir: 'test-results/layout-properties-retention-ui-bundle',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': JSON.stringify(mode) },
   plugins: [
@@ -54,11 +61,11 @@ const bundle = await build({
         plugin.onLoad({ filter: /[\\/]pcbPresentationAnalysis\.ts$/ }, async ({ path: file }) => {
           let contents = await readFile(file, 'utf8');
           for (const name of ['connectivity', 'copper']) {
-            const marker = `const result = calculations.${name}(board);`;
+            const marker = `calculations.${name}(board)`;
             assert.ok(contents.includes(marker), `Find uncached ${name} calculation.`);
-            contents = contents.replace(
+            contents = contents.replaceAll(
               marker,
-              `window.layoutWork.${name}Computations++;` + marker,
+              `(window.layoutWork.${name}Computations++, ${marker})`,
             );
           }
           return { contents, loader: 'ts', resolveDir: path.dirname(file) };
@@ -105,7 +112,7 @@ const browser = await chromium.launch({
 });
 const pattern = process.argv[2] ? new RegExp(process.argv[2]) : null;
 
-async function run(name, check) {
+async function run(name, check, fixture = project) {
   if (pattern && !pattern.test(name)) return;
   const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
   const errors = [];
@@ -127,10 +134,14 @@ async function run(name, check) {
         connectivityComputations: 0,
         copperComputations: 0,
       };
-    }, project);
+    }, fixture);
     for (const content of styles) await page.addStyleTag({ content });
     await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+      await page.addStyleTag({ content: file.text });
+    await page.addScriptTag({
+      content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+    });
     const canvas = page.getByTestId('layout-canvas');
     await canvas.waitFor();
     await canvas.focus();
@@ -223,7 +234,7 @@ async function run(name, check) {
 
 try {
   await run(
-    'same track controls survive exact connected-drag commit and whole-project undo',
+    'same track controls survive exact unfilled connected-drag commit and whole-project undo',
     async ({
       page,
       canvas,
@@ -290,7 +301,7 @@ try {
         true,
         'Same-subject placement retains the real input and Select controls.',
       );
-      assert.equal(await width.inputValue(), String(originalWidth));
+      assert.equal(await width.inputValue(), originalWidth.toFixed(2));
       assert.equal(await width.isEnabled(), true);
       assert.equal(await panel.getAttribute('inert'), null);
       assert.deepEqual(
@@ -318,6 +329,39 @@ try {
         'D/preview/commit/Undo retain unchanged Appearance control JSX.',
       );
     },
+    // Only the fill-free pose can be adopted unchanged. An enabled pour
+    // requires a separate checked calculation and new immutable zone data.
+    { ...project, pcb: withoutFills(project.pcb) },
+  );
+  await run(
+    'filled board adopts exact tracks with refreshed copper and keeps controls through undo',
+    async ({ page, canvas, width, select, point, state, remember, retained, preview }) => {
+      await select();
+      await remember();
+      const before = await state();
+      await canvas.press('d');
+      await point(target);
+      const tracks = await preview();
+      assert.notDeepEqual(tracks, geometry(before.board.tracks));
+      await canvas.press('Enter');
+      await width.waitFor({ state: 'visible' });
+      const changed = await state();
+      assert.equal(changed.commits, 1);
+      assert.equal(changed.exactAdoption, false);
+      assert.deepEqual(geometry(changed.board.tracks), tracks);
+      const pours = (pcb) => pcb.zones.filter((zone) => zone.filledPolygons).map((zone) => zone.id);
+      assert.ok(pours(before.board).length > 0);
+      assert.deepEqual(pours(changed.board), pours(before.board));
+      assert.notDeepEqual(changed.board.zones, before.board.zones);
+      assert.equal(await retained(), true);
+      assert.equal(await width.inputValue(), originalWidth.toFixed(2));
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      assert.equal(await retained(), true);
+      const undone = await state();
+      assert.deepEqual(undone.board, before.board);
+      assert.equal(undone.source, before.source);
+      assert.equal(undone.canUndo, false);
+    },
   );
 
   await run(
@@ -343,7 +387,7 @@ try {
       assert.equal(await panel.isVisible(), false);
       assert.equal(
         await width.inputValue(),
-        '0.6',
+        '0.60',
         'Sidebar hiding preserves its uncommitted valid draft.',
       );
       await width.dispatchEvent('keydown', { key: 'Enter', bubbles: true });
@@ -356,11 +400,15 @@ try {
       await page.getByRole('button', { name: 'Toggle right sidebar', exact: true }).click();
       assert.equal(await width.isVisible(), true);
       assert.equal(await retained(), true);
-      assert.equal(await width.inputValue(), '0.6');
+      assert.equal(await width.inputValue(), '0.60');
       await width.press('Escape');
       await width.fill('0');
       await width.press('Enter');
       assert.equal(await width.getAttribute('aria-invalid'), 'true');
+      const issue = panel.locator('.layout-field-issue');
+      await issue.waitFor();
+      assert.equal(await issue.textContent(), 'Enter a number from 0.0001 to 1000 mm.');
+      assert.equal(await width.getAttribute('aria-description'), await issue.textContent());
       await host({ sidebar: false });
       assert.equal(await width.inputValue(), '0');
       assert.equal(
@@ -372,6 +420,7 @@ try {
       assert.equal(await width.inputValue(), '0');
       assert.equal(await width.getAttribute('aria-invalid'), 'true');
       await width.press('Escape');
+      assert.equal(await issue.count(), 0);
       await net.click();
       assert.equal(await page.getByRole('listbox', { name: 'Track net', exact: true }).count(), 1);
       await host({ sidebar: false });
@@ -418,7 +467,7 @@ try {
         assert.equal(await panel.isVisible(), false);
         assert.equal(
           await width.inputValue(),
-          String(originalWidth),
+          originalWidth.toFixed(2),
           'D pickup resets a formerly unmounted inspector draft.',
         );
         assert.equal(await width.getAttribute('aria-invalid'), null);
@@ -473,7 +522,7 @@ try {
         false,
         'A different stable subject gets independent local form state.',
       );
-      assert.equal(await width.inputValue(), String(other.width));
+      assert.equal(await width.inputValue(), other.width.toFixed(2));
       assert.equal(await width.getAttribute('aria-invalid'), null);
       await width.fill('0.45');
       await width.press('Enter');

@@ -1,5 +1,12 @@
 import type { Point } from './circuit';
-import { requireSupportedPCBCopper, type BoardLine, type CopperLayer, type PCB } from './pcb';
+import {
+  requireSupportedPCBCopper,
+  type BoardLine,
+  type CopperLayer,
+  type Footprint,
+  type Pad,
+  type PCB,
+} from './pcb';
 import { pcbPadCopperClearance } from './pcb-zone-settings';
 import { isOwnedProjectNode } from './immutable-project';
 import { padCopperLayers } from './pcb-connectivity';
@@ -60,6 +67,15 @@ type RouterSlice = {
   edgeTolerance: number;
   edgeCuts: boolean;
 };
+type CheckedSegment = {
+  station: symbol;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  ok: boolean;
+  work: number;
+};
 type PreparedRouter = {
   obstacles: readonly Obstacle[];
   broadPhase: readonly ObstacleTree[];
@@ -69,7 +85,7 @@ type PreparedRouter = {
   boundary: Polygon[];
   boundaryEdges: [Point, Point][];
   boundaryNodes: Map<number, Point[]>;
-  segmentClearance: Map<string, { ok: boolean; work: number }>;
+  identity: symbol;
 };
 /** Private obstacle reuse for one gesture. Owned unchanged records keep their
  * slices; moved records miss and are checked exactly. A prepared station keeps
@@ -80,6 +96,7 @@ type PCBRouterSession = {
   slices: WeakMap<object, Map<string, RouterSlice>>;
   stations: Map<string, { signature: readonly Obstacle[]; tree: ObstacleTree | undefined }>;
   prepared: Map<string, PreparedRouter>;
+  segments: Map<number, CheckedSegment>;
   outlines: Map<string, Polygon[]>;
   identities: WeakMap<object, number>;
   nextIdentity: number;
@@ -89,12 +106,39 @@ export function createPCBRouterSession(): PCBRouterSession {
     slices: new WeakMap(),
     stations: new Map(),
     prepared: new Map(),
+    segments: new Map(),
     outlines: new Map(),
     identities: new WeakMap(),
     nextIdentity: 1,
   };
 }
 const safety = 0.002;
+
+// Bound all stationary segment results in a single gesture to 32,768 slots.
+// The hash just selects a slot. Even a sub-nanometre change or replacement of
+// the stationary geometry requires an exact check before a result can be used.
+function segmentSlot(a: Point, b: Point) {
+  const hash =
+    Math.imul(Math.round(a.x * 1e6), 0x1e35a7bd) ^
+    Math.imul(Math.round(a.y * 1e6), 0x9e3779b1) ^
+    Math.imul(Math.round(b.x * 1e6), 0x7f4a7c15) ^
+    Math.imul(Math.round(b.y * 1e6), 0x43f34219);
+  return (hash ^ (hash >>> 16)) & 0x7fff;
+}
+
+// A polygon's bounding box often covers a segment even when most of its
+// individual edges are distant. Keep a rounding fringe and charge every edge.
+function tooClose(a: Point, b: Point, c: Point, d: Point, margin: number) {
+  const reach = margin + 0.000002;
+  if (
+    Math.max(a.x, b.x) + reach < Math.min(c.x, d.x) ||
+    Math.max(c.x, d.x) + reach < Math.min(a.x, b.x) ||
+    Math.max(a.y, b.y) + reach < Math.min(c.y, d.y) ||
+    Math.max(c.y, d.y) + reach < Math.min(a.y, b.y)
+  )
+    return false;
+  return segmentDistance(a, b, c, d) < margin ** 2;
+}
 
 function sameObstacles(left: readonly Obstacle[], right: readonly Obstacle[]) {
   if (left.length !== right.length) return false;
@@ -144,21 +188,48 @@ const octileDistance = (a: Point, b: Point) => {
 const overlaps = (a: Bounds, b: Bounds) =>
   a.maxX >= b.minX && a.minX <= b.maxX && a.maxY >= b.minY && a.minY <= b.maxY;
 
-/** Circumscribed H/V/45 hull, including the clearance around the source shape.
- * Diagonal support planes retain usable channels beside rotated pads and tracks. */
-function obstacleCornerBounds(points: Point[], radius: number, bounds: Bounds): CornerBounds {
-  const diagonal = radius * Math.SQRT2;
-  let minSum = Infinity,
+/** Unexpanded H/V/45 support planes. The same translation applies to every
+ * value on one axis, so take the extrema before applying the routing margin. */
+function supportBounds(points: Point[]): CornerBounds {
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity,
+    minSum = Infinity,
     maxSum = -Infinity,
     minDifference = Infinity,
     maxDifference = -Infinity;
   for (const point of points) {
-    minSum = Math.min(minSum, point.x + point.y - diagonal);
-    maxSum = Math.max(maxSum, point.x + point.y + diagonal);
-    minDifference = Math.min(minDifference, point.x - point.y - diagonal);
-    maxDifference = Math.max(maxDifference, point.x - point.y + diagonal);
+    minX = Math.min(minX, point.x);
+    minY = Math.min(minY, point.y);
+    maxX = Math.max(maxX, point.x);
+    maxY = Math.max(maxY, point.y);
+    minSum = Math.min(minSum, point.x + point.y);
+    maxSum = Math.max(maxSum, point.x + point.y);
+    minDifference = Math.min(minDifference, point.x - point.y);
+    maxDifference = Math.max(maxDifference, point.x - point.y);
   }
-  return { ...bounds, minSum, maxSum, minDifference, maxDifference };
+  return { minX, minY, maxX, maxY, minSum, maxSum, minDifference, maxDifference };
+}
+
+// Keep only the geometry of the private, frozen solid outline. A changed
+// width, net, layer, clearance or drill must still run its own routing rules.
+const padProfiles = new WeakMap<Polygon, { bounds: CornerBounds; edges: Obstacle['edges'] }>();
+export function preparePCBRouterPad(footprint: Footprint, pad: Pad) {
+  const outline = borrowPCBPadOutline(footprint, pad);
+  if (
+    !padProfiles.has(outline) &&
+    isOwnedProjectNode(footprint) &&
+    isOwnedProjectNode(pad) &&
+    footprint.pads.includes(pad) &&
+    outline.outer.length + outline.holes.reduce((n, ring) => n + ring.length, 0) <= 120000
+  ) {
+    padProfiles.set(outline, {
+      bounds: supportBounds(outline.outer),
+      edges: polygonEdges(outline),
+    });
+  }
+  return outline;
 }
 
 function obstacleCorners(bounds: CornerBounds): Point[] {
@@ -379,7 +450,8 @@ export function createPCBRouter(
   )
     throw new Error('Choose a valid copper layer, net, track width and clearance before routing.');
   const margin = width / 2 + clearance + safety;
-  const routingKey = `${layer}\0${netId ?? ''}\0${margin}\0${obstacleType}\0${board.layers.join('\0')}`;
+  // Local pad clearances can distinguish two settings with the same margin.
+  const routingKey = JSON.stringify([layer, netId, width, clearance, obstacleType, board.layers]);
   const preparedStation = reuseStation ? session?.prepared.get(routingKey) : undefined;
   if (reuseStation && !preparedStation)
     throw new Error('Router station is not prepared for this clearance.');
@@ -394,20 +466,28 @@ export function createPCBRouter(
     if (vertices > 120000) throw new Error(limitMessage);
     if (!points.length) return;
     const r = radius + margin;
-    const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-    for (const p of points) {
-      bounds.minX = Math.min(bounds.minX, p.x - r);
-      bounds.minY = Math.min(bounds.minY, p.y - r);
-      bounds.maxX = Math.max(bounds.maxX, p.x + r);
-      bounds.maxY = Math.max(bounds.maxY, p.y + r);
-    }
+    const profile = polygon && points === polygon.outer ? padProfiles.get(polygon) : undefined;
+    const planes = profile?.bounds ?? supportBounds(points);
+    const bounds = {
+      minX: planes.minX - r,
+      minY: planes.minY - r,
+      maxX: planes.maxX + r,
+      maxY: planes.maxY + r,
+    };
+    const diagonal = (r + safety) * Math.SQRT2;
     return {
       ...bounds,
       polygon,
       radius: r,
-      cornerBounds: obstacleCornerBounds(points, r + safety, bounds),
+      cornerBounds: {
+        ...bounds,
+        minSum: planes.minSum - diagonal,
+        maxSum: planes.maxSum + diagonal,
+        minDifference: planes.minDifference - diagonal,
+        maxDifference: planes.maxDifference + diagonal,
+      },
       edges: polygon
-        ? polygonEdges(polygon)
+        ? (profile?.edges ?? polygonEdges(polygon))
         : points.length === 1
           ? [[points[0], points[0]]]
           : points.slice(1).map((p, i) => [points[i], p]),
@@ -524,7 +604,7 @@ export function createPCBRouter(
           if (pad.shape === 'circle')
             addPad([padPosition(footprint, pad)], pad.size.x / 2 + extraClearance);
           else {
-            const shape = borrowPCBPadOutline(footprint, pad);
+            const shape = preparePCBRouterPad(footprint, pad);
             const radius =
               Math.min(pad.size.x, pad.size.y) *
               (pad.shape === 'oval'
@@ -662,7 +742,7 @@ export function createPCBRouter(
       boundary,
       boundaryEdges,
       boundaryNodes: new Map(),
-      segmentClearance: new Map(),
+      identity: Symbol(),
     });
 
   const stationaryTrees = preparedStation ? preparedStation.broadPhase : broadPhase;
@@ -725,30 +805,39 @@ export function createPCBRouter(
         (insidePolygon(a, obstacle.polygon, spend) || insidePolygon(b, obstacle.polygon, spend))
       )
         return false;
-      for (const [c, d] of obstacle.edges) {
+      for (const edge of obstacle.edges) {
         spend();
-        if (segmentDistance(a, b, c, d) < obstacle.radius ** 2) return false;
+        if (tooClose(a, b, edge[0], edge[1], obstacle.radius)) return false;
       }
       return true;
     };
+    const station = preparedStation?.identity;
+    const cache = station && session?.segments;
+    const inBoard = (p: Point) => {
+      for (const shape of boundary) if (insidePolygon(p, shape, spend)) return true;
+      return false;
+    };
     const segmentClear = (a: Point, b: Point) => {
-      const cache = preparedStation?.segmentClearance;
-      const key = cache
-        ? a.x < b.x || (a.x === b.x && a.y <= b.y)
-          ? `${a.x},${a.y},${b.x},${b.y}`
-          : `${b.x},${b.y},${a.x},${a.y}`
-        : '';
-      const saved = key ? cache?.get(key) : undefined;
-      if (!saved) {
+      // The first endpoint can reject a segment before the second is
+      // examined. The exact work charge belongs to this direction only.
+      const key = cache ? segmentSlot(a, b) : 0;
+      const saved = cache?.get(key);
+      if (
+        !saved ||
+        saved.station !== station ||
+        saved.ax !== a.x ||
+        saved.ay !== a.y ||
+        saved.bx !== b.x ||
+        saved.by !== b.y
+      ) {
         const before = work;
         let ok = true;
         if (boundary.length) {
-          if (![a, b].every((p) => boundary.some((shape) => insidePolygon(p, shape, spend))))
-            ok = false;
+          ok = inBoard(a) && inBoard(b);
           if (ok)
-            for (const [c, d] of boundaryEdges) {
+            for (const edge of boundaryEdges) {
               spend();
-              if (segmentDistance(a, b, c, d) < edgeMargin ** 2) {
+              if (tooClose(a, b, edge[0], edge[1], edgeMargin)) {
                 ok = false;
                 break;
               }
@@ -756,7 +845,16 @@ export function createPCBRouter(
         }
         if (ok && !visitTrees(stationaryTrees, segmentBounds(a, b), hitsObstacle(a, b), spend))
           ok = false;
-        cache?.set(key, { ok, work: work - before });
+        if (cache && station)
+          cache.set(key, {
+            station,
+            ax: a.x,
+            ay: a.y,
+            bx: b.x,
+            by: b.y,
+            ok,
+            work: work - before,
+          });
         if (!ok) return false;
       } else {
         spend(saved.work);
@@ -768,10 +866,12 @@ export function createPCBRouter(
         ? visitTrees(dynamicTrees, box, hitsObstacle(a, b), spend)
         : true;
     };
-    const clear = (points: Point[]) =>
-      points.length === 1
-        ? segmentClear(points[0], points[0])
-        : points.slice(1).every((p, i) => segmentClear(points[i], p));
+    const clear = (points: Point[]) => {
+      if (points.length === 1) return segmentClear(points[0], points[0]);
+      for (let i = 1; i < points.length; i++)
+        if (!segmentClear(points[i - 1], points[i])) return false;
+      return true;
+    };
     return { clear, spend };
   }
   const invalidCoordinates = (points: Point[]) =>

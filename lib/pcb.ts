@@ -299,6 +299,22 @@ export function pcbFillInputsChanged(previous: PCB, next: PCB): boolean {
     )
       return true;
   }
+  // These pose fields are unconditional inputs below. A changed origin or
+  // orientation already proves a difference, even with shared local pads.
+  if (
+    previous.footprints !== next.footprints &&
+    (previous.footprints.length !== next.footprints.length ||
+      previous.footprints.some((f, index) => {
+        const other = next.footprints[index];
+        return (
+          f.x !== other.x ||
+          f.y !== other.y ||
+          f.rotation !== other.rotation ||
+          f.side !== other.side
+        );
+      }))
+  )
+    return true;
   const zoneInput = ({ filledPolygons: _filled, ...zone }: BoardZone) => zone;
   // Disabled zones are only editable outlines: adding, assigning or reshaping
   // one cannot change existing copper. Rule areas remain obstacles regardless
@@ -371,7 +387,7 @@ export function requireSupportedPCBCopper(
       `${operation} is unavailable on boards with native copper text boxes, named fonts, or knockout text.`,
     );
   const footprintConnections = inspection
-    ? board.footprints.some((footprint) => footprint.jumperPadGroups?.length) && 'jumper groups'
+    ? hasJumpers(board.footprints) && 'jumper groups'
     : nativePCBFootprintConnections(board);
   if (footprintConnections)
     throw new Error(
@@ -403,17 +419,7 @@ export function requireSupportedPCBCopper(
     throw new Error(
       `${operation} is unavailable on boards with native non-through, treated, or unassigned vias.`,
     );
-  if (
-    !inspection &&
-    (board.zones.some(
-      (zone) => zone.fillEnabled !== false && (zone.cornerSmoothing?.radius ?? 0) > 0,
-    ) ||
-      board.footprints.some((footprint) =>
-        footprint.zones?.some(
-          (zone) => zone.fillEnabled !== false && (zone.cornerSmoothing?.radius ?? 0) > 0,
-        ),
-      ))
-  )
+  if (!inspection && hasEnabledZoneSmoothing(board))
     throw new Error(
       `${operation} is unavailable on boards with enabled native zone corner smoothing.`,
     );
@@ -426,8 +432,43 @@ export function hasNativePCBTableOutput(board: PCB): boolean {
   });
 }
 
+// A track preview can replace the board on every pointer event. Reuse only
+// the result for the precise immutable collection read by each predicate.
+// Caller-owned arrays (including shallow-frozen ones) may change underneath us.
+function cachedSome<T>(matches: (item: T) => unknown) {
+  const results = new WeakMap<T[], boolean>();
+  return (items: T[]): boolean => {
+    const cached = results.get(items);
+    if (cached !== undefined) return cached;
+    const present = items.some(matches);
+    if (isOwnedProjectNode(items)) results.set(items, present);
+    return present;
+  };
+}
+
+function copperGraphicTest(matches: (graphic: BoardLine) => unknown) {
+  const onGraphics = cachedSome(matches);
+  const onFootprints = cachedSome<Footprint>((footprint) => onGraphics(footprint.graphics));
+  return (board: PCB) => onGraphics(board.graphics) || onFootprints(board.footprints);
+}
+
+function footprintPadTest(matches: (pad: Pad) => unknown) {
+  const onPads = cachedSome(matches);
+  return cachedSome<Footprint>((footprint) => onPads(footprint.pads));
+}
+
+function copperZoneTest(matches: (zone: BoardZone) => unknown) {
+  const onZones = cachedSome(matches);
+  const onFootprints = cachedSome<Footprint>(
+    (footprint) => footprint.zones && onZones(footprint.zones),
+  );
+  return (board: PCB) => onZones(board.zones) || onFootprints(board.footprints);
+}
+
+const hasAssignedGraphic = cachedSome<BoardLine>((graphic) => graphic.netId !== undefined);
+
 function hasNativePCBGraphicCopper(board: PCB): boolean {
-  return board.graphics.some((graphic) => graphic.netId !== undefined) || hasPCBGraphicMask(board);
+  return hasAssignedGraphic(board.graphics) || hasPCBGraphicMask(board);
 }
 
 export function hasPCBTrackMask(board: PCB): boolean {
@@ -445,12 +486,10 @@ export function isNativePCBEdgeCutFill(zone: BoardZone): boolean {
   return zone.layer === 'Edge.Cuts' && Boolean(zone.filledPolygons?.length);
 }
 
-function hasUnassignedSavedCopperZones(board: PCB): boolean {
-  return (
-    board.zones.some(isUnassignedSavedCopperZone) ||
-    board.footprints.some((footprint) => footprint.zones?.some(isUnassignedSavedCopperZone))
-  );
-}
+const hasUnassignedSavedCopperZones = copperZoneTest(isUnassignedSavedCopperZone);
+const hasEnabledZoneSmoothing = copperZoneTest(
+  (zone) => zone.fillEnabled !== false && (zone.cornerSmoothing?.radius ?? 0) > 0,
+);
 
 /** Nominal aperture from the explicit native margin; KiCad rules may override it. */
 export function pcbTrackMaskOpeningWidth(track: PCB['tracks'][number]): number {
@@ -459,22 +498,15 @@ export function pcbTrackMaskOpeningWidth(track: PCB['tracks'][number]): number {
     : 0;
 }
 
-function hasNativePCBCurvedCopper(board: PCB): boolean {
-  const affectsCopper = (graphic: BoardLine) =>
+const hasNativePCBCurvedCopper = copperGraphicTest(
+  (graphic) =>
     (graphic.polygonArcs || graphic.kind === 'curve') &&
-    (graphic.layer === 'Edge.Cuts' || graphic.layer.endsWith('.Cu'));
-  return (
-    board.graphics.some(affectsCopper) ||
-    board.footprints.some((footprint) => footprint.graphics.some(affectsCopper))
-  );
-}
+    (graphic.layer === 'Edge.Cuts' || graphic.layer.endsWith('.Cu')),
+);
 
-function hasNativePCBCurvedRuleAreas(board: PCB): boolean {
-  const curved = (zone: BoardZone) => zone.nativeCircularOutline || zone.nativeOutlineArcs;
-  return (
-    board.zones.some(curved) || board.footprints.some((footprint) => footprint.zones?.some(curved))
-  );
-}
+const hasNativePCBCurvedRuleAreas = copperZoneTest(
+  (zone) => zone.nativeCircularOutline || zone.nativeOutlineArcs,
+);
 
 export function hasNativePCBViaGeometry(board: PCB): boolean {
   return board.vias.some(
@@ -492,91 +524,57 @@ function hasNativePCBViaAuthority(board: PCB): boolean {
   );
 }
 
+const hasPadstacks = footprintPadTest((pad) => pad.padstack);
+const hasMachining = footprintPadTest(
+  (pad) => pad.postMachining || pad.fabricationProperty === 'pad_prop_pressfit',
+);
+const hasCustomPads = footprintPadTest((pad) => pad.nativeCustomPad);
+const hasPadPruning = footprintPadTest((pad) => pad.removeUnusedLayers);
+const hasPadTeardrops = footprintPadTest((pad) => pad.teardrops?.enabled === true);
+
 export function hasNativePCBPadstacks(board: PCB): boolean {
-  return (
-    board.vias.some((via) => via.padstack) ||
-    board.footprints.some((footprint) => footprint.pads.some((pad) => pad.padstack))
-  );
+  return board.vias.some((via) => via.padstack) || hasPadstacks(board.footprints);
 }
 
 export function hasNativePCBPadMachining(board: PCB): boolean {
-  return board.footprints.some((footprint) =>
-    footprint.pads.some(
-      (pad) => pad.postMachining || pad.fabricationProperty === 'pad_prop_pressfit',
-    ),
-  );
+  return hasMachining(board.footprints);
 }
 
-export function hasPCBGraphicMask(board: PCB): boolean {
-  return (
-    board.graphics.some((graphic) => graphic.maskLayer) ||
-    board.footprints.some((footprint) => footprint.graphics.some((graphic) => graphic.maskLayer))
-  );
-}
+export const hasPCBGraphicMask = copperGraphicTest((graphic) => graphic.maskLayer);
 
-const ownedNativeConnectionBoards = new WeakMap<
-  PCB['footprints'],
-  'net ties' | 'jumper groups' | null
->();
+const hasNetTies = cachedSome<Footprint>((footprint) => footprint.netTiePadGroups?.length);
+const hasJumpers = cachedSome<Footprint>((footprint) => footprint.jumperPadGroups?.length);
+
 function nativePCBFootprintConnections(board: PCB) {
-  const owned = isOwnedProjectNode(board.footprints);
-  const cached = owned ? ownedNativeConnectionBoards.get(board.footprints) : undefined;
-  if (cached !== undefined) return cached;
-  const present = board.footprints.some((footprint) => footprint.netTiePadGroups?.length)
+  return hasNetTies(board.footprints)
     ? 'net ties'
-    : board.footprints.some((footprint) => footprint.jumperPadGroups?.length)
+    : hasJumpers(board.footprints)
       ? 'jumper groups'
       : null;
-  if (owned) ownedNativeConnectionBoards.set(board.footprints, present);
-  return present;
 }
 
-const ownedNativeCustomPadBoards = new WeakMap<PCB['footprints'], boolean>();
 export function hasNativeCustomPads(board: PCB): boolean {
-  const owned = isOwnedProjectNode(board.footprints);
-  const cached = owned ? ownedNativeCustomPadBoards.get(board.footprints) : undefined;
-  if (cached !== undefined) return cached;
-  const hasNative = board.footprints.some((footprint) =>
-    footprint.pads.some((pad) => pad.nativeCustomPad),
-  );
-  if (owned) ownedNativeCustomPadBoards.set(board.footprints, hasNative);
-  return hasNative;
+  return hasCustomPads(board.footprints);
 }
 
-const ownedNativePadPruningBoards = new WeakMap<PCB['footprints'], boolean>();
 export function hasNativePCBPadPruning(board: PCB): boolean {
-  const owned = isOwnedProjectNode(board.footprints);
-  const cached = owned ? ownedNativePadPruningBoards.get(board.footprints) : undefined;
-  if (cached !== undefined) return cached;
-  const present = board.footprints.some((footprint) =>
-    footprint.pads.some((pad) => pad.removeUnusedLayers),
-  );
-  if (owned) ownedNativePadPruningBoards.set(board.footprints, present);
-  return present;
+  return hasPadPruning(board.footprints);
 }
 
-function hasNativeCopperText(board: PCB): boolean {
-  const matches = (graphic: BoardLine) => {
-    const text = graphic.text ?? graphic.dimension?.caption;
-    return (
-      graphic.layer.endsWith('.Cu') &&
-      !text?.hidden &&
-      Boolean(graphic.textBox || text?.fontFace || text?.knockout)
-    );
-  };
+const hasNativeCopperText = copperGraphicTest((graphic) => {
+  const text = graphic.text ?? graphic.dimension?.caption;
   return (
-    board.graphics.some(matches) ||
-    board.footprints.some((footprint) => footprint.graphics.some(matches))
+    graphic.layer.endsWith('.Cu') &&
+    !text?.hidden &&
+    Boolean(graphic.textBox || text?.fontFace || text?.knockout)
   );
-}
+});
 
 export function hasNativePCBTeardrops(board: PCB): boolean {
   return (
     board.zones.some((zone) => zone.teardrop !== undefined) ||
     board.vias.some((via) => via.teardrops?.enabled === true) ||
-    board.footprints.some((footprint) =>
-      footprint.pads.some((pad) => pad.teardrops?.enabled === true),
-    )
+    hasPadTeardrops(board.footprints)
   );
 }
 

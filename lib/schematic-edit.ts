@@ -34,6 +34,7 @@ import {
 import { removePartConnections } from './schematic-delete';
 import { schematicConnectivity, SchematicConnectionConflict } from './schematic-connectivity';
 import { assertSheetConnectivity } from './schematic-sheet-extract';
+import { isOwnedCircuit } from './immutable-project';
 import { documentPinKey, projectNetGroups } from './project-net-groups';
 import { fromProjectDocument, toProjectDocument } from './project-document';
 
@@ -41,58 +42,66 @@ type ConnectionNetIdentities = {
   readonly wireNets: ReadonlyMap<string, number>;
   readonly pointNets: ReadonlyMap<string, number>;
 };
-// Editor transactions replace Circuit objects. Pointer previews reuse their
-// immutable source snapshot; weak keys release indexes with those documents.
-const connectionNetCache = new WeakMap<Circuit, ConnectionNetIdentities>();
+// A single entry pairs the source pins and their connectivity. Cache only
+// completed poses of internally owned snapshots, never caller-frozen inputs.
 type GestureSourceGeometry = {
   partPins: ReadonlyMap<string, readonly Point[]>;
   pins: readonly Point[];
+  interfaces: ReturnType<typeof schematicInterfaceAnchors>;
   wireEnds: readonly Point[];
-  endpoints: ReadonlySet<string>;
+  pinKeys: ReadonlySet<string>;
+  pointKeys: ReadonlyMap<Point, string>;
   branches: ReadonlySet<string>;
   incident: ReadonlyMap<string, readonly Wire[]>;
 };
-const gestureSourceGeometryCache = new WeakMap<Circuit, GestureSourceGeometry>();
+const gestureSources = new WeakMap<
+  Circuit,
+  {
+    geometry: GestureSourceGeometry;
+    nets: ConnectionNetIdentities;
+  }
+>();
 const connectionPointKey = (point: Point) => `${point.x.toFixed(4)},${point.y.toFixed(4)}`;
-function gestureSourceGeometry(source: Circuit, immutableSource: boolean): GestureSourceGeometry {
-  const cached = immutableSource ? gestureSourceGeometryCache.get(source) : undefined;
-  if (cached) return cached;
+function gestureSourceGeometry(source: Circuit): GestureSourceGeometry {
   const partPins = new Map(
     source.parts.map((part) => [part.id, pinPositions(part, source.libraries[part.libId])]),
   );
-  const wireEnds = source.wires.flatMap((wire) => [wire.a, wire.b]);
+  const interfaces = schematicInterfaceAnchors(source);
+  const pins = [...partPins.values()].flat().concat(interfaces);
+  const pointKeys = new Map<Point, string>();
+  const remember = (point: Point) => {
+    const key = connectionPointKey(point);
+    pointKeys.set(point, key);
+    return key;
+  };
+  const wireEnds: Point[] = [];
   const incident = new Map<string, Wire[]>();
   for (const wire of source.wires)
     for (const point of [wire.a, wire.b]) {
-      const key = connectionPointKey(point);
+      wireEnds.push(point);
+      const key = remember(point);
       const wires = incident.get(key);
       if (wires) wires.push(wire);
       else incident.set(key, [wire]);
     }
   return {
     partPins,
-    pins: [...[...partPins.values()].flat(), ...schematicInterfaceAnchors(source)],
+    pins,
+    interfaces,
     wireEnds,
-    endpoints: new Set(wireEnds.map(connectionPointKey)),
-    branches: new Set(
-      [...source.junctions, ...source.labels, ...schematicInterfaceAnchors(source)].map(
-        connectionPointKey,
-      ),
-    ),
+    pointKeys,
+    pinKeys: new Set(pins.map(remember)),
+    branches: new Set([...source.junctions, ...source.labels, ...interfaces].map(remember)),
     incident,
   };
 }
 function connectionNetIdentities(
   source: Circuit,
-  immutableSource: boolean,
-  partPins: GestureSourceGeometry['partPins'],
+  { partPins, interfaces: interfacePins, pointKeys }: GestureSourceGeometry,
 ): ConnectionNetIdentities {
-  const cached = immutableSource ? connectionNetCache.get(source) : undefined;
-  if (cached) return cached;
   const wireNets = new Map<string, number>(),
     pinNets = new Map<string, number>(),
     pointNets = new Map<string, number>();
-  const interfacePins = schematicInterfaceAnchors(source);
   projectNetGroups(source, interfacePins.length > 0).forEach((group, index) => {
     for (const wire of group.wires) wireNets.set(source.wires[wire].id, index);
     for (const pin of group.pins) pinNets.set(pin, index);
@@ -108,16 +117,14 @@ function connectionNetIdentities(
       if (!definition) throw new Error('A component has inconsistent pin definitions.');
       const net = pinNets.get(documentPinKey(part.id, val(child(definition, 'number'))));
       if (net === undefined) throw new Error('A component pin has no connection identity.');
-      pointNets.set(connectionPointKey(point), net);
+      pointNets.set(pointKeys.get(point)!, net);
     });
   }
   for (const pin of interfacePins) {
     const net = pinNets.get(pin.id);
-    if (net !== undefined) pointNets.set(connectionPointKey(pin), net);
+    if (net !== undefined) pointNets.set(pointKeys.get(pin)!, net);
   }
-  const result: ConnectionNetIdentities = Object.freeze({ wireNets, pointNets });
-  if (immutableSource) connectionNetCache.set(source, result);
-  return result;
+  return { wireNets, pointNets };
 }
 
 export type SelectableField = 'Reference' | 'Value' | 'Sim.Params';
@@ -356,13 +363,16 @@ function routeSelectionPose(
   const selectedWires = source.wires.filter((w) => selected.has(w.id));
   // A pin merely drawn over a segment is not a KiCad connection. Only endpoints
   // and explicit junction/label anchors may branch while rerouting an existing net.
-  const key = (p: Point) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
-  const geometry = gestureSourceGeometry(source, immutableSource);
-  const { endpoints, branches } = geometry;
+  const reusable = immutableSource && isOwnedCircuit(source);
+  const cached = reusable ? gestureSources.get(source) : undefined;
+  const geometry = cached?.geometry ?? gestureSourceGeometry(source);
+  const { incident, branches, pinKeys: pins } = geometry;
+  // Only original points have stable positions. Posed markers may move again.
+  const key = (point: Point) => geometry.pointKeys.get(point) ?? connectionPointKey(point);
   const attached = (p: Point, w: (typeof source.wires)[number]) =>
     samePoint(p, w.a) ||
     samePoint(p, w.b) ||
-    (onWire(p, w) && (endpoints.has(key(p)) || branches.has(key(p))));
+    (onWire(p, w) && (incident.has(key(p)) || branches.has(key(p))));
   const anchors = [
     ...geometry.pins,
     ...geometry.wireEnds,
@@ -436,8 +446,6 @@ function routeSelectionPose(
   }
   const sheetPinChangesEdge = sheetPinRoute && sheetPinRoute.from.angle !== sheetPinRoute.to.angle;
   if (!sheetPinChangesEdge && !moving.some((p) => !samePoint(p, targets.get(key(p))!))) return d;
-  const incident = geometry.incident;
-  const pins = new Set(geometry.pins.map(key));
   const flexible = new Map<string, boolean>();
   const canSlide = (p: Point) => {
     const k = key(p);
@@ -527,8 +535,8 @@ function routeSelectionPose(
   }
   const moved = (p: Point) => targets.get(key(p)) || p;
   const movedOnWire = (p: Point, wire: Wire) =>
-    slidingBranches.get(key(p))?.has(wire.id) ? p : moved(p);
-  const interfaceAnchors = schematicInterfaceAnchors(source);
+    slidingBranches.size && slidingBranches.get(key(p))?.has(wire.id) ? p : moved(p);
+  const interfaceAnchors = geometry.interfaces;
   const stationaryPins = [
     ...source.parts
       .filter((part) => !selected.has(part.id))
@@ -541,11 +549,8 @@ function routeSelectionPose(
   const fixedAnchors = [...geometry.wireEnds, ...source.junctions, ...stationaryPins].filter(
     (point) => !targets.has(key(point)),
   );
-  const { wireNets, pointNets } = connectionNetIdentities(
-    source,
-    immutableSource,
-    geometry.partPins,
-  );
+  const nets = cached?.nets ?? connectionNetIdentities(source, geometry);
+  const { wireNets, pointNets } = nets;
   const routedNets = new Map<string, number>(),
     segments = new Map<string, Wire[]>();
   const pinTargets = source.parts.flatMap((part) => {
@@ -588,7 +593,7 @@ function routeSelectionPose(
       ...[...moving, ...(connectionMoved ? fixedAnchors : [])].filter(
         (point) =>
           !selected.has(wire.id) &&
-          !slidingBranches.get(key(point))?.has(wire.id) &&
+          (!slidingBranches.size || !slidingBranches.get(key(point))?.has(wire.id)) &&
           attached(point, wire) &&
           !samePoint(point, wire.a) &&
           !samePoint(point, wire.b),
@@ -742,6 +747,23 @@ function routeSelectionPose(
   for (const w of source.wires) {
     const routed: Wire[] = [];
     segments.set(w.id, routed);
+    // An untouched span has neither a moving endpoint nor an interior
+    // branch to split. It remains an obstacle for every later route.
+    if (
+      reusable &&
+      !sheetPinRoute &&
+      !retrySheetLeads &&
+      !selected.has(w.id) &&
+      !targets.has(key(w.a)) &&
+      !targets.has(key(w.b)) &&
+      !samePoint(w.a, w.b) &&
+      !moving.some((point) => attached(point, w))
+    ) {
+      d.wires.push(w);
+      routed.push(w);
+      routedNets.set(w.id, wireNets.get(w.id)!);
+      continue;
+    }
     const { connectionMoved, splits } = wirePlans?.get(w.id) ?? planWire(w);
     let first = true;
     for (let i = 1; i < splits.length; i++) {
@@ -862,7 +884,7 @@ function routeSelectionPose(
   if (immutableSource) {
     // Cache only a complete successful pose. Invalid proposals remain retryable
     // without certifying partially prepared source geometry.
-    gestureSourceGeometryCache.set(source, geometry);
+    if (reusable && !cached) gestureSources.set(source, { geometry, nets });
     const wires = new Map(source.wires.map((wire) => [wire.id, wire]));
     result.wires = result.wires.map((wire) => {
       const before = wires.get(wire.id);
@@ -1372,24 +1394,31 @@ export function transformSelection(
   return d;
 }
 function wireEndpointIndex(wires: readonly Wire[]) {
-  const cells = new Map<string, number[]>();
+  const columns = new Map<number, Map<number, number[]>>();
   const cell = (coordinate: number) => Math.floor(coordinate / 0.0001);
   wires.forEach((wire, index) => {
     for (const point of [wire.a, wire.b]) {
-      const key = `${cell(point.x)},${cell(point.y)}`;
-      const bucket = cells.get(key);
+      const x = cell(point.x),
+        y = cell(point.y);
+      let column = columns.get(x);
+      if (!column) columns.set(x, (column = new Map()));
+      const bucket = column.get(y);
       if (bucket) bucket.push(index);
-      else cells.set(key, [index]);
+      else column.set(y, [index]);
     }
   });
-  return (point: Point) => {
+  return (point: Point, candidates = new Set<number>()) => {
     const x = cell(point.x),
       y = cell(point.y);
-    const candidates = new Set<number>();
     // Adjacent cells retain samePoint's Euclidean tolerance at cell boundaries.
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dy = -1; dy <= 1; dy++)
-        for (const index of cells.get(`${x + dx},${y + dy}`) ?? []) candidates.add(index);
+    for (let dx = -1; dx <= 1; dx++) {
+      const column = columns.get(x + dx);
+      if (!column) continue;
+      for (let dy = -1; dy <= 1; dy++) {
+        const bucket = column.get(y + dy);
+        if (bucket) for (const index of bucket) candidates.add(index);
+      }
+    }
     return candidates;
   };
 }
@@ -1424,6 +1453,7 @@ function simplifyWiresWithPins(
     metadataCache.set(raw, signature);
     return signature;
   };
+  const inputCount = d.wires.length;
   const duplicateCandidates = wireEndpointIndex(d.wires);
   d.wires = d.wires.filter(
     (w, i, all) =>
@@ -1433,9 +1463,9 @@ function simplifyWiresWithPins(
         return (
           affected(w, q) &&
           (retained.has(w.id) === retained.has(q.id) ? j < i : retained.has(q.id)) &&
-          metadata(w.raw) === metadata(q.raw) &&
           ((samePoint(w.a, q.a) && samePoint(w.b, q.b)) ||
-            (samePoint(w.a, q.b) && samePoint(w.b, q.a)))
+            (samePoint(w.a, q.b) && samePoint(w.b, q.a))) &&
+          metadata(w.raw) === metadata(q.raw)
         );
       }),
   );
@@ -1443,11 +1473,10 @@ function simplifyWiresWithPins(
   let changed = true;
   while (changed) {
     changed = false;
-    const jointCandidates = wireEndpointIndex(d.wires);
+    const jointCandidates =
+      d.wires.length === inputCount ? duplicateCandidates : wireEndpointIndex(d.wires);
     outer: for (let i = 0; i < d.wires.length; i++)
-      for (const j of [
-        ...new Set([...jointCandidates(d.wires[i].a), ...jointCandidates(d.wires[i].b)]),
-      ]
+      for (const j of [...jointCandidates(d.wires[i].b, jointCandidates(d.wires[i].a))]
         .filter((index) => index > i)
         .sort((a, b) => a - b)) {
         const a = d.wires[i],

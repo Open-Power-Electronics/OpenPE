@@ -287,6 +287,12 @@ async function run(name, check, appearance = defaultAppearance, initialSource = 
       return route.fulfill({ json: { models: [], defaultModel: '' } });
     if (url.pathname === '/api/workbench-plugins')
       return route.fulfill({ json: bundledWorkbenchCatalog() });
+    if (
+      url.pathname === '/api/libraries/footprints' &&
+      route.request().method() === 'GET' &&
+      url.searchParams.get('id') === 'Fixture:R'
+    )
+      return route.fulfill({ json: { footprint: ['footprint', '"R"'], models: [] } });
     if (url.pathname === '/api/simulation/status')
       return route.fulfill({ json: { available: true, version: 'fixture only' } });
     if (url.pathname === '/api/simulation/result') return route.fulfill({ json: { result: null } });
@@ -469,6 +475,10 @@ async function run(name, check, appearance = defaultAppearance, initialSource = 
   const nativeBaseline = await currentProject();
   const nativeBaselineSource = serializeProject(nativeBaseline);
   const undo = async () => {
+    // The submitted pose remains visible while Core prepares the native edit.
+    await page.locator('[data-testid="schematic-canvas"][data-motion-pending]').waitFor({
+      state: 'detached',
+    });
     assert.equal(await button('Undo').isEnabled(), true, 'Completed action creates an undo edit.');
     await button('Undo').click();
     assert.equal(await button('Undo').isDisabled(), true, 'One undo restores the entire action.');
@@ -646,12 +656,41 @@ async function expectPartsSearchUnchanged(t, before) {
 
 try {
   await run('header logo opens Home by pointer or keyboard and retains Source', async (t) => {
-    const logo = t.page.locator('.app-header').getByRole('button', { name: 'Open Home', exact: true });
+    const header = t.page.locator('.app-header');
+    const logo = header.getByRole('button', { name: 'Home', exact: true });
+    const railHome = t.page.locator(':is(.nav-rail, .home-sidebar) [aria-label="Home"]');
     const home = t.page.getByRole('region', { name: 'Welcome to OpenPE', exact: true });
     const reopen = t.page
       .getByRole('navigation', { name: 'Home navigation', exact: true })
       .locator(`[data-project-id="${documentId}"] button:visible`);
+    await logo.locator('.openpe-logo').waitFor();
+    assert.equal(await header.getByText('OpenPE', { exact: true }).count(), 0);
+    assert.equal(
+      await header.locator('.header-project-title').innerText(),
+      t.nativeBaseline.name ?? t.nativeBaseline.schematic.title,
+    );
+    assert.equal(await railHome.count(), 0);
     await logo.click();
+    await home.waitFor();
+    assert.equal(await logo.getAttribute('aria-current'), 'page');
+    assert.equal(await header.locator('.header-project-title').count(), 0);
+    assert.equal(await railHome.count(), 0);
+    await t.page.route('http://localhost/api/plugins?*', (route) =>
+      route.fulfill({
+        json: {
+          controlsVersion: 1,
+          plugins: [],
+          browse: true,
+          actions: [],
+          warning: '',
+          updatedAt: Date.now(),
+        },
+      }),
+    );
+    await t.button('Plugins').click();
+    await t.page.getByRole('navigation', { name: 'Plugin page navigation' }).waitFor();
+    assert.equal(await railHome.count(), 0);
+    await logo.press('Space');
     await home.waitFor();
     await reopen.click();
     await t.canvas.waitFor();
@@ -750,7 +789,12 @@ try {
       if (last === first) {
         const frame = block.locator(':scope > .schematic-sheet-frame');
         const clickFrame = async (options) => {
-          const position = await frame.evaluate((rect) => {
+          // Returning from Layout can reveal a retained SVG before its first hit test.
+          const position = await waitForAsync(t.page, (id) => {
+            const rect = document.querySelector(
+              `[data-testid="schematic-canvas"] [data-schematic-sheet-block="${CSS.escape(id)}"] > .schematic-sheet-frame`,
+            );
+            if (!rect) return null;
             const bounds = rect.getBoundingClientRect();
             for (const row of [0.5, 0.35, 0.65])
               for (const column of [0.5, 0.65, 0.35]) {
@@ -758,7 +802,7 @@ try {
                 if (document.elementFromPoint(bounds.left + x, bounds.top + y) === rect) return { x, y };
               }
             return null;
-          });
+          }, blockId, { timeout: 5000, polling: 16 });
           assert.ok(position, 'The frame has a clickable area outside its pins and handles.');
           await frame.click({ ...options, position });
         };
@@ -788,8 +832,15 @@ try {
         const preview = block.locator(':scope > [data-schematic-sheet-preview]');
         const zoomUntil = async (deltaY, visible) => {
           const { x, y, width, height } = await frame.boundingBox();
-          for (let step = 0; step < 24 && Boolean(await preview.count()) !== visible; step++)
+          for (let step = 0; step < 24 && Boolean(await preview.count()) !== visible; step++) {
             await t.canvas.dispatchEvent('wheel', { clientX: x + width / 2, clientY: y + height / 2, deltaY });
+            const largeEnough = await frame.evaluate((rect) => {
+              const bounds = rect.getBoundingClientRect();
+              return bounds.width * 0.7 >= 24 && bounds.height * 0.7 >= 16;
+            });
+            assert.equal(Boolean(await preview.count()), largeEnough,
+              'The inset preview follows the current zoom without waiting for a viewBox rebase.');
+          }
           assert.equal(Boolean(await preview.count()), visible);
         };
         await zoomUntil(-100, true);
@@ -1992,6 +2043,7 @@ try {
       const { panel, input } = await openPartsSearch(t);
       await input.fill('missing-search-component');
       await panel.getByText('No matching components', { exact: true }).waitFor();
+      assert.equal(await panel.locator('.parts-match-count').textContent(), '0 of 2');
       await expectPartsSearchRows(panel, []);
       await t.page.keyboard.press('Enter');
       assert.equal(await panel.isVisible(), true);
@@ -2003,6 +2055,7 @@ try {
       );
       await panel.getByRole('button', { name: 'Clear parts search', exact: true }).click();
       assert.equal(await input.inputValue(), '');
+      assert.equal(await panel.locator('.parts-match-count').textContent(), '');
       assert.equal(await input.evaluate((node) => document.activeElement === node), true);
       assert.equal(
         await panel.getByRole('button', { name: 'Clear parts search', exact: true }).count(),
@@ -2434,7 +2487,7 @@ try {
     else symbol.push(parseSExpr(`(property "Footprint" "${id}" (at 0 0 0) (effects (font (size 1.27 1.27))))`));
     const entry = {
       id, name: 'Online fixture', library: 'NextPCB', description: 'Resistor',
-      keywords: 'resistor', footprint: id,
+      keywords: 'resistor', footprint: id, footprintPreview: '2d-and-3d',
     };
     const preparedPackage = {
       ...entry,
@@ -2450,7 +2503,7 @@ try {
       if (searchParams.has('categories'))
         return route.fulfill({ json: { categories: [{ id: '1737', name: 'Amplifiers', children: [] }] } });
       if (searchParams.has('id'))
-        return route.fulfill({ json: { ...entry, symbol, units: 1, footprintPreview: '2d-and-3d' } });
+        return route.fulfill({ json: { ...entry, symbol, units: 1 } });
       const entries = searchParams.get('library') === 'NextPCB' ? [entry] : [];
       const result = { entries, libraries: [], total: entries.length, nextOffset: null };
       return route.request().headers().accept === 'application/x-ndjson'
@@ -2459,6 +2512,13 @@ try {
             body: JSON.stringify({ type: 'result', result }) + '\n',
           })
         : route.fulfill({ json: result });
+    });
+    await t.page.route('http://localhost/api/library-price?*', (route) => {
+      const { searchParams } = new URL(route.request().url());
+      assert.deepEqual(Object.fromEntries(searchParams), { id, kind: 'symbols', source: 'huaqiu' });
+      return route.fulfill({
+        json: { source: 'huaqiu', currency: 'USD', checkedAt: 1_760_000_000_000, offers: [] },
+      });
     });
     let attempts = 0;
     const release = Promise.withResolvers();
@@ -2478,7 +2538,7 @@ try {
     const openOnlineChooser = async () => {
       await t.button('Add component').click();
       await chooser.getByRole('combobox', { name: 'Library source' }).click();
-      await chooser.getByRole('option', { name: 'NextPCB', exact: true }).click();
+      await chooser.getByRole('option', { name: 'HQ Online · NextPCB', exact: true }).click();
       const row = chooser.locator('.library-results button[data-index]').first();
       await row.getByTitle('Footprint: Available').waitFor();
       await row.getByTitle('Model: Available').waitFor();
@@ -2542,6 +2602,11 @@ try {
         await t.page.keyboard.press('Enter');
       }
       assert.equal(await preview.getAttribute('transform'), transform(origin));
+      assert.equal(await menu.getAttribute('aria-description'), label);
+      assert.equal(
+        await menu.locator(global ? '.lucide-global-label' : '.lucide-net-label').count(),
+        1,
+      );
       assert.equal(await preview.locator('text').textContent(), 'NET');
       assert.equal(await preview.locator('path').count(), global ? 1 : 0);
       assert.equal(await preview.getAttribute('pointer-events'), 'none');
@@ -2559,6 +2624,11 @@ try {
 
     await choose('No-connect marker');
     await t.move(origin);
+    await menu.locator('.lucide-no-connect').waitFor();
+    assert.equal(await menu.getAttribute('aria-description'), 'No-connect marker');
+    await menu.click();
+    await t.page.getByRole('option', { name: 'No-connect marker', selected: true }).waitFor();
+    await t.page.keyboard.press('Escape');
     assert.equal(await preview.count(), 0, 'Blank space is ineligible for a no-connect marker.');
     await t.move(leftPin);
     assert.equal(await preview.getAttribute('transform'), transform(leftPin));
@@ -2705,23 +2775,49 @@ try {
       },
     );
 
+  async function interruptListLocate(panel, stage, sourceButton = null) {
+    await panel
+      .getByRole('button', { name: `Locate ${first.ref}`, exact: true })
+      .evaluate(
+        async (button, { sourceButton, stage }) => {
+          if (stage === 'opening') {
+            button.click();
+            await Promise.resolve();
+            sourceButton.click();
+            return;
+          }
+          // List closes once navigation is queued. Intervene before the
+          // canvas processes it on the next frame, without a timer race.
+          const dialog = button.closest('dialog');
+          const observer = new MutationObserver(() => {
+            if (dialog.isConnected) return;
+            observer.disconnect();
+            if (sourceButton) sourceButton.click();
+            else {
+              const core = window.schematicHotkeysCore;
+              const file = core.getNativeFiles().files.find((file) => file.name.endsWith('.kicad_sch'));
+              core.execute('source.updateFile', { name: file.name, source: '(' });
+            }
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+          button.click();
+        },
+        { sourceButton, stage },
+      );
+  }
+
   await run(
     'inspection continuity pending Source rejects Locate without a deferred camera or focus replay',
     async (t) => {
       await panInspectionTargetAway(t);
       const before = await inspectionView(t.canvas);
       const panel = await openSchematicPanel(t.page, 'List');
-      await panel
-        .getByRole('button', { name: `Locate ${first.ref}`, exact: true })
-        .evaluate(async (button) => {
-          button.click();
-          await Promise.resolve();
-          const core = window.schematicHotkeysCore;
-          const file = core.getNativeFiles().files.find((file) => file.name.endsWith('.kicad_sch'));
-          core.execute('source.updateFile', { name: file.name, source: '(' });
-        });
+      await interruptListLocate(panel, 'queued');
       await panel.waitFor({ state: 'detached' });
       await settleInspection(t.page);
+      assert.ok(
+        await t.page.evaluate(() => window.schematicHotkeysCore.getSnapshot().sourceDraft !== null),
+      );
       expectInspectionViewUnchanged(
         await inspectionView(t.canvas),
         before,
@@ -2740,36 +2836,32 @@ try {
     },
   );
 
-  await run(
-    'inspection continuity hiding Schematic rejects a queued Locate until a new explicit request',
-    async (t) => {
-      await panInspectionTargetAway(t);
-      const before = await inspectionView(t.canvas);
-      const sourceButton = await t.button('Source').elementHandle();
-      const panel = await openSchematicPanel(t.page, 'List');
-      await panel
-        .getByRole('button', { name: `Locate ${first.ref}`, exact: true })
-        .evaluate(async (button, sourceButton) => {
-          button.click();
-          await Promise.resolve();
-          sourceButton.click();
-        }, sourceButton);
-      await t.page
-        .getByRole('region', { name: 'Project source', exact: true })
-        .waitFor({ state: 'visible' });
-      await settleInspection(t.page);
-      await t.button('Schematic').click();
-      await settleInspection(t.page);
-      expectInspectionViewUnchanged(
-        await inspectionView(t.canvas),
-        before,
-        'A rejected request stays consumed after the editor becomes visible again.',
-      );
-      assert.equal(await t.canvas.evaluate((node) => document.activeElement === node), false);
-      await t.expectClean();
-      await locateInspectionTarget(t);
-    },
-  );
+  for (const stage of ['opening', 'queued'])
+    await run(
+      `inspection continuity hiding Schematic rejects a Locate during ${stage} navigation`,
+      async (t) => {
+        await panInspectionTargetAway(t);
+        const before = await inspectionView(t.canvas);
+        const sourceButton = await t.button('Source').elementHandle();
+        const panel = await openSchematicPanel(t.page, 'List');
+        await interruptListLocate(panel, stage, sourceButton);
+        await t.page
+          .getByRole('region', { name: 'Project source', exact: true })
+          .waitFor({ state: 'visible' });
+        await settleInspection(t.page);
+        await t.button('Schematic').click();
+        await t.canvas.waitFor({ state: 'visible' });
+        await settleInspection(t.page);
+        expectInspectionViewUnchanged(
+          await inspectionView(t.canvas),
+          before,
+          'A rejected request stays consumed after the editor becomes visible again.',
+        );
+        assert.equal(await t.canvas.evaluate((node) => document.activeElement === node), false);
+        await t.expectClean();
+        await locateInspectionTarget(t);
+      },
+    );
 
   await run('E targets the hovered component and focuses its stable properties', async (t) => {
     await t.move(first);
@@ -3007,6 +3099,17 @@ try {
           const originalValue = await input.inputValue();
           await input.fill('');
           await input.press('Tab');
+          if (surface.target === 'field') {
+            // Text X has a unit selector. Its first Tab stays inside the
+            // quantity control, so validation waits for the second Tab.
+            assert.ok(
+              await input.evaluate((node) =>
+                node.closest('.quantity-input')?.contains(document.activeElement),
+              ),
+            );
+            assert.equal(await t.inspector().getByRole('alert').count(), 0);
+            await t.page.keyboard.press('Tab');
+          }
           assert.equal(await input.inputValue(), '');
           const message = await t.inspector().getByRole('alert').innerText();
           assert.ok(message.length > 0, 'The invalid property has an actionable error.');
@@ -3072,9 +3175,7 @@ try {
           await properties.getByRole('button', { name, exact: true }).isDisabled(),
           true,
         );
-      const toggle = t.page
-        .locator('.editor-toolbar:visible')
-        .getByRole('button', { name: 'Toggle right sidebar', exact: true });
+      const toggle = t.button('Toggle right sidebar');
       await toggle.click();
       await sidebar.waitFor({ state: 'hidden' });
       await toggle.click();
@@ -3122,6 +3223,7 @@ try {
     await t.page.getByTestId('layout-canvas').waitFor({ state: 'visible' });
     await t.button('Undo').click();
     await t.button('Schematic').click();
+    await t.canvas.waitFor({ state: 'visible' });
     await t.click(first);
     await input.waitFor({ state: 'visible' });
     assert.equal(
@@ -4111,26 +4213,25 @@ try {
   );
 
   await run(
-    'Explicit Sim.Params inspection restores Properties from the Simulation sidebar',
+    'Explicit Sim.Params inspection opens Properties below Simulation settings',
     async (t) => {
       await t.click(await t.glyph(`annotation-field-${first.ref}-Sim.Params`));
       await t.button('SPICE Simulation').click();
       const settings = t.page.getByRole('region', { name: 'Simulation settings', exact: true });
       await settings.waitFor();
-      await t.page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
       await t.canvas.focus();
       await t.canvas.press('e');
       const input = t.inspector().getByLabel('Sim.Params text', { exact: true });
       await input.waitFor();
       assert.equal(await input.inputValue(), 'temp=25');
       assert.equal(await input.evaluate((node) => document.activeElement === node), true);
-      assert.equal(await settings.isVisible(), false, 'Inspection closes the Simulation sidebar.');
+      assert.equal(await settings.isVisible(), true, 'Inspection retains Simulation settings.');
       assert.equal(
         await t.page.getByTestId('schematic-properties-panel').isVisible(),
         true,
         'The ordinary Properties sidebar contains the field inspector.',
       );
-      assert.equal(await t.button('SPICE Simulation').getAttribute('aria-pressed'), 'false');
+      assert.equal(await t.button('SPICE Simulation').getAttribute('aria-pressed'), 'true');
       await t.expectClean();
       await input.click();
       await input.fill('temp=40');
@@ -4144,14 +4245,19 @@ try {
     },
   );
 
-  await run('Simulation keeps ordinary component Properties suppressed', async (t) => {
+  await run('Simulation shares the sidebar with ordinary component Properties', async (t) => {
     await t.click(first);
     await t.button('SPICE Simulation').click();
-    await t.page.getByRole('region', { name: 'Simulation settings', exact: true }).waitFor();
-    await t.page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    const settings = t.page.getByRole('region', { name: 'Simulation settings', exact: true });
+    await settings.waitFor();
     await t.canvas.focus();
     await t.canvas.press('e');
-    assert.equal(await t.inspector().count(), 0);
+    const input = t.inspector().getByLabel('Component reference', { exact: true });
+    await input.waitFor();
+    assert.equal(await input.inputValue(), first.ref);
+    assert.equal(await input.evaluate((node) => document.activeElement === node), true);
+    assert.equal(await settings.isVisible(), true);
+    assert.equal(await t.button('SPICE Simulation').getAttribute('aria-pressed'), 'true');
     await t.expectClean();
   });
 

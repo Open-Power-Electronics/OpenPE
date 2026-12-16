@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import {
-  createModelCopperRelief,
+  bakeModelCopperRelief,
+  createModelCopperRelief as reliefTexture,
   MODEL_COPPER_RELIEF_MICROMETERS,
   MODEL_COPPER_RELIEF_MAX_SIZE,
 } from '../components/model-copper-relief';
+import { bakeRenderImages, type ModelImagesRequest } from '../components/model-render-images';
 import { createModelRenderScene } from '../components/model-render-scene';
 import {
   createModelBoardDisplayGroups,
@@ -42,6 +44,11 @@ function disposeMeshes(meshes: THREE.Mesh[]) {
     mesh.geometry.dispose();
     (mesh.material as THREE.Material).dispose();
   }
+}
+
+function createModelCopperRelief(...args: Parameters<typeof bakeModelCopperRelief>) {
+  const values = bakeModelCopperRelief(...args);
+  return values && reliefTexture(values);
 }
 
 test('exact copper triangle edges produce opposing green-coating shoulder normals without changing native geometry or UVs', () => {
@@ -236,6 +243,70 @@ test('physical-scene mask owns and disposes its relief texture while native copp
   render.dispose();
   render.dispose();
   assert.equal(disposals, 1);
+  mask.geometry.dispose();
+  (mask.material as THREE.Material).dispose();
+  ((mask.children[0] as THREE.Mesh).material as THREE.Material).dispose();
+  disposeMeshes([copper]);
+});
+
+test('only the current Assembly worker can attach its studio light and mask maps', () => {
+  const root = new THREE.Group();
+  const groups = createModelBoardDisplayGroups(root, defaultModelBoardDisplay());
+  const mask = createModelSolderMaskSurface(rectangle(10, 8));
+  mask.position.z = 0.82;
+  mask.userData.modelExplosionLayer = 'F.Mask';
+  const copper = surface(0.6, 6, 'F.Cu', 0.815);
+  groups.mask.add(mask);
+  groups.copper.add(copper);
+
+  const requests: ModelImagesRequest[] = [];
+  let stops = 0,
+    active: Worker;
+  const render = createModelRenderScene(
+    root,
+    () =>
+      (active = {
+        postMessage(input: ModelImagesRequest) {
+          requests.push(structuredClone(input));
+        },
+        terminate() {
+          stops++;
+        },
+      } as unknown as Worker),
+  );
+  const bounds = new THREE.Box3(new THREE.Vector3(-5, -4, -0.8), new THREE.Vector3(5, 4, 0.82));
+  assert.equal(render.sync(bounds, false), true);
+  assert.equal(render.prepareImages(), false);
+  assert.equal(render.scene.environment, null);
+  const stale = active!.onmessage!;
+  copper.position.x = 2;
+  assert.equal(render.sync(bounds, false), true);
+  assert.equal(stops, 1);
+  stale.call(active!, new MessageEvent('message', { data: { error: 'stale relief' } }));
+  assert.equal(render.prepareImages(), false);
+  const reply = bakeRenderImages(requests[1]);
+  assert.ok(reply.sky);
+  assert.equal(reply.maps.length, 1);
+  const expected = bakeModelCopperRelief(mask, [copper]);
+  assert.deepEqual(reply.maps[0], expected);
+  active!.onmessage!(new MessageEvent('message', { data: reply }));
+  assert.equal(
+    render.scene.environment,
+    null,
+    'Do not mutate a hidden scene when the reply arrives.',
+  );
+  assert.equal(render.prepareImages(), true);
+  const light = render.scene.environment;
+  assert.ok(light);
+  assert.equal(render.sync(bounds, true), true);
+  assert.equal(requests[2].sky, false, 'Re-use the already-owned environment on display changes.');
+  assert.equal(render.scene.environment, light);
+  const discarded = active!.onmessage!;
+  render.dispose();
+  discarded.call(active!, new MessageEvent('message', { data: reply }));
+  assert.equal(render.scene.environment, null);
+  assert.equal(stops, 3);
+  assert.equal('normalMap' in mask.material, false);
   mask.geometry.dispose();
   (mask.material as THREE.Material).dispose();
   ((mask.children[0] as THREE.Mesh).material as THREE.Material).dispose();

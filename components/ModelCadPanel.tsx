@@ -1,108 +1,124 @@
 'use client';
 import QuantityInput from './QuantityInput';
 import PropertyDeleteButton from './PropertyDeleteButton';
-import { PropertyActionRow } from './PropertyTabs';
-import { formatFixedQuantity, quantityLabel } from './quantity-units';
+import { PropertyTab, PropertyTabs } from './PropertyTabs';
+import { PropertyGrid, PropertySelect, PropertyToggle } from './LayoutPropertyFields';
+import { quantityLabel } from './quantity-units';
 
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, RotateCcw, X } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { ArrowLeft, Box, Scan, SlidersHorizontal, X } from 'lucide-react';
+import ColorField, { parseHexColor } from './ColorField';
+import { isCommandModifier } from '@/lib/command-modifier';
 import { modelCadColor, validateModelCadObject, type ModelCadObject } from '@/lib/model-cad';
-import Select from './Select';
+import type { SelectOption } from './Select';
 import { parseNumericInput as numeric } from './numeric-input';
+import {
+  extrusionFace,
+  geometryDraft,
+  geometryChoices,
+  geometryAt,
+  editedGeometry,
+  booleanOperations,
+  type GeometryDraft,
+} from './model-cad-parameters';
 import styles from './ModelCadPanel.module.css';
 
 type ModelCadPanelMode = 'box' | 'cylinder' | 'move' | 'edit';
-type NumericKey = 'length' | 'width' | 'height' | 'x' | 'y' | 'z' | 'rx' | 'ry' | 'rz' | 'opacity';
-type Draft = {
+type NumericKey = keyof GeometryDraft['values'];
+type Draft = GeometryDraft & {
+  stage: 'general' | 'solid';
   name: string;
-  values: Record<NumericKey, string>;
+  footprintId?: string;
   material: ModelCadObject['material'];
   color?: string;
+  colorText?: string;
 };
 
-function draftFor(object: ModelCadObject | null): Draft {
+function draftFor(
+  object: ModelCadObject | null,
+  path = '',
+  stage: Draft['stage'] = 'general',
+): Draft {
   return {
+    stage,
     name: object?.name ?? '',
-    values: {
-      length: String(object?.size.x ?? 20),
-      width: String(object?.size.y ?? 20),
-      height: String(object?.size.z ?? 10),
-      x: String(object?.position.x ?? 0),
-      y: String(object?.position.y ?? 0),
-      z: String(object?.position.z ?? 0),
-      rx: String(object?.rotation.x ?? 0),
-      ry: String(object?.rotation.y ?? 0),
-      rz: String(object?.rotation.z ?? 0),
-      opacity: String((object?.opacity ?? 1) * 100),
-    },
+    footprintId: object?.footprintId,
+    ...geometryDraft(object, path),
     material: object?.material ?? 'aluminium',
     color: object?.color,
   };
 }
 
 function objectFor(draft: Draft, base: ModelCadObject) {
-  const circular =
-    base.kind === 'cylinder' || (base.kind === 'extrusion' && base.profile?.kind === 'circle');
-  const fixedProfile =
-    base.kind === 'boolean' || (base.kind === 'extrusion' && base.profile?.kind === 'polygon');
   const next = {
-    ...base,
+    ...editedGeometry(base, draft),
     name: draft.name,
-    size: {
-      x: fixedProfile
-        ? base.size.x
-        : numeric(draft.values.length, circular ? 'Diameter' : 'Length'),
-      y: fixedProfile
-        ? base.size.y
-        : circular
-          ? numeric(draft.values.length, 'Diameter')
-          : numeric(draft.values.width, 'Width'),
-      z: base.kind === 'boolean' ? base.size.z : numeric(draft.values.height, 'Height'),
-    },
-    position: {
-      x: numeric(draft.values.x, 'X position'),
-      y: numeric(draft.values.y, 'Y position'),
-      z: numeric(draft.values.z, 'Z position'),
-    },
-    rotation: {
-      x: numeric(draft.values.rx, 'X rotation'),
-      y: numeric(draft.values.ry, 'Y rotation'),
-      z: numeric(draft.values.rz, 'Z rotation'),
-    },
     material: draft.material,
-    opacity: numeric(draft.values.opacity, 'Opacity') / 100,
+    opacity:
+      draft.values.opacity === String(base.opacity * 100)
+        ? base.opacity
+        : numeric(draft.values.opacity, 'Opacity') / 100,
   };
-  if (draft.color === undefined) delete next.color;
-  else next.color = draft.color;
+  if (draft.footprintId) next.footprintId = draft.footprintId;
+  else delete next.footprintId;
+  const color = draft.colorText === undefined ? draft.color : parseHexColor(draft.colorText);
+  if (color === null) throw new Error('Enter a six-digit HEX color.');
+  if (color === undefined) delete next.color;
+  else next.color = color;
   return validateModelCadObject(next);
+}
+
+export function AssemblyProperties({
+  action,
+  children,
+}: {
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`model-properties-body ${styles.inspector}`}>
+      <PropertyTabs action={action}>
+        <PropertyTab label="General" icon={SlidersHorizontal}>
+          {children}
+        </PropertyTab>
+      </PropertyTabs>
+    </div>
+  );
 }
 
 export default function ModelCadPanel({
   object,
+  footprints,
   mode,
   visible,
-  docked = false,
   disabled,
   revision,
   onClose,
   onDraftChange,
   onDirtyChange,
   onApply,
+  onRequestSave,
   onRemove,
+  onMachine,
+  onLocate,
+  onSketch,
   rotationRequest,
 }: {
   object: ModelCadObject | null;
+  footprints?: SelectOption[];
   mode: ModelCadPanelMode;
   visible: boolean;
-  docked?: boolean;
   disabled: boolean;
   revision: string;
   onClose: () => void;
-  onToggleSidebar?: () => void;
   onDraftChange: (draft: ModelCadObject | null, positionEdited?: boolean) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onApply: (object: ModelCadObject, baseRevision: string) => Promise<void>;
+  onRequestSave?: (saveAs: boolean) => void;
   onRemove?: () => Promise<void>;
+  onMachine?: () => void;
+  onLocate?: () => void;
+  onSketch?: (path: string) => void;
   rotationRequest?: { sequence: number; degrees: number } | null;
 }) {
   const incomingKey = JSON.stringify(object);
@@ -115,6 +131,7 @@ export default function ModelCadPanel({
   const currentDirty = useRef(dirty);
   currentDirty.current = dirty;
   const [busy, setBusy] = useState(false);
+  const committing = useRef(false);
   const [error, setError] = useState('');
   const focusedInput = useRef<{
     input: HTMLInputElement;
@@ -127,10 +144,10 @@ export default function ModelCadPanel({
   const dirtyCallback = useRef(onDirtyChange);
   dirtyCallback.current = onDirtyChange;
   const baseOutdated = base.key !== incomingKey || base.revision !== revision;
-  const stale = dirty && baseOutdated;
+  const stale = dirty && baseOutdated && !busy;
   const changedSelection = base.object?.id !== object?.id || base.mode !== mode;
   const blocked = disabled || busy || !visible;
-  const placement = mode === 'box' || mode === 'cylinder' || mode === 'move';
+  const placement = mode !== 'edit';
   function updateDirty(next: boolean) {
     // Canvas commands may follow this same input before React commits the next
     // render. Publish their live guard together with the local draft change.
@@ -141,9 +158,23 @@ export default function ModelCadPanel({
 
   useLayoutEffect(() => {
     if (changedSelection || (!dirty && baseOutdated)) {
-      focusedInput.current = null;
       setBase({ object, key: incomingKey, revision, mode });
-      const next = draftFor(object);
+      // Keep the active operand through our own accepted edits.
+      const current = currentDraft.current;
+      const path =
+        object &&
+        !changedSelection &&
+        geometryChoices(object).some((item) => item.value === current.path)
+          ? current.path
+          : '';
+      const next = draftFor(
+        object,
+        path,
+        changedSelection || current.path !== path ? 'general' : current.stage,
+      );
+      // Tab can focus the next field before the previous edit finishes.
+      if (focusedInput.current)
+        focusedInput.current = { ...focusedInput.current, draft: next, dirty: false, error: '' };
       currentDraft.current = next;
       setDraft(next);
       updateDirty(false);
@@ -213,27 +244,51 @@ export default function ModelCadPanel({
     updateDirty(false);
     setError('');
   }
-  async function apply() {
+  async function commit() {
     if (
       blocked ||
-      stale ||
+      baseOutdated ||
       changedSelection ||
-      !parsed.object ||
-      !dirty ||
+      !base.object ||
       mode !== 'edit' ||
-      composing.current
+      composing.current ||
+      committing.current
     )
-      return;
-    setBusy(true);
+      return false;
+    if (!currentDirty.current) return true;
+    committing.current = true;
     setError('');
     try {
-      await onApply(parsed.object, base.revision);
+      // A choice can update the draft and commit it in the same event.
+      const next = objectFor(currentDraft.current, base.object);
+      if (JSON.stringify(next) !== base.key) {
+        setBusy(true);
+        await onApply(next, base.revision);
+      }
       updateDirty(false);
+      return true;
     } catch (cause) {
       setError((cause as Error).message);
+      return false;
     } finally {
+      committing.current = false;
       setBusy(false);
     }
+  }
+  function choose(update: (previous: Draft) => Draft) {
+    if (blocked || baseOutdated || composing.current || committing.current) return;
+    edit(update);
+    void commit();
+  }
+  function leaveField(event: FocusEvent<HTMLLabelElement>) {
+    const target = event.relatedTarget;
+    if (
+      target instanceof Element &&
+      (event.currentTarget.contains(target) ||
+        target.closest('.editor-display-disclosure, .editor-view-switch, .sidebar-toggle'))
+    )
+      return;
+    void commit();
   }
   async function remove() {
     if (
@@ -257,9 +312,18 @@ export default function ModelCadPanel({
       setBusy(false);
     }
   }
+  function selectGeometry(path: string, stage = draft.stage) {
+    if (!base.object || currentDirty.current || blocked || composing.current || baseOutdated)
+      return;
+    focusedInput.current = null;
+    const next = draftFor(base.object, path, stage);
+    currentDraft.current = next;
+    setDraft(next);
+    setError('');
+  }
   function numberField(key: NumericKey, label: string, accessibleLabel = label) {
     return (
-      <label key={key}>
+      <label key={key} className="layout-field" onBlur={leaveField}>
         <span>{quantityLabel(label)}</span>
         <QuantityInput
           decimalPlaces={2}
@@ -267,9 +331,9 @@ export default function ModelCadPanel({
           aria-label={accessibleLabel}
           inputMode="decimal"
           value={draft.values[key]}
-          disabled={blocked || stale}
-          onValueChange={(inputValue) => {
-            const value = inputValue;
+          disabled={!busy && (blocked || stale)}
+          readOnly={busy}
+          onValueChange={(value) => {
             edit(
               (previous) => ({ ...previous, values: { ...previous.values, [key]: value } }),
               key === 'x' || key === 'y',
@@ -290,29 +354,264 @@ export default function ModelCadPanel({
         ? 'Box'
         : 'Cylinder'
     : 'Solid properties';
-  const toolSheet = !docked && placement;
-  const primitiveSheet = toolSheet && (mode === 'box' || mode === 'cylinder');
-  const DraftDetails = toolSheet ? 'div' : 'details';
-  const panelError = validationError;
-  const circular =
-    base.object?.kind === 'cylinder' ||
-    (base.object?.kind === 'extrusion' && base.object.profile?.kind === 'circle');
-  const fixedProfile =
-    base.object?.kind === 'boolean' ||
-    (base.object?.kind === 'extrusion' && base.object.profile?.kind === 'polygon');
+  const target = base.object && geometryAt(base.object, draft.path).shape;
+  const nested = Boolean(draft.path);
+  const circular = target?.kind === 'cylinder' || target?.profile?.kind === 'circle';
+  const geometry = useMemo(
+    () => (base.object?.boolean ? geometryChoices(base.object) : []),
+    [base.object],
+  );
+  const face = target && extrusionFace(target);
+  const general = draft.stage === 'general';
+  const advanced =
+    base.object &&
+    (base.object.boolean || base.object.kind === 'extrusion' || base.object.edgeTreatment);
+  function jumpTo(stage: Draft['stage']) {
+    if (composing.current || currentDirty.current || blocked || baseOutdated) return;
+    selectGeometry(stage === 'general' ? '' : draft.path, stage);
+    if (stage === 'solid') onLocate?.();
+  }
   const color = `#${modelCadColor(draft).toString(16).padStart(6, '0')}`;
   const dimensionFields = (
-    <div className={`${styles.fields} ${styles.dimensions}`}>
-      {!fixedProfile && numberField('length', circular ? 'Diameter (mm)' : 'Length (mm)')}
-      {!fixedProfile && !circular && numberField('width', 'Width (mm)')}
-      {base.object?.kind !== 'boolean' && numberField('height', 'Height (mm)')}
-    </div>
+    <>
+      {numberField('length', circular ? 'Diameter (mm)' : 'Length (mm)')}
+      {draft.taper && numberField('top', 'Top diameter (mm)')}
+      {!circular && numberField('width', 'Width (mm)')}
+      {numberField('height', 'Height (mm)')}
+    </>
+  );
+
+  const fields = (
+    <>
+      {placement && (
+        <section className="layout-property-section">
+          <h3>{mode === 'move' ? title : 'Place ' + title.toLowerCase()}</h3>
+        </section>
+      )}
+      {!placement && general && (
+        <section className="layout-property-section" aria-label="Solid appearance">
+          <label className="layout-field" onBlur={leaveField}>
+            <span>
+              Name
+              {!placement && dirty && (
+                <span
+                  className={styles.draftIndicator}
+                  role="status"
+                  aria-label="Unapplied changes"
+                  title="Unapplied changes"
+                />
+              )}
+            </span>
+            <input
+              aria-label="Solid name"
+              value={draft.name}
+              disabled={!busy && (blocked || stale)}
+              readOnly={busy}
+              onChange={(event) => {
+                const name = event.target.value;
+                edit((previous) => ({ ...previous, name }));
+              }}
+            />
+          </label>
+
+          {footprints && footprints.length > 1 && (
+            <PropertySelect
+              displayLabel="Footprint"
+              label="Linked footprint"
+              hint="Use linked solids in Assembly in place of the footprint’s STEP models"
+              value={draft.footprintId ?? ''}
+              options={footprints}
+              popupMaxOptions={9}
+              disabled={blocked || stale}
+              onChange={(footprintId) => choose((previous) => ({ ...previous, footprintId }))}
+            />
+          )}
+          <PropertySelect
+            displayLabel="Material"
+            label="Solid material"
+            value={draft.material}
+            options={[
+              { value: 'aluminium', label: 'Aluminium' },
+              { value: 'pmma', label: 'PMMA' },
+              { value: 'plastic', label: 'Plastic' },
+            ]}
+            disabled={blocked || stale}
+            onChange={(material) =>
+              choose((previous) => ({
+                ...previous,
+                material: material as ModelCadObject['material'],
+              }))
+            }
+          />
+
+          {numberField('opacity', 'Opacity (%)')}
+          <div className={styles.colorField} role="group" aria-label="Color">
+            <span>Color</span>
+            <ColorField
+              label="Solid color"
+              hexLabel="Solid HEX color"
+              value={color}
+              text={draft.colorText}
+              disabled={blocked || stale}
+              composing={composing}
+              resetLabel="Use material color"
+              resetDisabled={draft.color === undefined}
+              onReset={() =>
+                edit((previous) => ({
+                  ...previous,
+                  color: undefined,
+                  colorText: undefined,
+                }))
+              }
+              onEdit={(colorText) => edit((previous) => ({ ...previous, colorText }))}
+              onCommit={() => void commit()}
+              onChange={(next) => {
+                if (next !== color || draft.colorText !== undefined)
+                  edit((previous) => ({ ...previous, color: next, colorText: undefined }));
+              }}
+            />
+          </div>
+        </section>
+      )}
+      {!placement && (
+        <section className="layout-property-section">
+          <div className={styles.navigation}>
+            {!general && (
+              <button
+                className="icon-button"
+                type="button"
+                disabled={blocked || dirty}
+                onClick={() => jumpTo('general')}
+                title="Back to General"
+                aria-label="Back to General"
+              >
+                <ArrowLeft size={16} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="secondary layout-owner-action"
+              disabled={blocked || dirty || !onSketch}
+              onClick={() => {
+                if (!composing.current) onSketch?.(draft.path);
+              }}
+            >
+              <Scan size={16} aria-hidden />
+              2D face
+            </button>
+            <button
+              type="button"
+              className="secondary layout-owner-action"
+              aria-pressed={draft.stage === 'solid'}
+              disabled={blocked || dirty}
+              onClick={() => jumpTo('solid')}
+            >
+              <Box size={16} aria-hidden />
+              3D solid
+            </button>
+          </div>
+          {!general && geometry.length > 1 && !extrusionFace(base.object!) && (
+            <PropertySelect
+              label="Geometry"
+              value={draft.path}
+              options={geometry}
+              disabled={blocked || dirty || stale}
+              popupMaxOptions={8}
+              onChange={(path) => selectGeometry(path)}
+            />
+          )}
+        </section>
+      )}
+      {mode !== 'move' && (placement || !general || !advanced) && (
+        <section className="layout-property-section" aria-label="Solid dimensions">
+          {target?.boolean && !face ? (
+            <PropertySelect
+              label="Operation"
+              value={draft.operation!}
+              options={booleanOperations}
+              disabled={blocked || stale}
+              onChange={(operation) =>
+                choose((previous) => ({
+                  ...previous,
+                  operation: operation as Draft['operation'],
+                }))
+              }
+            />
+          ) : (
+            <>
+              {!placement && target?.kind === 'cylinder' && !target.edgeTreatment && (
+                <PropertyToggle
+                  label="Taper top"
+                  checked={draft.taper}
+                  disabled={blocked || stale}
+                  onChange={(taper) => choose((previous) => ({ ...previous, taper }))}
+                />
+              )}
+              {general ? (
+                <PropertyGrid columns={circular && !draft.taper ? 2 : 3}>
+                  {dimensionFields}
+                </PropertyGrid>
+              ) : (
+                <>
+                  <h3>Extrusion</h3>
+                  {numberField('height', 'Distance (mm)', 'Extrusion distance (mm)')}
+                  {draft.taper && numberField('top', 'Top diameter (mm)')}
+                  {target?.edgeTreatment &&
+                    numberField(
+                      'distance',
+                      target.edgeTreatment.kind === 'fillet'
+                        ? 'Fillet radius (mm)'
+                        : 'Chamfer distance (mm)',
+                    )}
+                </>
+              )}
+            </>
+          )}
+        </section>
+      )}
+      {!nested && general && onMachine && (
+        <button
+          className="secondary layout-owner-action"
+          type="button"
+          disabled={dirty || blocked || stale}
+          onClick={() => {
+            if (!composing.current) onMachine();
+          }}
+        >
+          Edit machining
+        </button>
+      )}
+      <section className="layout-property-section" aria-label="Solid position">
+        <h3>{nested ? 'Local position' : 'Position'}</h3>
+        <PropertyGrid columns={3}>
+          {(['x', 'y', 'z'] as const).map((axis) =>
+            numberField(axis, axis.toUpperCase(), `Solid ${axis.toUpperCase()} position (mm)`),
+          )}
+        </PropertyGrid>
+      </section>
+      <section className="layout-property-section" aria-label="Solid rotation">
+        <h3>{nested ? 'Local rotation' : 'Rotation'}</h3>
+        <PropertyGrid columns={3}>
+          {(['rx', 'ry', 'rz'] as const).map((axis) =>
+            numberField(
+              axis,
+              axis.slice(1).toUpperCase(),
+              `Solid ${axis.slice(1).toUpperCase()} rotation (degrees)`,
+            ),
+          )}
+        </PropertyGrid>
+      </section>
+    </>
   );
 
   return (
     <aside
-      className={`${styles.panel} ${docked ? styles.docked : placement ? styles.placement : styles.inspector}${primitiveSheet ? ` ${styles.primitive}` : ''}${toolSheet ? ' editor-tool-sheet' : ''}`}
-      data-cad-mode={toolSheet ? mode : undefined}
+      className={
+        placement
+          ? `model-tool-popup editor-tool-sheet ${styles.placement}`
+          : 'model-properties-content'
+      }
+      data-cad-mode={placement ? mode : undefined}
       hidden={!visible}
       aria-label={`${title} settings`}
       onCompositionStart={() => {
@@ -332,13 +631,34 @@ export default function ModelCadPanel({
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
+        const save = isCommandModifier(event) && event.key.toLowerCase() === 's';
         if (
           composing.current ||
           event.nativeEvent.isComposing ||
           event.nativeEvent.keyCode === 229
         ) {
-          if (event.key === 'Enter' || event.key === 'Escape') event.preventDefault();
+          if (event.key === 'Enter' || event.key === 'Escape' || save) event.preventDefault();
           return;
+        }
+        if (
+          mode === 'edit' &&
+          !event.defaultPrevented &&
+          event.target instanceof HTMLInputElement
+        ) {
+          if (save && onRequestSave) {
+            event.preventDefault();
+            const saveAs = event.shiftKey;
+            if (!event.repeat)
+              void commit().then((accepted) => {
+                if (accepted) onRequestSave(saveAs);
+              });
+            return;
+          }
+          if (event.key === 'Enter' && event.target.type === 'text') {
+            event.preventDefault();
+            if (!event.repeat) void commit();
+            return;
+          }
         }
         if (event.key !== 'Escape' || event.defaultPrevented || busy) return;
         if (event.target instanceof HTMLInputElement) {
@@ -355,249 +675,72 @@ export default function ModelCadPanel({
           publishDraft(snapshot.draft, positionEdited);
           return;
         }
-        onClose();
+        if (!general) jumpTo('general');
+        else onClose();
       }}
     >
-      {!docked && !primitiveSheet && (
-        <header className={styles.header}>
-          <h2 aria-description={toolSheet ? title : undefined}>{toolSheet ? 'Name' : title}</h2>
-          <span>{mode === 'edit' && dirty ? 'Unapplied' : ''}</span>
-          {!toolSheet && (
-            <button
-              type="button"
-              className="tool-button"
-              aria-label="Close solid settings"
-              title="Close"
-              disabled={busy}
-              onClick={onClose}
-            >
-              <X size={17} />
-            </button>
-          )}
-        </header>
-      )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void apply();
-        }}
-      >
-        {!placement && (
-          <div className={styles.editActions}>
-            <PropertyActionRow
-              action={
-                <>
-                  <button
-                    type="submit"
-                    className="icon-button property-apply-action"
-                    aria-label="Apply"
-                    title="Apply"
-                    disabled={blocked || stale || changedSelection || !dirty || !parsed.object}
-                  >
-                    <Check size={17} aria-hidden="true" />
-                  </button>
-                  <PropertyDeleteButton
-                    disabled={
-                      blocked ||
-                      dirty ||
-                      baseOutdated ||
-                      changedSelection ||
-                      !base.object ||
-                      !onRemove
-                    }
-                    onClick={() => void remove()}
-                  />
-                </>
+      {placement ? (
+        <>
+          <form onSubmit={(event) => event.preventDefault()}>
+            <div className={styles.parameters}>
+              {mode === 'move' ? (
+                fields
+              ) : (
+                <section aria-label="Solid dimensions">{dimensionFields}</section>
+              )}
+              {validationError && <p role="alert">{validationError}</p>}
+            </div>
+          </form>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Cancel"
+            title="Cancel"
+            disabled={busy}
+            onClick={() => {
+              if (!composing.current) onClose();
+            }}
+          >
+            <X size={17} aria-hidden />
+          </button>
+        </>
+      ) : (
+        <AssemblyProperties
+          action={
+            <PropertyDeleteButton
+              disabled={
+                blocked ||
+                dirty ||
+                nested ||
+                baseOutdated ||
+                changedSelection ||
+                !base.object ||
+                !onRemove
               }
+              onClick={() => void remove()}
             />
-            {panelError && (
-              <div className={styles.error}>
-                <p role="alert">{panelError}</p>
-                {(stale || changedSelection) && (
-                  <button
-                    type="button"
-                    className="dialog-button secondary"
-                    aria-label="Reload solid parameters"
-                    disabled={blocked}
-                    onClick={reset}
-                  >
-                    Reload
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-        <div className={styles.body}>
-          {toolSheet && panelError && (
-            <p className={styles.sheetError} role="alert">
-              {panelError}
-            </p>
+          }
+        >
+          {validationError && (
+            <div className={styles.error}>
+              <p role="alert">{validationError}</p>
+              {(stale || changedSelection) && (
+                <button
+                  type="button"
+                  className="dialog-button secondary"
+                  aria-label="Reload solid parameters"
+                  disabled={blocked}
+                  onClick={reset}
+                >
+                  Reload
+                </button>
+              )}
+            </div>
           )}
-          {primitiveSheet ? (
-            <section className={styles.section} aria-label="Solid dimensions">
-              {dimensionFields}
-            </section>
-          ) : (
-            <>
-              <div className={styles.nameField}>
-                <label className={styles.field}>
-                  <span>Name</span>
-                  <input
-                    aria-label="Solid name"
-                    value={draft.name}
-                    disabled={blocked || stale}
-                    onChange={(event) => {
-                      const name = event.target.value;
-                      edit((previous) => ({ ...previous, name }));
-                    }}
-                  />
-                </label>
-                {docked && mode === 'edit' && dirty && (
-                  <span
-                    className={styles.draftIndicator}
-                    role="status"
-                    aria-label="Unapplied changes"
-                    title="Unapplied changes"
-                  />
-                )}
-                {docked && (
-                  <button
-                    type="button"
-                    className="tool-button"
-                    aria-label="Close solid settings"
-                    title="Close"
-                    disabled={busy}
-                    onClick={onClose}
-                  >
-                    <X size={17} />
-                  </button>
-                )}
-              </div>
-              <section className={styles.section} aria-label="Solid appearance">
-                <div className={styles.fields}>
-                  <div className={styles.field}>
-                    <span>Material</span>
-                    <Select
-                      label="Solid material"
-                      value={draft.material}
-                      options={[
-                        { value: 'aluminium', label: 'Aluminium' },
-                        { value: 'pmma', label: 'PMMA' },
-                        { value: 'plastic', label: 'Plastic' },
-                      ]}
-                      disabled={blocked || stale}
-                      onChange={(material) =>
-                        edit((previous) => ({
-                          ...previous,
-                          material: material as ModelCadObject['material'],
-                        }))
-                      }
-                    />
-                  </div>
-                  {numberField('opacity', 'Opacity (%)')}
-                  <div className={styles.colorField} role="group" aria-label="Color">
-                    <span>Color</span>
-                    <div className={styles.colorControls}>
-                      <input
-                        type="color"
-                        aria-label="Solid color"
-                        value={color}
-                        disabled={blocked || stale}
-                        onChange={(event) => {
-                          const color = event.target.value;
-                          edit((previous) => ({ ...previous, color }));
-                        }}
-                      />
-                      <output className={styles.colorValue} title={color}>
-                        {color.toUpperCase()}
-                      </output>
-                      <button
-                        type="button"
-                        className="tool-button"
-                        aria-label="Use material color"
-                        title="Use material color"
-                        disabled={blocked || stale || draft.color === undefined}
-                        onClick={() => {
-                          if (composing.current) return;
-                          edit((previous) => {
-                            const next = { ...previous };
-                            delete next.color;
-                            return next;
-                          });
-                        }}
-                      >
-                        <RotateCcw size={14} aria-hidden />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </section>
-              <section className={styles.section} aria-label="Solid dimensions">
-                {fixedProfile && (
-                  <dl className="model-property-list">
-                    <dt>Length</dt>
-                    <dd>{formatFixedQuantity(base.object!.size.x)} mm</dd>
-                    <dt>Width</dt>
-                    <dd>{formatFixedQuantity(base.object!.size.y)} mm</dd>
-                    {base.object!.kind === 'boolean' && (
-                      <>
-                        <dt>Height</dt>
-                        <dd>{formatFixedQuantity(base.object!.size.z)} mm</dd>
-                      </>
-                    )}
-                  </dl>
-                )}
-                {dimensionFields}
-              </section>
-              <DraftDetails className={styles.transforms}>
-                {!toolSheet && <summary>Placement</summary>}
-                <section className={styles.section} aria-label="Solid position">
-                  <h3>Position</h3>
-                  <div className={styles.axes}>
-                    {(['x', 'y', 'z'] as const).map((axis) =>
-                      numberField(
-                        axis,
-                        axis.toUpperCase(),
-                        `Solid ${axis.toUpperCase()} position (mm)`,
-                      ),
-                    )}
-                  </div>
-                </section>
-                <section className={styles.section} aria-label="Solid rotation">
-                  <h3>Rotation</h3>
-                  <div className={styles.axes}>
-                    {(['rx', 'ry', 'rz'] as const).map((axis) =>
-                      numberField(
-                        axis,
-                        axis.slice(1).toUpperCase(),
-                        `Solid ${axis.slice(1).toUpperCase()} rotation (degrees)`,
-                      ),
-                    )}
-                  </div>
-                </section>
-              </DraftDetails>
-            </>
-          )}
-        </div>
-        {placement && (
-          <footer className={styles.footer}>
-            <p className={styles.instruction}>
-              {mode === 'move' ? 'Click the canvas to move' : 'Click the canvas to place'}
-            </p>
-            <button
-              type="button"
-              className={styles.close}
-              aria-label="Cancel"
-              title="Close"
-              disabled={busy}
-              onClick={onClose}
-            >
-              <X size={15} aria-hidden="true" />
-            </button>
-          </footer>
-        )}
-      </form>
+
+          {fields}
+        </AssemblyProperties>
+      )}
     </aside>
   );
 }

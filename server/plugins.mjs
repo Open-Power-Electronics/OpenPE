@@ -5,7 +5,7 @@ import { enrichPluginCatalog } from './plugin-metadata.mjs';
 import { createPluginInstallations } from './plugin-installations.mjs';
 import { setCodexPluginEnabled } from './plugin-toggle.mjs';
 import { validPluginId } from './plugin-id.mjs';
-import { canManageProviderPlugins, isAgentProvider } from './agent-provider-format.mjs';
+import { canManageProviderPlugins, isPluginProvider } from './agent-provider-format.mjs';
 import { readDeepSeekPluginBundles, readPiPluginList } from './configured-plugins.mjs';
 export { validPluginId } from './plugin-id.mjs';
 
@@ -154,7 +154,7 @@ export function createPluginService(cwd, options = {}) {
   }
   const service = {
     async list(provider, signal, refresh = false) {
-      if (!isAgentProvider(provider)) throw new Error('Unknown agent.');
+      if (!isPluginProvider(provider)) throw new Error('Unknown agent.');
       if (signal.aborted) throw new Error('Plugin operation cancelled.');
       const saved = cache.get(provider);
       if (!refresh && saved && now() - saved.updatedAt < 300000) return saved;
@@ -324,7 +324,7 @@ export function registerPlugins(app, cwd, options = {}) {
   let closed = false;
   const handle = async (req, res, mutation) => {
     const provider = mutation ? req.body?.provider : req.query.provider;
-    if (!isAgentProvider(provider)) return res.status(400).json({ error: 'Unknown agent.' });
+    if (!isPluginProvider(provider)) return res.status(400).json({ error: 'Unknown agent.' });
     if (
       !mutation &&
       (Object.keys(req.query).some((key) => !['provider', 'refresh'].includes(key)) ||

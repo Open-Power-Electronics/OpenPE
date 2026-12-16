@@ -1549,7 +1549,14 @@
       (drill 3.2)
       (layers "*.Cu" "*.Mask")
       (uuid "138578bd-67fa-4a8a-91c3-43a979404ef5"))
-    (embedded_fonts no))
+    (embedded_fonts no)
+    (model "${KIPRJMOD}/models/M3_8mm_StandOff_Assembly.step"
+      (offset
+        (xyz 0 0 0))
+      (scale
+        (xyz 1 1 1))
+      (rotate
+        (xyz 0 0 0))))
   (footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
     (layer "F.Cu")
     (uuid "2fd2cdca-bf43-4b64-82b8-0a4dfd3c165b")
@@ -6524,7 +6531,14 @@
       (drill 3.2)
       (layers "*.Cu" "*.Mask")
       (uuid "2efb21b4-94f4-4101-ae3e-d46c5cb594b5"))
-    (embedded_fonts no))
+    (embedded_fonts no)
+    (model "${KIPRJMOD}/models/M3_8mm_StandOff_Assembly.step"
+      (offset
+        (xyz 0 0 0))
+      (scale
+        (xyz 1 1 1))
+      (rotate
+        (xyz 0 0 0))))
   (footprint "Capacitor_SMD:C_0805_2012Metric"
     (layer "F.Cu")
     (uuid "88b11878-bfc0-49f2-9734-bb053d10913e")
@@ -9345,7 +9359,14 @@
       (net "HS")
       (zone_connect 2)
       (uuid "99a2ac0a-2039-4259-a391-341e0797cddf"))
-    (embedded_fonts no))
+    (embedded_fonts no)
+    (model "${KIPRJMOD}/models/M3_8mm_StandOff_Assembly.step"
+      (offset
+        (xyz 0 0 0))
+      (scale
+        (xyz 1 1 1))
+      (rotate
+        (xyz 0 0 0))))
   (footprint "TestPoint:TestPoint_Keystone_5000-5004_Miniature"
     (layer "F.Cu")
     (uuid "a23c79a4-d751-4ddf-a733-4090042a5b61")
@@ -9737,7 +9758,14 @@
       (drill 3.2)
       (layers "*.Cu" "*.Mask")
       (uuid "1fe6dfb3-834b-4af8-aeda-fdbc317ccf8f"))
-    (embedded_fonts no))
+    (embedded_fonts no)
+    (model "${KIPRJMOD}/models/M3_8mm_StandOff_Assembly.step"
+      (offset
+        (xyz 0 0 0))
+      (scale
+        (xyz 1 1 1))
+      (rotate
+        (xyz 0 0 0))))
   (footprint "EMC_Demo:Jack_4mm_RA_Cliff_FCR7350"
     (layer "F.Cu")
     (uuid "a6602654-3480-4f8b-87a5-c2c189d9110a")
@@ -15773,7 +15801,14 @@
       (drill 3.2)
       (layers "*.Cu" "*.Mask")
       (uuid "c75c15f8-f6b2-4dc4-9d21-e78a6d341c65"))
-    (embedded_fonts no))
+    (embedded_fonts no)
+    (model "${KIPRJMOD}/models/M3_8mm_StandOff_Assembly.step"
+      (offset
+        (xyz 0 0 0))
+      (scale
+        (xyz 1 1 1))
+      (rotate
+        (xyz 0 0 0))))
   (footprint "Resistor_SMD:R_0603_1608Metric"
     (layer "F.Cu")
     (uuid "f5a2c89c-e6b7-4e0d-a9d2-a36f455f5bcc")

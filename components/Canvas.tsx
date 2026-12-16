@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isOwnedCircuit } from '@/lib/immutable-project';
+import { flushLayoutCamera } from '@/lib/layout-camera-presentation';
+import { schematicViewportBounds, useSchematicViewport } from './drawing/useSchematicViewport';
 import type { RuleCheckFocus } from '@/lib/design-rule-checks';
 import RuleCheckMarker from './RuleCheckMarker';
 import CanvasContextMenu, { type CanvasMenuAction } from './CanvasContextMenu';
@@ -41,15 +43,11 @@ import {
 } from '@/lib/circuit';
 import SymbolGraphic from './SymbolGraphic';
 import SchematicDrawing, { SchematicMarkerPreview } from './SchematicDrawing';
+import { DrawingGrid, DrawingSurface, useDrawingSurface } from './drawing/DrawingPlane';
 import useCanvasBrightness from './useCanvasBrightness';
 import { pointerGuideStroke } from './pointer-guide-stroke';
-import type { SchematicLayers } from '@/lib/schematic-layers';
-import {
-  prepareSchematicSection,
-  schematicSectionEmphasisIds,
-  schematicSectionIds,
-  type SchematicSectionView,
-} from '@/lib/schematic-section';
+import type { SchematicDisplayLayers } from '@/lib/schematic-layers';
+import { prepareSchematicSection } from '@/lib/schematic-section';
 import { resizeDrawingView, type CanvasBounds } from '@/lib/drawing-viewport';
 import {
   fieldDragLinks,
@@ -220,7 +218,7 @@ type Props = {
   onOpenSheet?: (blockId: string) => void;
   onCreateSubsheet?: (ids: string[]) => void;
   onPlaceSheet?: (position: Point) => boolean;
-  onOrganizeSchematic?: () => Promise<void>;
+  agentActions?: CanvasMenuAction[];
   organizationMotion?: { from: Circuit; to: Circuit };
   active?: boolean;
   editingBlocked?: boolean;
@@ -248,6 +246,7 @@ type Props = {
   onAnnotationsChange: (annotations: AgentAnnotation[]) => void;
   onAnnotationAdd?: () => void;
   onCommit: (d: Circuit) => boolean;
+  onCommitMotion?: (pose: Circuit, settled: () => void) => void;
   getRevision?: () => number;
   onPlacePart?: (d: Circuit, id: string) => boolean;
   setTool: (t: Tool) => void;
@@ -255,8 +254,7 @@ type Props = {
   onPosition: (p: Point) => void;
   grid: boolean;
   gridSpacing: number;
-  layers: SchematicLayers;
-  sectionView?: SchematicSectionView;
+  layers: SchematicDisplayLayers;
   selectionFilters?: SchematicSelectionFilters;
   leftButtonDrag?: LeftButtonDrag;
   onError?: (message: string) => void;
@@ -278,7 +276,7 @@ export default function Canvas({
   onOpenSheet,
   onCreateSubsheet,
   onPlaceSheet,
-  onOrganizeSchematic,
+  agentActions,
   organizationMotion,
   active = true,
   editingBlocked = false,
@@ -306,6 +304,7 @@ export default function Canvas({
   onAnnotationsChange,
   onAnnotationAdd,
   onCommit,
+  onCommitMotion,
   getRevision,
   onPlacePart,
   setTool,
@@ -314,12 +313,13 @@ export default function Canvas({
   grid,
   gridSpacing,
   layers,
-  sectionView = 'all',
   selectionFilters = defaultSchematicSelectionFilters,
   leftButtonDrag = defaultLeftButtonDrag,
   onError,
 }: Props) {
   const svg = useRef<SVGSVGElement>(null);
+  const drawingSurface = useDrawingSurface(svg, active);
+  const [organizing, setOrganizing] = useState(false);
   const animatedOrganization = useRef<typeof organizationMotion>(undefined);
   useLayoutEffect(() => {
     const surface = svg.current;
@@ -355,7 +355,17 @@ export default function Canvas({
         animations.push(element.animate([{ opacity: opacity * 0.35 }, { opacity }], timing));
       }
     }
-    return () => animations.forEach((animation) => animation.cancel());
+    if (!animations.length) return;
+    setOrganizing(true);
+    let cancelled = false;
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (!cancelled) setOrganizing(false);
+    });
+    return () => {
+      cancelled = true;
+      animations.forEach((animation) => animation.cancel());
+      setOrganizing(false);
+    };
   }, [doc, organizationMotion]);
   const surface = useRef<HTMLDivElement>(null);
   const darkCanvas = useCanvasBrightness(surface);
@@ -452,25 +462,12 @@ export default function Canvas({
     mode: SelectionMode;
     clickId?: string;
   } | null>(null);
-  const sectionIds = useMemo(
-    () => (sectionView === 'all' ? null : schematicSectionIds(doc, sectionView)),
-    [doc, sectionView],
-  );
-  const contextIdentity = useMemo(() => ({ doc, sectionView }), [doc, sectionView]);
-  const sectionRuleFocus =
-    ruleFocus &&
-    (sectionView === 'all' ||
-      !ruleFocus.objectIds.length ||
-      ruleFocus.objectIds.some((id) => sectionIds?.has(id)))
-      ? ruleFocus
-      : null;
   const visibleIds = useMemo(
-    () => visibleSchematicIds(doc, layers, sectionView),
-    [doc, layers, sectionView],
+    () => visibleSchematicIds(doc, layers),
+    [doc, layers],
   );
-  const displayedIds = useMemo(() => visibleSchematicIds(doc, layers), [doc, layers]);
   const wireTargetIds = useMemo(
-    () => visibleSchematicWireTargetIds(doc, layers, sectionView),
+    () => visibleSchematicWireTargetIds(doc, layers),
     [
       doc.parts,
       doc.libraries,
@@ -481,7 +478,7 @@ export default function Canvas({
       layers.symbols,
       layers.wires,
       layers.labels,
-      sectionView,
+      layers.hiddenConnections,
     ],
   );
   const resolveWireTarget = useMemo(
@@ -492,7 +489,7 @@ export default function Canvas({
     () =>
       layers.symbols
         ? doc.parts
-            .filter((part) => visibleIds.has(part.id))
+            .filter((part) => wireTargetIds.has(part.id))
             .flatMap((part) =>
               visibleSchematicPins(part, doc.libraries[part.libId]).map((pin) => ({
                 id: part.id,
@@ -500,7 +497,7 @@ export default function Canvas({
               })),
             )
         : [],
-    [doc.parts, doc.libraries, layers.symbols, visibleIds],
+    [doc.parts, doc.libraries, layers.symbols, wireTargetIds],
   );
   const pinTargets = useMemo(
     () => [
@@ -520,14 +517,14 @@ export default function Canvas({
       ...pinTargets,
       ...(layers.wires
         ? doc.wires
-            .filter((wire) => visibleIds.has(wire.id))
+            .filter((wire) => wireTargetIds.has(wire.id))
             .flatMap((wire) => [
               { id: wire.id, point: wire.a },
               { id: wire.id, point: wire.b },
             ])
         : []),
     ],
-    [pinTargets, doc.wires, layers.wires, visibleIds],
+    [pinTargets, doc.wires, layers.wires, wireTargetIds],
   );
   const editable = tool === 'select' || tool === 'drag';
   const placingMarker = tool === 'label' || tool === 'global-label' || tool === 'no-connect';
@@ -543,10 +540,10 @@ export default function Canvas({
     [doc, layers, selectionFilters, editable],
   );
   const selectableIds = useMemo(() => {
-    const ids = selectableSchematicIds(doc, layers, selectionFilters, sectionView);
+    const ids = selectableSchematicIds(doc, layers, selectionFilters);
     for (const id of outlineIds) ids.add(id);
     return ids;
-  }, [doc, layers, selectionFilters, sectionView, outlineIds]);
+  }, [doc, layers, selectionFilters, outlineIds]);
   const canAdjustSheets =
     active && !editingBlocked && !ruleTargetPicker && editable && !pickup && !drag;
   const canResizeSheets = canAdjustSheets && tool === 'select';
@@ -568,17 +565,24 @@ export default function Canvas({
     (drag.connected || drag.ids.some((id) => selectedField(id)?.field === 'Sheetname'))
       ? drag.preview
       : null;
-  const drawing = sheetGesture?.preview ?? pickup?.preview ?? dragDrawing ?? doc;
+  const [submitted, setSubmitted] = useState<{ basis: Circuit; pose: Circuit } | null>(null);
+  const motion = submitted?.basis === doc ? submitted.pose : null;
+  function submitMotion(pose: Circuit) {
+    if (!onCommitMotion) {
+      onCommit(pose);
+      return;
+    }
+    const request = { basis: doc, pose };
+    setSubmitted(request);
+    onCommitMotion(pose, () => setSubmitted((old) => old === request ? null : old));
+  }
+  const drawing = sheetGesture?.preview ?? pickup?.preview ?? dragDrawing ?? motion ?? doc;
   const drawingSheetBlocks = drawing === doc ? sheetBlocks : schematicSheetBlocks(drawing);
   const drawingSheetPorts = useMemo(
     () => drawing === doc ? sheetPorts : schematicSheetPorts(drawing),
     [drawing, doc, sheetPorts],
   );
   const resizeHandleScale = view.width / canvasWidth;
-  const drawingSectionIds = useMemo(
-    () => (sectionView === 'all' ? undefined : schematicSectionEmphasisIds(drawing, sectionView)),
-    [drawing, sectionView],
-  );
   // Geometry depends on document/preview replacements, not selection or camera state.
   const drawingJunctions = useMemo(
     () => (layers.wires ? visibleJunctions(drawing) : []),
@@ -729,6 +733,15 @@ export default function Canvas({
   const pointerId = useRef<number | null>(null);
   const [panning, setPanning] = useState(false);
   const [pointerFocused, setPointerFocused] = useState(false);
+  const viewport = useSchematicViewport(
+    svg,
+    view,
+    canvasWidth,
+    ratio,
+    active && tool === 'select' && !panning && !pickup && !drag && !motion &&
+      !box && !sheetGesture && !editingBlocked && !organizing && !ruleTargetPicker && !canProbe,
+    doc,
+  );
   function cancelGesture() {
     gestureGeneration.current++;
     pickupRef.current = null;
@@ -836,11 +849,7 @@ export default function Canvas({
     if (!active) pointerInside.current = false;
     pendingWire.current = null;
     updateWireDraft(null);
-  }, [doc, layers, active, editingBlocked, sectionView]);
-  useEffect(() => {
-    setProbeHover(null);
-    setCursor(null);
-  }, [sectionView]);
+  }, [doc, layers, active, editingBlocked]);
   useEffect(() => {
     cancelGesture();
   }, [selectionFilters, leftButtonDrag]);
@@ -1058,14 +1067,14 @@ export default function Canvas({
     layers,
     tool,
     beginPickup,
-    sectionView,
   });
-  moveContext.current = { active, editingBlocked, doc, layers, tool, beginPickup, sectionView };
+  moveContext.current = { active, editingBlocked, doc, layers, tool, beginPickup };
   useEffect(() => {
     let previous: CanvasBounds | null = null;
     let windowWidth = window.innerWidth;
     let windowHeight = window.innerHeight;
     const observer = new ResizeObserver(() => {
+      flushLayoutCamera(svg.current);
       const b = svg.current?.getBoundingClientRect();
       if (!b?.width || !b.height) return;
       const before = previous;
@@ -1112,6 +1121,7 @@ export default function Canvas({
   }
   function fit() {
     cancelGesture();
+    viewport.flush();
     // Include actual glyph extents, including long parameters and rotated labels.
     // Anchor points alone can leave the beginning/end of text outside the fitted view.
     // Measure through the complete viewport transform, including nested SVGs.
@@ -1138,9 +1148,9 @@ export default function Canvas({
       ...textBounds,
       ...(layers.symbols
         ? [
-            ...doc.parts.filter((part) => displayedIds.has(part.id)),
+            ...doc.parts.filter((part) => visibleIds.has(part.id)),
             ...doc.parts
-              .filter((part) => displayedIds.has(part.id))
+              .filter((part) => visibleIds.has(part.id))
               .flatMap((p) =>
                 visibleSchematicPins(p, doc.libraries[p.libId]).map((pin) => pin.point),
               ),
@@ -1148,28 +1158,28 @@ export default function Canvas({
         : []),
       ...(layers.wires
         ? [
-            ...doc.wires.filter((wire) => displayedIds.has(wire.id)).flatMap((w) => [w.a, w.b]),
-            ...doc.junctions.filter((point) => displayedIds.has(point.id)),
+            ...doc.wires.filter((wire) => visibleIds.has(wire.id)).flatMap((w) => [w.a, w.b]),
+            ...doc.junctions.filter((point) => visibleIds.has(point.id)),
           ]
         : []),
-      ...(layers.labels ? doc.labels.filter((label) => displayedIds.has(label.id)) : []),
+      ...(layers.labels ? doc.labels.filter((label) => visibleIds.has(label.id)) : []),
       ...(layers.labels ? sheetPorts : []),
       ...(layers.symbols ? schematicSheetCorners(sheetBlocks) : []),
       ...(layers.noConnects
-        ? (doc.noConnects || []).filter((point) => displayedIds.has(point.id))
+        ? (doc.noConnects || []).filter((point) => visibleIds.has(point.id))
         : []),
       ...doc.parts.flatMap((p) =>
         [
-          ...(displayedIds.has(fieldId(p.id, 'Reference'))
+          ...(visibleIds.has(fieldId(p.id, 'Reference'))
             ? [symbolAnnotation(p, doc.libraries[p.libId], 'Reference')]
             : []),
-          ...(displayedIds.has(fieldId(p.id, 'Value'))
+          ...(visibleIds.has(fieldId(p.id, 'Value'))
             ? [symbolAnnotation(p, doc.libraries[p.libId], 'Value')]
             : []),
         ].filter((p): p is NonNullable<typeof p> => !!p),
       ),
       ...(layers.notes
-        ? schematicTexts(doc.original).filter((text) => displayedIds.has(text.id))
+        ? schematicTexts(doc.original).filter((text) => visibleIds.has(text.id))
         : []),
       ...(layers.notes ? schematicPolylines(doc.original).flatMap((line) => line.points) : []),
       ...(layers.notes ? schematicNoteBoxCorners(doc.original) : []),
@@ -1192,6 +1202,7 @@ export default function Canvas({
     const owner = selectableSheetPins.get(matchedId)?.block.id ?? selectedField(matchedId)?.id ?? matchedId;
     const id = selectableIds.has(owner) ? owner : matchedId;
     if (!selectableIds.has(id) || !svg.current) return false;
+    viewport.flush();
     const target = panelFindCanvasView(svg.current, id, range);
     if (!target) return false;
     cancelGesture();
@@ -1211,19 +1222,19 @@ export default function Canvas({
   }, [active, fitKey, ratio]);
   const handledRuleFocus = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (!active || !sectionRuleFocus || handledRuleFocus.current === sectionRuleFocus.request)
+    if (!active || !ruleFocus || handledRuleFocus.current === ruleFocus.request)
       return;
-    handledRuleFocus.current = sectionRuleFocus.request;
+    handledRuleFocus.current = ruleFocus.request;
     cancelGesture();
-    if (sectionRuleFocus.location) {
+    if (ruleFocus.location) {
       // Explicit navigation wins over the delayed initial whole-sheet Fit.
       fittedKey.current = fitKey;
-      const { x, y } = sectionRuleFocus.location;
+      const { x, y } = ruleFocus.location;
       setView((current) => {
         const width = Math.max(20, Math.min(current.width, 80));
-        const pixels = Math.max(1, svg.current?.getBoundingClientRect().width ?? canvasWidth);
+        const pixels = Math.max(1, svg.current ? schematicViewportBounds(svg.current).width : canvasWidth);
         const occluded = Math.min(
-          Math.max(0, sectionRuleFocus.occludedWidth ?? 0),
+          Math.max(0, ruleFocus.occludedWidth ?? 0),
           Math.max(0, pixels - 16),
         );
         return {
@@ -1233,7 +1244,7 @@ export default function Canvas({
         };
       });
     }
-  }, [active, sectionRuleFocus, ratio, canvasWidth, fitKey]);
+  }, [active, ruleFocus, ratio, canvasWidth, fitKey]);
   useEffect(() => {
     const start = tool === 'wire' ? pendingWire.current : null;
     cancelGesture();
@@ -1258,7 +1269,6 @@ export default function Canvas({
         live.editingBlocked ||
         live.doc !== doc ||
         live.layers !== layers ||
-        live.sectionView !== sectionView ||
         live.tool !== tool ||
         moveRequest.schematicId !== live.doc.id ||
         hasOpenOverlay()
@@ -1278,7 +1288,6 @@ export default function Canvas({
     doc,
     tool,
     visibleIds,
-    sectionView,
     navigationRequest,
   });
   navigationContext.current = {
@@ -1287,7 +1296,6 @@ export default function Canvas({
     doc,
     tool,
     visibleIds,
-    sectionView,
     navigationRequest,
   };
   useEffect(() => {
@@ -1305,11 +1313,11 @@ export default function Canvas({
         live.navigationRequest !== navigationRequest ||
         live.doc !== navigationRequest.basis ||
         live.tool !== navigationRequest.tool ||
-        live.sectionView !== sectionView ||
         pointerId.current !== null ||
         hasOpenOverlay()
       )
         return;
+      flushLayoutCamera(canvas);
       const bounds = canvas.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return;
       if (navigationRequest.cancelPending) {
@@ -1377,7 +1385,7 @@ export default function Canvas({
     return () => window.removeEventListener('keydown', escape);
   }, [active]);
   function point(e: { clientX: number; clientY: number }, snapped = true, bounds?: DOMRect) {
-    const b = bounds ?? svg.current!.getBoundingClientRect();
+    const b = bounds ?? schematicViewportBounds(svg.current!);
     const raw = {
       x: view.x + ((e.clientX - b.left) / b.width) * view.width,
       y: view.y + ((e.clientY - b.top) / b.width) * view.width,
@@ -1559,11 +1567,7 @@ export default function Canvas({
       part.y = p.y;
       part.rotation = placementRotation;
       d.parts.push(part);
-      const prepared = prepareSchematicSection(
-        d,
-        [part.id],
-        sectionView === 'simulation' ? 'simulation' : 'hardware',
-      );
+      const prepared = prepareSchematicSection(d, [part.id], 'hardware');
       if (onPlacePart) {
         if (!onPlacePart(prepared, part.id)) return;
       } else {
@@ -1611,7 +1615,7 @@ export default function Canvas({
     if (pointerId.current === null && (drag || box || annotationGesture || sheetGesture)) return;
     pointerPosition.current = { clientX: e.clientX, clientY: e.clientY };
     pointerInside.current = true;
-    const bounds = svg.current!.getBoundingClientRect();
+    const bounds = schematicViewportBounds(svg.current!);
     if (pan.current) {
       const start = pan.current;
       const next = {
@@ -1892,7 +1896,7 @@ export default function Canvas({
     // completed gesture first so that render cannot retain the old preview and
     // then render again solely to release it. Submit the captured exact pose.
     cancelGesture();
-    if (commitPreview) onCommit(commitPreview);
+    if (commitPreview) submitMotion(commitPreview);
   }
   function startAnnotation(e: React.PointerEvent, id?: string) {
     const start = point(e, false);
@@ -1969,28 +1973,22 @@ export default function Canvas({
       return !field || !ids.includes(field.id);
     });
   }
-  function zoom(factor: number, anchor?: Point) {
-    setView((v) => {
-      const width = Math.max(35 * zoomScale, Math.min(700 * zoomScale, v.width * factor));
-      const f = width / v.width;
-      const p = anchor || { x: v.x + v.width / 2, y: v.y + (v.width * ratio) / 2 };
-      return { width, x: p.x - (p.x - v.x) * f, y: p.y - (p.y - v.y) * f };
-    });
+  function zoomed(v: typeof view, factor: number, anchor?: Point) {
+    const width = Math.max(35 * zoomScale, Math.min(700 * zoomScale, v.width * factor));
+    const f = width / v.width;
+    const p = anchor || { x: v.x + v.width / 2, y: v.y + (v.width * ratio) / 2 };
+    return { width, x: p.x - (p.x - v.x) * f, y: p.y - (p.y - v.y) * f };
+  }
+  function zoom(factor: number) {
+    setView((current) => zoomed(current, factor));
   }
   const menuSelection = selection.filter((id) => selectableIds.has(id));
   const moveMenuSelection = menuSelection.filter(canMove);
   const mutableMenuSelection = menuSelection.filter(canTransform);
   const menuIdle = tool === 'select' && !pickup && !drag && !wireDraft;
   const menuActions: CanvasMenuAction[] = [];
-  if (menuIdle && editable && contextMenuOnBlank && onOrganizeSchematic)
-    menuActions.push({
-      id: 'organize-schematic',
-      group: 'organize',
-      label: 'Organize schematic with Agent',
-      icon: Sparkles,
-      disabled: editingBlocked,
-      run: onOrganizeSchematic,
-    });
+  if (menuIdle && editable && contextMenuOnBlank && agentActions)
+    for (const action of agentActions) menuActions.push({ ...action, disabled: editingBlocked });
   if (menuIdle && selectedSheetPin) {
     menuActions.push({
       id: 'move',
@@ -2161,11 +2159,12 @@ export default function Canvas({
             ruleTargetPicker && !panning ? 'var(--rule-target-cursor, default)' : undefined,
         } as React.CSSProperties
       }
-      data-probe-kind={canProbe ? probeHover?.kind : undefined}
+      data-probe-kind={canProbe && !panning ? probeHover?.kind : undefined}
     >
       <svg
         ref={svg}
         data-testid="schematic-canvas"
+        data-motion-pending={motion ? true : undefined}
         data-wire-undo={tool === 'wire' && wireDraft ? true : undefined}
         data-wire-redo={tool === 'wire' && wireDraftRedo.current.length ? true : undefined}
         data-pointer-focus={pointerFocused || undefined}
@@ -2173,8 +2172,9 @@ export default function Canvas({
         data-move-preview={pickup ? (pickup.connected ? 'drag' : 'move') : undefined}
         aria-label="Schematic canvas"
         tabIndex={0}
-        viewBox={`${view.x} ${view.y} ${view.width} ${view.width * ratio}`}
+        viewBox={viewport.initial}
         onPointerDownCapture={(e) => {
+          viewport.flush();
           if (!active || hasOpenOverlay()) {
             e.preventDefault();
             e.stopPropagation();
@@ -2289,6 +2289,7 @@ export default function Canvas({
             e.nativeEvent.keyCode === 229
           )
             return;
+          viewport.flush();
           const key = e.key.toLowerCase();
           if (ruleTargetPicker) {
             if (
@@ -2481,7 +2482,7 @@ export default function Canvas({
             if (!ids.length) return;
             const connected = tool === 'drag' || movesWithConnections(ids);
             try {
-              onCommit(
+              submitMotion(
                 moveSelection(
                   doc,
                   ids,
@@ -2600,7 +2601,12 @@ export default function Canvas({
             cancelGesture();
         }}
         onWheel={(e) => {
-          if (!sheetGestureRef.current) zoom(e.deltaY > 0 ? 1.1 : 0.9, point(e, false));
+          if (sheetGestureRef.current || e.deltaY === 0) return;
+          // A second wheel event can arrive before a deferred React commit.
+          // Publish the exact viewport before mapping its next pointer anchor.
+          const next = zoomed(view, e.deltaY > 0 ? 1.1 : 0.9, point(e, false));
+          viewport.zoom(next);
+          flushSync(() => setView(next));
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
@@ -2622,39 +2628,44 @@ export default function Canvas({
             />
           </pattern>
         </defs>
-        <rect
-          data-schematic-background
-          x={view.x}
-          y={view.y}
-          width={view.width}
-          height={view.width * ratio}
-          fill={grid ? `url(#${gridId})` : 'var(--canvas)'}
-        />
-        <SchematicPageDrawing
-          parentId={doc.id}
-          pages={pages}
-          blocks={layers.symbols ? drawingSheetBlocks : []}
-          selection={selection}
-          renderResizeHandles={renderResizeHandles}
-          onOpen={
-            active && !editingBlocked && tool === 'select'
-              ? onOpenSheet
-              : undefined
-          }
-        />
-        <SchematicDrawing
-          drawing={drawing}
-          sectionIds={drawingSectionIds}
-          libraries={doc.libraries}
-          junctions={drawingJunctions}
-          selection={selection}
-          layers={layers}
-          hitPadding={hitPadding}
-          outlineHits={outlineIds.size > 0}
-          offset={offset}
-          onPointerDown={beginRetained}
-          onPinPointerDown={pinPointerDownRetained}
-        />
+        <DrawingSurface.Provider value={drawingSurface}>
+          <DrawingGrid spacing={grid ? gridSpacing : 0}>
+            <rect
+              data-schematic-background
+              data-vector-ink
+              x={view.x}
+              y={view.y}
+              width={view.width}
+              height={view.width * ratio}
+              fill={grid ? `url(#${gridId})` : 'var(--canvas)'}
+            />
+          </DrawingGrid>
+        </DrawingSurface.Provider>
+        {layers.symbols && drawingSheetBlocks.length > 0 && (
+          <SchematicPageDrawing
+            parentId={doc.id}
+            pages={pages}
+            blocks={drawingSheetBlocks}
+            pixelsPerUnit={canvasWidth / view.width}
+            selection={selection}
+            renderResizeHandles={renderResizeHandles}
+            onOpen={active && !editingBlocked && tool === 'select' ? onOpenSheet : undefined}
+          />
+        )}
+        <DrawingSurface.Provider value={organizing ? null : drawingSurface}>
+          <SchematicDrawing
+            drawing={drawing}
+            libraries={doc.libraries}
+            junctions={drawingJunctions}
+            selection={selection}
+            layers={layers}
+            hitPadding={hitPadding}
+            outlineHits={outlineIds.size > 0}
+            offset={offset}
+            onPointerDown={beginRetained}
+            onPinPointerDown={pinPointerDownRetained}
+          />
+        </DrawingSurface.Provider>
         {layers.symbols && (
           <SchematicSheetPinMarks blocks={drawingSheetBlocks} selectedPinId={selectedSheetPin?.pin.id} />
         )}
@@ -2690,7 +2701,7 @@ export default function Canvas({
             />
           ))}
         <RuleCheckMarker
-          location={showRuleMarker ? sectionRuleFocus?.location : undefined}
+          location={showRuleMarker ? ruleFocus?.location : undefined}
           radius={(view.width / canvasWidth) * 8}
         />
         {box && (
@@ -2805,8 +2816,14 @@ export default function Canvas({
       />
       <CanvasContextMenu
         target={svg}
+        promptSubmenu={{
+          group: 'agent',
+          label: 'Agent',
+          icon: Sparkles,
+          maxLength: 1600,
+        }}
         active={active && !ruleTargetPicker && !sheetGesture}
-        identity={contextIdentity}
+        identity={doc}
         onError={(message) => onError?.(message)}
         onOpen={(target, position) => {
           const element = target instanceof Element ? target : null;

@@ -5604,7 +5604,10 @@ function schematicSheetPorts(circuit) {
 }
 
 // lib/wiring.ts
-var samePoint = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 1e-4;
+function samePoint(a, b) {
+  const dx = a.x - b.x, dy = a.y - b.y;
+  return dx > -1e-4 && dx < 1e-4 && dy > -1e-4 && dy < 1e-4 && (dx === 0 || dy === 0 || Math.hypot(dx, dy) < 1e-4);
+}
 function onWire(p, w) {
   const dx = w.b.x - w.a.x, dy = w.b.y - w.a.y;
   return Math.abs((p.x - w.a.x) * dy - (p.y - w.a.y) * dx) < 1e-4 && p.x >= Math.min(w.a.x, w.b.x) - 1e-4 && p.x <= Math.max(w.a.x, w.b.x) + 1e-4 && p.y >= Math.min(w.a.y, w.b.y) - 1e-4 && p.y <= Math.max(w.a.y, w.b.y) + 1e-4;
@@ -5786,6 +5789,62 @@ var pcbPadZoneOverrideFields = [
   ["thermal_gap", "thermalGap"],
   ["thermal_bridge_width", "thermalBridge"]
 ];
+
+// lib/pcb.ts
+function cachedSome(matches) {
+  const results = /* @__PURE__ */ new WeakMap();
+  return (items) => {
+    const cached = results.get(items);
+    if (cached !== void 0) return cached;
+    const present = items.some(matches);
+    if (isOwnedProjectNode(items)) results.set(items, present);
+    return present;
+  };
+}
+function copperGraphicTest(matches) {
+  const onGraphics = cachedSome(matches);
+  const onFootprints = cachedSome((footprint) => onGraphics(footprint.graphics));
+  return (board) => onGraphics(board.graphics) || onFootprints(board.footprints);
+}
+function footprintPadTest(matches) {
+  const onPads = cachedSome(matches);
+  return cachedSome((footprint) => onPads(footprint.pads));
+}
+function copperZoneTest(matches) {
+  const onZones = cachedSome(matches);
+  const onFootprints = cachedSome(
+    (footprint) => footprint.zones && onZones(footprint.zones)
+  );
+  return (board) => onZones(board.zones) || onFootprints(board.footprints);
+}
+var hasAssignedGraphic = cachedSome((graphic) => graphic.netId !== void 0);
+function isUnassignedSavedCopperZone(zone) {
+  return zone.nativeUnassignedFill === true;
+}
+var hasUnassignedSavedCopperZones = copperZoneTest(isUnassignedSavedCopperZone);
+var hasEnabledZoneSmoothing = copperZoneTest(
+  (zone) => zone.fillEnabled !== false && (zone.cornerSmoothing?.radius ?? 0) > 0
+);
+var hasNativePCBCurvedCopper = copperGraphicTest(
+  (graphic) => (graphic.polygonArcs || graphic.kind === "curve") && (graphic.layer === "Edge.Cuts" || graphic.layer.endsWith(".Cu"))
+);
+var hasNativePCBCurvedRuleAreas = copperZoneTest(
+  (zone) => zone.nativeCircularOutline || zone.nativeOutlineArcs
+);
+var hasPadstacks = footprintPadTest((pad) => pad.padstack);
+var hasMachining = footprintPadTest(
+  (pad) => pad.postMachining || pad.fabricationProperty === "pad_prop_pressfit"
+);
+var hasCustomPads = footprintPadTest((pad) => pad.nativeCustomPad);
+var hasPadPruning = footprintPadTest((pad) => pad.removeUnusedLayers);
+var hasPadTeardrops = footprintPadTest((pad) => pad.teardrops?.enabled === true);
+var hasPCBGraphicMask = copperGraphicTest((graphic) => graphic.maskLayer);
+var hasNetTies = cachedSome((footprint) => footprint.netTiePadGroups?.length);
+var hasJumpers = cachedSome((footprint) => footprint.jumperPadGroups?.length);
+var hasNativeCopperText = copperGraphicTest((graphic) => {
+  const text2 = graphic.text ?? graphic.dimension?.caption;
+  return graphic.layer.endsWith(".Cu") && !text2?.hidden && Boolean(graphic.textBox || text2?.fontFace || text2?.knockout);
+});
 
 // lib/project-validator.mjs
 var __getOwnPropNames2 = Object.getOwnPropertyNames;
@@ -6108,8 +6167,8 @@ var manifest_default3 = {
 var manifest_default4 = {
   id: "layout-parasitics@openpe",
   name: "Layout Parasitics",
-  description: "Extract R/L networks from filled copper, tracks and vias on the selected PCB net.",
-  detail: "Inspect PCB net connections, copy or import the R/L network, or measure between two copper terminals.",
+  description: "Extract R/L networks and measure copper routes by net, terminal or component tag.",
+  detail: "Inspect PCB nets, measure routes between tagged components or two terminals, and copy or import R/L results.",
   version: "2.2.0",
   author: "OpenPE",
   category: "PCB design",
@@ -6118,7 +6177,8 @@ var manifest_default4 = {
     "Filled copper zones",
     "SPICE subcircuits",
     "Schematic import",
-    "Two-terminal measurement"
+    "Two-terminal measurement",
+    "Component tag measurements"
   ],
   apiVersion: 1,
   runtime: "builtin",
@@ -6617,7 +6677,10 @@ function shapeSchema(depth) {
     edgeTreatment: modelCadEdgeTreatmentSchema
   };
   const alternatives = [
-    object({ kind: { enum: ["box", "cylinder"] }, ...common }, ["edgeTreatment"]),
+    object({ kind: { enum: ["box", "cylinder"] }, ...common, topDiameterMm: number(0.5, 1e3) }, [
+      "edgeTreatment",
+      "topDiameterMm"
+    ]),
     object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, [
       "edgeTreatment"
     ])
@@ -6651,11 +6714,13 @@ var modelCadShapeSchema = shapeSchema(0);
 var modelCadObjectSchema = object(
   {
     id: identity,
+    footprintId: identity,
     name: { type: "string", minLength: 1, maxLength: 80, pattern: "^[^\\x00-\\x1f\\x7f]+$" },
     kind: { enum: ["box", "cylinder", "extrusion", "boolean"] },
     position: vector(-1e5, 1e5),
     rotation: vector(-360, 360),
     size: vector(0.5, 1e3),
+    topDiameterMm: number(0.5, 1e3),
     material: { enum: ["aluminium", "pmma", "plastic"] },
     opacity: number(0.05, 1),
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", minLength: 7, maxLength: 7 },
@@ -6668,7 +6733,7 @@ var modelCadObjectSchema = object(
       additionalProperties: false
     }
   },
-  ["profile", "edgeTreatment", "boolean", "color"]
+  ["profile", "edgeTreatment", "boolean", "color", "topDiameterMm", "footprintId"]
 );
 var modelCadSchema = object({
   version: { const: 1 },
@@ -6851,7 +6916,7 @@ var fail = (message) => {
   throw new Error(message);
 };
 var key = (p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
-function joinPageGeometry(circuit, points2, firstPoint, wires, join, spend) {
+function joinPageGeometry(circuit, points2, firstPoint, wires, join, spend, trace) {
   const cell = 10;
   const bucketKey = (x, y) => `${x},${y}`;
   const buckets = /* @__PURE__ */ new Map();
@@ -6885,7 +6950,10 @@ function joinPageGeometry(circuit, points2, firstPoint, wires, join, spend) {
   for (let i = firstPoint; i < points2.length; i++) {
     const p = points2[i];
     const previous = coordinates.get(key(p));
-    if (previous !== void 0) join(i, previous);
+    if (previous !== void 0) {
+      join(i, previous);
+      trace?.coincident(i, previous);
+    }
     coordinates.set(key(p), i);
     const nearby = buckets.get(bucketKey(Math.floor(p.x / cell), Math.floor(p.y / cell))) ?? [];
     spend(nearby.length + long.length);
@@ -6893,12 +6961,14 @@ function joinPageGeometry(circuit, points2, firstPoint, wires, join, spend) {
     while (local < nearby.length || distant < long.length) {
       const j = distant === long.length || local < nearby.length && nearby[local] < long[distant] ? nearby[local++] : long[distant++];
       const s = segments[j];
-      if (s.length > 0 && Math.abs((p.x - s.a.x) * s.dy - (p.y - s.a.y) * s.dx) / s.length < 5e-5 && p.x >= s.minX && p.x <= s.maxX && p.y >= s.minY && p.y <= s.maxY)
+      if (s.length > 0 && Math.abs((p.x - s.a.x) * s.dy - (p.y - s.a.y) * s.dx) / s.length < 5e-5 && p.x >= s.minX && p.x <= s.maxX && p.y >= s.minY && p.y <= s.maxY) {
         join(i, wires[j]);
+        trace?.contact(circuit.wires[j], i);
+      }
     }
   }
 }
-function schematicConnectivity(pages, conflictingReferences) {
+function schematicConnectivity(pages, conflictingReferences, trace) {
   const hierarchical = pages.length > 1;
   let partCount = 0;
   let wireCount = 0;
@@ -6921,11 +6991,15 @@ function schematicConnectivity(pages, conflictingReferences) {
   const join = (a, b) => {
     parents[root(a)] = root(b);
   };
+  const link = (a, b, signal) => {
+    join(a, b);
+    trace?.link(a, b, signal);
+  };
   const names = [];
   const signals = /* @__PURE__ */ new Map();
   const named = (signal, name) => {
     const previous = signals.get(signal);
-    if (previous !== void 0) join(name.index, previous);
+    if (previous !== void 0) link(name.index, previous, signal);
     signals.set(signal, name.index);
     names.push(name);
   };
@@ -6962,7 +7036,8 @@ function schematicConnectivity(pages, conflictingReferences) {
     const sheetSignals = /* @__PURE__ */ new Map();
     const label = (name2, index, global) => {
       const previous = sheetSignals.get(name2);
-      if (previous !== void 0) join(index, previous);
+      if (previous !== void 0)
+        link(index, previous, trace && JSON.stringify(["sheet", circuit.id, name2, "local"]));
       sheetSignals.set(name2, index);
       const local = hierarchical && !global;
       const scope = local ? circuit.id : "";
@@ -6998,8 +7073,9 @@ function schematicConnectivity(pages, conflictingReferences) {
           number2
         );
         const previous = physical.get(pinKey);
-        if (previous !== void 0) join(index, previous);
+        if (previous !== void 0) link(index, previous, trace && "pin" + pinKey);
         physical.set(pinKey, index);
+        const powerLabel = power && definitions2.length === 1 && val(pin) === "power_in";
         pins.push({
           key: pinKey,
           part,
@@ -7007,9 +7083,10 @@ function schematicConnectivity(pages, conflictingReferences) {
           index,
           noConnect: noConnects.has(key(positions[i])),
           position: positions[i],
-          electricalType: val(pin)
+          electricalType: val(pin),
+          ...powerLabel && { powerLabel: true }
         });
-        if (power && definitions2.length === 1 && val(pin) === "power_in")
+        if (powerLabel)
           label(part.value, index, val(power) !== "local");
         else if (!power && val(pin) === "power_in" && (pin.includes("hide") || val(child(pin, "hide")) === "yes"))
           label(val(child(pin, "name")), index, true);
@@ -7023,22 +7100,30 @@ function schematicConnectivity(pages, conflictingReferences) {
     for (const port of schematicSheetPorts(circuit)) {
       const index = addAnchor(port);
       const parentPin = interfaces.get(JSON.stringify([blockId, port.name]));
-      if (parentPin !== void 0) join(index, parentPin);
+      if (parentPin !== void 0) link(index, parentPin);
       named(JSON.stringify([circuit.id, "port", port.name]), {
         name: path + port.name,
         index,
         priority: depth * 2 + 2
       });
     }
-    joinPageGeometry(circuit, points2, firstPoint, wires, join, (count) => {
-      comparisons += count;
-      if (comparisons > 5e6)
-        fail(
-          "This schematic exceeds the connectivity update limit. Reduce its size before updating."
-        );
-    });
+    joinPageGeometry(
+      circuit,
+      points2,
+      firstPoint,
+      wires,
+      join,
+      (count) => {
+        comparisons += count;
+        if (comparisons > 5e6)
+          fail(
+            "This schematic exceeds the connectivity update limit. Reduce its size before updating."
+          );
+      },
+      trace
+    );
   }
-  return { pins, anchors, wireAnchors, names, root, join };
+  return { pins, anchors, wireAnchors, names, root, join, points: points2 };
 }
 
 // lib/schematic-sheet-extract.ts
@@ -12181,6 +12266,12 @@ var models2 = {
     file: "design/EMC_Demo.3dshapes/LED_0805_2012Metric.step",
     sha256: "0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",
     size: 78220
+  },
+  "emc-flyback-demo/M3_8mm_StandOff_Assembly.step": {
+    file: "models/M3_8mm_StandOff_Assembly.step",
+    sha256: "1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",
+    size: 42711,
+    analytical: true
   },
   "emc-flyback-demo/PinHeader_1x02_P2.54mm_Vertical.step": {
     file: "design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",

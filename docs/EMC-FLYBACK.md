@@ -24,6 +24,83 @@ The converter refills the copper zones together using KiCad 10 and the native pr
 
 `scripts/check-emc-flyback-kicad.py` uses KiCad 10's Python and CLI to verify original schematic connectivity, pad copper at the accepted placements, track/via geometry and lock metadata against the pinned source and the layout data. It runs error-level DRC on the saved board and requires zero violations and zero unconnected items. The saved native project also has a regression test requiring a complete, issue-free report under OpenPE's [default DRC rules](DESIGN-RULES.md#layout-drc). KiCad can also report silkscreen and footprint-library warnings.
 
+## Loop tags
+
+Open **Visualization → Tags** in Schematic, Layout or Assembly. Select a
+row to highlight that loop. Select the other row to switch loops or the
+same row to clear the highlight. Hover over a name for the component list.
+
+The [example generator](../scripts/emc-flyback-tags.ts) assigns two
+editable tags using the physical components in the native design.
+
+| Tag | What to inspect |
+|---|---|
+| Primary loop | C5 and C6, primary winding of T1, switch Q1 and shunt R4. |
+| Gate charge | Parallel C8 and C9 feed U1. Follow DRV to RG, the R5 option, Q1 and the return through R4. |
+
+In Schematic, **Gate charge** highlights the R5 path and leaves R6 and R7
+dimmed. Open **Visualization → Nets** and select **GATE** to see all three
+branches and the test point. This clears the shared tag. Select **GATE**
+again to clear the net or select **Gate charge** in Tags to highlight the loop.
+
+The R5 option follows the [example testbench](SIMULATION.md). The selector
+jumper is external. Layout can reach a different common DRV pad on RG
+because it chooses the shortest connection to a footprint on each net.
+
+The [route display](LAYOUT.md#tag-connections) uses saved board geometry.
+**Gate charge** has nine connections across VCC, PGND, DRV, RG1, GATE and
+CSRAW. Three PGND connections share one continuous F.Cu pour. The whole
+sheet is shaded once, with no centerline or detour to B.Cu. The highlighted geometry
+does not determine switch state or model current through the jumper.
+For **Primary loop** on the saved board,
+[Layout](LAYOUT.md#tag-connections) shows two VBUS links, two PGND links through
+saved fill, one SW link and one CSRAW link, with no tag airwires.
+
+The headless check `node scripts/check-layout-tag-paths-ui.mjs` captures the
+schematic and board side by side, the board alone, a close-up of PGND and
+two in-memory comparisons under
+`test-results/flyback-tags/`. The gate-charge view checks seven linked
+components in both editors and the shared PGND sheet on the board.
+Interrupting SW produces one dashed link.
+Removing traces, vias and zones produces eight tag airwires. The check also
+exercises [tag measurements](LAYOUT.md#measuring-tagged-routes) on all three
+boards and imports the SW route at 100 kHz in memory. A temporary C15 and R9
+tag checks the native layers, widths and endpoints of 15 exposed trace
+intervals. Isolating CLAMP keeps six intervals and two vias. The check changes
+one tag color across both native layers, brings each layer forward in the
+Parasitics dock and verifies static highlighting. It checks that measurements stay intact,
+clears the highlight and compares the original native files with their initial
+bytes.
+
+`node scripts/check-assembly-tags-ui.mjs` loads the same board with its pinned
+component meshes in WebGPU, without enclosure solids. It switches between
+the two loops and checks membership, static copper, whole pours and airwires.
+The SW gap produces one airwire.
+Its eye in Nets hides the dashed link in both Nets and Tags while preserving
+the count and the highlighted copper. The check verifies native copper colors
+on CLAMP, SW and the PGND fill when inspecting a net, then checks that
+clearing net focus leaves no tag selected. It also covers whole-net search,
+T1 transparency, visibility and both camera projections. For the temporary
+C15 and R9 tag, it checks projected walls and pin guides in Vertical and
+Radial views. It checks that revisiting a net and its tag uses
+the previous routes and changing the board starts fresh analysis. Close-ups
+cover the Q1 plated pads in Tags and a CLAMP via in Nets.
+
+With benchmark approval, run
+`node scripts/check-assembly-tags-ui.mjs --interaction-frames` for the
+Flyback motion check. Add `--hidpi` for a device pixel ratio of 2. It rotates
+the board, zooms with wheel events and drags the Explosion slider for
+Primary loop, CLAMP, PGND and Dense routing. The timing fixture adds a
+temporary Dense routing tag in memory, excluding C5, C6, T1, Q1, R4, C15
+and R9 to keep the workload stable (65 barrels and 156 displaced pins).
+The ordinary UI check loads all saved tags.
+The motion check observes changes to the
+copper projection, walls and pin guides and waits for full resolution
+after each gesture. The JSON files in `test-results/flyback-tags/` record
+intervals between changed projections at the browser's render counter.
+These intervals include missed frames and do not measure display latency
+or GPU completion.
+
 ## PCB parasitics
 
 `npm test -- tests/emc-flyback-parasitics.test.ts` exercises Layout Parasitics
@@ -60,11 +137,129 @@ PCB pad temperatures cannot stand for component junction/case temperatures or es
 
 ## Enclosure CAD
 
-Assembly contains four CAD bodies forming an aluminium base, two side walls and a PMMA cover at 30% opacity. These bodies replace the upstream MECH1 and MECH2 enclosure placeholders, whose original footprint records and STEP files remain in the pinned source archive. The base and cover use immutable Boolean recipes generated from rectangle and circle sketch contours; the side walls are boxes. The base is 112 × 94 × 3 mm, the side walls are 30 mm tall and 3 mm thick, and the cover is 3 mm thick. Board-to-floor clearance is 8 mm. Four base cutouts follow MH1–MH4; four 3.2 mm cover cutouts are fixed in its saved recipe. Body placement, material and opacity remain editable; existing Boolean topology has no separate hole controls. Source, native Save, history and whole-project Undo retain the assembly in the native project settings. The example ships without a SCAD file. File > Export can write the current assembly as OpenSCAD.
+The Home project contains 33 editable Model CAD solids. The two original
+MECH footprints remain only in the pinned source archive. The
+[workshop drawing](https://github.com/ChengminLi/AI-PCB-layout/blob/e1b9a64ac9ac306647fa30094932fb792d17e373/examples/emc-flyback-demo/outputs/case/EMC_flyback_case_revD_drawing.pdf)
+and assembly STEP files retain Rev D filenames. Their Q1 hole C at
+(22.74, 49.68) mm matches the Rev E board. The drawing measures X from
+the left wall's inside face and Y from the upper floor edge.
 
-`tests/model-cad-emc.test.ts` covers Core reconstruction, native Save and reopen,
-and undo. The opt-in `npm run cad:check-model` exports and independently
-reimports STEP from the native project. It checks four solids, eight analytical
-through cuts, panel bounds and volumes, and input-file preservation. Successful
-runs write STEP files and a summary to a fresh `test-results/model-cad/run-*/`
-directory. See [Model CAD](LAYOUT.md#model-cad) for operation and export limits.
+Each mounting footprint MH1–MH5 references the portable
+[`M3_8mm_StandOff_Assembly.step`](../resources/example-catalog/footprints/emc-flyback/MOUNTING-HARDWARE.md).
+The 15 editable hardware solids link to these five footprints. The original
+board therefore has 88 assigned footprints. Assembly draws 83 component
+models and all 33 CAD solids, with one representation per mounting position.
+
+| Part | Geometry |
+| --- | --- |
+| Aluminium U-channel | 112 × 94 × 33 mm, 3 mm sheet, inside R3 and outside R6 bends along Y. The long sides are open. Five 12 mm wide, open-top socket slots have R6 roots 15.1 mm above the floor. |
+| Floor | Nine Ø3.4 mm through bores with 90° underside countersinks to Ø6.5 mm for MH1–MH5 and four cover pillars. Q1 has a Ø2.5 mm tap drill aligned to the PCB access hole. |
+| Transparent PMMA cover | 112 × 94 × 3 mm at 30% opacity. Four Ø3.4 mm bores align with the pillars. Two 20 × 3 mm and three 22 × 3 mm vents have semicircular ends. |
+| Hardware | Five bored 8 mm hex stand-offs, four bored 30 mm hex pillars, nine pan heads, nine countersunk heads and four Ø10 × 3 mm feet. MH5 uses a metal stand-off. |
+
+The OpenPE layout moved J1 and J3. Their 11 mm barrels would interfere
+with the Rev E wall slots. The Home channel centers both at 22.55 mm
+from the upper floor edge, shifting J1 by +0.85 mm and J3 by +0.95 mm.
+For the Rev E drawing use 21.70 mm and 21.60 mm respectively.
+J2, J4 and J5 retain 40.75, 38.60 and 64.80 mm. Generation checks all five
+jack anchors, all five mounting drills and the Q1 access drill against
+the converted PCB. The floor is 8 mm below the PCB underside.
+
+### Rebuild in Assembly
+
+Start from an empty CAD assembly on the 1.6 mm board. The Home project
+already contains all the solids. To inspect one, select it and choose
+**Properties → Edit machining**. Reopened cutters use the stock center as
+their origin. To build a new part, use **Assembly → Machine solid**.
+Set **Drawing origin on PCB** to (47, 41, −8.8) mm for each part. Enter
+the centers below relative to that point. All dimensions are in mm.
+Rotations are zero unless specified. Each **Add cut** subtracts one
+primitive. **Duplicate cut** copies its settings for a new position.
+Review the complete preview and choose **Create solid** once per part.
+
+#### Aluminium channel
+
+1. Use Box stock 112 × 94 × 33 at (53, 47, 13.5). Select Fillet, radius
+   6, Bottom edge 2 and Bottom edge 4. Cut a 106 × 96 × 32 box at
+   (53, 47, 16) with radius 3 on the same edges. The longer cutter opens
+   both ends and leaves a 3 mm floor.
+2. Use the following nine XY centers. At each one, cut a Ø3.4 cylinder
+   of height 5 at Z = −1.5. Then cut a tapered cylinder with base Ø8.5,
+   top Ø3 and height 2.75 at Z = −2.625. Its intersection with the
+   underside at Z = −3 produces the Ø6.5 countersink.
+
+   | Group | XY centers |
+   | --- | --- |
+   | MH1–MH5 | (6.8, 12.8), (99.2, 12.8), (6.8, 81.2), (99.2, 81.2), (27.5, 62.3) |
+   | Cover pillars | (8, 4.5), (98, 4.5), (8, 89.5), (98, 89.5) |
+
+3. For each socket, cut a Ø12 cylinder of height 5 at Z = 15.1 with
+   Y rotation 90°. Open the top with a 5 × 12 × 16.9 box at Z = 23.55.
+   Use X = −1.5 for J1, J2 and J5, and X = 107.5 for J3 and J4.
+   Use the Y values [above](#enclosure-cad) for both cutters at each socket.
+4. Cut a Ø2.5 cylinder of height 5 at (22.74, 49.68, −1.5) for Q1.
+   The channel has 30 cutters. To move a socket later, move both cutters
+   by the same Y displacement.
+
+#### Cover
+
+Use PMMA at 30% opacity. Start with a 112 × 94 × 3 box at (53, 47, 31.5).
+All 19 cuts have height 5 and Z = 31.5. Cut Ø3.4 cylinders at the four
+cover pillar centers. Each vent uses one box of width 3 with Ø3 cylinders
+at both ends. The box spans the two cylinder centers.
+
+| Y values | Box length | Box center X | Cylinder X values |
+| --- | --- | --- | --- |
+| 11.5, 16.5 | 17 | 28 | 19.5, 36.5 |
+| 25, 30, 35 | 19 | 74 | 64.5, 83.5 |
+
+#### Hardware
+
+At each of the nine mounting centers, make three separate solids.
+For each PCB support, use **Properties → Linked footprint** on the
+stand-off and both screw heads to choose the same MH1–MH5 footprint.
+Leave the four cover pillars and their screw heads unlinked.
+
+- Use a hexagonal prism 5.5 across flats. For board supports set height
+  8 and Z = 4. For cover pillars set height 30 and Z = 15. Cut a concentric
+  Ø2.5 cylinder at the same Z, 2 mm taller than the prism.
+- Place a Ø6.2 cylinder with top Ø3 and height 1.5 at Z = −2.25.
+- Place a Ø5.5 cylinder of height 1.8 at Z = 10.5 for the board or 33.9
+  for the cover. Fillet the top circular edge with radius 0.6.
+
+Add four Ø10 cylinders of height 3 at Z = −4.5 using the four combinations
+of X = 16 or 90 and Y = 25 or 69. The feet complete the 33 solids.
+
+#### Agent workflow
+
+Use `modelCad.get` to check existing solids, then submit one
+[`modelCad.machine`](API.md#model-cad-capabilities) command per part with
+`mode: "add"`, a fresh UUID, the stock and the individual cuts listed
+above. For the two lower Y edges use `profile:bottom:1` and
+`profile:bottom:3`. The top circular edge is `profile:top:0`.
+Use `modelCad.machining` to inspect and edit a saved part, then
+`modelCad.machine` with `mode: "update"`. Each part has its own undo step.
+Changing the board later does not reposition these bodies.
+
+As in the source STEP, screw heads are simplified and holes have no helical
+threads. Q1's pad, washer and screw belong to its component model. Plastic
+and aluminium with color overrides represent the hardware for display.
+Check physical fit, insulation and material selection independently.
+The [board-only thermal analysis](THERMAL.md) excludes this geometry.
+
+### Verification
+
+`tests/model-cad-emc.test.ts` checks prepared commands, human and Agent
+native-byte parity, reopen and undo.
+`node scripts/check-model-cad-ui.mjs --flyback` enters the dimensions through
+the GUI on an isolated PCB, edits the Q1 drill, undoes the construction,
+then rebuilds through the Agent capability and compares native bytes. It
+uses the real CAD kernel and fixture component models. `npm run cad:check-model` exports the saved assembly and the
+Rev E variant and reimports them with an independent OpenCASCADE reader.
+It matches all 33 bounds and volumes to the archived STEP assembly, checks
+bend radii, countersink profiles, socket openings, vents and hole locations,
+and verifies input preservation. Each successful run writes both assembly
+STEP files in PCB coordinates, both channel variants and the common cover
+in workshop drawing coordinates, and measurements under a fresh
+`test-results/model-cad/run-*/`.
+[Model CAD](LAYOUT.md#model-cad) describes editing and export limits.

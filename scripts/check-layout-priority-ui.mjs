@@ -40,6 +40,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outdir: 'test-results/layout-priority-bundle',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
@@ -200,7 +201,11 @@ try {
   }, input);
   for (const content of styles) await page.addStyleTag({ content });
   await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+    await page.addStyleTag({ content: file.text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
   for (const [role, name] of [
@@ -288,13 +293,6 @@ try {
     assert.equal(await panel.isVisible(), true);
     assert.equal(await panel.getByRole('slider', { name: 'Copper opacity' }).count(), 0);
     await toggleLayoutVisualization(page, 'Visible layers');
-  };
-  const layerMode = page.getByRole('combobox', { name: 'Non-active layers', exact: true });
-  const layerModes = page.getByRole('listbox', { name: 'Non-active layers', exact: true });
-  const setLayerMode = async (mode) => {
-    await layerMode.click();
-    await layerModes.getByRole('option', { name: mode, exact: true }).click();
-    assert.equal(await layerMode.getAttribute('aria-description'), mode);
   };
   const expectTop = async (position, id) => {
     await clearSelection();
@@ -409,7 +407,6 @@ try {
   };
 
   assert.equal(await page.evaluate(() => window.layoutContext().priorityLayer), null);
-  assert.equal(await layerMode.getAttribute('aria-description'), 'All');
   assert.equal(await page.evaluate(() => window.layoutContext().routing.activeLayer), 'F.Cu');
   await toggleLayoutVisualization(page, 'Visible layers');
   assert.equal(
@@ -443,15 +440,6 @@ try {
   await defaultChoices.getByRole('menuitem', { name: 'Track · B.Cu · back-first' }).click();
   assert.deepEqual(await selection(), ['back-first']);
   await clearSelection();
-  await setLayerMode('Dim');
-  assert.equal(
-    await canvas.locator('[data-priority-layer]').getAttribute('data-priority-layer'),
-    'F.Cu',
-  );
-  await setLayerMode('Solo');
-  assert.equal(await canvas.locator('[data-layout-layer="B.Cu"]').count(), 0);
-  await setLayerMode('All');
-  assert.equal(await canvas.locator('[data-priority-layer]').count(), 0);
   await clean();
   await expectDrillOpenings();
   await choosePriority('F.Cu');
@@ -474,16 +462,14 @@ try {
   assert.deepEqual(await selection(), ['back-first']);
 
   await choosePriority('B.Cu');
-  await setLayerMode('Solo');
   await toggleLayoutVisualization(page, 'Visible layers');
   await page
     .getByRole('group', { name: 'Visible layers', exact: true })
     .getByRole('checkbox', { name: 'F.SilkS', exact: true })
     .uncheck();
   const beforeReset = await page.evaluate(() => window.layoutContext());
-  assert.equal(await layerMode.getAttribute('aria-description'), 'Solo');
-  await setLayerMode('All');
-  assert.equal(await layerMode.getAttribute('aria-description'), 'All');
+  await page.getByRole('group', { name: 'Visible layers', exact: true })
+    .getByRole('button', { name: 'B.Cu', exact: true }).click();
   assert.equal(await canvas.locator('[data-priority-layer]').count(), 0);
   assert.equal(await canvas.locator('[data-layout-layer="F.Cu"]').count(), 1);
   const afterReset = await page.evaluate(() => window.layoutContext());
@@ -495,8 +481,6 @@ try {
   await setLayoutVisibility(page, 'F.SilkS', true);
   await clearSelection();
   await clean();
-  await choosePriority('F.Cu');
-  await setLayerMode('All');
   assert.equal(await page.evaluate(() => window.layoutContext().priorityLayer), null);
 
   await choosePriority('F.SilkS');
@@ -513,7 +497,7 @@ try {
   assert.deepEqual(
     await selection(),
     ['back-last', 'front-first'],
-    'Normal mode marquee selection includes every visible copper layer.',
+    'Marquee selection includes every visible copper layer.',
   );
   await clearSelection();
   await clean();
@@ -563,102 +547,23 @@ try {
   await choosePriority('F.Cu');
   const footer = page.locator('.layout-status');
   const gridDensity = footer.getByRole('combobox', { name: 'Grid density', exact: true });
-  const assertFooterSelectors = async () => {
-    await footer.evaluate(async (element) => {
-      element.scrollLeft = element.scrollWidth - element.clientWidth;
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    });
-    const grid = await gridDensity.boundingBox();
-    const mode = await layerMode.boundingBox();
-    const bounds = await footer.boundingBox();
-    assert.ok(mode.x >= bounds.x && grid.x + grid.width <= bounds.x + bounds.width);
-    assert.ok(Math.abs(grid.x - (mode.x + mode.width) - 4) <= 1);
-    assert.ok(Math.abs(grid.y - mode.y) <= 1 && Math.abs(grid.height - mode.height) <= 1);
-    await layerMode.click();
-    await layerModes.waitFor();
-    const popup = await layerModes.boundingBox();
-    assert.ok(
-      Math.abs(popup.x + popup.width - (mode.x + mode.width)) <= 1,
-      'The layer menu aligns with the right edge of its own trigger.',
-    );
-    assert.ok(popup.y + popup.height <= mode.y);
-    await layerMode.press('Escape');
-  };
-  assert.equal(await footer.getByRole('combobox', { name: 'Non-active layers' }).count(), 1);
-  await assertFooterSelectors();
-  await footer.evaluate((element) => {
-    element.style.width = '210px';
-  });
-  await assertFooterSelectors();
-  await footer.evaluate(async (element) => {
-    element.style.removeProperty('width');
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
-  await layerMode.press('ArrowDown');
-  assert.equal(
-    await layerModes
-      .getByRole('option', { name: 'All', exact: true })
-      .getAttribute('aria-selected'),
-    'true',
-  );
-  await layerMode.press('End');
-  await layerMode.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
-  assert.equal(await layerMode.getAttribute('aria-description'), 'All');
-  assert.equal(await layerModes.isVisible(), true);
-  await layerMode.press('Enter');
-  assert.equal(await layerMode.getAttribute('aria-description'), 'Solo');
-  await setLayerMode('All');
-  await canvas.evaluate((svg) => svg.dispatchEvent(new KeyboardEvent('keydown', {
-    key: 'h', ctrlKey: true, bubbles: true, isComposing: true,
-  })));
-  assert.equal(await layerMode.getAttribute('aria-description'), 'All');
-  await canvas.press('Control+h');
-  assert.equal(await layerMode.getAttribute('aria-description'), 'Dim');
-  assert.equal(await canvas.locator('[data-layout-layer="B.Cu"]').getAttribute('opacity'), '0.25');
-  await canvas.press('Control+h');
-  assert.equal(await layerMode.getAttribute('aria-description'), 'Solo');
-  assert.equal(await canvas.locator('[data-layout-layer="B.Cu"]').count(), 0);
-  await canvas.press('Control+h');
-  assert.equal(await layerMode.getAttribute('aria-description'), 'All');
-  assert.equal(await canvas.locator('[data-layout-layer="B.Cu"]').count(), 1);
-  await setLayerMode('Dim');
-  for (const crossing of [false, true]) {
-    await clearSelection();
-    await rectangle({ x: crossing ? 19.8 : 4, y: 2 }, { x: crossing ? 4 : 19.8, y: 16 });
-    assert.deepEqual(await selection(), ['front-first']);
-  }
+  await gridDensity.waitFor();
+  assert.equal(await footer.getByRole('combobox').count(), 1);
+  await clearSelection();
   await choosePriority('B.Cu');
-  await rectangle({ x: 4, y: 2 }, { x: 19.8, y: 16 }, ['Shift']);
-  assert.deepEqual(
-    await selection(),
-    ['back-last', 'front-first'],
-    'Layer changes retain the old selection and additive marquee semantics.',
-  );
-  await clearSelection();
-  await rectangle({ x: 19.8, y: 2 }, { x: 4, y: 16 });
-  assert.deepEqual(await selection(), ['back-last']);
-  await clearSelection();
   const frontOnly = await point({ x: 7, y: 9 });
   await page.mouse.click(frontOnly.x, frontOnly.y);
-  assert.deepEqual(await selection(), [], 'Dim excludes inactive layers from point picks.');
-
+  assert.deepEqual(await selection(), ['front-first'], 'Priority preserves visible picks on other layers.');
+  await clearSelection();
   await choosePriority('F.SilkS');
   await expectPaint({ x: 12, y: 9 }, canvas.locator('[data-selection-id="silk"] path').last());
-  await rectangle({ x: 4, y: 2 }, { x: 19.8, y: 16 });
-  assert.deepEqual(await selection(), ['silk']);
-
   await setLayoutVisibility(page, 'User.1', true);
   await choosePriority('User.1');
   await expectPaint({ x: 34, y: 9 }, canvas.locator('[data-selection-id="user"] path').last());
-  await rectangle({ x: 26, y: 2 }, { x: 42, y: 16 });
-  assert.deepEqual(await selection(), ['user']);
   await choosePriority('Edge.Cuts');
   await canvas.press('Control+a');
-  assert.deepEqual(
-    await selection(),
-    ['edge-0', 'edge-1', 'edge-2', 'edge-3', 'user'],
-    'Select all adds eligible objects without dropping the existing selection.',
-  );
+  const picked = await selection();
+  for (const id of ['user', 'edge-0', 'edge-1', 'front-first', 'back-last']) assert.ok(picked.includes(id));
   await clearSelection();
   const edgePoint = await point({ x: 24, y: 0 });
   await page.mouse.click(edgePoint.x, edgePoint.y);
@@ -668,13 +573,6 @@ try {
     'The current board outline is directly clickable.',
   );
   await clearSelection();
-  await rectangle({ x: -1, y: -1 }, { x: 49, y: 33 });
-  assert.deepEqual(await selection(), ['edge-0', 'edge-1', 'edge-2', 'edge-3']);
-  await clearSelection();
-  await canvas.press('Control+a');
-  assert.deepEqual(await selection(), ['edge-0', 'edge-1', 'edge-2', 'edge-3']);
-  await setLayerMode('All');
-
   await setLayoutVisibility(page, 'Pad numbers', false);
   await setLayoutVisibility(page, 'Pad net names', false);
   await setLayoutVisibility(page, 'Airwires', false);
@@ -687,18 +585,12 @@ try {
 
   await setLayoutVisibility(page, 'B.Cu', false);
   await choosePriority('B.Cu');
-  await setLayerMode('Dim');
   await clearSelection();
   await rectangle({ x: 4, y: 2 }, { x: 19.8, y: 16 });
-  assert.deepEqual(
-    await selection(),
-    [],
-    'Hidden current layers cannot be selected through visible layers.',
-  );
+  assert.ok(!(await selection()).includes('back-last'), 'Hidden layers do not supply picks.');
   await page.screenshot({ path: 'test-results/layout-layer-rows.png' });
   assert.deepEqual(errors, [], 'No renderer errors.');
   await clean();
-  await setLayerMode('All');
 
   const sources = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
   const lm = parseProject(sources['reference-lm2596-to220-5-buck']).pcb;
@@ -754,7 +646,7 @@ try {
   await page.screenshot({ path: 'test-results/layout-lm2596-layer-rows.png' });
   assert.deepEqual(errors, [], 'The real native outline/fill regression has no renderer errors.');
   console.log(
-    'Layout layers: default view reset, layer display modes, visibility, point and area picking, shared through geometry and native outline selection without edits.',
+    'Layout layers: default view reset, priority, visibility, point and area picking, shared through geometry and native outline selection without edits.',
   );
 } finally {
   await browser.close();

@@ -253,7 +253,6 @@ export function agentPromptContext(
             active: workspace.ui.active,
             view: workspace.ui.view,
             activeSchematicId: workspace.ui.activeSchematicId,
-            schematicSection: workspace.ui.schematicSection,
             selection: bounded([...selected]),
           }
         : observedUI,

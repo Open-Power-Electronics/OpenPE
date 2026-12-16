@@ -51,12 +51,19 @@ export async function fillSource(page, text) {
     );
   }, text);
 }
+async function sourceFileTree(page) {
+  const navigation = page.getByRole('navigation', { name: 'Project files', exact: true });
+  await navigation.waitFor({ state: 'visible' });
+  const clear = navigation.getByRole('button', { name: 'Clear file filter', exact: true });
+  if (await clear.isVisible()) await clear.click();
+  return navigation;
+}
+
 // Read the real selected native files through Source's public file list and Copy.
 // The returned Project is an explicit test-side native parser result, never a
 // hidden renderer snapshot or an alternate meaning of readSource.
 export async function selectSourceFile(page, name) {
-  const navigation = page.getByRole('navigation', { name: 'Project files', exact: true });
-  await navigation.waitFor({ state: 'visible' });
+  const navigation = await sourceFileTree(page);
   const parts = name.split('/');
   for (let depth = 1; depth < parts.length; depth++) {
     const path = parts.slice(0, depth).join('/');
@@ -73,8 +80,7 @@ export async function selectSourceFile(page, name) {
 }
 
 export async function readNativeFiles(page) {
-  const navigation = page.getByRole('navigation', { name: 'Project files', exact: true });
-  await navigation.waitFor({ state: 'visible' });
+  const navigation = await sourceFileTree(page);
   // Collapsed folders retain mounted file rows, so collect the complete native
   // set independently of visibility and expand ancestors only when selecting.
   // Directory observations (including text STEP files) are outside Core/native

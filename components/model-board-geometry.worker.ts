@@ -1,0 +1,29 @@
+import {
+  boardGeometryTransfers,
+  buildModelBoard,
+  type BoardGeometryRequest,
+  type BoardGeometryReply,
+} from './model-board-geometry';
+
+// One request owns this worker. Wait between phases so a detached project
+// can pause construction without dropping work or publishing a stale surface.
+function checkpoint() {
+  return new Promise<void>((resume) => {
+    self.onmessage = () => resume();
+    self.postMessage({ type: 'checkpoint' } satisfies BoardGeometryReply);
+  });
+}
+
+self.onmessage = async ({ data }: MessageEvent<BoardGeometryRequest>) => {
+  try {
+    const result = await buildModelBoard(data, checkpoint);
+    self.postMessage({ type: 'complete', result } satisfies BoardGeometryReply, {
+      transfer: boardGeometryTransfers(result),
+    });
+  } catch (error) {
+    self.postMessage({
+      type: 'error',
+      error: error instanceof Error ? error.message : 'Assembly surface preparation failed.',
+    } satisfies BoardGeometryReply);
+  }
+};

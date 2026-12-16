@@ -59,7 +59,7 @@ export const defaultDrawingPresentation = {
   step: {
     visible: enabled(modelVisibility),
     drawers: openDrawers,
-    visualizationTab: 'Views' as 'Views' | 'Display',
+    visualizationTab: 'Views' as 'Views' | 'Objects',
   },
 };
 

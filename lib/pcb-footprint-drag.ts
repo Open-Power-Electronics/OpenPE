@@ -24,7 +24,14 @@ import {
   type RoutingOptions,
 } from './pcb-routing';
 import { preparePCBArtworkObstacles } from './pcb-routing-artwork';
-import { preparePCBTrackAnchors, type PCBTrackAnchor } from './pcb-track-anchors';
+import {
+  borrowPCBTrackAnchors,
+  boundPCBTrackAnchor,
+  preparePCBTrackAnchors,
+  trackTouchesAnchor,
+  type BoundedPCBTrackAnchor,
+  type PCBTrackAnchor,
+} from './pcb-track-anchors';
 import type { PCBTrackDragPreview } from './pcb-track-drag';
 
 type Track = PCB['tracks'][number];
@@ -38,14 +45,15 @@ const epsilon = 0.000001;
 function padAtTrackEnd(
   track: Track,
   point: Point,
-  pads: readonly PCBTrackAnchor[],
-  spend: () => void,
+  pads: readonly BoundedPCBTrackAnchor[],
+  spend: (units?: number) => void,
 ) {
-  return pads.find(({ layers, polygon }) => {
+  return pads.find((pad) => {
+    const { layers, polygon } = pad;
     spend();
     return (
       layers.includes(track.layer) &&
-      (trackTouchesPolygon({ start: point, end: point, width: track.width }, polygon, spend) ||
+      (trackTouchesAnchor({ start: point, end: point, width: track.width }, pad, spend) ||
         // A plated drill can contain the endpoint without containing copper.
         (polygon.holes.length > 0 &&
           insidePolygon(point, { outer: polygon.outer, holes: [] }, spend) &&
@@ -100,12 +108,12 @@ export function createPCBFootprintDrag(
     const padOwners = new Map(
       selected.flatMap((footprint) => footprint.pads.map(({ id }) => [id, footprint] as const)),
     );
-    const originalAnchors = preparePCBTrackAnchors(board, { limitMessage });
-    const movedPads = new Map<string, PCBTrackAnchor[]>();
+    const originalAnchors = borrowPCBTrackAnchors(board, { limitMessage });
+    const movedPads = new Map<string, BoundedPCBTrackAnchor[]>();
     for (const anchor of originalAnchors) {
       if (!padOwners.has(anchor.id)) continue;
       const pads = movedPads.get(anchor.netId) ?? [];
-      pads.push(anchor);
+      pads.push(boundPCBTrackAnchor(anchor));
       movedPads.set(anchor.netId, pads);
     }
     const leads = board.tracks.flatMap((track) => {

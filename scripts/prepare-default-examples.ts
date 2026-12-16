@@ -9,6 +9,7 @@ import {
   verifyExampleFootprints,
 } from '../server/example-footprints.mjs';
 import { readProjectModelFile } from '../server/project-model-files.mjs';
+import { prepareStepPreviews } from './prepare-step-meshes.mjs';
 
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const workspace = fileURLToPath(new URL('../', import.meta.url));
@@ -16,6 +17,7 @@ const normalize = (file: string) => (process.platform === 'win32' ? file.toLower
 
 async function prepareDefaultExamples() {
   const footprints = await verifyExampleFootprints();
+  const previews = await prepareStepPreviews();
   const notice = path.join(workspace, 'public/licenses/ti-models.txt');
   const noticeInfo = await lstat(notice);
   if (
@@ -38,12 +40,12 @@ async function prepareDefaultExamples() {
           `Missing prepared example model ${model.id}. Run npm run simulation:download-examples.`,
         );
   }
-  return { examples: homeExampleCatalog.length, footprints };
+  return { examples: homeExampleCatalog.length, footprints, previews };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const result = await prepareDefaultExamples();
   console.log(
-    `Verified ${result.examples} original native examples and ${result.footprints} pinned footprint/model assets.`,
+    `Verified ${result.examples} original native examples, ${result.footprints} pinned footprint/model assets and ${result.previews} STEP preview meshes.`,
   );
 }

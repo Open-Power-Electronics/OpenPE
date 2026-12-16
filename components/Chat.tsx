@@ -1,14 +1,14 @@
 'use client';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUpRight,
-  CircuitBoard,
-  Check,
-  CheckCheck,
-  Ellipsis,
-  Search,
-} from 'lucide-react';
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
+import { ArrowDown, CircuitBoard, Check, CheckCheck, Ellipsis, Search } from 'lucide-react';
 import { circuitFingerprint, type Circuit } from '@/lib/circuit';
 import type { PCB } from '@/lib/pcb';
 import { layoutAnnotationContext } from '@/lib/pcb-annotations';
@@ -19,9 +19,9 @@ import { suggestedSessionTitle, withoutSessionTitle } from '@/lib/session-title'
 import { agentName } from '@/lib/agent-providers';
 import { api } from '@/lib/bridge';
 import { extractProposal, type Operation } from '@/lib/proposals';
-import SidebarToggle from './SidebarToggle';
 import AgentLogo from './AgentLogo';
 import AgentComposer from './AgentComposer';
+import AgentSuggestions from './AgentSuggestions';
 import { useAgentSettings } from './AgentSettings';
 import AgentMessageQueue from './AgentMessageQueue';
 import AgentMessageActions from './AgentMessageActions';
@@ -45,6 +45,8 @@ import {
   type AgentToolActivity,
 } from '@/lib/agent-tool-activity';
 import AnnotationAttachments from './AnnotationAttachments';
+import { validateAgentFiles, type AgentFile } from '@/lib/agent-files';
+import { readAgentFiles } from './readAgentFiles';
 import { validateAnnotations, type AgentAnnotation } from '@/lib/agent-annotations';
 import {
   readChatEvents,
@@ -75,6 +77,7 @@ type QueuedMessage = {
   id: string;
   text: string;
   annotations: AgentAnnotation[];
+  files: AgentFile[];
   provider: string;
   model: string;
   effort: ReasoningEffort | undefined;
@@ -110,6 +113,14 @@ const readingScrollAreas = [
   '.agent-question-archive-body',
   '.agent-question-answers',
   '.agent-diagnostic-text',
+].join(', ');
+
+const attentionActions = [
+  '.agent-attention-navigation button',
+  '.chat-jump-latest',
+  '.proposal-apply',
+  '.agent-question-locate',
+  '.suggestion',
 ].join(', ');
 
 const maxDraftLength = 16000;
@@ -164,6 +175,7 @@ export default function Chat({
   doc,
   pcb,
   pcbSchematic,
+  hasDesign = Boolean(doc.parts.length || pcb?.footprints.length),
   getDesign,
   agents,
   provider,
@@ -186,12 +198,13 @@ export default function Chat({
   requestTitle = false,
   onSuggestedTitle,
   sidebarVisible,
-  onToggleSidebar,
   input,
   setInput,
   onRunningChange,
   annotations,
   setAnnotations,
+  files = [],
+  setFiles,
   getWorkspaceContext,
   capabilities,
   onFind,
@@ -199,6 +212,7 @@ export default function Chat({
   doc: Circuit;
   pcb?: PCB | null;
   pcbSchematic?: Circuit;
+  hasDesign?: boolean;
   getDesign?: () => ChatDesign;
   agents: Agent[];
   provider: string;
@@ -221,10 +235,11 @@ export default function Chat({
   requestTitle?: boolean;
   onSuggestedTitle?: (title: string, messageId: string) => void;
   sidebarVisible?: boolean;
-  onToggleSidebar?: () => void;
   input: string;
   setInput: (value: string) => void;
   onRunningChange: (id: string, running: boolean) => void;
+  files?: AgentFile[];
+  setFiles?: (files: AgentFile[]) => void;
   annotations: AgentAnnotation[];
   setAnnotations: (annotations: AgentAnnotation[]) => void;
   getWorkspaceContext?: (
@@ -391,26 +406,54 @@ export default function Chat({
     retiredReviewFocus.current = messageId;
   }, []);
   const restoreDraftFocus = useRef<'draft' | 'focused-draft' | 'focused-draft-start' | null>(null);
-  const recalledDraft = useRef<{ id: string; text: string; annotations: AgentAnnotation[] } | null>(
-    null,
-  );
+  const recalledDraft = useRef<{
+    id: string;
+    text: string;
+    annotations: AgentAnnotation[];
+    files: AgentFile[];
+  } | null>(null);
   const draftComposing = useRef(false);
   const compositionTarget = useRef<EventTarget | null>(null);
   const agent = agents.find((a) => a.id === provider);
   const presentationActive = active && sidebarVisible !== false;
+  const [readingFiles, setReadingFiles] = useState(false);
+  const fileReadPending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => fileReadPending.current?.abort(), []);
+  const hasAttachments = !!(annotations.length || files.length);
+  async function attachFiles(selection: File[]) {
+    if (
+      !setFiles ||
+      !selection.length ||
+      !presentationActive ||
+      workbenchSuspended ||
+      fileReadPending.current ||
+      draftComposing.current
+    )
+      return;
+    const control = new AbortController();
+    fileReadPending.current = control;
+    setReadingFiles(true);
+    setSendError('');
+    try {
+      const next = await readAgentFiles(files, selection, control.signal);
+      if (mounted.current) setFiles(next);
+    } catch (error) {
+      if (mounted.current) setSendError((error as Error).message);
+    } finally {
+      fileReadPending.current = null;
+      if (mounted.current) setReadingFiles(false);
+    }
+  }
   const agentWorking = busy && questionState !== 'waiting';
   const [latestPlacement, setLatestPlacement] = useState<LatestPlacement>(0);
-  const placeLatestControl = useCallback(
-    (element: HTMLElement, selection: Selection | null) => {
-      const range =
-        selection && !selection.isCollapsed && selection.rangeCount > 0
-          ? selection.getRangeAt(0)
-          : undefined;
-      const rects = range?.intersectsNode(element) ? Array.from(range.getClientRects()) : [];
-      setLatestPlacement(latestPlacementFor(rects, element));
-    },
-    [],
-  );
+  const placeLatestControl = useCallback((element: HTMLElement, selection: Selection | null) => {
+    const range =
+      selection && !selection.isCollapsed && selection.rangeCount > 0
+        ? selection.getRangeAt(0)
+        : undefined;
+    const rects = range?.intersectsNode(element) ? Array.from(range.getClientRects()) : [];
+    setLatestPlacement(latestPlacementFor(rects, element));
+  }, []);
   useLayoutEffect(() => {
     if (presentationActive && showLatest && scroll.current)
       placeLatestControl(scroll.current, window.getSelection());
@@ -445,6 +488,20 @@ export default function Chat({
       Boolean(compositionTarget.current && compositionTarget.current === document.activeElement)
     );
   }
+  function guardAttentionKey(event: KeyboardEvent<HTMLElement>) {
+    // Review moves focus to Apply. Holding Enter must never approve the command.
+    if (
+      (event.nativeEvent.isComposing ||
+        event.keyCode === 229 ||
+        attentionComposing() ||
+        (event.repeat && (event.key === 'Enter' || event.key === ' '))) &&
+      event.target instanceof Element &&
+      event.target.closest(attentionActions)
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
   function navigateReview() {
     const container = scroll.current;
     if (!presentationActive || attentionComposing() || !container) return;
@@ -476,6 +533,7 @@ export default function Chat({
       !steeringPending.current &&
       !steeringRequest.current &&
       !draftComposing.current &&
+      !fileReadPending.current &&
       !restoreDraftFocus.current,
     [presentationActive],
   );
@@ -483,20 +541,27 @@ export default function Chat({
     (message: Message | undefined, historyStep?: 'older' | 'newer' | 'first') => {
       const text = message?.text ?? '';
       const restoredAnnotations = structuredClone(message?.annotations ?? []);
+      const restoredFiles = structuredClone(message?.files ?? []);
       recalledDraft.current =
-        historyStep && message ? { id: message.id, text, annotations: restoredAnnotations } : null;
+        historyStep && message
+          ? { id: message.id, text, annotations: restoredAnnotations, files: restoredFiles }
+          : null;
       composerInput.current?.focus({ preventScroll: true });
       restoreDraftFocus.current = historyStep === 'older' ? 'focused-draft-start' : 'focused-draft';
       setInput(text);
       setAnnotations(restoredAnnotations);
+      setFiles?.(restoredFiles);
       setSendError('');
     },
-    [setInput, setAnnotations],
+    [setInput, setAnnotations, setFiles],
   );
   const emptyDraft = useCallback(
     () =>
-      !inputLatest.current.length && !composerInput.current?.value.length && !annotations.length,
-    [annotations.length],
+      !inputLatest.current.length &&
+      !composerInput.current?.value.length &&
+      !hasAttachments &&
+      !fileReadPending.current,
+    [hasAttachments],
   );
   const editMessage = useCallback(
     (messageId: string) => {
@@ -508,15 +573,21 @@ export default function Chat({
   const canEditMessage =
     presentationActive &&
     !input.length &&
-    !annotations.length &&
+    !hasAttachments &&
+    !readingFiles &&
     !steering &&
     !steeringRequest.current;
   const recalled = recalledDraft.current;
-  const browsingHistory = recalled?.text === input && recalled.annotations === annotations;
+  const browsingHistory =
+    recalled?.text === input &&
+    recalled.annotations === annotations &&
+    (!setFiles || recalled.files === files);
   function stepDraftHistory(direction: -1 | 1) {
     if (!canRestoreDraft()) return false;
     const history = messages.filter(
-      (message) => message.role === 'user' && (message.text || message.annotations?.length),
+      (message) =>
+        message.role === 'user' &&
+        (message.text || message.annotations?.length || message.files?.length),
     );
     const current =
       browsingHistory && recalledDraft.current === recalled
@@ -558,7 +629,7 @@ export default function Chat({
       field.setSelectionRange(0, 0);
       field.scrollTop = 0;
     } else focusDraftEnd();
-  }, [focusDraftEnd, input, annotations, queued, presentationActive]);
+  }, [focusDraftEnd, input, annotations, files, queued, presentationActive]);
   useLayoutEffect(() => {
     // Follow within the conversation only; never scroll the editor's ancestors.
     if (presentationActive && follow.current && scroll.current)
@@ -674,7 +745,7 @@ export default function Chat({
     if (!inputTarget || !control || control.signal.aborted || steeringPending.current) return;
     if (queuedId) {
       const item = queue.current.find((entry) => entry.id === queuedId);
-      if (!item || item.annotations.length || !sameAgent(item)) return;
+      if (!item || item.annotations.length || item.files.length || !sameAgent(item)) return;
     }
     const previous = steeringRequest.current;
     const request =
@@ -726,33 +797,38 @@ export default function Chat({
     }
   }
 
+  function canSteerDraft() {
+    return (
+      followUpMode === 'steer' &&
+      busy &&
+      Boolean(inputTarget) &&
+      !controller.current?.signal.aborted &&
+      !hasAttachments &&
+      !readingFiles
+    );
+  }
+
   async function submit(
     resolvedEffort: ReasoningEffort | undefined,
     resolvedModel = '',
     deepseekReasoningEffort?: string,
   ) {
-    if (steeringPending.current) return;
+    if (steeringPending.current || fileReadPending.current) return;
     if (!controller.current && !busy && !queue.current.length) {
       pauseQueue(false);
       return send(resolvedEffort, undefined, resolvedModel, deepseekReasoningEffort);
     }
-    if (!input.trim() && !annotations.length) return;
+    if (!input.trim() && !hasAttachments) return;
     if (input.length > maxDraftLength)
       return setSendError('Messages are limited to 16,000 characters.');
     try {
       validateAnnotations(annotations);
+      validateAgentFiles(files);
     } catch (error) {
       setSendError((error as Error).message);
       return;
     }
-    if (
-      followUpMode === 'steer' &&
-      busy &&
-      inputTarget &&
-      !controller.current?.signal.aborted &&
-      !annotations.length
-    )
-      return steerMessage(input.trim());
+    if (canSteerDraft()) return steerMessage(input.trim());
     if (queue.current.length >= 16)
       return setSendError(
         'The message queue is full. Remove a queued message before adding another.',
@@ -763,6 +839,7 @@ export default function Chat({
         id: crypto.randomUUID(),
         text: input.trim(),
         annotations: structuredClone(annotations),
+        files: structuredClone(files),
         provider,
         model: resolvedModel,
         effort: resolvedEffort,
@@ -772,6 +849,7 @@ export default function Chat({
     ]);
     setInput('');
     setAnnotations([]);
+    setFiles?.([]);
     setSendError('');
   }
 
@@ -783,11 +861,17 @@ export default function Chat({
   ) {
     if (workbenchSuspended) return;
     const submittedText = pending?.text ?? input.trim();
+    const sentFiles = pending?.files ?? files;
     const sentAnnotations = pending?.annotations ?? annotations;
     const turnProvider = pending?.provider ?? provider;
     const turnModel = pending?.model ?? resolvedModel;
     const turnApproval = pending?.approvalMode ?? approvalMode;
-    if ((!submittedText && !sentAnnotations.length) || busy || controller.current) return;
+    if (
+      (!submittedText && !sentAnnotations.length && !sentFiles.length) ||
+      busy ||
+      controller.current
+    )
+      return;
     if (!agents.find((item) => item.id === turnProvider)?.available) {
       if (pending) {
         pauseQueue(true);
@@ -813,6 +897,7 @@ export default function Chat({
     let workspace: AgentWorkspaceContext | undefined;
     try {
       validateAnnotations(sentAnnotations);
+      validateAgentFiles(sentFiles);
       if (submittedText.length > maxDraftLength)
         throw new Error('Messages are limited to 16,000 characters.');
     } catch (e) {
@@ -821,11 +906,16 @@ export default function Chat({
       return;
     }
     setSendError('');
-    const prompt = submittedText || 'Review the attached design annotations.';
+    const prompt =
+      submittedText ||
+      (sentFiles.length
+        ? 'Review the attached files and any design annotations.'
+        : 'Review the attached design annotations.');
     if (pending) updateQueue(queue.current.filter((item) => item.id !== pending.id));
     else {
       setInput('');
       setAnnotations([]);
+      setFiles?.([]);
     }
     setBusy(true);
     const id = crypto.randomUUID();
@@ -836,6 +926,7 @@ export default function Chat({
         id: crypto.randomUUID(),
         role: 'user',
         text: submittedText,
+        ...(sentFiles.length ? { files: sentFiles } : {}),
         ...(sentAnnotations.length ? { annotations: sentAnnotations } : {}),
       },
       { id, role: 'assistant', text: '', basis, provider: turnProvider },
@@ -1021,8 +1112,11 @@ export default function Chat({
         provider: turnProvider,
         prompt,
         annotations: sentAnnotations,
+        ...(sentFiles.length ? { files: sentFiles } : {}),
         effort: resolvedEffort,
-        deepseekReasoningEffort: pending ? pending.deepseekReasoningEffort : deepseekReasoningEffort,
+        deepseekReasoningEffort: pending
+          ? pending.deepseekReasoningEffort
+          : deepseekReasoningEffort,
         model: turnModel || undefined,
         context: {
           title: submittedDoc.title,
@@ -1361,31 +1455,35 @@ export default function Chat({
         if (
           attentionComposing() &&
           event.target instanceof Element &&
-          event.target.closest('.agent-attention-navigation button')
+          event.target.closest(attentionActions)
         )
           event.preventDefault();
         if (
           draftComposing.current &&
           event.target instanceof Element &&
           event.target.closest(
-            '.agent-message-edit, .annotation-attachments-pending button, .agent-message-queue button, .agent-attention-navigation button, .chat-jump-latest, .chat-conversation-search-trigger, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
+            '.agent-message-edit, .annotation-attachments-pending button, .agent-message-queue button, .chat-conversation-search-trigger, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
           )
         )
           event.preventDefault();
       }}
       onClickCapture={(event) => {
         if (
-          draftComposing.current &&
           event.target instanceof Element &&
-          event.target.closest(
-            '.annotation-attachments-pending button, .agent-message-queue button, .agent-attention-navigation button, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
-          )
+          ((attentionComposing() && event.target.closest(attentionActions)) ||
+            (draftComposing.current &&
+              event.target.closest(
+                '.annotation-attachments-pending button, .agent-message-queue button, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
+              )))
         ) {
           event.preventDefault();
           event.stopPropagation();
         }
       }}
+      onKeyUpCapture={guardAttentionKey}
       onKeyDownCapture={(event) => {
+        guardAttentionKey(event);
+        if (event.defaultPrevented) return;
         if (
           presentationActive &&
           event.target instanceof Element &&
@@ -1420,16 +1518,13 @@ export default function Chat({
             className="icon-button chat-conversation-search-trigger"
             aria-label="Find in conversation"
             aria-keyshortcuts="Control+F Meta+F"
-            title="Find in conversation (Ctrl+F / ⌘F)"
+            title="Find in conversation"
             onClick={(event) => {
               if (!draftComposing.current) onFind?.(event.currentTarget);
             }}
           >
             <Search size={17} aria-hidden="true" />
           </button>
-        )}
-        {onToggleSidebar && (
-          <SidebarToggle side="left" visible={Boolean(sidebarVisible)} onToggle={onToggleSidebar} />
         )}
       </div>
       <div className="chat-body">
@@ -1506,33 +1601,23 @@ export default function Chat({
         >
           <div ref={transcript} className="chat-transcript">
             {!messages.length ? (
-              <div className="chat-welcome">
-                {[
-                  'Design a 12 V to 5 V, 1 A buck converter',
-                  'Build a bridge rectifier with a smoothing capacitor',
-                  'Design an RC filter to smooth a 20 kHz PWM signal',
-                ].map((s) => (
-                  <button
-                    key={s}
-                    className="suggestion"
-                    onClick={() => {
-                      if (input === s) {
-                        focusDraftEnd();
-                        return;
-                      }
-                      restoreDraftFocus.current = 'draft';
-                      setInput(s);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing || event.keyCode === 229)
-                        event.preventDefault();
-                    }}
-                  >
-                    <span>{s}</span>
-                    <ArrowUpRight size={14} />
-                  </button>
-                ))}
-              </div>
+              <AgentSuggestions
+                hasDesign={hasDesign}
+                hasAttachments={hasAttachments}
+                draft={input}
+                maxLength={maxDraftLength}
+                onChoose={(next) => {
+                  if (
+                    !canRestoreDraft() ||
+                    attentionComposing() ||
+                    composerInput.current?.value !== input
+                  )
+                    return;
+                  if (next === input) return focusDraftEnd();
+                  restoreDraftFocus.current = 'draft';
+                  setInput(next);
+                }}
+              />
             ) : (
               messages.map((m) => (
                 <article
@@ -1591,7 +1676,10 @@ export default function Chat({
                             onReject={
                               review?.status === 'pending'
                                 ? () => {
-                                    if (!reviewSizes.current.has(item.id) || reviewClaims.current.has(item.id))
+                                    if (
+                                      !reviewSizes.current.has(item.id) ||
+                                      reviewClaims.current.has(item.id)
+                                    )
                                       return;
                                     reviewClaims.current.add(item.id);
                                     setCommandReviews((items) =>
@@ -1680,7 +1768,9 @@ export default function Chat({
                   {m.role === 'user' && m.text && (
                     <AgentUserMessage text={m.text} active={presentationActive} />
                   )}
-                  {!!m.annotations?.length && <AnnotationAttachments annotations={m.annotations} />}
+                  {Boolean(m.annotations?.length || m.files?.length) && (
+                    <AnnotationAttachments annotations={m.annotations ?? []} files={m.files} />
+                  )}
                   {m.outcome === 'cancelled' ? (
                     <p className="message-error agent-stop-notice" role="status">
                       {generationStoppedText}
@@ -1689,13 +1779,14 @@ export default function Chat({
                     <AgentDiagnostic label="Response diagnostic" text={m.errorText} compact />
                   ) : null}
                   {m.role === 'assistant' && !m.error && m.id !== activeId && proposal(m)}
-                  {m.role === 'user' && Boolean(m.text || m.annotations?.length) && (
-                    <AgentMessageActions
-                      messageId={m.id}
-                      onEdit={editMessage}
-                      disabled={!canEditMessage}
-                    />
-                  )}
+                  {m.role === 'user' &&
+                    Boolean(m.text || m.annotations?.length || m.files?.length) && (
+                      <AgentMessageActions
+                        messageId={m.id}
+                        onEdit={editMessage}
+                        disabled={!canEditMessage}
+                      />
+                    )}
                 </article>
               ))
             )}
@@ -1711,7 +1802,7 @@ export default function Chat({
                 className="chat-jump-latest"
                 aria-label="Latest messages"
                 aria-description={agentWorking ? 'Agent is working.' : undefined}
-                title={agentWorking ? 'Agent is working. Return to latest messages.' : 'Latest messages'}
+                title="Latest messages"
                 data-running={agentWorking || undefined}
                 data-selection-occluded={latestPlacement === 'occluded' || undefined}
                 style={
@@ -1729,16 +1820,9 @@ export default function Chat({
                   setShowLatest(false);
                   if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
                 }}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing || event.keyCode === 229)
-                    event.preventDefault();
-                }}
               >
-                {agentWorking ? (
-                  <Ellipsis size={22} strokeWidth={2.5} aria-hidden="true" />
-                ) : (
-                  <ArrowDown size={16} aria-hidden="true" />
-                )}
+                {agentWorking && <Ellipsis size={16} strokeWidth={3} aria-hidden="true" />}
+                <ArrowDown size={16} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -1772,11 +1856,12 @@ export default function Chat({
                 busy={busy}
                 canSteer={Boolean(inputTarget) && !controller.current?.signal.aborted}
                 submitting={steering}
-                canEdit={!input.length && !annotations.length}
+                canEdit={!input.length && !hasAttachments && !readingFiles}
                 onResume={() => pauseQueue(false)}
                 onSteer={(id) => {
                   const item = queue.current.find((entry) => entry.id === id);
-                  if (item && !item.annotations.length) void steerMessage(item.text, item.id);
+                  if (item && !item.annotations.length && !item.files.length)
+                    void steerMessage(item.text, item.id);
                 }}
                 onRemove={(id) => updateQueue(queue.current.filter((item) => item.id !== id))}
                 onFocusInput={() => {
@@ -1789,15 +1874,26 @@ export default function Chat({
                 }}
                 onEdit={(id) => {
                   const item = queue.current.find((entry) => entry.id === id);
-                  if (!presentationActive || !item || input.length || annotations.length) return;
+                  if (
+                    !presentationActive ||
+                    !item ||
+                    input.length ||
+                    hasAttachments ||
+                    fileReadPending.current
+                  )
+                    return;
                   restoreDraftFocus.current = 'draft';
                   setInput(item.text);
                   setAnnotations(item.annotations);
+                  setFiles?.(item.files);
                   updateQueue(queue.current.filter((entry) => entry.id !== id));
                 }}
               />
-              {annotations.length > 0 ? (
+              {hasAttachments ? (
                 <AnnotationAttachments
+                  files={files}
+                  onFilesChange={setFiles}
+                  readingFiles={readingFiles}
                   annotations={annotations}
                   layoutBasis={layoutContext?.basis}
                   onChange={setAnnotations}
@@ -1809,7 +1905,7 @@ export default function Chat({
               ) : undefined}
             </>
           }
-          hasAttachments={annotations.length > 0}
+          hasAttachments={hasAttachments}
           provider={provider}
           available={Boolean(agent?.available)}
           effort={effort}
@@ -1836,17 +1932,18 @@ export default function Chat({
               ''
             ).split(' · ')[0]
           }
-          followUpMode={followUpMode}
-          allowFollowUp
-          canSteer={Boolean(inputTarget) && !controller.current?.signal.aborted}
-          submitting={steering || !agentSettings.ready}
+          followUpAction={canSteerDraft() ? 'steer' : busy || queued.length ? 'queue' : undefined}
+          submitting={steering || readingFiles || !agentSettings.ready}
+          readingFiles={readingFiles}
+          onFiles={setFiles ? attachFiles : undefined}
           maxLength={maxDraftLength}
           onRecall={
             browsingHistory ||
             (canEditMessage &&
               messages.some(
                 (message) =>
-                  message.role === 'user' && (message.text || message.annotations?.length),
+                  message.role === 'user' &&
+                  (message.text || message.annotations?.length || message.files?.length),
               ))
               ? stepDraftHistory
               : undefined

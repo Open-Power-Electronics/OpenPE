@@ -173,7 +173,7 @@ export default function AgentCodeBlock({
               aria-label="Go to line"
               aria-haspopup="dialog"
               disabled={collapsed}
-              title="Go to line (Ctrl+G / ⌘G from code)"
+              title="Go to line"
               onClick={openLineDialog}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventDefault();

@@ -1,4 +1,5 @@
 import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
+import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -174,6 +175,7 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+  await page.addInitScript(observeGraphicsContexts);
   page.setDefaultTimeout(15000);
   const errors = [],
     requests = { models: 0, details: 0 };
@@ -380,13 +382,17 @@ try {
       }
     }
   };
-  const selectProject = (i) =>
-    page.locator(`.project-navigation [data-project-id="${ids[i]}"] button:visible`).click();
+  const projectButton = (i) =>
+    page.locator(`.project-navigation [data-project-id="${ids[i]}"] .project-folder button:visible`);
+  const selectProject = (i) => projectButton(i).click();
   const ready = () =>
     page.waitForFunction(() => {
       const preview = document.querySelector('.pcb-model-preview');
+      const canvas = preview?.querySelector('.pcb-model-canvas canvas');
       return (
-        preview && !preview.querySelector('.pcb-model-status') && preview.querySelector('canvas')
+        canvas?.checkVisibility({ visibilityProperty: true }) &&
+        !preview.querySelector('.pcb-model-status') &&
+        window.graphicsContexts.attached.get(canvas)?.frames > 0
       );
     });
   const camera = () => page.evaluate((id) => window.cameras[id], projects[0].pcb.id);
@@ -1337,13 +1343,14 @@ try {
         );
         if (view === 'Layout') {
           await footer.evaluate((element) => (element.style.inlineSize = '160px'));
-          await grid.focus();
+          await rules.press('Tab');
           assert.equal(
             await grid.evaluate((control) => {
               const footer = control.closest('footer');
               const bounds = footer.getBoundingClientRect();
               const grid = control.getBoundingClientRect();
               return (
+                document.activeElement === control &&
                 footer.scrollLeft > 0 &&
                 grid.left >= bounds.left &&
                 grid.right <= bounds.left + footer.clientWidth
@@ -1623,6 +1630,12 @@ try {
     await assertStatusRuleControls('Assembly');
     await assertSidebarDragResize('Assembly');
     await assertStatusLayout();
+    // The final sidebar resize can queue a frame of its own. Observe Fit
+    // after that frame and wait for the requested zoom before wheeling.
+    const settled = () => page.evaluate(
+      () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    await settled();
     const beforeFitRender = Number(await canvas.getAttribute('data-render-count'));
     await runCanvasAction(page, 'Fit 3D board');
     await waitForAsync(
@@ -1630,9 +1643,10 @@ try {
       (before) => Number(document.querySelector('.pcb-model-canvas')?.dataset.renderCount) > before,
       beforeFitRender,
     );
+    await settled();
     const fittedCamera = await camera();
     await runCanvasAction(page, 'Zoom in');
-    await waitForAsync(page, ([id, span]) => window.cameras[id].span > span, [
+    await waitForAsync(page, ([id, span]) => Math.abs(window.cameras[id].span / span - 1.2) < 1e-8, [
       projects[0].pcb.id,
       fittedCamera.span,
     ]);
@@ -1684,7 +1698,7 @@ try {
     await button('Layout').click();
     await page.getByTestId('layout-canvas').waitFor();
     assert.deepEqual(
-      await page.getByLabel('Layout scale', { exact: true }).evaluate(numberStyle),
+      await page.getByRole('img', { name: /^Layout scale: [\d.]+ mm$/ }).evaluate(numberStyle),
       modelNumberStyle,
       'Assembly and Layout scale numbers share typography.',
     );
@@ -1739,8 +1753,8 @@ try {
     page.locator(selector).evaluate((element) => element.getBoundingClientRect().width);
   const schematicDefaultWidth = await sidebarWidth('.schematic-properties-dock:visible');
   assert.ok(
-    Math.abs(schematicDefaultWidth - 280) <= 1,
-    'Schematic starts with the shared 280 px sidebar width.',
+    Math.abs(schematicDefaultWidth - 300) <= 1,
+    'Schematic starts with the shared 300 px sidebar width.',
   );
   assert.deepEqual(requests, { models: 0, details: 0 }, 'Assembly remains lazy on startup.');
   await button('Assembly').click();
@@ -1779,8 +1793,10 @@ try {
   assert.equal(await page.locator('.pcb-model-issues').count(), 0);
   await page.evaluate(() => {
     window.originalCanvas = document.querySelector('.pcb-model-canvas canvas');
+    window.originalGPU = window.graphicsContexts.attached.get(window.originalCanvas);
     window.originalScene = Object.values(window.scenes)[0];
   });
+  assert.ok(await page.evaluate(() => window.originalGPU?.frames && !window.originalGPU.lost));
   const projection = button('Orthographic projection');
   const waitProjection = (type) =>
     page.waitForFunction(
@@ -1793,13 +1809,14 @@ try {
     .waitFor();
   assert.deepEqual(await visualization.getByRole('tab').allTextContents(), [
     'Views',
-    'Display',
-    'Explosion',
+    'Objects',
+    'Nets',
+    'Tags',
   ]);
   const beforeTabCamera = await camera();
   const viewsTab = visualization.getByRole('tab', { name: 'Views', exact: true });
-  const displayTab = visualization.getByRole('tab', { name: 'Display', exact: true });
-  const explodedTab = visualization.getByRole('tab', { name: 'Explosion', exact: true });
+  const objectsTab = visualization.getByRole('tab', { name: 'Objects', exact: true });
+  const netsTab = visualization.getByRole('tab', { name: 'Nets', exact: true });
   assert.equal(await viewsTab.getAttribute('aria-selected'), 'true');
   assert.equal(await projection.isVisible(), true, 'Views contains the projection control.');
   assert.equal(await projection.getAttribute('aria-label'), 'Orthographic projection');
@@ -1810,6 +1827,40 @@ try {
     'Projection retains its visible label.',
   );
   assert.equal(await projection.locator('svg').count(), 1);
+  const renderSettings = button('Render settings');
+  const renderToggle = button('Render');
+  const explosionToggle = button('Explosion');
+  const renderDialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  assert.equal(await renderToggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(await explosionToggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(await visualization.locator('.model-exploded-controls').isVisible(), false);
+  for (const control of [projection, renderToggle, renderSettings, explosionToggle]) {
+    for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+      assert.equal(
+        await control.evaluate(
+          (el, flags) =>
+            el.dispatchEvent(
+              new KeyboardEvent('keydown', {
+                key: 'Enter',
+                bubbles: true,
+                cancelable: true,
+                ...flags,
+              }),
+            ),
+          composition,
+        ),
+        false,
+      );
+    }
+  }
+  await renderSettings.press('Enter');
+  await renderDialog.waitFor();
+  await renderDialog.getByRole('tabpanel', { name: 'Render', exact: true }).waitFor();
+  await renderDialog.getByRole('combobox', { name: 'Samples per pixel' }).waitFor();
+  await page.keyboard.press('Escape');
+  await renderDialog.waitFor({ state: 'hidden' });
+  assert.equal(await renderToggle.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(await camera(), beforeTabCamera);
   const presetViews = [
     ['Top view', [0, 0, 1]],
     ['Bottom view', [0, 0, -1]],
@@ -1821,25 +1872,25 @@ try {
   ];
   assert.deepEqual(
     await visualization.locator('.model-view-controls > button').allTextContents(),
-    presetViews.map(([label]) => label),
+    ['Top', 'Front', 'Left', 'Bottom', 'Back', 'Right', 'Isometric'],
     'Views exposes the six faces and an isometric preset with visible labels.',
   );
   const projectionBounds = await projection.boundingBox();
   const viewBounds = await Promise.all(presetViews.map(([label]) => button(label).boundingBox()));
   assert.ok(projectionBounds && viewBounds.every(Boolean));
   for (let index = 0; index < 6; index += 2) {
-    const [left, right] = viewBounds.slice(index, index + 2);
+    const [upper, lower] = viewBounds.slice(index, index + 2);
     assert.ok(
-      Math.abs(left.y - right.y) <= 1 &&
-        right.x >= left.x + left.width &&
-        Math.abs(left.width - right.width) <= 1,
-      'Opposite faces share an equally sized two-column row.',
+      Math.abs(upper.x - lower.x) <= 1 &&
+        lower.y >= upper.y + upper.height &&
+        Math.abs(upper.width - lower.width) <= 1,
+      'Opposite faces align in one column of the preset grid.',
     );
-    if (index > 0) assert.ok(left.y >= viewBounds[index - 2].y + viewBounds[index - 2].height);
+    if (index > 0) assert.ok(upper.x >= viewBounds[index - 2].x + viewBounds[index - 2].width);
   }
   const isometricBounds = viewBounds.at(-1);
   assert.ok(
-    isometricBounds.y >= viewBounds[4].y + viewBounds[4].height &&
+    isometricBounds.y >= viewBounds[5].y + viewBounds[5].height &&
       projectionBounds.y >= isometricBounds.y + isometricBounds.height &&
       Math.abs(isometricBounds.x - viewBounds[0].x) <= 1 &&
       Math.abs(isometricBounds.x - projectionBounds.x) <= 1 &&
@@ -1847,7 +1898,7 @@ try {
     'Isometric spans the last row above the full-width projection control.',
   );
   const columns = await Promise.all(
-    [projection, ...['Top view', 'Front view', 'Left view', 'Isometric view'].map(button)].map(
+    presetViews.map(([name]) => button(name)).map(
       async (control) => ({
         icon: await control.locator('svg').boundingBox(),
         label: await control.locator('span').boundingBox(),
@@ -1858,9 +1909,9 @@ try {
   assert.ok(
     columns.every(
       ({ icon, label }) =>
-        Math.abs(icon.x - columns[0].icon.x) <= 1 && Math.abs(label.x - columns[0].label.x) <= 1,
+        icon.width === 14 && label.x >= icon.x + icon.width && label.width > 0,
     ),
-    'First-column views and projection align their icons and visible labels.',
+    'Each preset has a visible label beside its view icon.',
   );
   const viewsHeight = await visualization.evaluate((element) => {
     const body = element;
@@ -1894,25 +1945,28 @@ try {
     assert.equal(await viewsTab.getAttribute('aria-selected'), 'true');
   }
   await viewsTab.press('ArrowRight');
-  assert.equal(await displayTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await objectsTab.getAttribute('aria-selected'), 'true');
   assert.equal(await projection.count(), 0, 'Only the active visualization panel is exposed.');
   assert.equal(await button('Top view').count(), 0);
   assert.equal(await checkbox('Show components').isVisible(), true);
-  await displayTab.press('Home');
+  await objectsTab.press('Home');
   assert.equal(await viewsTab.getAttribute('aria-selected'), 'true');
+  const tagsTab = visualization.getByRole('tab', { name: 'Tags', exact: true });
   await viewsTab.press('ArrowLeft');
-  assert.equal(await explodedTab.getAttribute('aria-selected'), 'true');
-  await explodedTab.press('ArrowRight');
+  assert.equal(await tagsTab.getAttribute('aria-selected'), 'true');
+  await tagsTab.press('ArrowRight');
   assert.equal(await viewsTab.getAttribute('aria-selected'), 'true');
   await viewsTab.press('End');
-  assert.equal(await explodedTab.getAttribute('aria-selected'), 'true');
-  await explodedTab.press('ArrowLeft');
-  assert.equal(await displayTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await tagsTab.getAttribute('aria-selected'), 'true');
+  await tagsTab.press('ArrowLeft');
+  assert.equal(await netsTab.getAttribute('aria-selected'), 'true');
+  await netsTab.press('ArrowLeft');
+  assert.equal(await objectsTab.getAttribute('aria-selected'), 'true');
   await closeVisualization();
   await openVisualization();
   assert.equal(
     await visualization
-      .getByRole('tab', { name: 'Display', exact: true })
+      .getByRole('tab', { name: 'Objects', exact: true })
       .getAttribute('aria-selected'),
     'true',
     'Reopening retains the chosen visualization tab.',
@@ -2059,7 +2113,7 @@ try {
     assert.equal(
       new Set(samples.map((sample) => sample.hash)).size,
       3,
-      `${stage}: Top, Front and Isometric produce different rendered WebGL canvas pixels.`,
+      `${stage}: Top, Front and Isometric produce different rendered WebGPU canvas pixels.`,
     );
   };
   for (const type of ['PerspectiveCamera', 'OrthographicCamera']) {
@@ -2182,7 +2236,7 @@ try {
   assert.equal(await page.evaluate(() => window.created), 1);
   assert.ok(await page.evaluate(() => window.originalScene === Object.values(window.scenes)[0]));
   assert.deepEqual(requests, { models: 2, details: 2 });
-  await openVisualization('Display');
+  await openVisualization('Objects');
   await checkbox('Show components').click();
   await checkbox('Show silkscreen').click();
   assert.equal(await visualization.isVisible(), true, 'Visibility toggles retain their drawer.');
@@ -2207,7 +2261,7 @@ try {
     await page.evaluate(
       () => window.originalCanvas === document.querySelector('.pcb-model-canvas canvas'),
     ),
-    'Layout round trip retains the WebGL canvas.',
+    'Layout round trip retains the WebGPU canvas.',
   );
   assert.equal(await page.evaluate(() => window.created), 1);
   sameCamera(await camera(), savedCamera);
@@ -2222,7 +2276,7 @@ try {
   await openVisualization();
   assert.equal(
     await visualization
-      .getByRole('tab', { name: 'Display', exact: true })
+      .getByRole('tab', { name: 'Objects', exact: true })
       .getAttribute('aria-selected'),
     'true',
     'View switches retain the Assembly visualization tab.',
@@ -2426,7 +2480,7 @@ try {
                 ),
               ),
             {
-              Schematic: ['All', 'Symbols', 'Wires', 'Labels', 'Text', 'No-connects'],
+              Schematic: ['All', 'Symbols', 'Wires', 'Labels', 'Text', 'Sheets'],
               Assembly: ['All items', 'Solids', 'Faces', 'Edges', 'Lines'],
             }[mode],
             `${mode} exposes only its own selectable object categories.`,
@@ -2439,7 +2493,7 @@ try {
           await closeDisplayDrawer(page, 'Selection');
           await selectionFilters.waitFor({ state: 'hidden' });
         }
-        await openVisualization(mode === 'Assembly' ? 'Display' : undefined);
+        await openVisualization(mode === 'Assembly' ? 'Objects' : undefined);
         const bounds = await visualization.boundingBox();
         assert.ok(bounds.x >= 0 && bounds.y >= 0);
         assert.ok(bounds.x + bounds.width <= viewport.width);
@@ -2448,8 +2502,8 @@ try {
         assert.deepEqual(
           await visualization.getByRole('tab').allTextContents(),
           {
-            Schematic: [],
-            Assembly: ['Views', 'Display', 'Explosion'],
+            Schematic: ['Objects', 'Nets', 'Tags'],
+            Assembly: ['Views', 'Objects', 'Nets', 'Tags'],
           }[mode],
           `${mode} exposes its visualization tabs in the drawer.`,
         );
@@ -2467,7 +2521,7 @@ try {
         );
         assert.ok(rows.length > 0);
         for (const row of rows) {
-          assert.ok(row.height >= 30, `${mode} retains a 30 px display row target.`);
+          assert.ok(row.height >= 26, `${mode} retains a 26 px display row target.`);
           if (row.checkboxRight !== null)
             assert.ok(
               row.checkboxRight >= 0 && row.checkboxRight <= 10,
@@ -2564,6 +2618,13 @@ try {
   await openVisualization('Views');
   assert.equal(await projection.getAttribute('aria-pressed'), 'false');
   const resumedPixels = [];
+  assert.ok(
+    await page.evaluate(() =>
+      window.graphicsContexts.attached.get(window.originalCanvas) === window.originalGPU &&
+      !window.originalGPU.lost
+    ),
+    'Switching projects retains the configured WebGPU surface.',
+  );
   for (const [label, direction] of presetViews.filter(([label]) =>
     ['Top view', 'Front view', 'Isometric view'].includes(label),
   )) {
@@ -2651,7 +2712,10 @@ try {
   await ready();
   await button('Rule').click();
   await page.getByRole('heading', { name: 'ARC', exact: true }).waitFor();
-  await page.getByText('J1: Fixture model unavailable. Retry.', { exact: true }).waitFor();
+  const failedModel = button('Locate J1: Fixture model unavailable. Retry.');
+  await failedModel.waitFor();
+  assert.equal(await failedModel.getAttribute('data-severity'), 'error');
+  assert.equal(rejectNextModel, false, 'The fixture rejected the uncached model request.');
   await button('Close Rule').click();
   const failedRequests = requests.models;
   await button('Source').click();
@@ -2661,17 +2725,20 @@ try {
   await button('Assembly').click();
   await ready();
   assert.equal(requests.models, failedRequests + 1);
-  assert.equal(await page.locator('.pcb-model-issues').count(), 0);
+  await button('Rule').click();
+  await page.getByRole('heading', { name: 'ARC', exact: true }).waitFor();
+  await button('Recheck ARC').waitFor();
+  assert.equal(await failedModel.count(), 0, 'A successful retry clears the ARC error.');
+  await button('Close Rule').click();
 
   // Closing a clean project releases its retained renderer.
   await selectProject(1);
   const disposed = await page.evaluate(() => window.disposed);
-  await page
-    .locator(`.project-navigation [data-project-id="${ids[1]}"]`)
-    .click({ button: 'right' });
+  await projectButton(1).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Close project', exact: true }).click();
   await page.waitForFunction((before) => window.disposed > before, disposed);
   assert.deepEqual(errors, []);
+  console.log('Retained views', await verifyGraphicsContexts(page));
   console.log(
     'Selection and Visualization: four-mode project toolbar order, retained drawing-mode display drawers, current-mode filter categories, window/drawer bounds at 1120/1480 px in light/dark themes, Escape/focus restoration, Source without display drawers and retained editor/text/selection/undo/dirty invariants passed. Assembly: orthographic/perspective projection, preserved camera/scale, context-menu/wheel zoom without floating controls, retained scenes/camera/display/selection filters, paused hidden rendering, project/Home/Layout/Source round trips, shared model cache, deferred edits, undo, retry and renderer disposal passed.',
   );

@@ -35,7 +35,7 @@ const bundle = await build({
       const actions=<PropertyDeleteButton disabled={!open}
         onClick={()=>{if(!composing.current)setCount(value=>value+1)}}/>;
       return <div className="panel" onCompositionStart={()=>composing.current=true} onCompositionEnd={()=>composing.current=false}><EditorDisplayDrawer label="Properties" open={open} onOpenChange={setOpen}>
-      {mode==='model'?<ModelCadPanel object={solid} mode="edit" docked visible={open} disabled={!open} revision="1" onClose={()=>{}} onDraftChange={()=>{}} onApply={async()=>{setApplied(value=>value+1)}} onRemove={async()=>{setCount(value=>value+1)}}/>:
+      {mode==='model'?<ModelCadPanel object={solid} mode="edit" visible={open} disabled={!open} revision="1" onClose={()=>{}} onDraftChange={()=>{}} onApply={async()=>{setApplied(value=>value+1)}} onRemove={async()=>{setCount(value=>value+1)}}/>:
         <aside className="inspector part-inspector"><div className="inspector-body">
         {mode==='schematic'?<><PartIdentity part={part} library={schematic.libraries[part.libId]}/>
           <PartProperties part={part} active={open} spiceAvailable={spiceAvailable} tabAction={actions} onSave={()=>true}/></>:
@@ -85,7 +85,7 @@ try {
   await reference.waitFor();
   const inspector = page.locator('.panel .inspector');
   const general = inspector.getByRole('tab', { name: 'General', exact: true });
-  const rule = inspector.getByRole('tab', { name: 'Rule', exact: true });
+  const rule = inspector.getByRole('tab', { name: 'Setup', exact: true });
   const spice = inspector.getByRole('tab', { name: 'SPICE', exact: true });
   await general.focus();
   await general.press('ArrowRight');
@@ -142,10 +142,9 @@ try {
         if (mode === 'model') {
           const solid = page.getByRole('complementary', { name: 'Solid properties settings' });
           const row = solid.locator('.property-tabs-row');
-          const apply = row.getByRole('button', { name: 'Apply', exact: true });
-          const [rowBox, applyBox, deleteBox, nameBox, solidBox] = await Promise.all([
+          assert.equal(await row.getByRole('button').count(), 1);
+          const [rowBox, deleteBox, nameBox, solidBox] = await Promise.all([
             row.boundingBox(),
-            apply.boundingBox(),
             action.boundingBox(),
             field.boundingBox(),
             solid.boundingBox(),
@@ -153,7 +152,6 @@ try {
           assert.equal(await solid.locator('footer').count(), 0);
           assert.ok(Math.abs(solidBox.x + solidBox.width - deleteBox.x - deleteBox.width - 12) < 1);
           assert.ok(Math.abs(rowBox.y - solidBox.y - 8) < 1);
-          assert.ok(applyBox.x + applyBox.width < deleteBox.x && applyBox.y === deleteBox.y);
           assert.ok(deleteBox.y + deleteBox.height < nameBox.y);
         } else {
           await checkComponentDeletePlacement(inspector);
@@ -193,13 +191,17 @@ try {
     if (mode === 'model') {
       await field.fill('Revised solid');
       assert.equal(await action.isDisabled(), true);
-      const apply = page.getByRole('button', { name: 'Apply', exact: true });
       await field.dispatchEvent('compositionstart');
-      await apply.click();
+      await field.press('Enter');
+      await field.press('Escape');
+      await field.blur();
+      assert.equal(await field.inputValue(), 'Revised solid');
       assert.equal(await page.evaluate(() => window.deleteFixture.applied), 0);
       await field.dispatchEvent('compositionend');
-      await apply.press('Enter');
+      await field.press('Enter');
+      await field.blur();
       await page.waitForFunction(() => window.deleteFixture.applied === 1);
+      assert.equal(await action.isEnabled(), true);
     }
   }
   assert.deepEqual(errors, []);

@@ -2,57 +2,10 @@ import express from 'express';
 import { renderDatasheetPage } from './datasheets.mjs';
 import { libraryAssetFailure } from './library-asset-error.mjs';
 import { isLibraryDatasheetSource } from './library-format.mjs';
+import { catalogPdfUrl } from './catalog-pdf-url.mjs';
 import { readCatalogBytes } from './online-library-fetch.mjs';
 
 const maximumPdfBytes = 32 * 1024 * 1024;
-const manufacturerPaths = new Map([
-  ['www.ti.com', /^\/lit\//],
-  [
-    'www.st.com',
-    /^\/(?:resource\/en\/datasheet|content\/ccc\/resource\/technical\/document|internet\/com\/TECHNICAL_RESOURCES)\//,
-  ],
-  ['ww1.microchip.com', /^\/downloads\//],
-  ['www.analog.com', /^\/(?:media|static)\//],
-  ['www.onsemi.com', /^\/(?:pub|pub_link|pdf|download)\//],
-  ['www.nxp.com', /^\/docs\//],
-  ['www.vishay.com', /^\/docs\//],
-  ['www.infineon.com', /^\/dgdl\//],
-  ['assets.nexperia.com', /^\/documents\//],
-  ['www.diodes.com', /^\/(?:assets|_files)\//],
-  ['datasheets.maximintegrated.com', /^\/en\/ds\//],
-]);
-const nextPcbHosts = new Set(['file.elecfans.com', 'file1.elecfans.com', 'file.eda.cn']);
-
-function catalogPdfUrl({ value, code }, source) {
-  if (
-    typeof value !== 'string' ||
-    value.length > 4096 ||
-    !/^https?:\/\//i.test(value) ||
-    /[\\\u0000-\u0020\u007f]/.test(value)
-  )
-    return null;
-  const url = URL.parse(value);
-  if (!url || url.port || url.username || url.password || !/\.pdf$/i.test(url.pathname))
-    return null;
-  url.hash = '';
-  if (source === 'jlcpcb') {
-    const file = /^\/smtDataManualFile\/\d+-(C[1-9]\d{0,11})\.pdf$/.exec(url.pathname);
-    return url.protocol === 'https:' &&
-      url.hostname === 'jlc-prod-smt.oss-eu-central-1.aliyuncs.com' &&
-      file &&
-      file[1] === code
-      ? url.href
-      : null;
-  }
-  if (
-    !manufacturerPaths.get(url.hostname)?.test(url.pathname) &&
-    !(nextPcbHosts.has(url.hostname) && /^\/web[12]\/M00\//.test(url.pathname))
-  )
-    return null;
-  url.protocol = 'https:';
-  url.search = '';
-  return url.href;
-}
 
 function isPreviewRequest(input) {
   if (
@@ -63,7 +16,7 @@ function isPreviewRequest(input) {
     input.id.length > 500 ||
     !/^[^:\u0000-\u001f\u007f]+:[^\u0000-\u001f\u007f]+$/.test(input.id) ||
     !['symbols', 'footprints'].includes(input.kind) ||
-    !isLibraryDatasheetSource(input.source)
+    !isLibraryDatasheetSource(input.id, input.kind, input.source)
   )
     return false;
   const keys = Object.keys(input).sort().join(',');
@@ -88,6 +41,7 @@ export function createLibraryDatasheetReader({ reference, fetcher, shutdown }) {
   shutdown.addEventListener('abort', () => cache.clear(), { once: true });
   let active = 0;
   return async (input, requestSignal) => {
+    if (!isPreviewRequest(input)) throw new Error('Invalid catalog PDF request.');
     const signal = AbortSignal.any([shutdown, requestSignal, AbortSignal.timeout(45_000)]);
     signal.throwIfAborted();
     if (active >= 2) throw new Error('Datasheet previews are busy. Try again shortly.');

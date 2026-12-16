@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, FolderOpen, Pin, PinOff, Trash2 } from 'lucide-react';
+import { ArrowRight, Ellipsis, FolderOpen, ListMinus, Pin, PinOff } from 'lucide-react';
 import type { Circuit } from '@/lib/circuit';
 import type { RecentProject } from '@/lib/bridge';
 import CanvasContextMenu from './CanvasContextMenu';
 import SchematicThumbnail from './SchematicThumbnail';
+import { guardButtonActivation } from './button-activation';
 
 export default function HomeProjectCard({
   entry,
@@ -61,13 +62,15 @@ export default function HomeProjectCard({
   }, [active, visible, hostPreview, native, entry.id, revision]);
   const circuit = hostPreview ? nativePreview : preview;
   return (
-    <>
+    <div className="home-project-card">
       <button
         ref={target}
         className="home-example"
         onClick={() => onOpen(entry.id)}
+        onKeyDown={guardButtonActivation}
+        onKeyUp={guardButtonActivation}
         aria-label={`Open ${entry.title}${native ? '' : ' example'}`}
-        title={entry.description}
+        aria-description={entry.pinned ? `Pinned · ${entry.description}` : entry.description}
       >
         {recent && entry.pinned && (
           <Pin size={16} className="home-example-pin" aria-label="Pinned" />
@@ -94,6 +97,12 @@ export default function HomeProjectCard({
         active={active && recent}
         identity={entry.id}
         label="Recent project actions"
+        trigger={{
+          label: 'Project actions',
+          description: entry.title,
+          className: 'icon-button home-project-actions',
+          icon: Ellipsis,
+        }}
         onError={onError}
         actions={[
           {
@@ -113,9 +122,9 @@ export default function HomeProjectCard({
           {
             id: 'remove-recent',
             group: 'remove',
-            label: 'Remove',
-            icon: Trash2,
-            destructive: true,
+            label: 'Remove from Recent',
+            icon: ListMinus,
+            description: entry.pinned ? 'Unpin this project first' : 'Keep the files on disk',
             disabled: !!entry.pinned || typeof window === 'undefined' || !window.openpe,
             run: async () => {
               await window.openpe!.removeRecent(native ? entry.id : `default:${entry.id}`);
@@ -124,6 +133,6 @@ export default function HomeProjectCard({
           },
         ]}
       />
-    </>
+    </div>
   );
 }

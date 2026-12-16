@@ -19,6 +19,32 @@ const body = (kind: ModelCadObject['kind'] = 'box'): ModelCadObject =>
     opacity: 1,
   });
 
+test('translucent PMMA uses the same acrylic optics on primitives and prepared solids',()=>{
+  const acrylic=validateModelCadObject({...body(),material:'pmma',opacity:0.3});
+  const face={attributes:{position:{array:[0,0,0,1,0,0,0,1,0]}},index:{array:[0,1,2]}};
+  const group=new THREE.Group();
+  group.add(modelCadMesh(acrylic),modelCadKernelMesh(acrylic,[face]));
+  let count=0;
+  try {
+    group.traverse(mesh=>{
+      if(!(mesh instanceof THREE.Mesh))return;
+      count++;
+      assert.ok(mesh.material instanceof THREE.MeshPhysicalMaterial);
+      assert.equal(mesh.material.ior,1.49);
+      assert.equal(mesh.material.transmission,0.92);
+      assert.equal(mesh.material.opacity,0.3);
+      assert.equal(mesh.material.depthWrite,false);
+      assert.equal(mesh.material.transparent,true);
+    });
+    assert.equal(count,2);
+    for(const sample of [{...acrylic,opacity:1},{...acrylic,material:'plastic' as const}]){
+      const mesh=modelCadMesh(sample);
+      group.add(mesh);
+      assert.equal(mesh.material instanceof THREE.MeshPhysicalMaterial,false);
+    }
+  }finally{disposeModelGroup(group)}
+});
+
 test('custom colors reach primitive, kernel and translucent preview materials and survive selection', () => {
   const colored = validateModelCadObject({ ...body(), color: '#d94838', opacity: 0.8 });
   const face = {

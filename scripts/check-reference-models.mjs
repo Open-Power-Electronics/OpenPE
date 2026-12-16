@@ -1,9 +1,93 @@
+import { verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
 import { modelReferenceKey, resolveExampleModelRelative } from '../server/library-format.mjs';
+import { observeEditingBackend } from './model-viewport-test-helpers.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import nativeProject from '../electron/native-project.cjs';
 import { createLibraryService, createStepParserPool } from '../server/libraries.mjs';
+import { modelCadFromProject, modelCadRequiresPreparation } from '../server/model-cad-format.mjs';
+import { createModelCadPreviewService } from '../server/model-cad-kernel.mjs';
+
+const studio = process.argv.includes('--studio');
+if (studio && !process.argv.includes('--render')) throw Error('--studio requires --render.');
+
+async function verifyStudio(page, entry) {
+  const host = page.locator('.pcb-model-canvas');
+  const canvas = host.locator('canvas');
+  const base = 'test-results/reference-object/' + entry.id;
+  const toggle = page.getByRole('button', { name: 'Render', exact: true });
+  const editing = await canvas.screenshot({ path: base + '-edit.png' });
+  const before = await canvas.evaluate((node) => window.modelGPUProbe.inspect(node));
+  await toggle.evaluate((element) => {
+    const host = document.querySelector('.pcb-model-canvas');
+    element.addEventListener(
+      'click',
+      (event) => {
+        const record = (window.studioTimes = {});
+        const observer = new MutationObserver(() => {
+          if (host.dataset.renderMode !== 'studio') return;
+          const ms = performance.now() - event.timeStamp;
+          record.preview ??= ms;
+          if (Number(host.dataset.renderSamples) > 0) record.firstSample ??= ms;
+          if (Number(host.dataset.renderSamples) === Number(host.dataset.renderTarget)) {
+            record.complete = ms;
+            observer.disconnect();
+          }
+        });
+        observer.observe(host, { attributes: true, attributeFilter: ['data-render-count'] });
+      },
+      { once: true, capture: true },
+    );
+  });
+  await toggle.click();
+  await page.waitForFunction(
+    () =>
+      window.studioTimes?.complete ||
+      document.querySelector(
+        '[data-model-render-status][role="alert"],.model-error-status[role="alert"]',
+      ),
+    undefined,
+    { timeout: 120000 },
+  );
+  const result = await canvas.evaluate((node) => ({
+    ...window.studioTimes,
+    ...window.modelGPUProbe.inspect(node),
+  }));
+  assert.equal(
+    result.renderSamples,
+    await host.getAttribute('data-render-target'),
+    entry.id + ' ' + (await page.locator('[role="alert"]').allTextContents()),
+  );
+  for (const key of [
+    'actual',
+    'viewportBackend',
+    'presentationBackend',
+    'renderPreviewBackend',
+    'renderBackend',
+  ])
+    assert.equal(result[key], 'webgpu', entry.id + ' ' + key);
+  assert.equal(result.devices, before.devices);
+  assert.equal(result.sameDevice, true);
+  assert.ok(
+    result.preview > 0 &&
+      result.firstSample >= result.preview &&
+      result.complete > result.firstSample,
+  );
+  for (const phase of ['live', 'shadow', 'sample', 'presentation']) {
+    const label = 'Assembly ' + phase;
+    assert.ok(result.submits[label] > (before.submits[label] ?? 0), entry.id + ' ' + label);
+  }
+  assert.equal(result.transfers + result.reads + result.readBuffers, 0);
+  const completed = await canvas.screenshot({ path: base + '-studio.png' });
+  assert.notDeepEqual(completed, editing);
+  await toggle.click();
+  await page.waitForFunction(
+    () => document.querySelector('.pcb-model-canvas')?.dataset.renderMode === 'standard',
+  );
+  const graphics = await verifyGraphicsContexts(page);
+  return { id: entry.id, title: entry.title, ...result, graphics };
+}
 
 const manifest = JSON.parse(
   await readFile('resources/example-catalog/footprints/manifest.json', 'utf8'),
@@ -64,7 +148,8 @@ try {
       console.log(`${entry.id}: ${result.meshes.length} real STEP meshes, offline`);
     }
   }
-  assert.equal(emcResults.size, 29);
+  assert.equal(emcResults.size, 30);
+  assert.equal(emcResults.get('emc-flyback-demo/M3_8mm_StandOff_Assembly.step').meshes.length, 3);
   // Static enclosure originals remain pinned evidence, never PCB footprint entries.
   const mechanicalParser = createStepParserPool();
   try {
@@ -82,19 +167,38 @@ try {
   } finally {
     mechanicalParser.close();
   }
-  assert.equal(emcResults.size, 31);
-  console.log('EMC Flyback: 31/31 models available and tessellated offline.');
+  assert.equal(emcResults.size, 32);
+  console.log('EMC Flyback: 32/32 models available and tessellated offline.');
   if (process.argv.includes('--render')) {
     const { build } = await import('esbuild');
     const { chromium } = await import('playwright');
     const { mkdir } = await import('node:fs/promises');
+    const workerBundle = await build({
+      entryPoints: [
+        'components/model-board-geometry.worker.ts',
+        'components/model-render-images.worker.ts',
+        'components/model-render-geometry.worker.ts',
+        'lib/model-mesh.worker.ts',
+      ],
+      bundle: true,
+      write: false,
+      platform: 'browser',
+      format: 'esm',
+      outdir: 'test-results/reference-object/workers',
+    });
+    const workers = new Map(
+      workerBundle.outputFiles.map((file) => [
+        '/' + path.basename(file.path, '.js') + '.ts',
+        file.text,
+      ]),
+    );
     const bundle = await build({
       stdin: {
         contents: `import React from 'react'; import {createRoot} from 'react-dom/client';
         import Preview from './components/PCBModelPreview';
-                import {modelCadFromProject} from './lib/model-cad';
+        import {modelCadFromProject} from './lib/model-cad';
         const root=createRoot(document.getElementById('root'));
-        window.preview=(project,key)=>{window.project=project;window.modelCheckReport=null;root.render(<Preview key={key} board={project.pcb} schematic={project.schematic} modelCad={modelCadFromProject(project)} onModelChecksChange={report=>window.modelCheckReport=report}/>)};`,
+        window.preview=(project,key,cad=modelCadFromProject(project))=>{window.project=project;window.modelCheckReport=null;root.render(<Preview key={key} board={project.pcb} schematic={project.schematic} modelCad={cad} onModelChecksChange={report=>window.modelCheckReport=report}/>)};`,
         resolveDir: process.cwd(),
         loader: 'tsx',
       },
@@ -102,7 +206,7 @@ try {
       write: false,
       outfile: 'test-results/reference-object/models.js',
       platform: 'browser',
-      define: { 'process.env.NODE_ENV': '"production"' },
+      define: { 'process.env.NODE_ENV': '"production"', 'import.meta.url': 'location.href' },
       plugins: [
         {
           name: 'inspect-loaded-models',
@@ -112,7 +216,10 @@ try {
               const marker = 'const scene = new THREE.Scene();';
               assert.equal(source.split(marker).length, 2);
               return {
-                contents: source.replace(marker, `${marker} window.modelScene=scene;`),
+                contents: source.replace(
+                  marker,
+                  `${marker} window.modelScene=scene; window.focusSolid=id=>locateSolid.current(id);`,
+                ),
                 loader: 'tsx',
                 resolveDir: path.dirname(args.path),
               };
@@ -121,15 +228,19 @@ try {
         },
       ],
     });
-    // Restore Node fetch before launching Playwright. Browser traffic is fully mocked.
+    // Restore Node fetch before launching Playwright. Browser routes can
+    // only return data already prepared from the offline catalog.
     globalThis.fetch = originalFetch;
     const browser = await chromium.launch({
       headless: true,
       channel:
         process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
     });
+    const cad = createModelCadPreviewService();
+    const prepared = new Map();
     try {
       const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+      const backend = await observeEditingBackend(page);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.addInitScript(() => {
@@ -137,6 +248,15 @@ try {
       });
       await page.route('http://localhost/**', async (route) => {
         const url = new URL(route.request().url());
+        if (workers.has(url.pathname))
+          return route.fulfill({ contentType: 'text/javascript', body: workers.get(url.pathname) });
+        if (url.pathname === '/api/model-cad/preview') {
+          assert.equal(route.request().method(), 'POST');
+          const { object } = route.request().postDataJSON();
+          const entry = prepared.get(object.id);
+          assert.deepEqual(object, entry?.body, 'Expected a prepared offline example body.');
+          return route.fulfill({ json: entry.result });
+        }
         if (url.pathname === '/api/libraries/footprints')
           return route.fulfill({ json: details.get(url.searchParams.get('id')) });
         if (url.pathname === '/api/library-model') {
@@ -168,6 +288,7 @@ try {
       assert.equal(catalog.length, 10);
       assert.equal(new Set(catalog.map((entry) => entry.id)).size, 10);
       await mkdir('test-results/reference-object', { recursive: true });
+      const studioResults = [];
       for (const entry of catalog) {
         const project = projectFromNativeFiles(
           await nativeProject.readNativeProject(
@@ -179,14 +300,22 @@ try {
           ),
         );
         const source = serializeProject(project);
-        const expectedNotices = [],
-          expectedInstances = [];
+        const bodies = modelCadFromProject(project)?.objects ?? [];
+        prepared.clear();
+        for (const body of bodies) {
+          if (modelCadRequiresPreparation(body))
+            prepared.set(body.id, { body, result: await cad.preview(body) });
+        }
+        const linked = [
+          ...new Set(bodies.flatMap((body) => (body.footprintId ? [body.footprintId] : []))),
+        ];
+        const expectedInstances = [];
         for (const footprint of project.pcb.footprints) {
           const detail = details.get(footprint.libraryId);
           assert.ok(detail, `${footprint.libraryId}: missing checked footprint detail`);
           const assigned = footprint.models ?? detail.models;
           const name = footprint.reference || footprint.libraryId;
-          if (!assigned.length) expectedNotices.push(`${name}: No model assigned`);
+          assert.ok(assigned.length, `${name}: No model assigned`);
           for (const model of assigned) {
             if (model.hidden) continue;
             const index = detail.models.findIndex(
@@ -195,13 +324,13 @@ try {
             const requestKey = `${footprint.libraryId}:${index}`;
             assert.ok(index >= 0, `${name}: missing model link`);
             assert.ok(renderedModels.has(requestKey), `${name}: missing converted model`);
-            expectedInstances.push(footprint.id);
+            if (!linked.includes(footprint.id)) expectedInstances.push(footprint.id);
           }
         }
         if (entry.id === 'emc-flyback-demo') {
           assert.equal(expectedInstances.length, 83);
-          assert.equal(expectedNotices.length, 5);
-        } else assert.deepEqual(expectedNotices, []);
+          assert.equal(linked.length, 5);
+        } else assert.deepEqual(linked, []);
         await page.evaluate(({ project, key }) => window.preview(project, key), {
           project,
           key: entry.id,
@@ -209,6 +338,7 @@ try {
         await page.waitForFunction(
           () =>
             document.querySelector('.pcb-model-canvas canvas') &&
+            document.querySelector('.pcb-model-canvas')?.dataset.modelImport === 'ready' &&
             !document.querySelector('.pcb-model-status') &&
             window.modelCheckReport?.state === 'ready',
           undefined,
@@ -220,9 +350,29 @@ try {
               window.modelCheckReport.issues.map((notice) => notice.message),
             )
           ).sort(),
-          expectedNotices.sort(),
-          `${entry.title}: only known model omissions may remain.`,
+          [],
+          `${entry.title}: ARC findings.`,
         );
+        assert.deepEqual(
+          await page.evaluate((ids) => {
+            const extra = [];
+            window.modelScene.traverse((node) => {
+              if (ids.includes(node.userData.footprintId)) extra.push(node.userData.footprintId);
+            });
+            return extra;
+          }, linked),
+          [],
+          'Linked hardware has neither STEP duplicates nor estimates.',
+        );
+        const loadedBodies = await page.evaluate(() => {
+          const ids = new Set();
+          window.modelScene.traverse((node) => {
+            if (node.userData.modelCadPending) throw Error('Unresolved CAD body.');
+            if (node.isMesh && node.userData.modelCadId) ids.add(node.userData.modelCadId);
+          });
+          return [...ids].sort();
+        });
+        assert.deepEqual(loadedBodies, bodies.map((body) => body.id).sort());
         const loaded = await page.evaluate(() => {
           const instances = [];
           window.modelScene.traverse((object) => {
@@ -234,20 +384,83 @@ try {
         assert.deepEqual(
           loaded,
           expectedInstances.sort(),
-          `${entry.title}: every available assigned model reaches the scene.`,
+          `${entry.title}: every package without linked CAD reaches the scene once per visible model.`,
         );
+        assert.equal(await backend(), 'webgpu');
+        await page.screenshot({ path: `test-results/reference-object/${entry.id}.png` });
+        if (studio) {
+          const result = await verifyStudio(page, entry);
+          studioResults.push(result);
+          console.log(
+            'Render',
+            entry.id,
+            result.preview.toFixed(1),
+            result.complete.toFixed(1),
+            'ms',
+          );
+        }
+        if (linked.length) {
+          const head = bodies.find((body) => body.name === 'MH5 pan head');
+          assert.ok(await page.evaluate((id) => window.focusSolid(id), head.id));
+          await page.locator('.pcb-model-canvas').screenshot({
+            path: 'test-results/reference-object/emc-flyback-mh5.png',
+          });
+          // Keep the board and canvas mounted while swapping between the
+          // standalone PCB package models and the linked editable solids.
+          for (const assembly of [false, true]) {
+            await page.evaluate(
+              ({ key, assembly }) => {
+                if (!assembly)
+                  window.initialCanvas = document.querySelector('.pcb-model-canvas canvas');
+                window.preview(window.project, key, assembly ? undefined : null);
+              },
+              { key: entry.id, assembly },
+            );
+            await page.waitForFunction(
+              (count) => {
+                const { modelInstances, modelImport } =
+                  document.querySelector('.pcb-model-canvas').dataset;
+                return (
+                  window.modelCheckReport?.state === 'ready' &&
+                  modelImport === 'ready' &&
+                  Number(modelInstances) === count
+                );
+              },
+              assembly ? 83 : 88,
+            );
+            const packages = await page.evaluate((ids) => {
+              if (window.initialCanvas !== document.querySelector('.pcb-model-canvas canvas'))
+                throw Error('Link changes replaced the canvas.');
+              if (window.modelCheckReport.issues.length) throw Error('Unexpected ARC finding.');
+              const visible = [];
+              window.modelScene.traverseVisible((node) => {
+                if (!ids.includes(node.userData.footprintId)) return;
+                if (node.userData.estimated) throw Error('Unexpected mounting hole estimate.');
+                if (node.isGroup) visible.push(node.userData.footprintId);
+              });
+              return visible.sort();
+            }, linked);
+            assert.deepEqual(packages, assembly ? [] : [...linked].sort());
+          }
+        }
         assert.equal(
           serializeProject(await page.evaluate(() => window.project)),
           source,
           'Model preserves design bytes.',
         );
         assert.deepEqual(errors, []);
-        await page.screenshot({ path: `test-results/reference-object/${entry.id}.png` });
         console.log(
-          `${entry.title}: ${loaded.length} real model instances, ${expectedNotices.length} known model notices.`,
+          `${entry.title}: ${loaded.length} model instances, ${loadedBodies.length} CAD bodies, no ARC findings, ${await backend()}.`,
         );
       }
+      console.log('Graphics', await verifyGraphicsContexts(page));
+      if (studio)
+        await writeFile(
+          'test-results/reference-object/studio.json',
+          JSON.stringify(studioResults, null, 2) + '\n',
+        );
     } finally {
+      cad.close();
       await browser.close();
     }
   }

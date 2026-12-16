@@ -140,26 +140,6 @@ test('initial provider context keeps attachment identity and omits unrelated nav
   }
 });
 
-test('schematic section observations retain the exact view and reject unsupported values', () => {
-  const { workspace, circuit, basis } = fixture();
-  for (const validate of [validateAgentWorkspaceContext, validateNativeContext]) {
-    for (const schematicSection of ['hardware', 'simulation', 'all']) {
-      const observed = { ...workspace, ui: { ...workspace.ui, schematicSection } };
-      assert.doesNotThrow(() => validate(observed, circuit.id, basis));
-      const prompt = agentPromptContext({ id: circuit.id, basis, workspace: observed }) as {
-        workspace: AgentWorkspaceContext;
-      };
-      assert.equal(prompt.workspace.ui.schematicSection, schematicSection);
-    }
-    for (const schematicSection of ['other', '', null, ['hardware'], 0])
-      assert.throws(
-        () =>
-          validate({ ...workspace, ui: { ...workspace.ui, schematicSection } }, circuit.id, basis),
-        /Invalid Agent workspace context/,
-      );
-  }
-});
-
 test('workspace context retains Source metadata and rejects private native files, drafts and parser excerpts', () => {
   const { workspace, circuit, basis } = fixture();
   const privateText = '.subckt PRIVATE_MODEL A B\nprivate model implementation\n.ends';
@@ -211,7 +191,7 @@ test('a greeting starts every runnable Agent without preparing the reviewed PDF'
     capturedAt: new Date().toISOString(),
     project: agentProject(JSON.parse(serializeProject(project))),
     source: agentSource(null, ''),
-    ui: { activeSchematicId: circuit.id, schematicSection: 'simulation' },
+    ui: { activeSchematicId: circuit.id },
     simulation: { status: 'disabled' },
   };
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-datasheet-context-'));
@@ -232,7 +212,6 @@ test('a greeting starts every runnable Agent without preparing the reviewed PDF'
       assert.match(prompt, /SNVS485I/);
       assert.doesNotMatch(prompt, /<datasheet-pdf>/);
       const context = JSON.parse(prompt.split('<circuit>\n')[1].split('\n</circuit>')[0]);
-      assert.equal(context.workspace.ui.schematicSection, 'simulation');
       if (capabilities) {
         assert.equal(context.workspace.icDatasheet.record, undefined);
         assert.equal(context.workspace.project.schematics[0].connections, undefined);

@@ -61,6 +61,11 @@ export default function EditorStatusBar({
       hidden={hidden}
       aria-label="Editor status"
       aria-description={mode}
+      onFocusCapture={(event) => {
+        const footer = event.currentTarget;
+        if (footer.scrollWidth > footer.clientWidth)
+          event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }}
     >
       {centered ? (
         <>

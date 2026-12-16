@@ -129,7 +129,7 @@ Setting board inclusion without a Footprint leaves the component in Virtual.
 Moving to Virtual removes its linked PCB package while retaining copper and
 the saved Footprint assignment; returning to Real uses normal package
 preparation. [Schematic sections](../DESIGN.md#real-and-virtual-sections)
-own view behavior. Save, Source, recovery and history retain the complete sheet.
+share the same canvas. Save, Source, recovery and history retain the complete sheet.
 
 Custom single-unit symbols are native embedded `.kicad_sch` definitions. Editing
 one instance forks its embedded name while preserving its original `lib_id`
@@ -252,9 +252,27 @@ Native `.kicad_pro` text variables retain application-owned project metadata:
 | Variable / private extension                | Content                                                                                                                                                                                         |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OPENPE_PROJECT_NAME`                       | Project display name, a string of 1–4096 characters. Absent names use the native entry's filename stem. Rename retains filenames and unrelated settings; Save as controls the destination stem. |
+| `OPENPE_COMPONENT_TAGS`                     | Version 1 component tag names, colors and schematic member IDs. |
 | `OPENPE_COMPONENT_RULES`                    | Version 1 project component clearance and directed rules owned by primary-schematic component UUIDs. Targets are schematic components or native PCB pads. |
 | `OPENPE_PAD_PLACEMENT_RULES`                | Version 1 directed pad-to-pad and pad-to-footprint placement rules identified by native PCB UUIDs. |
 | `OPENPE_MODEL_CAD` / `org.openpe.model-cad` | Version 1; up to 64 identified box/cylinder/extrusion/Boolean bodies with XYZ pose, dimensions, material, optional RGB color, opacity and bounded geometry recipes                              |
+
+### Component tags
+
+`OPENPE_COMPONENT_TAGS` stores a JSON string with exactly `version: 1` and
+`tags`. Each tag contains exactly `id`, `name`, `color` and `componentIds`.
+IDs are nonempty strings of up to 200 characters. Tag IDs are unique, and
+each tag lists distinct schematic symbol IDs. Names are unique after Unicode
+normalization and lowercasing and contain 1–64 characters. Names and IDs
+exclude controls and leading or trailing whitespace. Colors use `#RRGGBB`.
+The ID `default` and name `Default` are reserved. An untagged component
+has no membership entry. The limits are 128 tags, 4,096 total memberships
+and 512,000 characters for the variable. Absence means no tags.
+Clearing the last tag removes the variable.
+Source validates the structure and retains unavailable IDs. See
+[component identity and edits](CORE.md#component-tags).
+
+### Placement rules
 
 `OPENPE_COMPONENT_RULES` stores a JSON string with exactly `version`, `bounds`
 and `rules`. Each rule has `componentId`, `targetId` and at least one distance
@@ -280,6 +298,15 @@ settings without rewriting PCB or schematic bytes. Save, Save as, recovery,
 history and KiCad carry the native text variables.
 [Placement distance types](DESIGN-RULES.md#placement-distance-types)
 
+### Model CAD parameters
+
+A top-level body may store `footprintId`, the exact UUID of one footprint
+on the project PCB. Several bodies may reference it. Native loading and
+Source reject missing targets. The link stays in `OPENPE_MODEL_CAD` and
+is excluded from geometry keys and Boolean operands. It carries no path
+or file permission. [Model resolution](LAYOUT.md#model-resolution-and-alignment)
+defines its relationship to native PCB model assignments.
+
 Model CAD stores current version-1 boxes/cylinders and bounded analytic recipes. Each body may retain a
 `color` override as a six-digit RGB hex string (`#RRGGBB`); absent color uses the
 selected material palette. Color is independent of material and opacity, survives
@@ -297,7 +324,14 @@ Boolean size is a conservative centred envelope, not construction geometry.
 Body/face/edge/line selection and Boolean operand roles are presentation state;
 only committed solid recipes enter the native CAD variable. Sketch contour Booleans compile equal-depth extrusions into the same bounded Boolean tree; selected-corner sketch fillets/chamfers become existing analytical `side:N` edge treatments on those operands, without persisting the draft-only `cornerTreatment` field; plane, draft contours and drawing state stay local until Apply. Independent curve or surface artifacts are outside this solid document format.
 
-The EMC Flyback example stores two box walls and two sketch-derived Boolean panels, with eight analytical circular cutouts, in `OPENPE_MODEL_CAD`. The MECH1/MECH2 enclosure placeholders are absent from PCB footprints and native footprint-library files. Their original records and static assets remain pinned upstream evidence outside the active footprint catalog. Dedicated `holes` fields, including empty arrays, and retired hole-rim IDs are unsupported and rejected without importing or rewriting their native files. Cylinder/circle X/Y extents are equal diameters.
+The [EMC Flyback assembly](EMC-FLYBACK.md#enclosure-cad) stores ordinary solids
+in `OPENPE_MODEL_CAD`. Machining stores the same primitive, polygon extrusion
+and Boolean operands. The entry form and drawing datum are transient.
+Dedicated `holes` fields, including empty arrays, and retired hole-rim IDs are
+unsupported and rejected without importing or rewriting their native files.
+Cylinder/circle X/Y extents are equal diameters. A cylinder may specify a
+smaller `topDiameterMm` for a conical frustum, including in Boolean operands.
+The [CAD contract](API.md#model-cad-capabilities) defines its limits.
 The complete CAD JSON is at most 256,000 characters. UUIDs remain unique across
 the project. Native admission validates current geometry and rejects retired enclosure data.
 Source validates the CAD variable against the complete project; new advanced
@@ -514,7 +548,9 @@ Archives contain generated files only.
 - OpenSCAD exports Model CAD solids from a project with a PCB. Its millimetre
   text uses native PCB X/Y with Z = 0 at the PCB mid-plane. It retains poses,
   Boolean cutouts and recipes, per-body color overrides or material colors, and
-  opacity. Circles are faceted with `$fn = 96`. Fillets and chamfers reject the
+  opacity. Circles are faceted with `$fn = 96`. Tapered cylinders retain both
+  diameters. Supported fillets are the top circular rim of a cylinder and the
+  pair of bottom Y-parallel box edges. Other fillets and all chamfers reject
   export before writing. Source edits `.scad` files as ordinary text.
 
 ## Manufacturing export

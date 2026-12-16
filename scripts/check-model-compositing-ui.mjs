@@ -1,3 +1,4 @@
+import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -133,9 +134,11 @@ const bundle = await build({
   stdin: {
     contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';
 import Preview from'./components/PCBModelPreview';
+import {createCapabilityHost} from './api/capabilities';
 function Harness(){const[value,setValue]=useState(window.initialFixture);window.setCompositingFixture=setValue;
+const [host]=useState(createCapabilityHost);
 return <div style={{height:'100vh'}}><Preview key={value.board.id} board={value.board} modelCad={value.modelCad}
-viewState={{current:value.view}} sidebarVisible={false}/></div>}
+viewState={{current:value.view}} capabilityHost={host} sidebarVisible={false}/></div>}
 createRoot(document.getElementById('root')).render(<Harness/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -145,11 +148,26 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
   outdir: 'test-results/model-compositing-ui',
   platform: 'browser',
   jsx: 'automatic',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env.NODE_ENV': '"production"', 'import.meta.url': 'undefined' },
   plugins: [
     {
       name: 'inspect-real-model-compositing',
       setup(plugin) {
+        // Retain multisampled colour and depth for the two-pass reference.
+        // The ordinary draw still clears everything at the start of its pass.
+        plugin.onLoad({ filter: /[\\/]model-gpu-raster\.ts$/ }, async ({ path: filename }) => {
+          let source = await readFile(filename, 'utf8');
+          for (const [marker, code] of [
+            ["loadOp: 'clear'", "loadOp: window.keepBoardPass?'load':'clear'"],
+            ["depthLoadOp: 'clear'", "depthLoadOp: window.keepBoardPass?'load':'clear'"],
+            ["storeOp: shadow ? 'store' : 'discard'", "storeOp: 'store'"],
+            ["depthStoreOp: shadow ? 'store' : 'discard'", "depthStoreOp: 'store'"],
+          ]) {
+            assert.ok(source.includes(marker));
+            source = source.replace(marker, code);
+          }
+          return { loader: 'ts', resolveDir: path.dirname(filename), contents: source };
+        });
         plugin.onLoad({ filter: /[\\/]PCBModelPreview\.tsx$/ }, async ({ path: filename }) => {
           const source = await readFile(filename, 'utf8');
           const marker = '      redraw.current = render;';
@@ -160,7 +178,7 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
             contents: source.replace(
               marker,
               marker +
-                '\n      window.inspectCompositing=()=>({renderer,scene,camera,group,components,cadGroup,previewGroup,board});',
+                '\n      window.inspectCompositing=()=>({renderer,scene,camera:displayCamera(),groundGroup,group,components,cadGroup,previewGroup,board});',
             ),
           };
         });
@@ -176,6 +194,7 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ viewport: { width: 900, height: 720 } });
+  await page.addInitScript(observeGraphicsContexts);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const initial = fixture('front', true);
@@ -216,7 +235,7 @@ try {
           return (
             state?.board.id === id &&
             state.components.children.some((object) => object.isGroup) &&
-            !document.querySelector('.pcb-model-status')
+            document.querySelector('[data-model-import="ready"]')
           );
         },
         value.board.id,
@@ -226,8 +245,17 @@ try {
         () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
       );
       const result = await page.evaluate(() => {
-        const { renderer, scene, camera, group, components, cadGroup, previewGroup, board } =
-          window.inspectCompositing();
+        const {
+          renderer,
+          scene,
+          camera,
+          groundGroup,
+          group,
+          components,
+          cadGroup,
+          previewGroup,
+          board,
+        } = window.inspectCompositing();
         const assembly = [components, cadGroup, previewGroup];
         const layers = [];
         for (const root of assembly)
@@ -235,13 +263,16 @@ try {
             if (object.isGroup) layers.push([object, object.renderOrder]);
           });
         const visibility = group.children.map((object) => [object, object.visible]);
-        const context = renderer.getContext(),
+        const copy = document.createElement('canvas');
+        copy.width = renderer.domElement.width;
+        copy.height = renderer.domElement.height;
+        const context = copy.getContext('2d', { willReadFrequently: true }),
           width = renderer.domElement.width,
           height = renderer.domElement.height;
         const read = () => {
-          const pixels = new Uint8Array(width * height * 4);
-          context.readPixels(0, 0, width, height, context.RGBA, context.UNSIGNED_BYTE, pixels);
-          return pixels;
+          context.clearRect(0, 0, width, height);
+          context.drawImage(renderer.domElement, 0, 0);
+          return context.getImageData(0, 0, width, height).data;
         };
         camera.updateMatrixWorld(true);
         renderer.render(scene, camera);
@@ -251,9 +282,14 @@ try {
         for (const root of assembly) root.visible = false;
         renderer.render(scene, camera);
         for (const [object] of visibility) object.visible = assembly.includes(object);
-        renderer.autoClear = false;
+        // The translucent reference plane is a sibling of the board. It
+        // already contributed to the first pass and must be drawn only once.
+        const groundVisible = groundGroup.visible;
+        groundGroup.visible = false;
+        window.keepBoardPass = true;
         renderer.render(scene, camera);
-        renderer.autoClear = true;
+        window.keepBoardPass = false;
+        groundGroup.visible = groundVisible;
         const expected = read();
         for (const [object, visible] of visibility) object.visible = visible;
         // Fault injection reproduces the previous inherited Group order (0),
@@ -297,6 +333,7 @@ try {
                 opacity.push(material.opacity);
           });
         return {
+          backend: renderer.kind,
           actualError,
           legacyError,
           changed,
@@ -306,6 +343,7 @@ try {
           pcb: JSON.stringify(board),
         };
       });
+      assert.equal(result.backend, 'webgpu');
       const label = `${side}-${orthographic ? 'orthographic' : 'perspective'}`;
       assert.ok(
         result.legacyError > 8 && result.changed > 100,
@@ -334,6 +372,7 @@ try {
         .locator('.pcb-model-canvas')
         .screenshot({ path: `test-results/model-compositing-ui/${label}.png` });
     }
+  console.log('Graphics', await verifyGraphicsContexts(page));
   assert.deepEqual(errors, []);
   await writeFile(
     'test-results/model-compositing-ui/summary.json',

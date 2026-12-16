@@ -7,6 +7,11 @@ import { mkdtemp } from 'node:fs/promises';
 import { startServer } from '../server/index.mjs';
 import { parseProject as parseHostProject } from '../server/project-format.mjs';
 import { assertFooterActions } from './footer-test-helpers.mjs';
+import {
+  observeGraphicsContexts,
+  verifyGraphicsContexts,
+  verifyPreviewCanvas,
+} from './webgpu-test-helpers.mjs';
 const root = await mkdtemp(path.resolve('test-results/assignment-preview-'));
 const grant = '00000000-0000-4000-8000-000000000001';
 const server = await startServer({
@@ -63,6 +68,7 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ viewport: { width: 1120, height: 900 } });
+  await page.addInitScript(observeGraphicsContexts);
   const errors = [];
   let previewRequests = 0;
   let failNextPreview = false;
@@ -124,7 +130,16 @@ try {
         '.assignment-preview-stage', '.library-detail-sections',
         '.dialog-footer', '.dialog-footer .primary',
       ].map((selector) => {
-        const box = element.querySelector(selector).getBoundingClientRect();
+        const node = element.querySelector(selector);
+        const box = node.getBoundingClientRect();
+        // A multi-model package has an additional model selector below the
+        // drawing. Cards grow with their fields and share the same insets.
+        if (selector === '.library-detail-sections') {
+          const previous = node.previousElementSibling.getBoundingClientRect();
+          if (box.height <= 0 || box.top <= previous.bottom)
+            throw new Error('Expected separate detail cards below the preview controls.');
+          return [box.x - frame.x, box.y - previous.bottom, box.width];
+        }
         return selector === '.dialog-footer .primary'
           ? [frame.right - box.right, box.y - frame.y, box.height]
           : [box.x - frame.x, box.y - frame.y, box.width, box.height];
@@ -204,10 +219,11 @@ try {
   const modelChooser = page.getByRole('dialog', { name: 'Choose component model', exact: true });
   await modelChooser.getByRole('textbox', { name: 'Search models', exact: true }).waitFor();
   await modelChooser.getByRole('button', { name: 'Fit model preview', exact: true }).waitFor({ timeout: 60000 });
+  await verifyPreviewCanvas(page, modelChooser.locator('.model-preview canvas'));
   assert.deepEqual(
     await chooserLayout(modelChooser),
     footprintLayout,
-    'Both choosers align the header, filters, results, details, preview, cards and footer.',
+    'Both choosers align the header, filters, results, details, preview, card insets and footer.',
   );
   await assertFooterActions(modelChooser.locator('.dialog-footer'), ['Update']);
   assert.equal(await modelChooser.locator('.preview-tabs, .footprint-preview, .library-pricing').count(), 0);
@@ -256,6 +272,8 @@ try {
     .getByRole('button', { name: 'Fit model preview', exact: true })
     .waitFor({ timeout: 60000 });
   assert.equal(await dialog.locator('canvas').count(), 1);
+  await verifyPreviewCanvas(page, dialog.locator('canvas'), { loss: true });
+  assert.equal(await page.evaluate(() => window.nativePCB()), before);
   await page.screenshot({ path: 'test-results/assignment-preview-model.png' });
   const requestsBefore = previewRequests;
   await page.evaluate(() => {
@@ -370,7 +388,7 @@ try {
   const sources = page.getByRole('listbox', { name: 'Library source', exact: true });
   const kicad = sources.getByRole('option', { name: 'KiCad', exact: true, selected: true });
   await kicad.waitFor();
-  assert.deepEqual(await sources.getByRole('option').allTextContents(), ['KiCad', 'NextPCB', 'JLCPCB']);
+  assert.deepEqual(await sources.getByRole('option').allTextContents(), ['KiCad', 'HQ Online · NextPCB', 'JLCPCB · EasyEDA']);
   await kicad.click();
   await footprintDialog.getByRole('textbox', { name: 'Search footprints', exact: true }).fill(wurth);
   await footprintDialog.getByRole('button', { name: 'Search', exact: true }).click();
@@ -429,6 +447,7 @@ try {
   assert.deepEqual(offlineCatalogRequests, []);
   assert.equal(libraryImports.length, importsBefore, 'Already verified project models need no catalog import.');
   assert.deepEqual(errors, []);
+  console.log('Assignment preview', await verifyGraphicsContexts(page));
   console.log(
     'PASS: standalone footprint and STEP previews, placement scene retention, IME guard, responsive layout, shared fields, native model assignment and undo.',
   );

@@ -4,6 +4,9 @@ import {
   agentCapabilityConnection,
   agentCapabilityTools,
   agentCapabilityLimits,
+  agentQuestionConnection,
+  agentQuestionTool,
+  requestAgentQuestion,
   requestAgentCapability,
 } from './agent-capabilities.mjs';
 
@@ -21,7 +24,21 @@ export function startAgentMCP({
   env = process.env,
   request,
 } = {}) {
-  const connection = agentMCPConnection(env);
+  const questions =
+    env.OPENPE_MCP_QUESTIONS === '1'
+      ? agentQuestionConnection(env.OPENPE_QUESTIONS_URL, env.OPENPE_QUESTIONS_TOKEN)
+      : undefined;
+  const connection =
+    !questions ||
+    env.OPENPE_AGENT_BRIDGE_URL !== undefined ||
+    env.OPENPE_AGENT_BRIDGE_TOKEN !== undefined
+      ? agentMCPConnection(env)
+      : undefined;
+  const { name, description, parameters: inputSchema } = agentQuestionTool;
+  const tools = [
+    ...(connection ? agentCapabilityTools : []),
+    ...(questions ? [{ name, description, inputSchema }] : []),
+  ];
   const lines = createInterface({ input, crlfDelay: Infinity });
   const controls = new Set();
   const send = (message) => output.write(JSON.stringify(message) + '\n');
@@ -51,7 +68,7 @@ export function startAgentMCP({
         serverInfo: { name: 'openpe', version: '1.0.0' },
       });
     if (message.method === 'ping') return reply({});
-    if (message.method === 'tools/list') return reply({ tools: agentCapabilityTools });
+    if (message.method === 'tools/list') return reply({ tools });
     if (message.method !== 'tools/call')
       return send({
         jsonrpc: '2.0',
@@ -66,10 +83,15 @@ export function startAgentMCP({
       control = new AbortController();
       controls.add(control);
       pending++;
-      const content = await requestAgentCapability(connection, name, args, {
-        signal: control.signal,
-        request,
-      });
+      if (!tools.some((tool) => tool.name === name))
+        throw new Error('Unknown OpenPE capability tool.');
+      const content =
+        questions && name === agentQuestionTool.name
+          ? await requestAgentQuestion(questions, args, control.signal)
+          : await requestAgentCapability(connection, name, args, {
+              signal: control.signal,
+              request,
+            });
       reply({
         content: [
           {

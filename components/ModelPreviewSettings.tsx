@@ -1,6 +1,10 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
+import { defaultModelTransparency, type ModelTransparency } from '@/lib/model-transparency';
+import { saveModelTransparency, useModelTransparency } from './useModelTransparency';
+import { guardButtonActivation } from './button-activation';
 import {
   isModelPreviewBudgetValue,
   modelPreviewBudgetRanges,
@@ -13,6 +17,83 @@ const fields = [
   ['componentInstances', 'Detailed model instances'],
   ['componentCoordinates', 'Detailed model coordinate values'],
 ] as const satisfies readonly [ModelPreviewBudgetField, string][];
+
+const transparencyRows = [
+  ['highlighted', 'Highlighted parts'],
+  ['other', 'Other parts'],
+  ['copper', 'Copper layers'],
+] as const;
+
+export function ModelTransparencySettings() {
+  const transparency = useModelTransparency();
+  const [error, setError] = useState('');
+  const heading = useId();
+  function save(next: ModelTransparency) {
+    try {
+      saveModelTransparency(next);
+      setError('');
+    } catch {
+      setError('Highlight transparency could not be saved.');
+    }
+  }
+  return (
+    <section
+      role="group"
+      aria-labelledby={heading}
+      aria-description="Applies to Tags and Nets in Assembly."
+      className="model-transparency"
+      data-edit-action
+    >
+      <div className="model-transparency-heading">
+        <h4 id={heading} className="settings-group-heading">
+          Highlight transparency
+        </h4>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Reset highlight transparency"
+          title="Reset highlight transparency"
+          disabled={transparencyRows.every(
+            ([key]) => transparency[key] === defaultModelTransparency[key],
+          )}
+          onKeyDown={guardButtonActivation}
+          onClick={() => save(defaultModelTransparency)}
+        >
+          <RotateCcw size={15} aria-hidden />
+        </button>
+      </div>
+      <div className="appearance-card appearance-group">
+        {transparencyRows.map(([key, label]) => {
+          const value = transparency[key] + '%';
+          return (
+            <label key={key} className="appearance-row">
+              <span>{label}</span>
+              <span className="appearance-range">
+                <input
+                  type="range"
+                  aria-label={label + ' transparency'}
+                  aria-valuetext={value}
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={transparency[key]}
+                  onKeyDown={guardButtonActivation}
+                  onChange={(event) => save({ ...transparency, [key]: event.target.valueAsNumber })}
+                />
+                <output aria-hidden>{value}</output>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {error && (
+        <p role="alert" className="dialog-error">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
 
 function BudgetInput({
   field,

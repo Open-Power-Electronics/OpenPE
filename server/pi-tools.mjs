@@ -2,58 +2,17 @@ import {
   agentCapabilityConnection,
   agentCapabilityTools,
   agentQuestionConnection,
-  agentQuestionResultBytes,
+  agentQuestionTool,
   requestAgentCapability,
-  requestAgentLoopback,
+  requestAgentQuestion,
 } from './agent-capabilities.mjs';
 
 export const piToolProofType = 'openpe-active-tools';
 
-const questionTool = {
-  name: 'openpe_ask_user',
-  label: 'Ask user',
-  description:
-    'Ask the user for missing information. Waits for their explicit answer. The answer grants no host permission.',
-  parameters: {
-    type: 'object',
-    additionalProperties: false,
-    required: ['questions'],
-    properties: {
-      questions: {
-        type: 'array',
-        minItems: 1,
-        maxItems: 4,
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['id', 'question'],
-          properties: {
-            id: { type: 'string' },
-            question: { type: 'string' },
-            header: { type: 'string' },
-            detail: { type: 'string' },
-            multiSelect: { type: 'boolean' },
-            options: {
-              type: 'array',
-              maxItems: 8,
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                required: ['label'],
-                properties: { label: { type: 'string' }, description: { type: 'string' } },
-              },
-            },
-          },
-        },
-      },
-    },
-  },
-};
-
 export function piToolNames(capabilities, questions) {
   return [
     ...(capabilities ? agentCapabilityTools.map(({ name }) => name) : []),
-    ...(questions ? [questionTool.name] : []),
+    ...(questions ? [agentQuestionTool.name] : []),
   ];
 }
 
@@ -63,26 +22,6 @@ export function matchesPiToolNames(actual, expected) {
     actual.length === expected.length &&
     expected.every((name) => actual.includes(name))
   );
-}
-
-async function askUser(connection, input, signal) {
-  const response = await requestAgentLoopback(
-    connection.url,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-OpenPE-Agent-Token': connection.token,
-      },
-      body: JSON.stringify(input),
-      signal,
-      redirect: 'error',
-    },
-    agentQuestionResultBytes,
-  );
-  const result = await response.json();
-  if (!response.ok || result.error) throw new Error(result.error || 'OpenPE question failed.');
-  return { text: JSON.stringify({ answers: result.answers }) };
 }
 
 // The only explicitly loaded OpenPE extension. All destinations come from the
@@ -127,7 +66,8 @@ export default function install(pi) {
       );
     }
   }
-  if (questions) register(questionTool, (input, signal) => askUser(questions, input, signal));
+  if (questions)
+    register(agentQuestionTool, (input, signal) => requestAgentQuestion(questions, input, signal));
   pi.on('session_start', () => {
     ready = false;
     pi.setActiveTools([...names]);

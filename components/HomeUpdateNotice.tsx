@@ -7,7 +7,10 @@ import styles from './HomeUpdateNotice.module.css';
 const highlightsByVersion: Readonly<Record<string, readonly { title: string; detail: string }[]>> = {
   '0.2.2': [
     { title: 'Schematic hierarchy', detail: 'Create subsheets and edit their pins and connections.' },
-    { title: 'Schematic organization', detail: 'Arrange the current sheet from the canvas menu.' },
+    {
+      title: 'Schematic Agent actions',
+      detail: 'Right-click the sheet to organize it or assign tags with an optional prompt.',
+    },
     {
       title: 'Rule checks',
       detail: 'Review schematic, PCB and assembly findings in the updated panels.',

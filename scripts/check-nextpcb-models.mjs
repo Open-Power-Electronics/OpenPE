@@ -123,7 +123,7 @@ function request(message) {
 }
 
 async function inspectBatch(service, entries, category) {
-  const inspected = await mapLimited(entries, detailConcurrency, async ({ id }) => {
+  const inspected = await mapLimited(entries, detailConcurrency, async ({ id, manufacturer }) => {
     const detail = (kind) => service.request({ action: 'detail', kind, id, signal: stop.signal });
     const symbol = await inspect(
       () => detail('symbols'),
@@ -133,7 +133,7 @@ async function inspectBatch(service, entries, category) {
       () => detail('footprints'),
       ({ models, pads }) => ({ models: models.map(({ path }) => path), pads: pads.length }),
     );
-    return { id, category, symbol, footprint, step: [] };
+    return { id, manufacturer, category, symbol, footprint, step: [] };
   });
   await mapLimited(
     inspected.flatMap((result) =>

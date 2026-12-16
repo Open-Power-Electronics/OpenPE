@@ -77,6 +77,7 @@ import {
   primeSExprJsonChildren,
   type SExpr,
 } from './sexpr';
+import { readComponentTags, type ComponentTag } from './component-tags';
 import {
   validateComponentRuleDocument,
   validateComponentRuleParts,
@@ -132,9 +133,10 @@ const utf8Size = (source: string) =>
 const ownedNativeFileSizes = new WeakMap<KiCadProjectFile, number>();
 const MODEL_VARIABLE = 'OPENPE_SIMULATION_MODELS';
 const PROJECT_NAME_VARIABLE = 'OPENPE_PROJECT_NAME';
+const COMPONENT_TAGS_VARIABLE = 'OPENPE_COMPONENT_TAGS';
 const COMPONENT_RULES_VARIABLE = 'OPENPE_COMPONENT_RULES';
 const PAD_PLACEMENT_RULES_VARIABLE = 'OPENPE_PAD_PLACEMENT_RULES';
-const MAX_PLACEMENT_RULE_SOURCE_LENGTH = 512_000;
+const MAX_PROJECT_VARIABLE_LENGTH = 512_000;
 const ext = (name: string, suffix: string) => name.toLowerCase().endsWith(suffix);
 const stem = (name: string) => name.replace(/\.kicad_(?:pro|sch|pcb)$/i, '');
 const fail = (message: string): never => {
@@ -344,7 +346,7 @@ function nativeModelCad(settings: Record<string, unknown>): ModelCAD | undefined
   return validateModelCad(input);
 }
 
-function nativePlacementRuleValue(settings: Record<string, unknown>, variable: string, label: string) {
+function nativeProjectVariable(settings: Record<string, unknown>, variable: string, label: string) {
   const variables = settings.text_variables;
   if (
     variables !== undefined &&
@@ -353,7 +355,7 @@ function nativePlacementRuleValue(settings: Record<string, unknown>, variable: s
     return fail('native text_variables must be an object.');
   const value = (variables as Record<string, unknown> | undefined)?.[variable];
   if (value === undefined) return undefined;
-  if (typeof value !== 'string' || value.length > MAX_PLACEMENT_RULE_SOURCE_LENGTH)
+  if (typeof value !== 'string' || value.length > MAX_PROJECT_VARIABLE_LENGTH)
     return fail(`${label} must be a bounded native text variable string.`);
   try {
     return JSON.parse(value) as unknown;
@@ -362,15 +364,20 @@ function nativePlacementRuleValue(settings: Record<string, unknown>, variable: s
   }
 }
 
+function nativeComponentTags(settings: Record<string, unknown>) {
+  const input = nativeProjectVariable(settings, COMPONENT_TAGS_VARIABLE, 'component tags');
+  return input === undefined ? [] : readComponentTags(input);
+}
+
 function nativeComponentRules(settings: Record<string, unknown>): ComponentRuleDocument {
-  const input = nativePlacementRuleValue(settings, COMPONENT_RULES_VARIABLE, 'component rules');
+  const input = nativeProjectVariable(settings, COMPONENT_RULES_VARIABLE, 'component rules');
   return input === undefined
     ? { version: 1, bounds: {}, rules: [] }
     : validateComponentRuleDocument(input);
 }
 
 function nativePadPlacementRules(settings: Record<string, unknown>): PadPlacementRuleDocument {
-  const input = nativePlacementRuleValue(settings, PAD_PLACEMENT_RULES_VARIABLE, 'pad placement rules');
+  const input = nativeProjectVariable(settings, PAD_PLACEMENT_RULES_VARIABLE, 'pad placement rules');
   return input === undefined ? { version: 1, rules: [] } : validatePadPlacementRuleDocument(input);
 }
 
@@ -386,6 +393,7 @@ type ParsedNative = {
   board: ReturnType<typeof parseKiCadPCB>['board'] | null;
   boardSource?: string;
   projectFile?: KiCadProjectFile;
+  modelCad?: ModelCAD;
 };
 const blankNativeSchematic = (name: string): Circuit => ({
   ...emptyCircuit(),
@@ -552,7 +560,9 @@ function parseFiles(bundle: KiCadProjectFiles, owner?: Project): ParsedNative {
   const projectFile = bundle.files.find((file) => ext(file.name, '.kicad_pro'));
   const settings = projectFile && projectSettings(projectFile.source);
   const componentRules = settings && nativeComponentRules(settings);
+  let modelCad: ModelCAD | undefined;
   if (settings) {
+    nativeComponentTags(settings);
     nativePadPlacementRules(settings);
     readKiCadPCBDesignRuleLimits(settings);
     referencedModels(settings);
@@ -562,7 +572,7 @@ function parseFiles(bundle: KiCadProjectFiles, owner?: Project): ParsedNative {
       Object.hasOwn(settings.text_variables, 'OPENPE_ENCLOSURE')
     )
       fail('unsupported retired enclosure data. Use current Model CAD objects.');
-    nativeModelCad(settings);
+    modelCad = nativeModelCad(settings);
     nativeProjectName(settings);
   }
   const parsedPages = parseSchematicPages(bundle, settings);
@@ -578,9 +588,9 @@ function parseFiles(bundle: KiCadProjectFiles, owner?: Project): ParsedNative {
   const boardCircuit = pages.length > 1 ? schematicSymbols(pages) : schematic;
   if (componentRules) validateComponentRuleParts(boardCircuit, componentRules);
   const board = boardFile ? parseKiCadPCB(boardFile.source, boardCircuit, schematic.id).board : null;
-  if (settings && nativeModelCad(settings) && !board) fail('Model CAD requires its PCB layout.');
+  if (modelCad && !board) fail('Model CAD requires its PCB layout.');
   if (!nativeSchematic && !board) fail('no supported schematic or PCB file was found.');
-  const parsed = { schematic: nativeSchematic, pages, board, projectFile };
+  const parsed = { schematic: nativeSchematic, pages, board, projectFile, modelCad };
   if (trustedOwner) ownedParsedFiles.set(bundle, parsed);
   return parsed;
 }
@@ -657,9 +667,7 @@ export function projectFromNativeFiles(bundle: KiCadProjectFiles): Project {
   const models = parsed.projectFile
     ? referencedModels(projectSettings(parsed.projectFile.source))
     : undefined;
-  const modelCad = parsed.projectFile
-    ? nativeModelCad(projectSettings(parsed.projectFile.source))
-    : undefined;
+  const { modelCad } = parsed;
   const schematic =
     parsed.schematic?.circuit ?? blankNativeSchematic(parsed.projectFile?.name ?? bundle.entry);
   const project: Project = {
@@ -1413,9 +1421,8 @@ export function projectNativeFilesSnapshot(
     data.text_variables = variables;
     settingsChanged = true;
   }
-  const existingModelCad = nativeModelCad(data),
-    modelCad = modelCadFromProject(project);
-  if (JSON.stringify(existingModelCad ?? null) !== JSON.stringify(modelCad)) {
+  const modelCad = modelCadFromProject(project);
+  if (JSON.stringify(parsed?.modelCad ?? null) !== JSON.stringify(modelCad)) {
     const variables = { ...(data.text_variables as Record<string, string> | undefined) };
     if (modelCad) variables[MODEL_CAD_NATIVE_VARIABLE] = JSON.stringify(modelCad);
     else delete variables[MODEL_CAD_NATIVE_VARIABLE];
@@ -2189,6 +2196,23 @@ export function projectPCBDesignRules(files: KiCadProjectFiles | undefined) {
   );
 }
 
+export function projectComponentTags(files: KiCadProjectFiles | undefined): ComponentTag[] {
+  const file = files?.files.find((item) => ext(item.name, '.kicad_pro'));
+  return file ? nativeComponentTags(projectSettings(file.source)) : [];
+}
+
+export function setProjectComponentTags(project: Project, tags: ComponentTag[]): Project {
+  const validated = readComponentTags({ version: 1, tags });
+  if (JSON.stringify(validated) === JSON.stringify(projectComponentTags(project.nativeFiles)))
+    return project;
+  return setProjectVariable(
+    project,
+    COMPONENT_TAGS_VARIABLE,
+    'component tags',
+    validated.length ? JSON.stringify({ version: 1, tags: validated }) : undefined,
+  );
+}
+
 export function projectComponentRuleDocument(
   files: KiCadProjectFiles | undefined,
 ): ComponentRuleDocument {
@@ -2211,14 +2235,14 @@ export function getProjectPadPlacementRules(project: Project): PadPlacementRuleD
   return projectPadPlacementRuleDocument(project.nativeFiles);
 }
 
-/** Store OpenPE placement rules while retaining native sibling files. */
-function setPlacementRuleVariable(
+/** Update one project text variable while retaining native sibling files. */
+function setProjectVariable(
   project: Project,
   variable: string,
   label: string,
   value: string | undefined,
 ): Project {
-  if (value !== undefined && value.length > MAX_PLACEMENT_RULE_SOURCE_LENGTH)
+  if (value !== undefined && value.length > MAX_PROJECT_VARIABLE_LENGTH)
     return fail(`${label} exceed the native text variable limit.`);
   const bundle = project.nativeFiles?.files.some((file) => ext(file.name, '.kicad_pro'))
     ? project.nativeFiles
@@ -2245,7 +2269,7 @@ export function setProjectComponentRules(project: Project, input: ComponentRuleD
   validateComponentRuleParts(project.schematic, document);
   const value = JSON.stringify(document);
   if (value === JSON.stringify(getProjectComponentRules(project))) return project;
-  return setPlacementRuleVariable(
+  return setProjectVariable(
     project,
     COMPONENT_RULES_VARIABLE,
     'component rules',
@@ -2260,7 +2284,7 @@ export function setProjectPadPlacementRules(
   const document = validatePadPlacementRuleDocument(input);
   const value = JSON.stringify(document);
   if (value === JSON.stringify(getProjectPadPlacementRules(project))) return project;
-  return setPlacementRuleVariable(
+  return setProjectVariable(
     project,
     PAD_PLACEMENT_RULES_VARIABLE,
     'pad placement rules',

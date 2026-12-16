@@ -2,8 +2,11 @@ import * as THREE from 'three';
 
 export type MeshData = {
   color?: number[];
-  attributes: { position: { array: number[] }; normal?: { array: number[] } };
-  index: { array: number[] };
+  attributes: {
+    position: { array: number[] | Float64Array };
+    normal?: { array: number[] | Float64Array };
+  };
+  index: { array: number[] | Uint16Array | Uint32Array };
   brep_faces?: { first: number; last: number; color: number[] | null }[];
 };
 export function modelMeshGroup(meshes: MeshData[]): THREE.Group {
@@ -14,7 +17,11 @@ export function modelMeshGroup(meshes: MeshData[]): THREE.Group {
       'position',
       new THREE.Float32BufferAttribute(m.attributes.position.array, 3),
     );
-    geometry.setIndex(m.index.array);
+    // Each scene owns its GPU attributes independently of the shared CPU cache.
+    const indices = m.index.array;
+    geometry.setIndex(
+      Array.isArray(indices) ? indices : new THREE.BufferAttribute(indices.slice(), 1),
+    );
     if (m.attributes.normal)
       geometry.setAttribute(
         'normal',

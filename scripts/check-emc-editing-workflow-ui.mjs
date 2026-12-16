@@ -732,10 +732,10 @@ try {
     );
   }
 
-  // Edit the existing generic cover through native Source, then build a drilled
+  // Edit the existing generic cover through native Source, then build a mounting
   // plate using the Assembly UI. Both paths share Core and the STEP adapter.
   const originalAssembly = modelCadFromProject(baseline);
-  assert.equal(originalAssembly.objects.length, 4);
+  assert.equal(originalAssembly.objects.length, 33);
   const originalCover = originalAssembly.objects.find((object) => object.material === 'pmma');
   assert.ok(originalCover, 'The pinned EMC project includes its editable generic CAD cover.');
   await button('Source').click();
@@ -756,17 +756,19 @@ try {
   );
   assert.deepEqual(current.pcb, baseline.pcb);
   await button('Assembly').click();
-  await button('Place box').click();
-  const box = page.getByRole('complementary', { name: 'Box settings', exact: true });
-  await box.getByLabel('Solid name', { exact: true }).fill('EMC end plate');
-  await box.getByLabel('Length (mm)', { exact: true }).fill('24');
-  await box.getByLabel('Width (mm)', { exact: true }).fill('18');
-  await box.getByLabel('Height (mm)', { exact: true }).fill('4');
-  const modelCanvas = page.locator('.pcb-model-canvas');
-  await modelCanvas.focus();
-  await page.keyboard.press('r');
-  await page.keyboard.press('Enter');
-  await box.waitFor({ state: 'hidden' });
+  const machining=page.getByRole('complementary',{name:'Machine solid',exact:true});
+  async function createPart(fields) {
+    await button('Machine solid').click();
+    if (fields.Diameter) {
+      await machining.getByRole('combobox',{name:'Feature shape',exact:true}).click();
+      await page.getByRole('option',{name:'Cylinder',exact:true}).click();
+    }
+    for(const [name,value] of Object.entries(fields))
+      await machining.getByLabel(name,{exact:true}).fill(String(value));
+    await machining.getByRole('button',{name:/^Create solid/}).click();
+    await machining.waitFor({state:'hidden'});
+  }
+  await createPart({'Machined solid name':'EMC end plate',Length:24, Width:18, Height:4, 'Rotation Z':90});
   current = await nativeProject();
   const solids = modelCadFromProject(current).objects;
   const plate = solids.find((object) => object.name === 'EMC end plate');
@@ -793,7 +795,7 @@ try {
   );
   assert.deepEqual(await native(), plateFiles, 'A local plate draft preserve every native file.');
   await button('Assembly').click();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '26');
+  assert.equal(Number(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue()), 26);
   assert.equal(await button('Drill through hole').count(), 0);
 
   // Apply a real native CAD change while Assembly retains a different local draft.
@@ -837,13 +839,13 @@ try {
   );
   await button('Assembly').click();
   await plateProperties.getByRole('alert').filter({ hasText: 'project changed' }).waitFor();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '26');
+  assert.equal(Number(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue()), 26);
   assert.equal(
     await plateProperties.getByLabel('Solid name', { exact: true }).inputValue(),
     plate.name,
   );
   assert.equal(
-    await plateProperties.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
+    await plateProperties.getByLabel('Length (mm)', { exact: true }).isDisabled(),
     true,
     'A retained EMC Properties draft cannot overwrite the newer Source revision.',
   );
@@ -851,7 +853,7 @@ try {
   await plateProperties
     .getByRole('button', { name: 'Reload solid parameters', exact: true })
     .click();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '25');
+  assert.equal(Number(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue()), 25);
   assert.equal(
     await button('Drill through hole').count(),
     0,
@@ -866,7 +868,7 @@ try {
     'One cross-view Undo restores every native byte before the Source CAD edit.',
   );
   await button('Assembly').click();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '24');
+  assert.equal(Number(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue()), 24);
   assert.equal(
     await plateProperties.getByLabel('Solid name', { exact: true }).inputValue(),
     plate.name,
@@ -875,12 +877,12 @@ try {
   await button('Redo').click();
   assert.deepEqual(await native(), sourceEditedPlateFiles);
   await button('Assembly').click();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '25');
+  assert.equal(Number(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue()), 25);
   await button('Layout').click();
   await button('Undo').click();
   assert.deepEqual(await native(), plateFiles);
   await button('Assembly').click();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '24');
+  assert.equal(Number(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue()), 24);
   console.log(
     'EMC workflow: Assembly readiness after Source history',
     await page.evaluate(() => {
@@ -905,9 +907,9 @@ try {
         ),
         tool: preview?.querySelector('.pcb-model-canvas')?.dataset.cadTool,
         annotationPressed: preview
-          ?.querySelector('[aria-label="Annotation mode"]')
+          ?.closest('.editor')?.querySelector('.editor-mode-bar [aria-label="Annotation mode"]')
           ?.getAttribute('aria-pressed'),
-        unapplied: inspector?.querySelector('header')?.textContent.includes('Unapplied') ?? false,
+        unapplied: Boolean(inspector?.querySelector('[aria-label="Unapplied changes"]')),
         alerts: [...(inspector?.querySelectorAll('[role="alert"]') ?? [])].map(
           (node) => node.textContent,
         ),
@@ -915,7 +917,6 @@ try {
         lengthDisabled: length?.disabled,
         reloadDisabled: inspector?.querySelector('[aria-label="Reload solid parameters"]')
           ?.disabled,
-        applyDisabled: inspector?.querySelector('button[type="submit"]')?.disabled,
       };
     }),
   );
@@ -929,29 +930,15 @@ try {
   assert.equal(await button('Drill through hole').count(), 0);
   // The following standoff commit clears only this undone Source edit's redo;
   // the cover edit, plate and standoff construction still undo in three steps.
-  await button('Place cylinder').click();
-  const cylinder = page.getByRole('complementary', { name: 'Cylinder settings', exact: true });
   const mountingHole = baseline.pcb.footprints.flatMap((footprint) =>
     footprint.pads
       .filter((pad) => pad.type === 'np_thru_hole' && pad.drill)
       .map((pad) => ({ position: padDrillPosition(footprint, pad), drill: pad.drill })),
   )[0];
   assert.ok(mountingHole, 'The real PCB supplies a non-plated mounting-hole location.');
-  await cylinder.getByLabel('Solid name', { exact: true }).fill('EMC mounting standoff');
-  await cylinder.getByLabel('Diameter (mm)', { exact: true }).fill('6');
-  await cylinder.getByLabel('Height (mm)', { exact: true }).fill('12');
-  await cylinder
-    .getByLabel('Solid X position (mm)', { exact: true })
-    .fill(String(mountingHole.position.x));
-  await cylinder
-    .getByLabel('Solid Y position (mm)', { exact: true })
-    .fill(String(mountingHole.position.y));
-  await cylinder
-    .getByLabel('Solid Z position (mm)', { exact: true })
-    .fill(String(-baseline.pcb.thickness / 2 - 6));
-  await modelCanvas.focus();
-  await page.keyboard.press('Enter');
-  await cylinder.waitFor({ state: 'hidden' });
+  await createPart({'Machined solid name':'EMC mounting standoff', Diameter:6, Height:12,
+    'Origin X':mountingHole.position.x,'Origin Y':mountingHole.position.y,
+    'Origin Z':-baseline.pcb.thickness/2-6});
   current = await nativeProject();
   const standoff = modelCadFromProject(current).objects.find(
     (object) => object.name === 'EMC mounting standoff',
@@ -989,7 +976,7 @@ try {
   assert.equal(
     modelCadFromProject(current).objects.length,
     solids.length,
-    'One undo removes the complete standoff and its drilled feature.',
+    'One undo removes the complete standoff.',
   );
   assert.deepEqual(modelCadFromProject(current).objects, solids);
   await button('Layout').click();
@@ -1016,7 +1003,7 @@ try {
   await button('Redo').click();
   assert.deepEqual(await native(), mechanicalFiles);
   await button('Assembly').click();
-  await modelCanvas.focus();
+  await page.locator('.pcb-model-canvas').focus();
   await page.keyboard.press('Control+s');
   await page.waitForFunction(() => !document.querySelector('.project-navigation .dirty-dot'));
   assert.equal(saves, 1, 'One Save writes the complete native project.');

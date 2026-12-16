@@ -35,7 +35,7 @@ test('Agent detection retains all supported identities when no runtime is detect
       throw new Error('Missing agents must not execute');
     },
   });
-  assert.deepEqual(calls, ['codex', 'claude', 'deepseek', 'pi']);
+  assert.deepEqual(calls, ['codex', 'claude', 'deepseek', 'pi', 'antigravity']);
   assert.deepEqual(
     agents.map((agent) => agent.id),
     calls,
@@ -57,12 +57,12 @@ test('Detection distinguishes missing, incompatible and safely runnable agents w
       operations.push(`${file} ${args.join(' ')}`);
       return {
         stdout: args.includes('--help')
-          ? `${piIsolationFlags.join(' ')} ${piToolAllowlistFlag} --effort --patch --profile`
+          ? `${piIsolationFlags.join(' ')} ${piToolAllowlistFlag} --effort --patch --profile --agent --disable-telemetry --log-file --include-default-customizations`
           : `${file} fixture version`,
       };
     },
   });
-  for (const id of ['codex', 'claude', 'pi']) {
+  for (const id of ['codex', 'claude', 'pi', 'antigravity']) {
     const agent = agents.find((item: any) => item.id === id);
     assert.equal(agent?.available, true);
     assert.equal(agent?.installed, true);

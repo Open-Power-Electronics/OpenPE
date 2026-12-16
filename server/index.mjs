@@ -12,6 +12,8 @@ import { atomicWrite } from './atomic-write.mjs';
 import { createWorkspaceRecoveryStore } from './workspace-storage.mjs';
 import { MAX_PROJECT_REQUEST_BYTES } from './project-format.mjs';
 import { validateAnnotations, validateLayoutAnnotationContext } from './annotation-format.mjs';
+import { validateAgentFiles } from './agent-file-format.mjs';
+import { registerAgentPdf } from './agent-pdf.mjs';
 import { agentPromptContext, validateAgentWorkspaceContext } from './agent-context-format.mjs';
 import { detectAgents, runAgent, runRawAgent } from './agents.mjs';
 import {
@@ -36,7 +38,12 @@ import { createLibraryService } from './libraries.mjs';
 import { libraryAssetFailure } from './library-asset-error.mjs';
 import { registerLibraryDatasheetPreview } from './library-datasheets.mjs';
 import { isLibraryPriceRequest } from './library-prices.mjs';
-import { isOnlineLibrary, librarySources } from './library-format.mjs';
+import {
+  isOnlineLibrary,
+  libraryRequirements,
+  librarySources,
+  supportsLibraryRequirement,
+} from './library-format.mjs';
 import { registerAppearance } from './appearance.mjs';
 import { registerAgentSettings } from './agent-settings.mjs';
 import {
@@ -226,6 +233,7 @@ export async function startServer({
     next();
   });
   registerLibraryDatasheetPreview(app, '/api/library-datasheet', libraries);
+  const closeAgentPdf = registerAgentPdf(app);
   // Recovery envelopes JSON-escape an already bounded project source string.
   app.use('/api/state', express.json({ limit: '96mb' }));
   app.use('/api/component-model/library', express.json({ limit: '2kb' }));
@@ -326,11 +334,11 @@ export async function startServer({
       includeAssetStatus,
       terminalCount,
       matchFootprintPads,
-      requireModel,
     } = req.query;
     const stream = req.get('accept') === 'application/x-ndjson';
+    const required = libraryRequirements.filter((key) => req.query[key] !== undefined);
     const filtered =
-      terminalCount !== undefined || matchFootprintPads !== undefined || requireModel !== undefined;
+      terminalCount !== undefined || matchFootprintPads !== undefined || required.length > 0;
     if (
       typeof q !== 'string' ||
       q.length > 200 ||
@@ -348,7 +356,8 @@ export async function startServer({
           !Number.isSafeInteger(Number(terminalCount)))) ||
       (matchFootprintPads !== undefined &&
         (matchFootprintPads !== '1' || req.params.kind !== 'symbols')) ||
-      (requireModel !== undefined && (requireModel !== '1' || req.params.kind !== 'footprints')) ||
+      required.some((key) =>
+        req.query[key] !== '1' || !supportsLibraryRequirement(key, req.params.kind, library)) ||
       (filtered && (id !== undefined || categories !== undefined)) ||
       (stream && includeAssetStatus !== '1' && !filtered) ||
       (category !== '' && (!/^[1-9]\d{0,9}$/.test(category) || !isOnlineLibrary(library))) ||
@@ -384,9 +393,16 @@ export async function startServer({
         includeAssetStatus: includeAssetStatus === '1',
         ...(terminalCount !== undefined && { terminalCount: Number(terminalCount) }),
         matchFootprintPads: matchFootprintPads === '1',
-        requireModel: requireModel === '1',
+        ...Object.fromEntries(required.map((key) => [key, true])),
         signal: control.signal,
         ...(stream && {
+          onCatalog({ ids, nextOffset }) {
+            if (!res.destroyed)
+              res.write(JSON.stringify({ type: 'catalog', ids, nextOffset }) + '\n');
+          },
+          onEntry(entry) {
+            if (!res.destroyed) res.write(JSON.stringify({ type: 'entry', entry }) + '\n');
+          },
           onProgress(progress) {
             if (!res.destroyed) res.write(JSON.stringify({ type: 'progress', ...progress }) + '\n');
           },
@@ -422,8 +438,8 @@ export async function startServer({
     const control = new AbortController();
     res.on('close', () => control.abort());
     try {
-      const result = await libraries.model(id, Number(index), control.signal);
-      if (!res.destroyed) res.json(result);
+      const result = await libraries.modelResponse(id, Number(index), control.signal);
+      if (!res.destroyed) res.type('application/json; charset=utf-8').send(result);
     } catch (e) {
       if (!res.destroyed) res.status(422).json(libraryAssetFailure(e));
     }
@@ -452,7 +468,8 @@ export async function startServer({
     if (!isAgentProvider(provider)) return res.status(400).json({ error: 'Unknown agent.' });
     if (
       Object.keys(req.query).some((key) => key !== 'provider' && key !== 'model') ||
-      (model !== undefined && (provider !== 'deepseek' || !validAgentModelId(provider, model)))
+      (model !== undefined &&
+        (!['deepseek', 'antigravity'].includes(provider) || !validAgentModelId(provider, model)))
     )
       return res.status(400).json({ error: 'Invalid model discovery request.' });
     const control = new AbortController();
@@ -652,6 +669,7 @@ export async function startServer({
             'history',
             'sessionId',
             'annotations',
+            'files',
             'effort',
             'deepseekReasoningEffort',
             'model',
@@ -684,6 +702,7 @@ export async function startServer({
     let workspaceProject;
     try {
       validateAnnotations(b.annotations);
+      validateAgentFiles(b.files);
       validateLayoutAnnotationContext(b.context.layout);
       workspaceProject = validateAgentWorkspaceContext(
         b.context.workspace,
@@ -868,6 +887,7 @@ export async function startServer({
       thermal.close();
       modelCadPreviews.close();
       closeComponentModels();
+      closeAgentPdf();
       datasheets.close();
       libraries.close();
       resetAgentSessions();

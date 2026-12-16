@@ -10,6 +10,7 @@ export const agentLaunchers = {
   codex: { commands: ['codex'] },
   claude: { commands: ['claude'] },
   deepseek: { commands: ['dsh'] },
+  antigravity: { commands: ['agy'] },
   pi: {
     commands: ['pi'],
     entries: [
@@ -145,6 +146,29 @@ export async function windowsDeepSeekNpmLaunch(shim, exists, run = exec) {
 }
 
 export const piToolAllowlistFlag = '--tools';
+
+// Only the native CLI can host the named, tool-restricted ACP agent.
+export async function verifyAntigravity(launch, options = {}) {
+  const run = options.exec || exec;
+  const probe = (args) =>
+    run(launch.file, [...launch.args, ...args], {
+      env: launch.env,
+      windowsHide: true,
+      timeout: options.timeoutMs || 10000,
+      maxBuffer: 1024 * 1024,
+      signal: options.signal,
+    });
+  const help = await probe(['acp', '--help']);
+  const usage = [help.stdout, help.stderr].join('\n');
+  if (
+    !['--agent', '--disable-telemetry', '--log-file', '--include-default-customizations'].every(
+      (flag) => new RegExp(`(?:^|\\s)${flag}(?=\\s|[,=]|$)`, 'm').test(usage),
+    )
+  )
+    throw new Error(
+      'Update Antigravity CLI to a version with custom ACP agent support and detect again.',
+    );
+}
 export const piIsolationFlags = [
   '--no-tools',
   '--no-extensions',

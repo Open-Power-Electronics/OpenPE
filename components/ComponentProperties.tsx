@@ -7,7 +7,7 @@ import PartIdentity from './PartIdentity';
 import PartProperties from './PartProperties';
 import FootprintIdentity from './FootprintIdentity';
 import FootprintModels from './FootprintModels';
-import { NumberField, TextField } from './LayoutPropertyFields';
+import { type LayoutCommit, NumberField, TextField } from './LayoutPropertyFields';
 import Select from './Select';
 import { PropertyTab, PropertyTabs } from './PropertyTabs';
 import type { StartComponentRuleTargetPick } from './component-rule-target';
@@ -20,7 +20,7 @@ export type ComponentPropertiesProps = {
   locked?: boolean;
   resetKey: boolean;
   snap: (v: number) => number;
-  onFootprint: (f: Footprint) => boolean;
+  onFootprint: (f: Footprint) => LayoutCommit;
   capabilityHost?: CapabilityHost;
   onRequestSave?: (saveAs: boolean) => void;
   actions?: ReactNode;
@@ -65,7 +65,7 @@ export default function ComponentProperties({
   const part = schematic.parts.find((p) => p.id === footprint.symbolId);
   const update = (changes: PCBFootprintProperties) =>
     onFootprint(preparePCBFootprintProperties(footprint, changes));
-  const field = { active: active && geometryEditable, resetKey };
+  const field = { active: active && geometryEditable, resetKey, onRequestSave };
   const assignmentFields = (
     <>
       <FootprintModels

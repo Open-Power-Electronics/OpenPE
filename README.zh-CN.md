@@ -31,7 +31,9 @@ OpenPE 是面向电力电子工程师的开源 AI 原生桌面工作台，基于
 
 ## 与 Agent 协作
 
-OpenPE 可连接你单独安装的 Codex、Claude Code、DeepSeek Harness 和 Pi 运行时。兼容的运行时可以通过限定范围的工具查看当前工程、提出原理图、PCB 和 Assembly 编辑建议，或运行受支持的仿真。在 Review（审阅）模式下，由你决定应用哪些编辑。详见 [Agent tools](docs/API.md#agent-tools)。
+OpenPE 可连接你单独安装的 Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity CLI 运行时。兼容的运行时可以通过限定范围的工具查看当前工程、提出原理图、PCB 和 Assembly 编辑建议，或运行受支持的仿真。在 Review（审阅）模式下，由你决定应用哪些编辑。详见 [Agent tools](docs/API.md#agent-tools)。
+
+在工作台对话中，点击 **Attach files**（添加文件）、将文件拖入输入框，或直接粘贴截图。发送前可预览图片、从 PDF 提取的文字和受支持的 UTF-8 文本文件。详见[附件限制](docs/API.md#chat-attachments)。
 
 [Raw KiCad 模式](DESIGN.md#settings-and-appearance)在纯对话视图中发送选定的原生文件。你选择的服务商会收到你发送的提示词和上下文。
 
@@ -51,7 +53,7 @@ OpenPE 可连接你单独安装的 Codex、Claude Code、DeepSeek Harness 和 Pi
     </td>
     <td width="33%" valign="top">
       <img src="assets/readme/model-cad.jpg" alt="OpenPE 的 Assembly 视图中，外壳盖板抬起，下方是装配好的电路板">
-      <p><b>Assembly（整板装配）。</b>查看装好元器件的三维电路板，在周围绘制 CAD 实体，并将外壳导出为 STEP 文件。</p>
+      <p><b>Assembly（整板装配）。</b>查看装好元器件的三维电路板，将 CAD 实体关联到 PCB 封装。手动或由 Agent 建出 <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">EMC Flyback 外壳</a>，并导出 STEP 文件。</p>
     </td>
   </tr>
 </table>
@@ -59,9 +61,11 @@ OpenPE 可连接你单独安装的 Codex、Claude Code、DeepSeek Harness 和 Pi
 ## 功能
 
 - **KiCad 10 原生文件。**在 Source 中编辑 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb`，保存包含配套资源的可移植工程。保存会逐字节保留未修改的原生文件。
+- **元件标签。**选中元件后，在 **Properties → Setup** 中为它分配彩色标签。未分配标签的元件保持空白。在 **Visualization → Tags** 中点击标签左侧色块，可选择预设色、手动调色或输入六位十六进制颜色值。点击对勾即可应用到整个标签。点击标签名称，原理图、PCB 布局和装配视图会同步高亮。选择另一个标签即可切换，再次点击当前标签即可取消。原理图会高亮标签内元件之间的导线。在 **Visualization → Nets** 中搜索并选中网络，可查看包括其他分支在内的整网连接。点击原理图网络旁的眼睛图标可隐藏该网的导线、连接点和标签。高亮网络会取消共享的标签高亮，选中标签会清除三个视图中的网络高亮。仅切换选项卡会保留当前高亮。布局和装配视图高亮[外露走线和整块连通的铺铜](docs/LAYOUT.md#tag-connections)，回流也按同样的方式显示。走线高亮到达铜皮边界即停止，布局视图用淡色显示铺铜。虚线飞线标出未连通的位置。在这两个视图的 **Nets** 中，点击网络旁的眼睛图标可显示或隐藏该网络的飞线。在装配视图中还可查看整网的焊盘连接。可在 **Settings → Workspace → Highlight transparency** 中调节高亮元件、其他元件和铜层的透明度。打开 **Views → Explosion** 后可调整爆炸方向和层间距离，关闭后恢复装配视图。
 - **本地检查和制造文件。**无需安装 KiCad，即可运行只读 ERC、DRC 和装配规则检查（ARC），或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
 - **层级原理图。**通过图页引脚连接各页，使用图页路径或层级树切换页面，并将各页的封装和网络同步到 Layout。[原生层级支持范围](docs/FORMAT.md#schematic-hierarchy)
 - **绘制元器件。**在 Draw component 中，用 Symbol 绘制原理图符号，用 Footprint 绘制焊盘和封装图形，用 Model 绘制元器件的 STEP 模型。在 Assembly 中查看整板装配。
+- **[装配渲染](docs/LAYOUT.md#assembly-rendering-and-lifetime)。**在 Settings → Render 中调整背景和地面颜色、布光、分辨率与采样次数，将完成的画面导出为 PNG。
 - **默认本地。**管理相互独立的工程与对话，恢复设计草稿，比较本地 Git 历史。
 
 ## 内置插件
@@ -70,7 +74,7 @@ OpenPE 可连接你单独安装的 Codex、Claude Code、DeepSeek Harness 和 Pi
 | ----------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------- |
 | [SPICE Simulation](docs/SIMULATION.md)                | 运行受支持的瞬态仿真并显示波形                                                   | 内置 ngspice 47；不作为生产验证          |
 | [Layout Thermal](docs/THERMAL.md)                     | 用 Gmsh 和 Elmer 估算 PCB 稳态温度                                               | 是板温而非结温；不含气流模型             |
-| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | 查看铜网络、测量两端参数，生成 SPICE 子电路或在工程原理图中添加可编辑的 R/L 区块 | 焊盘视为理想导体，电感采用支路自部分电感 |
+| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | 查看铜网络，测量两端参数或按[元件标签批量提取路径参数](docs/LAYOUT.md#measuring-tagged-routes)，生成 SPICE 子电路或在原理图中添加可编辑的 R/L 区块 | 焊盘视为理想导体，电感采用支路自部分电感 |
 | [EMC Analysis](docs/EMC.md)                           | 检查 PCB 几何中的 EMC 风险并记录报告                                             | 属于设计评审，不给出辐射或合规结论       |
 | [Power Integrity](docs/LAYOUT.md#power-integrity)     | 计算电源和回流路径的直流压降，显示负载电压、铜损以及各层的电压和电流密度分布图   | 一个理想电源和最多 16 个恒流负载         |
 | PE Layout Skill                                       | 为 Agent 提供电力电子 PCB 设计指导                                               | 仅为指导；不是自动布线器                 |

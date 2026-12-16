@@ -618,7 +618,6 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
     tieTolerance?: number;
     /** The explicit or focused layer. Ordinary browsing has no layer preference. */
     priorityLayer?: string;
-    highContrast?: boolean;
     /** Track manipulation retains its nearest-segment pickup and layer preference. */
     trackPickup?: boolean;
     /** Stationary clicks can clarify any remaining overlapping objects. */
@@ -782,12 +781,6 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
     if (activeSilk) {
       const silk = scores.filter(({ score }) => score.silk);
       if (silk.length) return silk;
-    }
-    if (options.highContrast && activeLayer?.endsWith('.CrtYd')) {
-      const footprints = scores.filter(
-        ({ candidate }) => candidate.selection?.kind === 'footprint',
-      );
-      if (footprints.length) return footprints;
     }
     return scores;
   };

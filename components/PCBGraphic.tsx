@@ -8,6 +8,11 @@ import {
   pcbTextLineAdvance,
 } from '@/lib/pcb-text';
 
+// Shape PCB text at a stable local em. The SVG transform supplies the
+// physical width, height and reflection. Fractional mm font sizes lose
+// baseline precision under geometricPrecision, especially on rotated pads.
+export const pcbTextEm = 64;
+
 /** Shared, typed artwork rendering for editable board geometry. */
 export default function PCBGraphic({
   graphic: g,
@@ -15,12 +20,14 @@ export default function PCBGraphic({
   width,
   footprintRotation,
   nativeRenderCache = false,
+  vectorInk,
 }: {
   graphic: Omit<BoardLine, 'id'> & { id?: BoardLine['id'] };
   color: string;
   width?: number;
   footprintRotation?: number;
   nativeRenderCache?: boolean;
+  vectorInk?: boolean;
 }) {
   const clipId = `pcb-text-box-${useId().replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   const strokeWidth = g.nativeNoStroke ? 0 : (width ?? g.width);
@@ -55,16 +62,22 @@ export default function PCBGraphic({
           ))}
         </g>
       );
+    const xScale = ((t.justify?.includes('mirror') ? -1 : 1) * t.size.x) / pcbTextEm;
+    const yScale = t.size.y / pcbTextEm;
+    const angle =
+      footprintRotation === undefined || g.textBox
+        ? t.rotation
+        : pcbFootprintTextRotation(t.rotation, footprintRotation, g.keepUpright);
     return (
       <text
         data-pcb-layer={g.layer}
         role="presentation"
         x={0}
         y={0}
-        transform={`translate(${x} ${y}) rotate(${-(footprintRotation === undefined || g.textBox ? t.rotation : pcbFootprintTextRotation(t.rotation, footprintRotation, g.keepUpright))}) scale(${((t.justify?.includes('mirror') ? -1 : 1) * t.size.x) / t.size.y} 1)`}
+        transform={`translate(${x} ${y}) rotate(${-angle}) scale(${xScale} ${yScale})`}
         fill={color}
         stroke="none"
-        fontSize={t.size.y}
+        fontSize={pcbTextEm}
         fontFamily={t.fontFace ? JSON.stringify(t.fontFace) : undefined}
         fontStyle={t.italic ? 'italic' : undefined}
         fontWeight={t.bold ? 'bold' : undefined}
@@ -82,7 +95,7 @@ export default function PCBGraphic({
         {pcbTextDisplayValue(t)
           .split('\n')
           .map((line, i) => (
-            <tspan key={i} x={0} dy={i ? pcbTextLineAdvance(t) : 0} role="presentation">
+            <tspan key={i} x={0} dy={i ? pcbTextLineAdvance(t) / yScale : 0} role="presentation">
               {line}
             </tspan>
           ))}
@@ -185,6 +198,7 @@ export default function PCBGraphic({
   if (g.kind === 'circle')
     return (
       <circle
+        data-vector-ink={vectorInk || undefined}
         cx={g.start.x}
         cy={g.start.y}
         r={Math.hypot(g.end.x - g.start.x, g.end.y - g.start.y)}
@@ -196,6 +210,7 @@ export default function PCBGraphic({
     );
   return (
     <path
+      data-vector-ink={vectorInk || undefined}
       d={pcbGraphicPath(g)}
       stroke={color}
       strokeWidth={strokeWidth}

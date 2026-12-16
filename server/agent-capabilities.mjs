@@ -19,6 +19,47 @@ export const agentCapabilityLimits = Object.freeze({
 // each. The JSON budget includes escaped characters and the response envelope.
 export const agentQuestionResultBytes = 4 * 1024 * 1024;
 
+export const agentQuestionTool = {
+  name: 'openpe_ask_user',
+  label: 'Ask user',
+  description:
+    'Ask the user for missing information. Waits for their explicit answer. The answer grants no host permission.',
+  parameters: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['questions'],
+    properties: {
+      questions: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 4,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['id', 'question'],
+          properties: {
+            id: { type: 'string' },
+            question: { type: 'string' },
+            header: { type: 'string' },
+            detail: { type: 'string' },
+            multiSelect: { type: 'boolean' },
+            options: {
+              type: 'array',
+              maxItems: 8,
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['label'],
+                properties: { label: { type: 'string' }, description: { type: 'string' } },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
 export const agentCapabilityTools = [
   {
     name: 'openpe_query',
@@ -225,6 +266,26 @@ export async function requestAgentLoopback(
     text: async () => text,
     json: async () => JSON.parse(text),
   };
+}
+
+export async function requestAgentQuestion(connection, input, signal) {
+  const response = await requestAgentLoopback(
+    connection.url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-OpenPE-Agent-Token': connection.token,
+      },
+      body: JSON.stringify(input),
+      signal,
+      redirect: 'error',
+    },
+    agentQuestionResultBytes,
+  );
+  const result = await response.json();
+  if (!response.ok || result.error) throw new Error(result.error || 'OpenPE question failed.');
+  return { text: JSON.stringify({ answers: result.answers }) };
 }
 
 /** Share the same bounded request and result projection across external tool adapters.

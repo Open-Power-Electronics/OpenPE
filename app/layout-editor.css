@@ -108,8 +108,114 @@
 .layout-appearance {
   display: contents;
 }
-.layout-appearance .editor-visualization-drawer[data-expanded='true'] {
+.layout-appearance .editor-visualization-drawer[data-expanded='true'],
+.model-display-panel .editor-visualization-drawer[data-expanded='true']:has(.layout-net-panel) {
   max-height: min(320px, 40%);
+}
+.model-net-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+}
+.model-net-list .layout-net-panel {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1) var(--space-2);
+}
+.model-net-list .layout-tag-summary {
+  flex: none;
+  max-height: 45%;
+  overflow: auto;
+  margin: 0 var(--space-2);
+  padding: 6px 2px;
+  border-top: 1px solid var(--line-soft);
+}
+.model-net-result {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.model-net-result strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-strong);
+}
+/* Keep the sheet behind the full-strength trace and land highlights in Layout. */
+[data-tag-drawing] [data-tag-pour] {
+  opacity: 0.32;
+}
+.model-tag-drawing {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  pointer-events: none;
+  font-size: 13px;
+  font-weight: 650;
+}
+.model-tag-drawing > svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  transform-origin: 0 0;
+}
+/* The Assembly stage controls the tint without remounting projected paths. */
+.model-tag-drawing :is([data-tag-overlay], [data-tag-barrel], [data-tag-pour]) {
+  opacity: var(--model-copper-opacity);
+}
+.model-tag-drawing [data-tag-airwire] {
+  filter: drop-shadow(0 0 1px var(--pcb-hole));
+}
+.layout-tag-summary {
+  margin: 6px 4px;
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+.layout-tag-key {
+  border-top: 1px solid var(--line-soft);
+  display: flex;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  margin-top: 4px;
+  gap: 4px 10px;
+}
+.layout-tag-key :is(span, button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-size: var(--font-control);
+}
+.layout-tag-key button {
+  border: 1px solid var(--line-soft);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 4px 9px;
+}
+.layout-tag-key button:hover {
+  background: var(--surface-hover);
+}
+.layout-tag-key button[aria-pressed='true'] {
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--profile-accent);
+}
+.layout-tag-key i {
+  width: 16px;
+  height: 7px;
+  border-radius: 2px;
+}
+.layout-tag-key .tag-via-key {
+  width: 11px;
+  height: 11px;
+  border: 3px solid;
+  border-radius: 50%;
+}
+.layout-tag-key .tag-wire-key {
+  height: 0;
+  border-top: 2px dashed currentColor;
 }
 .layout-appearance-content {
   flex: 1;
@@ -149,10 +255,72 @@
   min-height: 0;
   position: relative;
 }
+/* A changing ruler width must not relayout the board's SVG subtree. */
+.layout-scale-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  contain: strict;
+}
 .layout-canvas > svg {
   touch-action: none;
   user-select: none;
   cursor: default;
+}
+/* Keep shaping independent of the current viewBox. Only normalized PCB
+   text uses this mode. Camera readouts keep their CSS pixel metrics. */
+.layout-canvas > svg :is(text[data-pcb-layer], text[data-pad-label]) {
+  text-rendering: geometricPrecision;
+}
+.layout-canvas
+  > svg[data-drawing-backend='webgpu'][data-layout-camera-view]:not(
+    [data-layout-camera-downscaled]
+  ) {
+  will-change: transform;
+}
+/* The shared group opacity is sufficient for captions. Leave the text
+   styles alone as zoom starts. Hide the other covered shapes while
+   preserving their painted hit areas and explicit pointer exclusions. */
+.layout-canvas [data-layout-drawing] [data-vector-painted]:not([data-vector-plane^='captions-']) {
+  pointer-events: painted;
+}
+.layout-canvas
+  [data-layout-drawing]
+  [data-vector-painted]:not([data-vector-plane^='captions-'])
+  :is([data-vector-ink], [data-vector-ink] *):is(
+    line,
+    path,
+    circle,
+    rect,
+    ellipse,
+    polygon,
+    polyline
+  ):not([aria-label]) {
+  visibility: hidden;
+}
+.layout-canvas
+  [data-vector-painted]:not([data-vector-plane^='captions-'])
+  :is([data-vector-zoom], [data-layout-grid]) {
+  visibility: hidden;
+}
+/* A shrinking SVG loses its transform hint. Omit covered glyphs from
+   newly exposed tiles but retain their native hit areas. */
+.layout-canvas
+  > svg[data-layout-camera-downscaled]
+  [data-vector-painted][data-vector-plane^='captions-']
+  > [data-vector-zoom] {
+  visibility: hidden;
+  pointer-events: painted;
+}
+/* Transparent targets only participate in picking. Keep that policy
+   stable across gestures to avoid restyling them on the first frame. */
+.layout-canvas
+  > svg[data-drawing-backend='webgpu']
+  :is([data-layout-body-bounds], [data-layout-graphic-target]) {
+  visibility: hidden;
+}
+.layout-canvas > svg[data-drawing-backend='webgpu'] [data-layout-graphic-target] {
+  pointer-events: painted;
 }
 .layout-canvas [data-layout-interaction-surface] {
   pointer-events: none;
@@ -245,6 +413,15 @@
   min-height: 0;
   overflow: hidden;
 }
+.model-tool-popup {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  z-index: 24;
+  width: min(320px, calc(100% - 24px));
+  max-height: calc(100% - 16px);
+  overflow: hidden;
+}
 .model-editor-body {
   display: flex;
   flex: 1;
@@ -293,45 +470,6 @@
 :is(.inspector-body, .model-properties-body) > :not(.properties-empty-state) {
   flex: 0 0 auto;
 }
-.model-property-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-auto-rows: minmax(24px, auto);
-  align-items: center;
-  gap: 0 12px;
-  margin: 0;
-  font-size: var(--font-small);
-  line-height: 1.5;
-}
-.model-property-list dt {
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.model-property-list dd {
-  margin: 0;
-  text-align: right;
-  overflow-wrap: anywhere;
-  color: var(--text-strong);
-  font-variant-numeric: tabular-nums;
-}
-.model-properties-model {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line-soft);
-}
-.model-properties-model h3 {
-  margin: 0 0 8px;
-  font-size: var(--font-small);
-  font-weight: 600;
-  color: var(--text-strong);
-}
-.model-properties-model p {
-  margin: 0 0 4px;
-  font-size: var(--font-small);
-  overflow-wrap: anywhere;
-  color: var(--muted);
-  line-height: 1.6;
-}
 .pcb-model-canvas,
 .pcb-object-annotations,
 .pcb-object-annotation-canvas {
@@ -346,6 +484,9 @@
 .pcb-object-annotation-canvas {
   touch-action: none;
   cursor: var(--cursor-annotation);
+}
+.pcb-object-annotation-canvas[data-rotating] {
+  cursor: grabbing;
 }
 .pcb-model-canvas canvas {
   display: block;
@@ -486,22 +627,46 @@
   gap: 4px;
   margin-bottom: 4px;
 }
-.layout-net-search-field {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-}
-.layout-net-search {
-  width: 100%;
-  min-height: 30px;
-  border: 1px solid var(--field-border);
+.net-delete-review {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 10px;
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 4px 28px 4px 8px;
-  background: var(--field-surface);
-  color: var(--text);
-  font: inherit;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
-.layout-net-search-row button {
+.net-delete-review strong {
+  display: block;
+  color: var(--text-strong);
+}
+.net-delete-review p {
+  margin: 0;
+}
+.net-delete-review p:not(.dialog-error) {
+  color: var(--muted);
+}
+.net-delete-review > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.net-delete-review button {
+  padding: 4px 10px;
+  border-radius: var(--radius);
+  border: 0;
+  background: var(--surface-hover);
+}
+.net-delete-review button:last-child {
+  color: var(--error-ink);
+  background: color-mix(in srgb, var(--error) 10%, var(--surface));
+}
+.net-delete-review button:enabled:is(:hover, :focus-visible) {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.layout-net-clear-highlight {
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -512,14 +677,9 @@
   background: transparent;
   color: var(--muted);
 }
-.layout-net-search-row button:hover:not(:disabled) {
+.layout-net-clear-highlight:is(:hover, :focus-visible):not(:disabled) {
   background: var(--surface-hover);
   color: var(--text-strong);
-}
-.layout-net-search-row .layout-net-clear-search {
-  position: absolute;
-  top: 0;
-  right: 0;
 }
 .layout-net-name {
   padding-left: 26px;
@@ -625,7 +785,7 @@
   max-width: 220px;
   min-width: 100px;
 }
-.layout-tool-settings-content .layout-field:first-child:has(> .select-trigger) > span:first-child {
+.layout-tool-settings-content .layout-field:first-child > span:first-child:has(+ .select-trigger) {
   display: none;
 }
 .layout-tool-settings[data-tool='route'] .layout-field:first-child > span:first-child {
@@ -707,14 +867,27 @@
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
-.layout-field input[aria-invalid='true'] {
-  border-color: var(--error);
+.layout-field-issue {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--error-ink);
+  font-size: var(--font-small);
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.layout-tool-settings-content .layout-field-issue {
+  max-width: 18em;
+}
+.layout-field > input[aria-invalid='true'] {
+  border-color: var(--error-ink);
 }
 .layout-field input[type='number'] {
   appearance: textfield;
 }
-.layout-field input::-webkit-inner-spin-button {
-  appearance: none;
+.layout-field input::-webkit-inner-spin-button,
+.layout-field input::-webkit-outer-spin-button {
+  display: none;
 }
 .layout-two-fields {
   display: grid;
@@ -869,13 +1042,13 @@
   font-family: var(--code-font);
 }
 .layout-inspector .layout-field > input[aria-invalid='true'] {
-  border-color: var(--error);
+  border-color: var(--error-ink);
 }
 .layout-inspector .layout-field textarea {
   resize: vertical;
 }
 .layout-inspector .layout-field textarea[aria-invalid='true'] {
-  border-color: var(--error);
+  border-color: var(--error-ink);
 }
 .layout-property-select > span {
   overflow-wrap: anywhere;
@@ -901,45 +1074,6 @@
 }
 .model-board-properties .quantity-input {
   height: var(--field-height);
-}
-.model-board-mask-field {
-  --color-swatch-size: 22px;
-  display: flex;
-  align-items: center;
-  padding-inline-start: var(--space-1);
-}
-.model-board-mask-hex {
-  align-self: stretch;
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 0 var(--space-1);
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: center;
-}
-.model-board-mask-trigger {
-  display: grid;
-  transition: none;
-}
-.model-board-mask-trigger > span {
-  border-radius: 50%;
-}
-.surface-dialog-anchored.model-board-mask-palette {
-  width: 240px;
-}
-.model-board-mask-palette-control {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-2);
-}
-.model-board-mask-error {
-  grid-column: 2;
-  margin: 0;
-  color: var(--error-ink);
-  overflow-wrap: anywhere;
 }
 .inspector,
 .layout-inspector,
@@ -1401,6 +1535,59 @@
 
 .layout-parasitics-branch-values tr[data-active='true'] {
   background: var(--surface-hover);
+}
+
+.layout-tag-swatch {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 1px solid #80808055;
+  border-radius: 2px;
+}
+
+.layout-tag-measurements tbody tr {
+  position: relative;
+}
+
+.layout-tag-measurements tbody tr:hover,
+.layout-tag-measurements tr:focus-within {
+  background: var(--surface-hover);
+}
+
+.layout-tag-measurements th button {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.layout-tag-measurements th button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+
+.layout-tag-measurements td + td {
+  padding-left: 14px;
+}
+
+.layout-tag-measurements button[aria-pressed='true'] {
+  color: var(--profile-accent);
+  font-weight: 600;
+}
+
+.layout-tag-measurements td[role='alert'] {
+  max-width: 13em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--error-ink);
+  font: inherit;
 }
 
 .layout-parasitics-pad-list {

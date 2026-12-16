@@ -301,10 +301,8 @@ function FieldProbeReadout({
 
 export const PowerIntegrityFieldOverlay = memo(function PowerIntegrityFieldOverlay({
   drawing,
-  dimmed,
 }: {
   drawing: FieldDrawing;
-  dimmed: boolean;
 }) {
   const id = useId();
   const fraction = (value: number) =>
@@ -317,7 +315,7 @@ export const PowerIntegrityFieldOverlay = memo(function PowerIntegrityFieldOverl
       data-annotation-overlay
       pointerEvents="none"
       aria-hidden="true"
-      opacity={dimmed ? 0.24 : 0.86}
+      opacity={0.86}
     >
       <defs>
         {drawing.tracks.map(

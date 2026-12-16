@@ -9,13 +9,27 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
-import { ArrowUp, Maximize2, Minimize2, Square, ShieldCheck, ShieldAlert } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUp,
+  CornerUpRight,
+  ListPlus,
+  Maximize2,
+  Paperclip,
+  LoaderCircle,
+  Minimize2,
+  Square,
+  ShieldCheck,
+  ShieldAlert,
+} from 'lucide-react';
 import type { ReasoningEffort } from '@/lib/chat-stream';
 import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { smartPunctuationEdit } from '@/lib/appearance';
 import Select from './Select';
 import ModelSelect, { useAgentModelCatalog } from './ModelSelect';
 import useRetiringConversationControl from './useRetiringConversationControl';
+import { imageExtensions, textExtensions } from '@/lib/agent-files';
+import { guardButtonActivation } from './button-activation';
 import {
   agentName,
   defaultReasoningEffort,
@@ -64,13 +78,14 @@ export type AgentComposerProps = {
   observedModel?: string;
   className?: string;
   inputLabel?: string;
+  placeholder?: string;
   submitLabel?: string;
   maxLength?: number;
   attachments?: ReactNode;
+  onFiles?: (files: File[]) => void;
+  readingFiles?: boolean;
   hasAttachments?: boolean;
-  followUpMode?: 'queue' | 'steer';
-  allowFollowUp?: boolean;
-  canSteer?: boolean;
+  followUpAction?: 'queue' | 'steer';
   submitting?: boolean;
   allowSmartPunctuation?: boolean;
 };
@@ -102,17 +117,23 @@ export default function AgentComposer({
   observedModel = '',
   className = '',
   inputLabel = 'Message your agent',
-  submitLabel = 'Send message',
+  placeholder,
+  submitLabel,
   maxLength,
   attachments,
+  onFiles,
+  readingFiles = false,
   hasAttachments = false,
-  followUpMode = 'queue',
-  allowFollowUp = false,
-  canSteer = false,
+  followUpAction,
   submitting = false,
   allowSmartPunctuation = true,
 }: AgentComposerProps) {
   const name = agentName(provider);
+  const picker = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  useLayoutEffect(() => {
+    if (!active) setDragging(false);
+  }, [active]);
   const ownInput = useRef<HTMLTextAreaElement>(null);
   const field = inputRef ?? ownInput;
   const inputId = useId();
@@ -137,11 +158,8 @@ export default function AgentComposer({
     if (expandableDraft) measureDraft();
   }, [input, expandableDraft, draftExpanded, measureDraft]);
   const expandLabel = draftExpanded ? 'Collapse draft' : 'Expand draft';
-  function guardComposition(event: KeyboardEvent<HTMLButtonElement>) {
-    if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
+  function guardAction(event: KeyboardEvent<HTMLButtonElement>) {
+    guardButtonActivation(event, composing.current);
   }
   function stop() {
     if (composing.current) return;
@@ -166,8 +184,8 @@ export default function AgentComposer({
     requiresAgent &&
     (!available ||
       catalog.loading ||
-      catalog.deepseekReasoningLoading ||
-      Boolean(catalog.deepseekReasoningError) ||
+      catalog.reasoningLoading ||
+      Boolean(catalog.reasoningError) ||
       (!selected && !usesNativeModel) ||
       selected?.textInput === false);
   const effectiveEffort = modelEfforts?.length
@@ -180,17 +198,20 @@ export default function AgentComposer({
       ? effort
       : providerDefaultEffort;
   const effortValue = reasoning ? (reasoningOverride ?? reasoning.currentValue) : effectiveEffort;
-  const effectiveFollowUp =
-    followUpMode === 'steer' && canSteer && !hasAttachments ? 'steer' : 'queue';
   const hasDraft = Boolean(input.trim() || hasAttachments);
-  const isStop = busy && (!allowFollowUp || !hasDraft);
+  const followUp = hasDraft && followUpAction;
+  const isStop = busy && !followUp;
+  const remaining = expandableDraft && maxLength !== undefined ? maxLength - input.length : null;
+  const showRemaining = remaining !== null && remaining <= 500;
+  const remainingId = `${inputId}-remaining`;
   const actionLabel = isStop
     ? 'Stop generation'
-    : busy
-      ? effectiveFollowUp === 'steer'
+    : followUp
+      ? followUp === 'steer'
         ? 'Steer current run'
         : 'Queue message'
-      : submitLabel;
+      : (submitLabel ?? 'Send message');
+  const textAction = !isStop && Boolean(followUp || submitLabel);
   const loadingModels = requiresAgent && catalog.loading && submissionBlocked;
   let placeholderStatus = loadingModels ? 'Loading models…' : '';
   let availabilityText = '';
@@ -202,14 +223,18 @@ export default function AgentComposer({
         if (onAgentSettings) availabilityAction = { label: 'Agent settings', run: onAgentSettings };
       }
     } else if (catalog.error || (!usesNativeModel && !catalog.models.length)) {
-      availabilityText = catalog.error ? 'Could not load models.' : 'No models available.';
-    } else if (catalog.deepseekReasoningLoading) {
+      availabilityText = catalog.error
+        ? provider === 'antigravity'
+          ? catalog.error
+          : 'Could not load models.'
+        : 'No models available.';
+    } else if (catalog.reasoningLoading) {
       placeholderStatus = 'Loading reasoning options…';
-    } else if (catalog.deepseekReasoningError) {
+    } else if (catalog.reasoningError) {
       availabilityText = 'Could not load reasoning options.';
       availabilityAction = {
         label: 'Retry reasoning options',
-        run: catalog.retryDeepSeekReasoning,
+        run: catalog.retryReasoning,
       };
     } else if (submissionBlocked) {
       placeholderStatus = 'Choose an available model to send.';
@@ -222,7 +247,7 @@ export default function AgentComposer({
       className={placeholderStatus ? 'composer-placeholder-status' : undefined}
       id={availabilityId}
       role="status"
-      aria-description={catalog.error ?? catalog.deepseekReasoningError}
+      aria-description={catalog.error ?? catalog.reasoningError}
     >
       {statusText}
     </span>
@@ -231,7 +256,7 @@ export default function AgentComposer({
     if (
       composing.current ||
       (!input.trim() && !hasAttachments) ||
-      (busy && !allowFollowUp) ||
+      (busy && !followUpAction) ||
       submissionBlocked ||
       submitting
     )
@@ -241,18 +266,70 @@ export default function AgentComposer({
     onSubmit(modelEfforts?.length ? effectiveEffort : undefined, selected?.id, reasoningOverride);
   }
   return (
-    <div className={`composer-stack ${className}`}>
+    <div
+      className={`composer-stack ${className}`}
+      data-file-drag={dragging || undefined}
+      onDragOver={
+        onFiles
+          ? (event) => {
+              if (!event.dataTransfer.types.includes('Files')) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const allowed = active && !readingFiles && !composing.current;
+              event.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
+              setDragging(allowed);
+            }
+          : undefined
+      }
+      onDragLeave={
+        onFiles
+          ? (event) => {
+              if (!(
+                event.relatedTarget instanceof Node &&
+                event.currentTarget.contains(event.relatedTarget)
+              ))
+                setDragging(false);
+            }
+          : undefined
+      }
+      onDrop={
+        onFiles
+          ? (event) => {
+              if (!event.dataTransfer.types.includes('Files')) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setDragging(false);
+              if (active && !readingFiles && !composing.current)
+                onFiles(Array.from(event.dataTransfer.files));
+            }
+          : undefined
+      }
+    >
       {attachments}
       <div className="composer" data-draft-expanded={draftExpanded || undefined}>
         <textarea
           ref={field}
+          onPaste={
+            onFiles
+              ? (event) => {
+                  if (!event.clipboardData.files.length) return;
+                  event.preventDefault();
+                  if (active && !readingFiles && !composing.current)
+                    onFiles(Array.from(event.clipboardData.files));
+                }
+              : undefined
+          }
           id={inputId}
           autoFocus={autoFocus}
           aria-label={inputLabel}
-          aria-describedby={statusText ? availabilityId : undefined}
+          aria-describedby={
+            [statusText && availabilityId, showRemaining && remainingId]
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
           aria-keyshortcuts={onRecall ? 'ArrowUp ArrowDown' : undefined}
           maxLength={maxLength}
-          placeholder={placeholderStatus || `Work with ${name}`}
+          placeholder={placeholderStatus || placeholder || `Work with ${name}`}
           value={input}
           onCompositionStart={() => {
             composing.current = true;
@@ -316,30 +393,42 @@ export default function AgentComposer({
           }}
         />
         {placeholderStatus && availabilityStatus}
-        {expandableDraft && (draftOverflows || draftExpanded) && (
-          <button
-            ref={retainExpandControl}
-            className="composer-draft-size"
-            type="button"
-            aria-controls={inputId}
-            aria-expanded={draftExpanded}
-            onPointerDown={(event) => {
-              if (composing.current) event.preventDefault();
-            }}
-            onKeyDown={guardComposition}
-            onClick={() => {
-              if (composing.current || !field.current?.clientWidth) return;
-              focusDraft();
-              setDraftExpanded((expanded) => !expanded);
-            }}
-          >
-            {draftExpanded ? (
-              <Minimize2 size={14} aria-hidden="true" />
-            ) : (
-              <Maximize2 size={14} aria-hidden="true" />
+        {expandableDraft && (showRemaining || draftOverflows || draftExpanded) && (
+          <div className="composer-draft-info">
+            {showRemaining && (
+              <span id={remainingId} data-limit={remaining <= 0 || undefined}>
+                {remaining <= 0
+                  ? 'Character limit reached'
+                  : `${remaining} character${remaining === 1 ? '' : 's'} left`}
+              </span>
             )}
-            {expandLabel}
-          </button>
+            {(draftOverflows || draftExpanded) && (
+              <button
+                ref={retainExpandControl}
+                className="composer-draft-size"
+                type="button"
+                aria-controls={inputId}
+                aria-expanded={draftExpanded}
+                onPointerDown={(event) => {
+                  if (composing.current) event.preventDefault();
+                }}
+                onKeyDown={guardAction}
+                onKeyUp={guardAction}
+                onClick={() => {
+                  if (composing.current || !field.current?.clientWidth) return;
+                  focusDraft();
+                  setDraftExpanded((expanded) => !expanded);
+                }}
+              >
+                {draftExpanded ? (
+                  <Minimize2 size={14} aria-hidden="true" />
+                ) : (
+                  <Maximize2 size={14} aria-hidden="true" />
+                )}
+                {expandLabel}
+              </button>
+            )}
+          </div>
         )}
         <div className="composer-bottom">
           {approvalMode && setApprovalMode && (
@@ -384,6 +473,47 @@ export default function AgentComposer({
               />
             </div>
           )}
+          {onFiles && (
+            <>
+              <input
+                ref={picker}
+                type="file"
+                hidden
+                multiple
+                accept={['pdf', ...imageExtensions, ...textExtensions]
+                  .map((ext) => '.' + ext)
+                  .join(',')}
+                onChange={(event) => {
+                  const selection = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = '';
+                  if (active && !composing.current && !readingFiles) onFiles(selection);
+                }}
+              />
+              <button
+                type="button"
+                className="icon-button agent-add-files"
+                title="Attach files"
+                aria-label="Attach files"
+                aria-description="Choose up to four images, PDFs or UTF-8 text files. PDFs include extracted text only. Files are stored with this conversation and sent to the Agent with your message."
+                aria-busy={readingFiles}
+                disabled={readingFiles}
+                onKeyDown={guardButtonActivation}
+                onKeyUp={guardButtonActivation}
+                onPointerDown={(event) => {
+                  if (composing.current) event.preventDefault();
+                }}
+                onClick={() => {
+                  if (active && !composing.current) picker.current?.click();
+                }}
+              >
+                {readingFiles ? (
+                  <LoaderCircle size={17} aria-hidden="true" />
+                ) : (
+                  <Paperclip size={17} aria-hidden="true" />
+                )}
+              </button>
+            </>
+          )}
           <ModelSelect
             key={provider}
             active={active}
@@ -409,7 +539,7 @@ export default function AgentComposer({
             }
             disabled={busy || !available}
           />
-          {busy && allowFollowUp && hasDraft && (
+          {busy && followUp && (
             <button
               className="send-button stop"
               aria-label="Stop generation"
@@ -418,26 +548,49 @@ export default function AgentComposer({
               onPointerDown={(event) => {
                 if (composing.current) event.preventDefault();
               }}
-              onKeyDown={guardComposition}
+              onKeyDown={guardAction}
+              onKeyUp={guardAction}
               onClick={stop}
             >
-              <Square size={14} />
+              <Square size={12} fill="currentColor" aria-hidden="true" />
             </button>
           )}
           <button
-            className={`send-button ${isStop ? 'stop' : ''}`}
+            className={`send-button ${isStop ? 'stop' : textAction ? 'text-action' : ''}`}
             aria-label={actionLabel}
-            title={actionLabel}
+            title={textAction ? undefined : actionLabel}
             aria-describedby={statusText && !isStop ? availabilityId : undefined}
             type="button"
             onPointerDown={(event) => {
               if (composing.current) event.preventDefault();
             }}
-            onKeyDown={guardComposition}
+            onKeyDown={guardAction}
+            onKeyUp={guardAction}
             disabled={isStop ? false : submissionBlocked || submitting || !hasDraft}
             onClick={() => (isStop ? stop() : submit())}
           >
-            {isStop ? <Square size={14} /> : <ArrowUp size={17} />}
+            {isStop ? (
+              <Square size={12} fill="currentColor" aria-hidden="true" />
+            ) : followUp ? (
+              followUp === 'steer' ? (
+                <>
+                  <CornerUpRight size={15} aria-hidden="true" />
+                  Steer
+                </>
+              ) : (
+                <>
+                  <ListPlus size={15} aria-hidden="true" />
+                  Queue
+                </>
+              )
+            ) : submitLabel ? (
+              <>
+                {submitLabel}
+                <ArrowRight size={16} aria-hidden="true" />
+              </>
+            ) : (
+              <ArrowUp size={17} aria-hidden="true" />
+            )}
           </button>
         </div>
         {availabilityText && (
@@ -449,7 +602,8 @@ export default function AgentComposer({
                 onPointerDown={(event) => {
                   if (composing.current) event.preventDefault();
                 }}
-                onKeyDown={guardComposition}
+                onKeyDown={guardAction}
+                onKeyUp={guardAction}
                 onClick={() => {
                   if (composing.current || !field.current?.clientWidth) return;
                   focusDraft();

@@ -219,6 +219,40 @@ try {
   assert.equal(await ruleStatus.locator('[data-rule-errors]').textContent(), '1');
   assert.equal(await ruleStatus.locator('[data-rule-warnings]').textContent(), '2');
   assert.equal(await ruleStatus.getAttribute('aria-description'), 'ARC. 1 errors, 2 warnings');
+  // Model CAD can change without replacing the PCB or linked schematic.
+  const hasEstimate = () =>
+    page.evaluate(() =>
+      window
+        .inspectModelChecks()
+        .components.children.some(
+          (mesh) =>
+            mesh.userData.footprintId === 'component' && mesh.userData.estimated && mesh.visible,
+        ),
+    );
+  assert.equal(await hasEstimate(), true);
+  await page.evaluate(() => {
+    const body = window.cadFixture.objects[0];
+    window.modelCheckHarness.setModelCad({
+      version: 1,
+      objects: [
+        { ...body, footprintId: 'hole' },
+        { ...body, id: crypto.randomUUID(), footprintId: 'component' },
+      ],
+    });
+  });
+  await page.waitForFunction(
+    () => window.modelCheckReport?.state === 'ready' && window.modelCheckReport.issues.length === 1,
+  );
+  assert.deepEqual(
+    await page.evaluate(() => window.modelCheckReport.issues.map((issue) => issue.code)),
+    ['model-load'],
+  );
+  assert.equal(await hasEstimate(), false);
+  await page.evaluate(() => window.modelCheckHarness.setModelCad(window.cadFixture));
+  await page.waitForFunction(
+    () => window.modelCheckReport?.state === 'ready' && window.modelCheckReport.issues.length === 3,
+  );
+  assert.equal(await hasEstimate(), true);
   assert.equal(await page.locator('.pcb-model-issues').count(), 0);
   const panel = page.getByRole('dialog', { name: 'Rule', exact: true });
   const buttons = panel.getByRole('list', { name: 'ARC issues', exact: true }).getByRole('button');
@@ -307,7 +341,7 @@ try {
   await query.dispatchEvent('compositionend');
   await query.press('Shift+Enter');
   await waitForAsync(page, () => window.inspectModelChecks().selection[0] === 'component');
-  await page.getByRole('tab', { name: 'Display', exact: true }).click();
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Show components', exact: true }).uncheck();
   await waitForAsync(
     page,

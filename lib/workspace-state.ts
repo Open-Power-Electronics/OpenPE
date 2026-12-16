@@ -249,11 +249,15 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
   if (state.approvalMode !== 'review' && state.approvalMode !== 'auto')
     throw new Error('Invalid saved Agent approval mode.');
   const models = object(state.models);
-  if (Object.keys(models).length !== agentProviderIds.length)
+  // The Antigravity choice is optional in v2. Preserve its absence across recovery.
+  const modelKeys = Object.keys(models);
+  if (modelKeys.some((key) => !isAgentProvider(key)))
     throw new Error('Invalid saved Agent model list.');
-  for (const id of agentProviderIds)
+  for (const id of agentProviderIds) {
+    if (id === 'antigravity' && !Object.hasOwn(models, id)) continue;
     if (typeof models[id] !== 'string' || (models[id] !== '' && !validAgentModelId(id, models[id])))
       throw new Error('Invalid saved Agent model.');
+  }
   return {
     version: 2,
     documents,
@@ -263,6 +267,6 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     ...(agentEfforts && { agentEfforts }),
     ...(deepseekReasoning && { deepseekReasoning }),
     approvalMode: state.approvalMode,
-    models: Object.fromEntries(agentProviderIds.map((id) => [id, models[id] as string])),
+    models: Object.fromEntries(modelKeys.map((id) => [id, models[id] as string])),
   };
 }

@@ -23,13 +23,16 @@ const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
   import.meta.url,
 );
 const boost = process.argv.includes('--boost');
+const netDelete = process.argv.includes('--net-delete');
 const organizeOnly = boost || process.argv.includes('--organize');
 const fixtureStem = boost ? 'lm5001-soic8-boost' : 'hierarchy';
 const fixtureDirectory = new URL(
   boost ? '../examples/lm5001-soic8-boost/' : '../tests/fixtures/schematic-hierarchy/',
   import.meta.url,
 );
-const project = organizeOnly
+const project = netDelete
+  ? (await tsImport('../lib/project-example.ts', import.meta.url)).exampleProject()
+  : organizeOnly
   ? projectFromNativeFiles({
       entry: `${fixtureStem}.kicad_pro`,
       files: await Promise.all(
@@ -216,6 +219,8 @@ async function runChecks() {
       });
     if (pathname === '/api/workbench-plugins')
       return route.fulfill({ json: bundledWorkbenchCatalog() });
+    if (netDelete && pathname === '/api/libraries/footprints')
+      return route.fulfill({ json: { footprint: ['footprint', '"Fixture"'], models: [] } });
     if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(pathname))
       return route.fulfill({
         body: await readFile('public' + pathname),
@@ -303,12 +308,127 @@ async function runChecks() {
       ...(input === undefined ? {} : { input }),
     },
   });
+  if (netDelete) {
+    const { openVisualization } = await import('./visualization-test-helpers.mjs');
+    const switchTo = async (name) => {
+      await button(name).click();
+      await page.getByRole('complementary', { name: name + ' sidebar', exact: true }).waitFor();
+      await openVisualization(page);
+    };
+    await mkdir('test-results/agent-tools', { recursive: true });
+    const nets = page.getByRole('tab', { name: 'Nets', exact: true });
+    const menu = page.getByRole('menu', { name: 'Net actions' });
+    const review = page.getByRole('region', { name: 'Review net deletion' });
+    const remove = review.getByRole('button', { name: 'Delete', exact: true });
+    const step = async (name, keyboard = false) => {
+      await nets.click();
+      const row = button('Highlight ' + name);
+      if (keyboard) await row.press('Shift+F10');
+      else await row.click({ button: 'right' });
+      await menu.waitFor();
+      assert.equal(await menu.getByRole('menuitem').count(), 1);
+      if (keyboard) {
+        await page.screenshot({ path: 'test-results/agent-tools/schematic-net-menu.png' });
+      }
+      await menu.getByRole('menuitem', { name: 'Delete net', exact: true }).click();
+      await review.waitFor();
+      await review.getByText('PCB · /OUT', { exact: true }).waitFor().catch(async (error) => {
+        throw new Error(error.message + '\n' + (await review.innerText()));
+      });
+      assert.match(await review.innerText(), /Schematic · OUT/);
+      assert.match(await review.innerText(), /2 wires, 1 label/);
+      assert.match(await review.innerText(), /2 tracks, 1 via, 2 pad connections/);
+      return row;
+    };
+    const schematic = await step('OUT', true);
+    await remove.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+    await review.waitFor();
+    await page.keyboard.press('Escape');
+    await review.waitFor({ state: 'detached' });
+    assert.ok(await schematic.isVisible());
+    await switchTo('Assembly');
+    await step('/OUT');
+    await review.getByRole('button', { name: 'Cancel' }).click();
+    await switchTo('Layout');
+    const layout = await step('/OUT');
+    await page.screenshot({ path: 'test-results/agent-tools/layout-net-delete.png' });
+    await remove.click();
+    await layout.waitFor({ state: 'hidden' });
+    await switchTo('Schematic');
+    await nets.click();
+    await button('Highlight GND').waitFor();
+    assert.equal(await schematic.count(), 0);
+    await page
+      .getByRole('group', { name: 'Schematic tools' })
+      .getByRole('button', { name: 'Undo', exact: true })
+      .click();
+    await schematic.waitFor();
+    await switchTo('Layout');
+    await nets.click();
+    await layout.waitFor();
+    assert.deepEqual(errors, []);
+    console.log('Schematic, Assembly and Layout net actions share a single deletion and undo.');
+    return;
+  }
   if (organizeOnly) {
     const { projectSchematicPages } = await tsImport('../lib/kicad-project.ts', import.meta.url);
     const [root, child] = projectSchematicPages(project);
     const canvas = page.getByTestId('schematic-canvas');
     const menu = page.getByRole('menu', { name: 'Canvas actions', exact: true });
     const draft = page.getByRole('textbox', { name: 'Message your agent' });
+    const toolbar = page.getByRole('group', { name: 'Schematic tools', exact: true });
+    const agent = menu.getByRole('menuitem', { name: 'Agent', exact: true });
+    const submenu = page.getByRole('menu', { name: 'Agent', exact: true });
+    const prompt = submenu.getByRole('textbox', { name: 'Agent prompt (optional)' });
+    const organize = submenu.getByRole('menuitemradio', { name: 'Organize schematic' });
+    const assign = submenu.getByRole('menuitemradio', { name: 'Assign tags' });
+    const run = submenu.getByRole('button', { name: 'Run', exact: true });
+    const captureMenu = async (name) => {
+      const bounds = await Promise.all([menu.boundingBox(), submenu.boundingBox()]);
+      const x = Math.min(...bounds.map((rect) => rect.x)) - 6;
+      const y = Math.min(...bounds.map((rect) => rect.y)) - 6;
+      const width = Math.max(...bounds.map((rect) => rect.x + rect.width)) - x + 6;
+      const height = Math.max(...bounds.map((rect) => rect.y + rect.height)) - y + 6;
+      const viewport = page.viewportSize();
+      assert.ok(x >= 0 && y >= 0 && x + width <= viewport.width && y + height <= viewport.height);
+      await page.screenshot({
+        path: 'test-results/agent-tools/' + name + '.png',
+        clip: { x, y, width, height },
+      });
+    };
+    const openActions = async (via = 'click') => {
+      const position = await canvas.evaluate((svg, via) => {
+        const { left, top, width, height } = svg.getBoundingClientRect();
+        const offsets = via === 'hover' ? [0.07, 0.2, 0.6] : [0.85, 0.2, 0.6];
+        for (const row of offsets)
+          for (const col of offsets) {
+            const x = width * col,
+              y = height * row;
+            if (
+              document.elementFromPoint(left + x, top + y)?.matches('[data-schematic-background]')
+            )
+              return { x, y };
+          }
+      }, via);
+      assert.ok(position);
+      await canvas.click({ button: 'right', position });
+      await agent.waitFor();
+      assert.equal(await menu.getByRole('textbox').count(), 0);
+      assert.equal(await submenu.count(), 0);
+      if (via === 'keyboard') await agent.press('ArrowRight');
+      else if (via === 'hover') await agent.hover();
+      else await agent.click();
+      await organize.waitFor();
+      await assign.waitFor();
+      const parentBox = await menu.boundingBox();
+      const childBox = await submenu.boundingBox();
+      assert.ok(childBox.x >= 8 && childBox.x + childBox.width <= page.viewportSize().width - 8);
+      if (via === 'hover') assert.ok(childBox.x >= parentBox.x + parentBox.width);
+      if (via === 'keyboard') assert.ok(childBox.x + childBox.width <= parentBox.x);
+      assert.equal(await prompt.count(), 0);
+      assert.equal(await run.count(), 0);
+      assert.equal(await page.getByRole('dialog', { name: 'Agent actions' }).count(), 0);
+    };
     await draft.fill('Keep this draft.');
     await page.evaluate(() => {
       window.organizationAnimations = [];
@@ -347,26 +467,14 @@ async function runChecks() {
       await page.evaluate((plan) => {
         window.toolPlan = plan;
       }, plan);
-      const position = await canvas.evaluate((svg) => {
-        const { left, top, width, height } = svg.getBoundingClientRect();
-        for (const row of [0.85, 0.2, 0.6])
-          for (const col of [0.85, 0.2, 0.6]) {
-            const x = width * col,
-              y = height * row;
-            if (
-              document.elementFromPoint(left + x, top + y)?.matches('[data-schematic-background]')
-            )
-              return { x, y };
-          }
-      });
-      assert.ok(position);
-      await canvas.click({ button: 'right', position });
-      await menu
-        .getByRole('menuitem', { name: 'Organize schematic with Agent', exact: true })
-        .click();
+      await openActions();
+      await organize.click();
+      assert.equal(await prompt.inputValue(), '');
+      if (sheet === child) await prompt.fill('Keep the filter together.');
+      await run.click();
       await page.waitForFunction((end) => window.toolResponses.length === end, count + plan.length);
       const responses = await page.evaluate((count) => window.toolResponses.slice(count), count);
-      if (other) assert.match(responses[0].error, /where organization started/);
+      if (other) assert.match(responses[0].error, /where the action started/);
       const accepted = responses.at(-1);
       assert.equal(accepted.error, undefined);
       assert.match(accepted.result.revision, /^[0-9]+$/);
@@ -374,6 +482,10 @@ async function runChecks() {
       assert.equal(sent.context.id, sheet.circuit.id);
       assert.equal(sent.context.workspace.ui.activeSchematicId, sheet.circuit.id);
       assert.ok(sent.prompt.includes(sheet.circuit.id));
+      assert.equal(
+        sent.prompt.includes('User instructions: Keep the filter together.'),
+        sheet === child,
+      );
       assert.notEqual(sent.sessionId, 'tools-session');
       const [, schemaText, geometryText] = sent.prompt.match(
         /schematic\.organize input schema: ([^\n]+)\nSheet geometry: (.*)$/s,
@@ -400,11 +512,154 @@ async function runChecks() {
         ),
       );
     }
+    if (!boost) {
+      const partIds = child.circuit.parts.map(({ id }) => id);
+      const schematicId = child.circuit.id;
+      const count = await page.evaluate(() => window.toolResponses.length);
+      const plan = [
+        query('part.tags.get', { partId: child.blockId }),
+        query('part.tags.get', { partId: partIds[0] }),
+        execute('schematic.organize', { schematicId, moves: [] }),
+        execute('schematic.tags.assign', {
+          schematicId,
+          assignments: [{ tagId: 'filter', name: 'Input filter', color: '#45933c', partIds }],
+        }),
+      ];
+      await page.evaluate((plan) => {
+        window.toolPlan = plan;
+        window.duplicateNextTool = true;
+      }, plan);
+      await openActions('keyboard');
+      assert.ok(await organize.evaluate((button) => document.activeElement === button));
+      await page.keyboard.press('ArrowLeft');
+      await submenu.waitFor({ state: 'detached' });
+      assert.ok(await agent.evaluate((button) => document.activeElement === button));
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
+      await prompt.fill('Keep the wires straight.');
+      await prompt.press('Escape');
+      await submenu.waitFor({ state: 'detached' });
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached' });
+      await openActions('hover');
+      await mkdir('test-results/agent-tools', { recursive: true });
+      await captureMenu('schematic-actions');
+      await menu.getByRole('menuitem', { name: 'Fit to canvas' }).hover();
+      await submenu.waitFor({ state: 'detached' });
+      await agent.hover();
+      await organize.click();
+      assert.equal(await prompt.inputValue(), '');
+      await prompt.fill('Keep the wires straight.');
+      await prompt.press('ArrowUp');
+      await page.keyboard.press('ArrowDown');
+      assert.ok(await assign.evaluate((button) => document.activeElement === button));
+      await page.keyboard.press('Enter');
+      assert.equal(await prompt.inputValue(), '');
+      assert.equal(await assign.getAttribute('aria-checked'), 'true');
+      assert.ok(await prompt.evaluate((node) => document.activeElement === node));
+      await captureMenu('schematic-assign-prompt');
+      await prompt.fill('Group R1 and C1 as Input filter.');
+      await organize.click();
+      assert.equal(await prompt.inputValue(), 'Keep the wires straight.');
+      await assign.click();
+      await prompt.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+      await prompt.dispatchEvent('compositionstart');
+      await prompt.press('Enter');
+      await run.dispatchEvent('click');
+      await prompt.dispatchEvent('compositionend');
+      assert.equal(await prompt.inputValue(), 'Group R1 and C1 as Input filter.');
+      assert.equal(await page.evaluate(() => window.toolResponses.length), count);
+      await prompt.press('Enter');
+      await page.getByText('Tags assigned', { exact: true }).waitFor();
+      const responses = await page.evaluate((count) => window.toolResponses.slice(count), count);
+      assert.equal(responses.length, plan.length);
+      assert.match(responses[0].error, /current schematic sheet/);
+      assert.deepEqual(responses[1].result, { tags: [] });
+      assert.match(responses[2].error, /only one schematic.tags.assign/);
+      assert.equal(responses[3].result.assigned, partIds.length);
+      const sent = await page.evaluate(() => window.chatRequests.at(-1));
+      assert.equal(sent.context.id, schematicId);
+      assert.ok(sent.prompt.includes('User instructions: Group R1 and C1 as Input filter.'));
+      assert.ok(!sent.prompt.includes('Keep the wires straight.'));
+      const context = JSON.parse(sent.prompt.split('\nSheet components: ').at(-1));
+      assert.deepEqual(
+        context.components.items.map(([id]) => id),
+        partIds,
+      );
+      assert.ok(context.components.items.every((row) => row[4].includes('/VBUS')));
+      await page.getByRole('tab', { name: 'Tags', exact: true }).click();
+      const tag = page.getByRole('button', { name: 'Highlight tag Input filter', exact: true });
+      await tag.click();
+      assert.equal(await tag.getAttribute('aria-pressed'), 'true');
+      assert.equal((await tag.textContent()).trim(), 'Input filter');
+      const path = canvas.locator('[data-schematic-path]').first();
+      await path.waitFor({ state: 'attached' });
+      assert.equal(
+        await path.evaluate((line) => getComputedStyle(line).strokeWidth),
+        await canvas.locator('[data-selection-id] [data-vector-ink] line[stroke="var(--wire)"]').first()
+          .evaluate((line) => getComputedStyle(line).strokeWidth),
+      );
+      await page.screenshot({ path: 'test-results/agent-tools/schematic-tag-result.png' });
+      const undo = toolbar.getByRole('button', { name: 'Undo', exact: true });
+      const tagMenu = page.getByRole('menu', { name: 'Tag actions for Input filter' });
+      const deleteTag = tagMenu.getByRole('menuitem', { name: 'Delete tag', exact: true });
+      await tag.click({ button: 'right' });
+      await deleteTag.waitFor();
+      await page.screenshot({ path: 'test-results/agent-tools/schematic-tag-menu.png' });
+      await deleteTag.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+      await page.keyboard.press('Escape');
+      await tagMenu.waitFor({ state: 'detached' });
+      assert.equal(await tag.getAttribute('aria-pressed'), 'true');
+      await tag.press('Shift+F10');
+      await deleteTag.click();
+      await tag.waitFor({ state: 'detached' });
+      assert.equal(await path.count(), 0);
+      await undo.click();
+      await tag.waitFor();
+      assert.equal(await tag.getAttribute('aria-pressed'), 'false');
+      await page.getByTestId('part-R1').click();
+      await page.getByRole('tab', { name: 'Setup', exact: true }).click();
+      const assigned = page.getByRole('checkbox', { name: 'Assign tag Input filter' });
+      await assigned.waitFor();
+      assert.ok(await assigned.isChecked());
+      await assigned.click({ button: 'right' });
+      await deleteTag.click();
+      await tag.waitFor({ state: 'detached' });
+      await assigned.waitFor({ state: 'detached' });
+      await undo.click();
+      await tag.waitFor();
+      await undo.click();
+      await tag.waitFor({ state: 'detached' });
+      await page.evaluate(() => {
+        window.toolPlan = [];
+        window.pauseToolCompletion = true;
+      });
+      await openActions();
+      await assign.click();
+      await run.click();
+      await page.waitForFunction(() => !!window.resumeToolCompletion);
+      const cancel = page.getByRole('button', { name: 'Cancel Agent action' });
+      await cancel.click();
+      await cancel.waitFor({ state: 'detached' });
+      await page.evaluate(() => window.resumeToolCompletion());
+      assert.equal(await tag.count(), 0);
+      await openActions();
+      await assign.click();
+      await prompt.press('Enter');
+      await page.getByText('No new tags assigned', { exact: true }).waitFor();
+      assert.ok(
+        !(await page.evaluate(() =>
+          window.chatRequests.at(-1).prompt.includes('User instructions:'),
+        )),
+      );
+      assert.equal(await draft.inputValue(), 'Keep this draft.');
+      assert.equal(await page.locator('.message.assistant').count(), 0);
+    }
     assert.deepEqual(errors, []);
     console.log(
       boost
         ? 'LM5001 Boost organized and animated from its initial geometry and a single Agent command.'
-        : 'Background organization scopes and animates edits to the root or child without touching the conversation.',
+        : 'Schematic actions scope organization and tag assignment to the active sheet, preserve drafts and undo the batch.',
     );
     return;
   }
@@ -792,11 +1047,23 @@ async function runChecks() {
   assert.equal(await proposalReply.locator('.agent-file-changes').count(), 0);
   await page.locator('.project-navigation .dirty-dot').waitFor();
   assert.equal(await page.locator('.editor-view-switch .dirty-dot').count(), 0);
-  assert.equal(await page.locator('.breadcrumb > .dirty-dot').count(), 0);
+  assert.equal(await page.locator('.app-header .dirty-dot').count(), 0);
   await button('Undo').click();
   current = await snapshot();
-  assert.match(await firstTool.getByLabel('project.snapshot result', { exact: true }).innerText(), /revision/);
-  assert.equal(await firstTool.getByText('Preview truncated', { exact: true }).count(), 0);
+  assert.match(
+    await firstTool.getByLabel('project.snapshot result', { exact: true }).innerText(),
+    /revision/,
+  );
+  for (const [section, count] of [
+    ['arguments', 0],
+    ['result', 1],
+  ]) {
+    const preview = firstTool.getByRole('group', {
+      name: `project.snapshot ${section} details`,
+      exact: true,
+    });
+    assert.equal(await preview.getByText('Preview truncated', { exact: true }).count(), count);
+  }
   await firstTool.getByText('Results', { exact: true }).waitFor();
   await firstTool.locator('summary').click();
   const props = { schematicId: project.schematic.id, partId: target.id, value: '47k' };

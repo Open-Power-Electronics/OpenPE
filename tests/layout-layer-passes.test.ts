@@ -221,11 +221,11 @@ test('back-side fallback captions and embedded zone outlines follow their displa
       { ...display, zoneOutlines: false, 'B.SilkS': false },
       order,
     ),
-    { graphics: [], captions: [] },
+    { graphics: [], captions: [], pads: [] },
   );
   assert.deepEqual(
     layoutFootprintLayerPasses(board(part), { ...display, footprints: false }, order),
-    { graphics: [], captions: [] },
+    { graphics: [], captions: [], pads: [] },
   );
 });
 

@@ -1,3 +1,4 @@
+import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
 import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
 // Opt-in: real Electron/Next or packaged-renderer interaction measurements.
@@ -19,6 +20,7 @@ import { fileMenuAction } from './file-menu-test-helpers.mjs';
 // pan/zoom inputs each, with equal pacing and camera-DOM/second-RAF endpoints.
 // OPENPE_EXPERIENCE_TARGET_MS=50 selects a strict 50 ms acceptance target (default 100).
 // OPENPE_EXPERIENCE_NATIVE_AX=1 requests full native AX in this isolated test process.
+// OPENPE_EXPERIENCE_DRAWING=svg withholds WebGPU only in the isolated renderer.
 // Built runs copy and hash out into the isolated profile before launching Electron.
 // OPENPE_EXPERIENCE_RENDERER_SNAPSHOT replays a retained workspace test snapshot.
 // OPENPE_PROFILE_NODE=1 adds bounded Node/Playwright diagnostics without changing clocks.
@@ -53,6 +55,7 @@ import {
   layoutTrackProtocol,
   navigationActionSummary,
   schematicActionSummary,
+  schematicInputCounts,
   schematicPacedActionSummary,
 } from './editor-experience-clock.mjs';
 import { projectFromNativeFiles } from '../server/project-format.mjs';
@@ -93,6 +96,8 @@ assert.ok(
 );
 const nativeAccessibilityRequestedMode =
   nativeAccessibilityValue === '1' ? 'forced-native-AX' : 'natural';
+const drawingMode = process.env.OPENPE_EXPERIENCE_DRAWING ?? 'auto';
+assert.ok(['auto', 'svg'].includes(drawingMode), 'OPENPE_EXPERIENCE_DRAWING must be auto or svg.');
 
 const label = process.argv[2] ?? 'current';
 assert.match(label, /^[a-z0-9-]+$/);
@@ -315,6 +320,7 @@ let application,
   layoutCommitTarget,
   modelCadCommitTarget,
   editorInputTarget,
+  graphicsContexts,
   layoutInteractionTarget,
   navigationActionTarget = null,
   layoutNavigationLatencyComparison = null,
@@ -498,6 +504,13 @@ try {
             if (['click', 'press', 'focus', 'down', 'up', 'move', 'wheel'].includes(name))
               return (...args) => {
                 const invoke = () => {
+                  if (object === page.mouse && name === 'click' && activeSchematic)
+                    recordSchematicAction({
+                      transport: 'playwright.mouse.click',
+                      method: 'click',
+                      targetTestId: 'symbol-hit-R1',
+                      point: { x: args[0], y: args[1] },
+                    });
                   if (object === page.mouse && ['move', 'down', 'up'].includes(name)) {
                     if (name === 'move') navigationMousePosition = { x: args[0], y: args[1] };
                     recordNavigationAction({
@@ -590,6 +603,11 @@ try {
       await page
         .getByRole('textbox', { name: 'Describe your circuit', exact: true })
         .waitFor({ timeout: 30_000 });
+      await page.evaluate(observeGraphicsContexts);
+      if (drawingMode === 'svg')
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true });
+        });
       const openStarted = performance.now();
       // Cold opening includes catalog/native preparation, outside editor input
       // sampling. Keep the same bounded bootstrap as navigation and CAD runs.
@@ -1237,7 +1255,7 @@ try {
         try {
           const timeoutMs = schematicCapture?.paced
             ? 1_000 +
-              (name === 'schematic-drag-paced' ? 42 : 15) *
+              schematicInputCounts(name).expectedActionCount *
                 (inputPolicy.overloadMs + inputPolicy.intervalMs)
             : 15_000;
           details = await guard.run(operation, { timeoutMs, label: name });
@@ -1347,9 +1365,23 @@ try {
             max: ordered.at(-1) ?? 0,
           };
         };
+        // Inspect only after both clocks and performance counters have closed.
+        const drawing = await page.evaluate(() =>
+          Array.from(document.querySelectorAll('.canvas-wrap > svg[data-testid]'), (svg) => ({
+            editor: svg.dataset.testid,
+            backend: svg.dataset.drawingBackend ?? 'svg',
+            viewport: svg.getAttribute('data-layout-camera-view') ?? svg.getAttribute('viewBox'),
+            passes: Array.from(svg.querySelectorAll('[data-vector-painted]'), (group) => ({
+              name: group.dataset.vectorPlane,
+              instances: Number(group.querySelector('[data-vector-target]')?.dataset.instances),
+              labels: Number(group.dataset.vectorLettering ?? 0),
+            })),
+          })),
+        );
         const report = {
           name,
           elapsedMs,
+          drawing,
           framesMs: summary(metrics.frames),
           inputToFrameMs: summary(metrics.events.map((event) => event.ms)),
           inputQueueMs: summary(metrics.events.map((event) => event.queuedMs)),
@@ -2159,6 +2191,14 @@ try {
               Math.abs(item.end.y - 64.1949) < 0.000001,
           );
           assert.ok(neighbor, 'The original 45-degree EMC neighbor is retained.');
+          const previous = project.pcb.tracks.find(
+            (item) =>
+              item.layer === track.layer &&
+              item.netId === track.netId &&
+              item.end.x === track.start.x &&
+              item.end.y === track.start.y,
+          );
+          assert.ok(previous, 'The left EMC neighbor is retained.');
           const assertVisibleTrack = async (id) => {
             const painted = layout
               .locator(`[data-selection-id="${id}"] line:not([data-layout-track-target])`)
@@ -2177,13 +2217,26 @@ try {
                 );
               const matrix = line.getScreenCTM();
               const style = getComputedStyle(line);
+              const plane = line.closest('[data-vector-painted]');
+              const canvas = plane?.querySelector('[data-vector-target] canvas');
+              const submitted = Boolean(
+                canvas &&
+                canvas.width &&
+                canvas.height &&
+                canvas.getBoundingClientRect().width > 0 &&
+                canvas.getBoundingClientRect().height > 0 &&
+                Number(canvas.parentElement.dataset.instances) > 0 &&
+                plane.dataset.vectorPainted === line.ownerSVGElement.dataset.drawingBackend &&
+                getComputedStyle(canvas).visibility === 'visible',
+              );
               let stylesVisible = true;
               for (let ancestor = line; ancestor; ancestor = ancestor.parentElement) {
                 const computed = getComputedStyle(ancestor);
                 if (
                   computed.display === 'none' ||
                   computed.visibility !== 'visible' ||
-                  Number(computed.opacity) <= 0
+                  (Number(computed.opacity) <= 0 &&
+                    !(submitted && ancestor.hasAttribute('data-vector-ink')))
                 )
                   stylesVisible = false;
               }
@@ -2238,6 +2291,7 @@ try {
           const assertTrackShape = async () => {
             await assertVisibleTrack(track.id);
             await assertVisibleTrack(neighbor.id);
+            await assertVisibleTrack(previous.id);
             const points = await layout.evaluate(
               (svg, ids) =>
                 ids.map((id) => {
@@ -2247,15 +2301,26 @@ try {
                   if (!line) return null;
                   return ['x1', 'y1', 'x2', 'y2'].map((name) => Number(line.getAttribute(name)));
                 }),
-              [track.id, neighbor.id],
+              [track.id, neighbor.id, previous.id],
             );
             assert.ok(points.every(Boolean));
-            const [moved, right] = points;
+            const [moved, right, left] = points;
+            // The off-grid pickup stays exact. The destination snaps to the
+            // absolute 0.5 mm grid and both 45-degree neighbors extend to it.
+            const y = Math.round((track.start.y + 0.5) / 0.5) * 0.5;
+            const dy = y - track.start.y;
             assert.ok(
-              Math.abs(moved[0] - track.start.x) < 0.000001 &&
-                Math.abs(moved[1] - track.start.y - 0.5) < 0.000001 &&
-                Math.abs(moved[3] - track.end.y - 0.5) < 0.000001,
-              `The real selected segment moves by the complete half-millimetre drag: ${JSON.stringify({ moved, right, original: track })}`,
+              Math.abs(moved[0] - track.start.x - dy) < 0.000001 &&
+                Math.abs(moved[1] - y) < 0.000001 &&
+                Math.abs(moved[2] - track.end.x + dy) < 0.000001 &&
+                Math.abs(moved[3] - y) < 0.000001,
+              `The selected segment reaches the snapped cursor: ${JSON.stringify({ moved, left, right, original: track })}`,
+            );
+            assert.ok(
+              Math.hypot(left[0] - previous.start.x, left[1] - previous.start.y) < 0.000001 &&
+                Math.hypot(left[2] - moved[0], left[3] - moved[1]) < 0.000001 &&
+                Math.abs(Math.abs(left[2] - left[0]) - Math.abs(left[3] - left[1])) < 0.000001,
+              'The left terminal stays fixed and the exact 45-degree lead meets the moved span.',
             );
             assert.ok(
               Math.abs(right[2] - neighbor.end.x) < 0.000001 &&
@@ -2378,9 +2443,12 @@ try {
             await assertTrackShape();
             await layout.press('Control+z');
             await page.waitForFunction(() => !document.querySelector('.dirty-dot'));
-            await settle();
-            await runCanvasAction(page, 'Fit board to canvas');
+            // The zoomed canvas corner may contain a selectable object. Use
+            // the board-fit shortcut outside the measured gesture.
             await layout.press('Escape');
+            await settle();
+            await layout.press('Home');
+            await settle();
             await button('B.Cu').click();
             const obstacleTrack = project.pcb.tracks.find(
               (item) =>
@@ -2446,7 +2514,12 @@ try {
               }
               return { heads };
             });
-            await layout.locator('[data-track-drag-constrained="false"]').waitFor();
+            // The status group has no area on a clear route. Verify the
+            // submitted copper itself as well as both current status flags.
+            await layout
+              .locator('[data-track-drag-constrained="false"][data-track-drag-blocked="false"]')
+              .waitFor({ state: 'attached' });
+            await assertVisibleTrack(obstacleTrack.id);
             const replannedTrack = await readObstacleTrack();
             assert.ok(replannedTrack);
             await assertVerticalNetLine(layout, obstacleTrack.netId, 85);
@@ -2487,8 +2560,9 @@ try {
             await button('Layout').click();
             await layout.press('Control+z');
             await page.waitForFunction(() => !document.querySelector('.dirty-dot'));
+            await layout.press('Escape');
             await button('F.Cu').click();
-            await runCanvasAction(page, 'Fit board to canvas');
+            await layout.press('Home');
             await settle();
           }
           if (trackEnabled) {
@@ -2548,11 +2622,11 @@ try {
             await assertTrackShape();
             await layout.press('Control+z');
             await page.waitForFunction(() => !document.querySelector('.dirty-dot'));
-            await runCanvasAction(page, 'Fit board to canvas');
+            await layout.press('Escape');
+            await layout.press('Home');
             await settle();
 
             // A real fixed-obstacle EMC drag replans a local detour at each cursor position.
-            await layout.press('Escape');
             await button('B.Cu').click();
             const obstacleTrack = project.pcb.tracks.find(
               (item) =>
@@ -2572,7 +2646,10 @@ try {
             await measure('layout-track-obstacle-preview', () =>
               mouse.move(obstacleTarget.x, obstacleTarget.y, { steps: 8 }),
             );
-            await layout.locator('[data-track-drag-constrained="false"]').waitFor();
+            await layout
+              .locator('[data-track-drag-constrained="false"][data-track-drag-blocked="false"]')
+              .waitFor({ state: 'attached' });
+            await assertVisibleTrack(obstacleTrack.id);
             const readObstacleTrack = () =>
               layout.evaluate((svg, id) => {
                 const line = svg.querySelector(
@@ -2791,8 +2868,10 @@ try {
               drawing.style.willChange = 'auto';
               drawing.style.transform = 'none';
             }
-            if (variant.includes('grid-off'))
-              save(svg.querySelector('[data-layout-grid]')).style.display = 'none';
+            if (variant.includes('grid-off')) {
+              const grid = svg.querySelector('[data-layout-grid]');
+              save(grid.closest('[data-vector-plane="grid"]') ?? grid).style.display = 'none';
+            }
             if (variant === 'deferred-hit-targets') {
               const geometry = () => {
                 const matrix = svg.getScreenCTM();
@@ -3088,11 +3167,9 @@ try {
         // distinct rebuild epochs, which is essential for move/rotate/undo.
         await modelHost.evaluate((host) => {
           const canvas = host.querySelector('canvas');
-          // Three already created this WebGL2 context; this only reads its
-          // current loss state and does not create a second renderer/context.
-          const context = canvas.getContext('webgl2');
-          if (!context || context.isContextLost())
-            throw new Error('Model WebGL context is unavailable or already lost.');
+          const context = window.graphicsContexts.attached.get(canvas);
+          if (!context || context.lost || host.dataset.presentationBackend !== 'webgpu')
+            throw new Error('Model WebGPU device is unavailable or already lost.');
           const probe = { host, canvas, epoch: 0, pending: null, failure: null };
           const fail = (message) => {
             probe.failure ??= message;
@@ -3103,8 +3180,8 @@ try {
               fail('Model canvas was replaced or removed during the CAD group.');
               return false;
             }
-            if (context.isContextLost()) {
-              fail('Model WebGL context was lost during the CAD group.');
+            if (context.lost || window.graphicsContexts.attached.get(canvas) !== context) {
+              fail('Model WebGPU device was lost during the CAD group.');
               return false;
             }
             return !probe.failure;
@@ -3209,7 +3286,7 @@ try {
                   !event.ctrlKey &&
                   !event.metaKey &&
                   !event.altKey &&
-                  host.contains(target)
+                  (sample.button ? target===sample.button : host.contains(target))
                 : event.type === 'click' && target?.closest('button') === sample.button;
             if (!matches) return;
             observer.takeRecords();
@@ -3220,8 +3297,7 @@ try {
             sample.startRenderCount = Number(host.dataset.renderCount ?? 0);
             sample.tool = host.dataset.cadTool;
           };
-          const contextLost = () => fail('Model WebGL context was lost during the CAD group.');
-          canvas.addEventListener('webglcontextlost', contextLost);
+
           window.addEventListener('keydown', capture, true);
           window.addEventListener('click', capture, true);
           probe.arm = (settings) => {
@@ -3238,7 +3314,6 @@ try {
           probe.dispose = () => {
             observer.disconnect();
             if (probe.pending) cancelAnimationFrame(probe.pending.frame);
-            canvas.removeEventListener('webglcontextlost', contextLost);
             window.removeEventListener('keydown', capture, true);
             window.removeEventListener('click', capture, true);
           };
@@ -3264,7 +3339,7 @@ try {
                 // This is the original Playwright action invocation, not its
                 // eventual browser dispatch. Arming and pacing are outside it.
                 nodeInvokedAtMs = performance.now();
-                return key ? modelHost.press(key) : control.click();
+                return key ? (control ?? modelHost).press(key) : control.click();
               });
               await page.waitForFunction(() => {
                 const probe = window.experienceCad;
@@ -3369,9 +3444,6 @@ try {
             ['Length (mm)', '24'],
             ['Width (mm)', '16'],
             ['Height (mm)', '8'],
-            ['Solid X position (mm)', '53.8'],
-            ['Solid Y position (mm)', '112.6'],
-            ['Solid Z position (mm)', '6'],
           ])
             await replaceField(placement, name, value);
           await commit('model-cad-add-commit', baselineCount + 1, 'Enter');
@@ -3382,12 +3454,15 @@ try {
           const newObjects = added.cad.objects.filter((object) => !originalIds.has(object.id));
           assert.equal(newObjects.length, 1);
           const body = newObjects[0];
+          const {tsImport}=await import('tsx/esm/api');
+          const {newModelCadObject}=await tsImport('../lib/model-cad.ts',import.meta.url);
+          const initialPosition=newModelCadObject(projectFromNativeFiles(original).pcb,'box').position;
           assert.match(body.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
           assert.deepEqual(body, {
             id: body.id,
             name: 'Box',
             kind: 'box',
-            position: { x: 53.8, y: 112.6, z: 6 },
+            position: initialPosition,
             rotation: { x: 0, y: 0, z: 0 },
             size: { x: 24, y: 16, z: 8 },
             material: 'aluminium',
@@ -3407,7 +3482,7 @@ try {
           await commit('model-cad-move-commit', baselineCount + 1, 'Enter');
           const moved = await readCommitted();
           expected.objects = expected.objects.map((object) =>
-            object.id === body.id ? { ...object, position: { x: 56.8, y: 115.6, z: 6 } } : object,
+            object.id === body.id ? { ...object, position: { x: 56.8, y: 115.6, z: initialPosition.z } } : object,
           );
           assert.deepEqual(moved.cad, expected);
           snapshots.push(moved);
@@ -3425,8 +3500,8 @@ try {
           await commit(
             'model-cad-properties-commit',
             baselineCount + 1,
-            null,
-            inspector.getByRole('button', { name: 'Apply', exact: true }),
+            'Enter',
+            inspector.getByLabel('Height (mm)', { exact: true }),
           );
           const changed = await readCommitted();
           expected.objects = expected.objects.map((object) =>
@@ -3434,8 +3509,8 @@ try {
           );
           assert.deepEqual(changed.cad, expected);
           assert.equal(
-            await inspector.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
-            true,
+            await inspector.getByRole('status', { name: 'Unapplied changes' }).count(),
+            0,
           );
 
           for (let index = 1; index <= 4; index++) {
@@ -3640,14 +3715,7 @@ try {
         );
         const expectedSamples = [...schematicActionPlan].reduce(
           (total, name) =>
-            total +
-            (name.startsWith('schematic-edit')
-              ? routeEnabled || trackPacedEnabled
-                ? 45
-                : 30
-              : routeEnabled || trackPacedEnabled
-                ? 51
-                : 45),
+            total + schematicInputCounts(name, routeEnabled || trackPacedEnabled).expectedCount,
           0,
         );
         schematicActionTarget = {
@@ -3658,7 +3726,7 @@ try {
           observeKeyUp: routeEnabled || trackPacedEnabled,
           expectedSamples,
           expectedOriginalActions: [...schematicActionPlan].reduce(
-            (total, name) => total + (name === 'schematic-drag-paced' ? 42 : 15),
+            (total, name) => total + schematicInputCounts(name).expectedActionCount,
             0,
           ),
           groups: groups.map((report) => ({
@@ -3762,6 +3830,7 @@ try {
       };
       console.log(JSON.stringify({ name: 'editor-input-target', ...editorInputTarget }));
       if (editorInputTarget.withinTarget === false) process.exitCode = 1;
+      graphicsContexts = await verifyGraphicsContexts(page, false);
     },
     { timeoutMs: wallClockMs, label: 'complete benchmark round' },
   );
@@ -3826,6 +3895,8 @@ try {
               devUrl: process.env.OPENPE_DEV_URL ?? null,
               nextVersion,
               benchmarkSha256,
+              drawingMode,
+              graphicsContexts,
               benchmarkSourcePath: path.join(profile, 'benchmark-source.mjs'),
               rendererArtifact,
               targetMs,

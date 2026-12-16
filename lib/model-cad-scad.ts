@@ -30,11 +30,52 @@ function posed(position: ModelCadVector, rotation: ModelCadVector, body: string[
 }
 
 function solid(shape: ModelCadShape, name: string): string[] {
-  if (shape.edgeTreatment)
+  const { size, edgeTreatment } = shape;
+  if (edgeTreatment) {
+    const { distanceMm: r, edges, kind } = edgeTreatment;
+    const z = size.z / 2;
+    // Two parallel bends. The web above the tangent and the two rollers have
+    // the same Y extent, so their convex hull is the rounded XZ section.
+    if (
+      kind === 'fillet' &&
+      shape.kind === 'box' &&
+      edges.length === 2 &&
+      edges.includes('profile:bottom:1') &&
+      edges.includes('profile:bottom:3')
+    )
+      return [
+        'hull() {',
+        `  translate([0, 0, ${r / 2}]) cube(${list([size.x, size.y, size.z - r])}, center = true);`,
+        ...[-1, 1].map(
+          (sign) =>
+            `  translate(${list([sign * (size.x / 2 - r), 0, r - z])}) rotate([90, 0, 0]) cylinder(h = ${size.y}, r = ${r}, center = true);`,
+        ),
+        '}',
+      ];
+    if (
+      kind === 'fillet' &&
+      shape.kind === 'cylinder' &&
+      edges.length === 1 &&
+      edges[0] === 'profile:top:0'
+    ) {
+      const radius = size.x / 2;
+      const arc = Array.from({ length: 25 }, (_, i) => {
+        const angle = (i * Math.PI) / 48;
+        return list([radius - r + r * Math.cos(angle), z - r + r * Math.sin(angle)]);
+      });
+      return [
+        'rotate_extrude()',
+        '  polygon([' +
+          [list([0, -z]), list([radius, -z]), ...arc, list([0, z])].join(', ') +
+          ']);',
+      ];
+    }
     return fail(`${name} has chamfered or filleted edges, which OpenSCAD cannot represent.`);
-  const { size } = shape;
+  }
   let body: string[];
   if (shape.kind === 'box') body = [`cube(${list([size.x, size.y, size.z])}, center = true);`];
+  else if (shape.topDiameterMm !== undefined)
+    body = [`cylinder(h = ${size.z}, d1 = ${size.x}, d2 = ${shape.topDiameterMm}, center = true);`];
   else if (shape.kind === 'cylinder')
     body = [`cylinder(h = ${number(size.z)}, d = ${number(size.x)}, center = true);`];
   else if (shape.kind === 'extrusion') {

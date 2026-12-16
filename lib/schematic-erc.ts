@@ -8,7 +8,7 @@ import {
 } from './design-rule-checks';
 import { unitGraphics } from './library';
 import { documentPinKey } from './project-net-groups';
-import { pcbPinKey, schematicConnectivity } from './schematic-connectivity';
+import { conflictingSchematicReferences, pcbPinKey, schematicConnectivity } from './schematic-connectivity';
 import { schematicInterfaceAnchors, type SheetPage } from './schematic-hierarchy';
 import { child, children, val } from './sexpr';
 
@@ -159,41 +159,21 @@ export function runSchematicERC(
     if (![point.x, point.y].every((value) => Number.isFinite(value) && Math.abs(value) <= 100000))
       throw new Error('ERC requires finite schematic coordinates within ±100,000 mm.');
   };
-  const references = new Map<string, Part[]>();
   for (const part of pages.flatMap(({ circuit }) => circuit.parts)) {
     assertPoint(part);
     if (!Number.isFinite(part.rotation))
       throw new Error('ERC requires finite component rotations.');
-    const ref = part.ref.toUpperCase();
-    const units = references.get(ref) ?? [];
-    units.push(part);
-    references.set(ref, units);
   }
-  const conflicting = new Set<string>();
-  for (const [ref, parts] of references) {
-    if (parts.length === 1) continue;
-    if (
-      new Set(parts.map((part) => part.ref)).size > 1 ||
-      new Set(parts.map((part) => part.libId)).size > 1 ||
-      new Set(
-        parts.map((part) =>
-          JSON.stringify([
-            part.value,
-            Object.entries(part.fields ?? {}).sort(([a], [b]) => a.localeCompare(b)),
-          ]),
-        ),
-      ).size > 1 ||
-      new Set(parts.map((part) => part.unit || 1)).size !== parts.length
-    ) {
-      conflicting.add(ref);
-      report(
-        'erc.reference-conflict',
-        `${parts[0].ref} is assigned to unrelated symbols or repeated units. Assign unique component references.`,
-        parts.map((part) => part.id),
-        parts[0],
-        { components: [{ part: parts[0] }] },
-      );
-    }
+  const conflicts = conflictingSchematicReferences(pages);
+  const conflicting = new Set(conflicts.keys());
+  for (const parts of conflicts.values()) {
+    report(
+      'erc.reference-conflict',
+      `${parts[0].ref} is assigned to unrelated symbols or repeated units. Assign unique component references.`,
+      parts.map((part) => part.id),
+      parts[0],
+      { components: [{ part: parts[0] }] },
+    );
   }
   const unknown = new Set<string>();
   const pinsBySheet = new Map<string, Pin[]>();

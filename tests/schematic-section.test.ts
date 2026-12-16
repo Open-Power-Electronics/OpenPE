@@ -16,12 +16,9 @@ import { ownProject } from '../lib/immutable-project';
 import { partFields } from '../lib/library';
 import { createProject, projectFromNativeFiles } from '../lib/project';
 import { fieldId, saveAnnotation } from '../lib/schematic-edit';
-import { schematicPolylines, schematicTexts } from '../lib/schematic-text';
 import {
   partSchematicSection,
   prepareSchematicSection,
-  schematicSectionEmphasisIds,
-  schematicSectionIds,
 } from '../lib/schematic-section';
 import { child, parseSExpr, quote, val } from '../lib/sexpr';
 import { PCBProjectSync } from '../lib/pcb-project-sync';
@@ -195,178 +192,6 @@ test('section preparation retains existing records, native fields and shared uni
   );
 });
 
-test('Hardware and Simulation project local geometry and shared neutral content without joining remote labels', () => {
-  const {
-    circuit,
-    hardware,
-    simulation,
-    ground,
-    neutralGround,
-    hardwareWire,
-    simulationWire,
-    neutralWire,
-    outlineId,
-  } = drawingFixture();
-  const before = serializeCircuit(circuit);
-  const h = schematicSectionIds(circuit, 'hardware');
-  const s = schematicSectionIds(circuit, 'simulation');
-  const all = schematicSectionIds(circuit, 'all');
-  for (const id of [
-    hardware.id,
-    fieldId(hardware.id, 'Reference'),
-    fieldId(hardware.id, 'Value'),
-    hardwareWire.id,
-    circuit.labels[0].id,
-    circuit.noConnects![0].id,
-  ]) {
-    assert.ok(h.has(id), id);
-    assert.ok(!s.has(id), id);
-  }
-  for (const id of [
-    simulation.id,
-    fieldId(simulation.id, 'Reference'),
-    fieldId(simulation.id, 'Value'),
-    simulationWire.id,
-    circuit.labels[1].id,
-    ground.id,
-    neutralGround.id,
-  ]) {
-    assert.ok(s.has(id), id);
-    assert.ok(!h.has(id), id);
-  }
-  for (const id of [
-    neutralWire.id,
-    circuit.labels[2].id,
-    circuit.noConnects![1].id,
-    schematicTexts(circuit.original)[0].id,
-    outlineId,
-  ]) {
-    assert.ok(h.has(id) && s.has(id), id);
-  }
-  assert.deepEqual(all, new Set([...h, ...s]));
-  assert.equal(serializeCircuit(circuit), before);
-  assert.equal(schematicPolylines(circuit.original).length, 1);
-
-  const mixed = {
-    ...circuit,
-    wires: [...circuit.wires, { id: uid(), a: hardwareWire.a, b: simulationWire.a }],
-  };
-  for (const view of ['hardware', 'simulation'] as const) {
-    const ids = schematicSectionIds(mixed, view);
-    assert.ok(
-      ids.has(hardwareWire.id) && ids.has(simulationWire.id),
-      'Actual mixed geometry is visible in both views.',
-    );
-  }
-});
-
-test('unassigned electrical markers belong to Simulation even when connected to Hardware', () => {
-  const circuit = emptyCircuit();
-  const resistor = createPart(circuit, 'R', 25.4, 25.4);
-  resistor.fields = { Footprint: footprint.id };
-  circuit.parts.push(resistor);
-  const terminal = pinPositions(resistor, circuit.libraries[resistor.libId])[0];
-  const ground = createPart(circuit, 'GND', terminal.x - 12.7, terminal.y);
-  circuit.parts.push(ground);
-  circuit.wires.push({ id: uid(), a: terminal, b: ground });
-  const hardware = schematicSectionIds(circuit, 'hardware');
-  const simulation = schematicSectionIds(circuit, 'simulation');
-  assert.ok(hardware.has(resistor.id) && !simulation.has(resistor.id));
-  assert.ok(simulation.has(ground.id) && !hardware.has(ground.id));
-  assert.ok(hardware.has(circuit.wires[0].id) && simulation.has(circuit.wires[0].id));
-});
-
-test('section emphasis dims mixed conductor islands in both modes while retaining eligibility and label brightness', () => {
-  const { circuit, hardware, simulation, hardwareWire, simulationWire, neutralWire } =
-    drawingFixture();
-  const hardwareJunction = { id: uid(), ...hardwareWire.a };
-  const simulationJunction = { id: uid(), ...simulationWire.a };
-  const neutralJunction = { id: uid(), ...neutralWire.a };
-  circuit.junctions.push(hardwareJunction, simulationJunction, neutralJunction);
-  const source = serializeCircuit(circuit);
-  const normalHardware = schematicSectionEmphasisIds(circuit, 'hardware');
-  const normalSimulation = schematicSectionEmphasisIds(circuit, 'simulation');
-  for (const id of [
-    hardware.id,
-    fieldId(hardware.id, 'Value'),
-    hardwareWire.id,
-    hardwareJunction.id,
-  ]) {
-    assert.ok(normalHardware.has(id));
-    assert.ok(!normalSimulation.has(id));
-  }
-  for (const id of [
-    simulation.id,
-    fieldId(simulation.id, 'Value'),
-    simulationWire.id,
-    simulationJunction.id,
-  ]) {
-    assert.ok(normalSimulation.has(id));
-    assert.ok(!normalHardware.has(id));
-  }
-  for (const id of [neutralWire.id, neutralJunction.id])
-    assert.ok(normalHardware.has(id) && normalSimulation.has(id));
-
-  const bridge = { id: uid(), a: hardwareWire.a, b: simulationWire.a };
-  const mixed = { ...circuit, wires: [...circuit.wires, bridge] };
-  const all = schematicSectionEmphasisIds(mixed, 'all');
-  assert.deepEqual(all, schematicSectionIds(mixed, 'all'));
-  for (const view of ['hardware', 'simulation'] as const) {
-    const eligible = schematicSectionIds(mixed, view);
-    const normal = schematicSectionEmphasisIds(mixed, view);
-    for (const id of [
-      hardwareWire.id,
-      simulationWire.id,
-      bridge.id,
-      hardwareJunction.id,
-      simulationJunction.id,
-    ]) {
-      assert.ok(eligible.has(id), 'Mixed conductor geometry remains reachable.');
-      assert.ok(!normal.has(id), 'Mixed conductor geometry is dim in either focused mode.');
-      assert.ok(all.has(id));
-    }
-    for (const id of [
-      circuit.labels[0].id,
-      circuit.labels[1].id,
-      neutralWire.id,
-      neutralJunction.id,
-    ])
-      assert.ok(normal.has(id), 'Mixed labels and neutral conductors keep ordinary brightness.');
-    assert.ok(normal.has(view === 'hardware' ? hardware.id : simulation.id));
-  }
-  assert.equal(serializeCircuit(circuit), source);
-});
-
-test('owned visibility caches return independent sets while mutable and caller-frozen inputs stay fresh', () => {
-  const { circuit, hardware } = drawingFixture();
-  const owned = ownProject(createProject(circuit)).schematic;
-  schematicSectionIds(owned, 'hardware').clear();
-  assert.ok(schematicSectionIds(owned, 'hardware').has(hardware.id));
-  schematicSectionEmphasisIds(owned, 'hardware').clear();
-  assert.ok(schematicSectionEmphasisIds(owned, 'hardware').has(hardware.id));
-  const mutable = parseCircuit(serializeCircuit(circuit));
-  Object.freeze(mutable);
-  assert.ok(schematicSectionIds(mutable, 'hardware').has(hardware.id));
-  assert.ok(schematicSectionEmphasisIds(mutable, 'hardware').has(hardware.id));
-  child(mutable.parts.find((part) => part.id === hardware.id)!.raw!, 'on_board')![1] = 'no';
-  assert.ok(!schematicSectionIds(mutable, 'hardware').has(hardware.id));
-  assert.ok(schematicSectionIds(mutable, 'simulation').has(hardware.id));
-  assert.ok(!schematicSectionEmphasisIds(mutable, 'hardware').has(hardware.id));
-  assert.ok(schematicSectionEmphasisIds(mutable, 'simulation').has(hardware.id));
-});
-
-test('mutable conductor topology refreshes emphasis even on caller-frozen circuits', () => {
-  const { circuit, hardwareWire, simulationWire } = drawingFixture();
-  Object.freeze(circuit);
-  assert.ok(schematicSectionEmphasisIds(circuit, 'hardware').has(hardwareWire.id));
-  circuit.wires.push({ id: uid(), a: hardwareWire.a, b: simulationWire.a });
-  for (const view of ['hardware', 'simulation'] as const) {
-    assert.ok(schematicSectionIds(circuit, view).has(hardwareWire.id));
-    assert.ok(!schematicSectionEmphasisIds(circuit, view).has(hardwareWire.id));
-    assert.ok(!schematicSectionEmphasisIds(circuit, view).has(simulationWire.id));
-  }
-});
-
 function physicalFixture() {
   const circuit = emptyCircuit();
   const part = createPart(circuit, 'R', 10.16, 10.16);
@@ -534,8 +359,7 @@ test('native footprint-free V1 section changes preserve the complete loaded PCB 
   const source = before.project!.schematic.parts.find((part) => part.ref === 'V1')!;
   assert.equal(partFields(source).Footprint ?? '', '');
   assert.equal(partSchematicSection(source), 'simulation');
-  assert.ok(schematicSectionIds(before.project!.schematic, 'simulation').has(source.id));
-  assert.ok(!schematicSectionIds(before.project!.schematic, 'hardware').has(source.id));
+  assert.equal(partSchematicSection(source), 'simulation');
   const boardBytes = (files: typeof native) =>
     files.files.find((file) => file.name.endsWith('.kicad_pcb'))!.source;
   for (const section of ['simulation', 'hardware'] as const) {

@@ -2912,6 +2912,11 @@ export default function ComponentDrawingEditor({
             onClose={closeDrawingSource}
             onChoose={acceptCatalogDrawing}
             requireModel={stepMode}
+            targetCount={
+              !stepMode && tab === 'footprint'
+                ? new Set(drawings.symbol.pins.map((pin) => pin.number).filter(Boolean)).size
+                : undefined
+            }
             projectDrawings={{
               entries: projectEntries,
               preview: previewProjectDrawing,

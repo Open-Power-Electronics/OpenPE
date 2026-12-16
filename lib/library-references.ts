@@ -1,5 +1,11 @@
 import { api } from './bridge';
-import type { LibraryDatasheetSource, LibraryPrice, LibraryPriceSource } from './library';
+import {
+  isLibraryDatasheetSource,
+  isLibraryPriceSource,
+  type LibraryDatasheetSource,
+  type LibraryPrice,
+  type LibraryPriceSource,
+} from './library';
 
 type LibraryKind = 'symbols' | 'footprints';
 
@@ -12,6 +18,7 @@ function isLibraryPrice(value: unknown, source: LibraryPriceSource): value is Li
     Number.isSafeInteger(quote.checkedAt) &&
     quote.checkedAt > 0 &&
     quote.checkedAt <= 8.64e15 &&
+    (quote.inStock === undefined || quote.inStock === null || typeof quote.inStock === 'boolean') &&
     Array.isArray(quote.offers) &&
     quote.offers.length <= 4 &&
     quote.offers.every(
@@ -82,6 +89,8 @@ export async function readLibraryPrice(
   input: { id: string; kind: LibraryKind; source: LibraryPriceSource },
   signal: AbortSignal,
 ): Promise<LibraryPrice> {
+  if (!isLibraryPriceSource(input.id, input.source))
+    throw new Error('Unsupported price source for this catalog.');
   const query = new URLSearchParams(input);
   const response = await api(`library-price?${query}`, { signal, cache: 'no-store' });
   const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
@@ -99,6 +108,8 @@ export async function readLibraryDatasheet(
   input: CatalogPdf & { page: number; operation?: 'thumbnail' },
   signal: AbortSignal,
 ): Promise<DatasheetPage | null> {
+  if (!isLibraryDatasheetSource(input.id, input.kind, input.source))
+    throw new Error('Unsupported datasheet source for this catalog.');
   const response = await api('library-datasheet', {
     method: 'POST',
     body: JSON.stringify(input),

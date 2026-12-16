@@ -3,7 +3,7 @@ import QuantityInput from './QuantityInput';
 import type { ModelCadSketchExtrusion } from '@/lib/model-cad-sketch';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { uid } from '@/lib/circuit';
 import {
   modelCadSelectableEdges,
@@ -148,7 +148,7 @@ export default function ModelCadFeaturePanel({
   }
   return (
     <aside
-      className={`${styles.panel} editor-tool-sheet`}
+      className={styles.panel + ' model-tool-popup editor-tool-sheet'}
       aria-label={`${title} settings`}
       onCompositionStart={() => {
         composition.current = true;
@@ -179,7 +179,7 @@ export default function ModelCadFeaturePanel({
       }}
     >
       <header className={styles.header}>
-        <h2>{mode === 'boolean' ? 'Operation' : mode === 'fillet' ? 'Radius' : 'Distance'}</h2>
+        <h2>{title}</h2>
       </header>
       <form
         onSubmit={(event) => {
@@ -353,13 +353,17 @@ export default function ModelCadFeaturePanel({
         <footer className={styles.footer}>
           <button
             type="submit"
-            className="icon-button property-apply-action"
+            className="secondary layout-owner-action"
             aria-label="Apply"
             title={busy ? 'Applying…' : 'Apply'}
             aria-busy={busy}
             disabled={disabled || stale || busy || !parsed.object}
           >
-            <Check size={17} aria-hidden="true" />
+            {mode === 'boolean'
+              ? 'Combine solids'
+              : mode === 'fillet'
+                ? 'Apply fillet'
+                : 'Apply chamfer'}
           </button>
           <button
             type="button"

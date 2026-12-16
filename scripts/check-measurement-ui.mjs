@@ -20,8 +20,8 @@ function Fixture(){
  useLayoutEffect(()=>{const observer=new ResizeObserver(()=>{setScale(100/host.current.clientWidth);redraw.current();});observer.observe(host.current);return()=>observer.disconnect();},[]);
  window.measurementReview={layout,model,camera:()=>{factor.current=1.5;redraw.current();}};
  return <><nav><button onClick={reset}>Reset</button><button onClick={()=>{layout.clear();model.clear();}}>Clear</button></nav>
- <section ref={host} className="review-panel"><header>Layout</header><svg viewBox="0 0 100 50" style={{width:'100%',display:'block'}}><MeasurementDrawing measurement={layout} scale={scale}/></svg><EditorStatusBar mode="Measure distance" coordinates={<MeasurementReadout measurement={layout}/>} controls={<span className="grid-density">Grid 0.5 mm</span>} status=""/></section>
- <section className="review-panel"><header>Model</header><div style={{height:260,position:'relative'}}><ModelMeasurementDrawing measurement={model} project={project} redraw={redraw} unitsPerPixel={unitsPerPixel}/></div><EditorStatusBar mode="Measure distance" coordinates={<MeasurementReadout measurement={model} spatial/>} controls={<span className="grid-density">Grid 0.5 mm</span>} status=""/></section></>;
+ <section ref={host} className="review-panel"><header>Layout</header><div style={{position:"relative"}}><svg viewBox="0 0 100 50" style={{width:'100%',display:'block'}}><MeasurementDrawing measurement={layout} scale={scale}/></svg><MeasurementReadout measurement={layout}/></div><EditorStatusBar mode="Measure distance" controls={<span className="grid-density">Grid 0.5 mm</span>} status=""/></section>
+ <section className="review-panel"><header>Model</header><div style={{height:260,position:'relative'}}><ModelMeasurementDrawing measurement={model} project={project} redraw={redraw} unitsPerPixel={unitsPerPixel}/><MeasurementReadout measurement={model} spatial/></div><EditorStatusBar mode="Measure distance" controls={<span className="grid-density">Grid 0.5 mm</span>} status=""/></section></>;
 }createRoot(document.getElementById('root')).render(<Fixture/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -73,7 +73,12 @@ try {
   assert.match(await page.locator('.measurement-distance').last().innerText(), /ΔZ 20.000 mm/);
   await mkdir('test-results/measurement-review', { recursive: true });
   await page.screenshot({ path: 'test-results/measurement-review/wide.png', fullPage: true });
-  for (const width of [620, 360]) {
+  await page
+    .locator('.measurement-distance')
+    .evaluateAll((readouts) =>
+      Promise.all(readouts.flatMap((node) => node.getAnimations().map((a) => a.finished))),
+    );
+  for (const width of [1080, 620, 360]) {
     await page.setViewportSize({ width, height: 1100 });
     const overflow = await page
       .locator('.status-bar')
@@ -86,8 +91,14 @@ try {
     const clipped = await page.locator('.measurement-distance').evaluateAll((readouts) =>
       readouts.some((readout) => {
         const bounds = readout.getBoundingClientRect(),
-          footer = readout.closest('footer').getBoundingClientRect();
-        return bounds.right > footer.right || bounds.bottom > footer.bottom;
+          canvas = readout.parentElement.getBoundingClientRect();
+        return (
+          Math.abs(bounds.left - canvas.left - 12) > 1 ||
+          Math.abs(bounds.top - canvas.top - 8) > 1 ||
+          bounds.right > canvas.right ||
+          bounds.bottom > canvas.bottom ||
+          getComputedStyle(readout).pointerEvents !== 'none'
+        );
       }),
     );
     assert.equal(clipped, false);

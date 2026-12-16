@@ -47,6 +47,59 @@ function fixture() {
   return board;
 }
 
+test('fill masks observe changing rule text and net assignments on retained contours', () => {
+  const basis = ownProjectData(fixture());
+  const candidate = { ...basis, tracks: basis.tracks.map((t) => ({ ...t, width: 0.6 })) };
+  const project = (clearance: number) =>
+    JSON.stringify({
+      net_settings: {
+        classes: [{ name: 'Wide', clearance }],
+        netclass_patterns: [{ pattern: 'Signal', netclass: 'Wide' }],
+      },
+    });
+  const context = { projectSource: project(0.7), rulesSource: '(version 1)' };
+  const mask = () =>
+    preparePCBFillPreview(basis, candidate, context).zones[0].blockers[0].strokeWidth;
+  assert.equal(mask(), 2);
+  assert.equal(mask(), 2);
+  context.projectSource = project(1.2);
+  assert.equal(mask(), 3);
+  context.rulesSource =
+    '(version 1) (rule "Bad" (condition "unsupported()") (constraint clearance (min 2mm)))';
+  assert.throws(mask, /unsupported KiCad clearance rules/);
+  context.rulesSource = '(version 1)';
+  assert.equal(mask(), 3);
+  candidate.nets = ownProjectData(basis.nets.map((net) => ({ ...net, name: 'Other' })));
+  assert.equal(mask(), 1.2);
+  candidate.nets = structuredClone(basis.nets);
+  Object.freeze(candidate.nets);
+  assert.equal(mask(), 3);
+  candidate.nets[1].name = 'Changed';
+  assert.equal(mask(), 1.2);
+});
+
+test('a reordered track or via does not mask saved copper when a neighbouring span splits', () => {
+  const board = fixture();
+  const first = board.tracks[0];
+  const second = { ...first, id: uid(), start: { x: 1, y: 13 }, end: { x: 27, y: 13 } };
+  board.tracks.push(second);
+  board.vias = [
+    { id: uid(), x: 4, y: 3, netId: first.netId, diameter: 1, drill: 0.5 },
+    { id: uid(), x: 7, y: 3, netId: first.netId, diameter: 1, drill: 0.5 },
+  ];
+  const reordered = { ...board, tracks: board.tracks.toReversed(), vias: board.vias.toReversed() };
+  assert.equal(preparePCBFillPreview(board, reordered).changed, false);
+  const point = { x: 10, y: 11 };
+  const split = {
+    ...reordered,
+    tracks: [second, { ...first, end: point }, { ...first, id: uid(), start: point }],
+  };
+  assert.deepEqual(
+    preparePCBFillPreview(board, split).zones[0].blockers.map((b) => b.path),
+    ['M 5 10 L 10 11', 'M 10 11 L 25 10'],
+  );
+});
+
 test('owned track poses retain private zone preparation and return independent current masks', () => {
   const basis = ownProjectData(fixture());
   for (const y of [11, 14, 10, 5]) {

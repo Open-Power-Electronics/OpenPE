@@ -1,5 +1,10 @@
 {
   "version": 1,
+  "mountingModel": {
+    "file": "models/M3_8mm_StandOff_Assembly.step",
+    "sha256": "1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",
+    "size": 42711
+  },
   "analyticalModels": {
     "emc-flyback-demo/L_8040_Shielded.step": {
       "file": "models/L_8040_Shielded.step",
@@ -36,6 +41,10 @@
     }
   },
   "licenses": [
+    {
+      "file": "MOUNTING-HARDWARE.md",
+      "sha256": "7a2938583915c6ad5c2b33c3253046e61442d8a780a89527698f42a6480c4a07"
+    },
     {
       "file": "MODEL-SOURCES.md",
       "sha256": "6a4e211d1b70d124259d9bfc4faee0a8bf8cb40048d3799e25bb097c427fc731"

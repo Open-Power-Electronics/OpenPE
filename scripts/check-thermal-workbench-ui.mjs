@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { tsImport } from 'tsx/esm/api';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
@@ -13,16 +13,9 @@ import {
 } from './source-editor-test-helpers.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 
-const { parseProject, projectNativeFiles, projectFromNativeFiles } = await tsImport(
-  '../lib/project.ts',
-  import.meta.url,
-);
-const { circuitFingerprint, parseCircuit, pinPositions } = await tsImport(
-  '../lib/circuit.ts',
-  import.meta.url,
-);
+const { parseProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
+const { circuitFingerprint, parseCircuit } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { pcbPinKey, schematicPCBNets } = await tsImport('../lib/pcb-sync.ts', import.meta.url);
-const { partFields } = await tsImport('../lib/library.ts', import.meta.url);
 const { child, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
 const { schematicSheetBlocks } = await tsImport('../lib/schematic-hierarchy.ts', import.meta.url);
 const { reduceCopperNetwork } = await tsImport(
@@ -54,18 +47,18 @@ const exampleId = Object.keys(sources).find((id) =>
   (mixedParasiticsImport ? /lm27761/i : /lm2596/i).test(id),
 );
 assert.ok(exampleId && sources[exampleId], 'The selected curated example is present.');
-const source = sources[exampleId];
-const project = parseProject(source);
-const placementLibraryId = project.schematic.parts.find((part) => part.ref === 'V1').libId;
-const placementDetail = {
-  id: placementLibraryId,
-  name: placementLibraryId.split(':').at(-1),
-  library: placementLibraryId.split(':')[0],
-  description: 'Native example symbol used by the isolated section placement check.',
-  keywords: 'voltage source',
-  symbol: project.schematic.libraries[placementLibraryId],
-  units: 1,
-};
+let source = sources[exampleId];
+let project = parseProject(source);
+if (process.argv.includes('--parasitics-dock')) {
+  const { setProjectComponentTags } = await tsImport('../lib/kicad-project.ts', import.meta.url);
+  const componentIds = ['L1', 'C2', 'R1'].map(
+    (ref) => project.schematic.parts.find((part) => part.ref === ref).id,
+  );
+  project = setProjectComponentTags(project, [
+    { id: 'output', name: 'Output', color: '#3683ed', componentIds },
+  ]);
+  source = serializeProject(project);
+}
 const documentId = randomUUID(),
   sessionId = randomUUID(),
   fileId = randomUUID();
@@ -669,32 +662,6 @@ async function runChecks() {
     if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
     if (url.pathname === '/api/models')
       return route.fulfill({ json: { models: [], defaultModel: '' } });
-    if (
-      process.argv.includes('--schematic-sections') &&
-      url.pathname === '/api/libraries/symbols'
-    ) {
-      if (url.searchParams.has('categories'))
-        return route.fulfill({
-          json: {
-            categories: [
-              { id: placementDetail.library, name: placementDetail.library, children: [] },
-            ],
-          },
-        });
-      if (url.searchParams.has('id')) return route.fulfill({ json: placementDetail });
-      const result = {
-        entries: [placementDetail],
-        libraries: [placementDetail.library],
-        total: 1,
-        nextOffset: null,
-      };
-      if (route.request().headers().accept === 'application/x-ndjson')
-        return route.fulfill({
-          contentType: 'application/x-ndjson',
-          body: JSON.stringify({ type: 'result', result }) + '\n',
-        });
-      return route.fulfill({ json: result });
-    }
     if (url.pathname === '/api/thermal/status') {
       statusRequests++;
       return route.fulfill({
@@ -803,583 +770,6 @@ async function runChecks() {
     assert.deepEqual(errors, []);
     return;
   }
-  if (process.argv.includes('--schematic-sections')) {
-    const canvas = page.getByTestId('schematic-canvas');
-    const footer = page.locator('.schematic-editor-status');
-    const section = footer.locator('.schematic-section-switch');
-    const sectionTrigger = section.getByRole('combobox', {
-      name: 'Schematic section',
-      exact: true,
-    });
-    const sectionLabels = { hardware: 'Real', simulation: 'Virtual', all: 'All' };
-    const settledCamera = () =>
-      canvas.evaluate(async (svg) => {
-        await new Promise(requestAnimationFrame);
-        await new Promise(requestAnimationFrame);
-        return svg.getAttribute('viewBox');
-      });
-    const waitForCameraChange = (viewBox) =>
-      page.waitForFunction(
-        (before) =>
-          document.querySelector('[data-testid="schematic-canvas"]').getAttribute('viewBox') !==
-          before,
-        viewBox,
-      );
-    const fitSheet = async () => {
-      // Start away from the fitted pose so the delayed Fit has an observable result.
-      const before = await settledCamera();
-      await canvas.hover();
-      await page.mouse.wheel(0, -100);
-      await waitForCameraChange(before);
-      const zoomed = await settledCamera();
-      await canvas.press('Space');
-      await waitForCameraChange(zoomed);
-      return settledCamera();
-    };
-    const sectionMenu = () => page.getByRole('listbox', { name: 'Schematic section', exact: true });
-    const chooseSection = async (value) => {
-      const viewport = await settledCamera();
-      await sectionTrigger.click();
-      await sectionMenu().getByRole('option', { name: sectionLabels[value], exact: true }).click();
-      await assertSection(value);
-      assert.equal(await settledCamera(), viewport, 'Changing emphasis retains the sheet camera.');
-    };
-    const readDesign = () =>
-      page.evaluate(async () => {
-        const host = window.thermalWorkbenchHost();
-        return {
-          source: await host.query('project.source'),
-          history: await host.query('history.get'),
-          workspace: await host.query('workbench.state'),
-        };
-      });
-    const sourcePart = project.schematic.parts.find((part) => part.ref === 'V1');
-    const membershipPart = project.schematic.parts.find((part) => part.ref === 'R1');
-    const hardwarePart = project.schematic.parts.find((part) => part.ref === 'U1');
-    assert.ok(sourcePart && membershipPart && hardwarePart);
-    const sourcePins = pinPositions(sourcePart, project.schematic.libraries[sourcePart.libId]);
-    const touches = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 0.00001;
-    const sourceWires = project.schematic.wires.filter((wire) =>
-      sourcePins.some((pin) => touches(pin, wire.a) || touches(pin, wire.b)),
-    );
-    assert.equal(sourceWires.length, 2, 'The fixture has two isolated source leads.');
-    const sourceLabels = project.schematic.labels.filter((label) =>
-      sourceWires.some((wire) => touches(label, wire.a) || touches(label, wire.b)),
-    );
-    assert.equal(sourceLabels.length, 2);
-    const hardwarePins = pinPositions(
-      hardwarePart,
-      project.schematic.libraries[hardwarePart.libId],
-    );
-    const markerPins = project.schematic.parts
-      .filter((part) => part.ref.startsWith('#'))
-      .flatMap((part) => pinPositions(part, project.schematic.libraries[part.libId]));
-    const mixedWire = project.schematic.wires.find(
-      (wire) =>
-        hardwarePins.some((pin) => touches(pin, wire.a) || touches(pin, wire.b)) &&
-        markerPins.some((pin) => touches(pin, wire.a) || touches(pin, wire.b)),
-    );
-    assert.ok(
-      mixedWire,
-      'The fixture contains a Real component lead attached to a Virtual power marker.',
-    );
-    const assertSection = async (value) => {
-      await waitForAsync(
-        page,
-        async (expected) =>
-          (await window.thermalWorkbenchHost().query('workbench.state')).ui.schematicSection ===
-          expected,
-        value,
-      );
-      assert.equal(await sectionTrigger.textContent(), sectionLabels[value]);
-    };
-    const assertOpacity = async (id, expected) => {
-      const target = canvas.locator(`[data-selection-id="${id}"]`).first();
-      assert.equal(await target.count(), 1, 'Inactive geometry remains drawn.');
-      const opacity = await target.evaluate((element) => {
-        let opacity = 1;
-        for (
-          let node = element;
-          node && node.tagName.toLowerCase() !== 'svg';
-          node = node.parentElement
-        )
-          opacity *= Number(getComputedStyle(node).opacity);
-        return opacity;
-      });
-      assert.ok(
-        Math.abs(opacity - expected) < 0.001,
-        `${id} should have ${expected} opacity, got ${opacity}.`,
-      );
-    };
-    await section.waitFor();
-    assert.equal(await page.getByRole('navigation', { name: 'Sheet path' }).count(), 0);
-    const toolbar = page.getByRole('group', { name: 'Schematic tools', exact: true });
-    const placeSubsheet = toolbar.getByRole('group', { name: 'Place and connect' })
-      .getByRole('button', { name: 'Place subsheet', exact: true });
-    await placeSubsheet.waitFor();
-    assert.equal(await footer.getByRole('button', { name: 'Place subsheet', exact: true }).count(), 0);
-    await sectionTrigger.click();
-    assert.deepEqual(await sectionMenu().getByRole('option').allTextContents(), [
-      'All',
-      'Real',
-      'Virtual',
-    ]);
-    const sectionFieldBounds = await sectionTrigger.boundingBox();
-    const sectionPopupBounds = await sectionMenu().boundingBox();
-    assert.ok(sectionFieldBounds.width < 100, 'The current-mode trigger stays compact.');
-    assert.ok(
-      sectionPopupBounds.width >= 127 && sectionPopupBounds.width > sectionFieldBounds.width,
-      'The status menu has enough independent width for complete mode names.',
-    );
-    assert.ok(sectionPopupBounds.y + sectionPopupBounds.height <= sectionFieldBounds.y);
-    for (const option of await sectionMenu().getByRole('option').all())
-      assert.equal(
-        await option.locator('strong').evaluate((label) => {
-          const range = document.createRange();
-          range.selectNodeContents(label);
-          return range.getClientRects().length;
-        }),
-        1,
-        'Each section label stays on one readable line inside the content-sized popup.',
-      );
-    await page.screenshot({ path: 'test-results/schematic-sections-control-ui.png' });
-    await setTheme('dark');
-    const darkControl = await sectionTrigger.evaluate((button) => {
-      const style = getComputedStyle(button);
-      const root = getComputedStyle(document.documentElement);
-      const pixel = document.createElement('canvas').getContext('2d');
-      const luminance = (color) => {
-        pixel.fillStyle = color;
-        pixel.fillRect(0, 0, 1, 1);
-        return [...pixel.getImageData(0, 0, 1, 1).data]
-          .slice(0, 3)
-          .map((channel) => channel / 255)
-          .map((channel) =>
-            channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
-          )
-          .reduce((total, channel, index) => total + channel * [0.2126, 0.7152, 0.0722][index], 0);
-      };
-      const foreground = luminance(style.color);
-      const background = luminance(style.backgroundColor);
-      return {
-        color: style.color,
-        background: style.backgroundColor,
-        surface: root.getPropertyValue('--surface'),
-        colorScheme: root.colorScheme,
-        contrast:
-          (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
-      };
-    });
-    assert.ok(
-      darkControl.contrast >= 4.5,
-      `The settled dark section trigger is readable: ${JSON.stringify(darkControl)}`,
-    );
-    console.log('Schematic dark control:', JSON.stringify(darkControl));
-    await page.screenshot({ path: 'test-results/schematic-sections-control-dark-ui.png' });
-    await setTheme('light');
-    await sectionTrigger.press('Escape');
-    await assertSection('all');
-    await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    const fullFit = await fitSheet();
-    const assertFullFit = async () => {
-      const expected = fullFit.split(' ').map(Number);
-      const current = (await fitSheet()).split(' ').map(Number);
-      assert.ok(
-        current.every((value, index) => Math.abs(value - expected[index]) < 0.5),
-        'Fit retains complete-sheet bounds, allowing the existing measured-text rounding.',
-      );
-      const bounds = await canvas.evaluate((svg) => {
-        const surface = svg.getBoundingClientRect();
-        return [...svg.querySelectorAll('.part')].map((part) => {
-          const box = part.getBoundingClientRect();
-          return (
-            box.left >= surface.left &&
-            box.right <= surface.right &&
-            box.top >= surface.top &&
-            box.bottom <= surface.bottom
-          );
-        });
-      });
-      assert.equal(bounds.length, project.schematic.parts.length);
-      assert.ok(
-        bounds.every(Boolean),
-        'Fit keeps every component inside the complete-sheet canvas.',
-      );
-    };
-    await chooseSection('hardware');
-    await assertSection('hardware');
-    await assertFullFit();
-    await assertOpacity(sourcePart.id, 0.25);
-    await assertOpacity(hardwarePart.id, 1);
-    assert.notEqual(val(child(sourcePart.raw, 'on_board')), 'no');
-    const before = await readDesign();
-    const beforeProject = parseProject(before.source);
-    const nativeBefore = projectNativeFiles(beforeProject, 'project.kicad_pro');
-    const at = await canvas.evaluate((svg, part) => {
-      const point = new DOMPoint(part.x, part.y).matrixTransform(svg.getScreenCTM());
-      return { x: point.x, y: point.y };
-    }, membershipPart);
-    await page.mouse.click(at.x, at.y);
-    const membership = page.locator('.part-properties').getByRole('combobox', {
-      name: 'Schematic section',
-      exact: true,
-    });
-    await page.getByRole('textbox', { name: 'Component reference', exact: true }).waitFor();
-    assert.equal(
-      await membership.count(),
-      0,
-      'Real components have no section field in Properties.',
-    );
-    await page.evaluate((args) => window.thermalWorkbenchHost().execute('part.section', args), {
-      schematicId: project.schematic.id,
-      partId: membershipPart.id,
-      section: 'simulation',
-    });
-    await waitForAsync(
-      page,
-      async (expectedUndoDepth) =>
-        (await window.thermalWorkbenchHost().query('history.get')).undoDepth === expectedUndoDepth,
-      before.history.undoDepth + 1,
-    );
-    const assigned = await readDesign();
-    const assignedProject = parseProject(assigned.source);
-    const assignedSource = assignedProject.schematic.parts.find(
-      (part) => part.id === membershipPart.id,
-    );
-    assert.equal(val(child(assignedSource.raw, 'on_board')), 'no');
-    assert.equal(assignedSource.excludeFromSimulation, membershipPart.excludeFromSimulation);
-    assert.deepEqual(partFields(assignedSource), partFields(membershipPart));
-    assert.equal(assigned.history.undoDepth, before.history.undoDepth + 1);
-    const nativeAssigned = projectNativeFiles(assignedProject, 'project.kicad_pro');
-    const reopened = projectFromNativeFiles(nativeAssigned);
-    assert.equal(
-      val(
-        child(
-          reopened.schematic.parts.find((part) => part.id === membershipPart.id).raw,
-          'on_board',
-        ),
-      ),
-      'no',
-    );
-    assert.ok(beforeProject.pcb.footprints.some((part) => part.symbolId === membershipPart.id));
-    assert.deepEqual(
-      assignedProject.pcb.footprints,
-      beforeProject.pcb.footprints.filter((part) => part.symbolId !== membershipPart.id),
-      'Moving a packaged part to Virtual removes only its linked package.',
-    );
-    for (const key of ['tracks', 'vias', 'graphics'])
-      assert.deepEqual(
-        assignedProject.pcb[key],
-        beforeProject.pcb[key],
-        `PCB ${key} are retained.`,
-      );
-    const zoneIdentity = ({ id, layer, outline, holes, netId, fillEnabled }) => ({
-      id,
-      layer,
-      outline,
-      holes,
-      netId,
-      fillEnabled,
-    });
-    assert.deepEqual(
-      assignedProject.pcb.zones.map(zoneIdentity),
-      beforeProject.pcb.zones.map(zoneIdentity),
-      'Package removal retains zone identities and outlines while refreshing enabled fills.',
-    );
-    await assertSection('hardware');
-    await assertOpacity(sourcePart.id, 0.25);
-    await assertOpacity(membershipPart.id, 0.25);
-    await assertOpacity(hardwarePart.id, 1);
-    for (const item of [...sourceWires, ...sourceLabels]) await assertOpacity(item.id, 0.25);
-    await assertOpacity(mixedWire.id, 0.25);
-    const mixedPosition = await canvas.evaluate((svg, wire) => {
-      const point = new DOMPoint(
-        (wire.a.x + wire.b.x) / 2,
-        (wire.a.y + wire.b.y) / 2,
-      ).matrixTransform(svg.getScreenCTM());
-      return { x: point.x, y: point.y };
-    }, mixedWire);
-    await page.mouse.click(mixedPosition.x, mixedPosition.y);
-    assert.ok(
-      (await readDesign()).workspace.ui.selection.includes(mixedWire.id),
-      'A dimmed wire shared by Real and Virtual remains selectable.',
-    );
-    await page.screenshot({ path: 'test-results/schematic-sections-hardware-ui.png' });
-    const viewBaseline = await readDesign();
-    await chooseSection('simulation');
-    await assertSection('simulation');
-    await assertOpacity(sourcePart.id, 1);
-    await assertOpacity(membershipPart.id, 1);
-    await assertOpacity(hardwarePart.id, 0.25);
-    for (const item of [...sourceWires, ...sourceLabels]) await assertOpacity(item.id, 1);
-    await assertOpacity(mixedWire.id, 0.25);
-    await assertFullFit();
-    const inactivePosition = await canvas.evaluate((svg, part) => {
-      const point = new DOMPoint(part.x, part.y).matrixTransform(svg.getScreenCTM());
-      return { x: point.x, y: point.y };
-    }, hardwarePart);
-    await page.mouse.click(inactivePosition.x, inactivePosition.y);
-    assert.ok(
-      !(await readDesign()).workspace.ui.selection.includes(hardwarePart.id),
-      'Dimmed inactive symbols do not accept pointer selection.',
-    );
-    await canvas.focus();
-    await canvas.press('ControlOrMeta+a');
-    const selected = (await readDesign()).workspace.ui.selection;
-    assert.ok(selected.includes(sourcePart.id));
-    assert.ok(
-      !selected.includes(hardwarePart.id) && !selected.some((id) => id.includes(hardwarePart.id)),
-      'Select all cannot select an inactive object or field dimmed by the active section.',
-    );
-    const rejected = await page.evaluate(async (id) => {
-      try {
-        await window.thermalWorkbenchHost().execute('workbench.selection', { ids: [id] });
-        return '';
-      } catch (error) {
-        return error.message;
-      }
-    }, hardwarePart.id);
-    assert.match(rejected, /visible/);
-    await canvas.press('Escape');
-    const imePrevented = await sectionTrigger.evaluate((button) => {
-      const event = new KeyboardEvent('keydown', {
-        key: 'Enter',
-        keyCode: 229,
-        bubbles: true,
-        cancelable: true,
-      });
-      button.dispatchEvent(event);
-      return event.defaultPrevented;
-    });
-    assert.equal(imePrevented, true);
-    await assertSection('simulation');
-    await sectionTrigger.dispatchEvent('compositionstart');
-    await sectionTrigger.click();
-    await assertSection('simulation');
-    assert.equal(await sectionMenu().count(), 0);
-    await sectionTrigger.dispatchEvent('compositionend');
-    await sectionTrigger.focus();
-    await sectionTrigger.press('Enter');
-    await sectionMenu().getByRole('option', { name: 'All', exact: true }).click();
-    await assertSection('all');
-    await assertOpacity(sourcePart.id, 1);
-    await assertOpacity(membershipPart.id, 1);
-    await assertOpacity(hardwarePart.id, 1);
-    await assertOpacity(mixedWire.id, 1);
-    assert.equal(await canvas.locator('.part').count(), project.schematic.parts.length);
-    const viewed = await readDesign();
-    assert.equal(viewed.source, viewBaseline.source);
-    assert.deepEqual(viewed.history, viewBaseline.history);
-    assert.equal(viewed.workspace.ui.revision, viewBaseline.workspace.ui.revision);
-    assert.equal(viewed.workspace.ui.dirty, viewBaseline.workspace.ui.dirty);
-    await page.screenshot({ path: 'test-results/schematic-sections-all-ui.png' });
-    const sourceMarker = project.schematic.parts.find(
-      (part) =>
-        part.value === 'GND' &&
-        pinPositions(part, project.schematic.libraries[part.libId]).some((pin) =>
-          sourceWires.some((wire) => touches(pin, wire.a) || touches(pin, wire.b)),
-        ),
-    );
-    assert.ok(sourceMarker);
-    await page.evaluate(
-      (id) => window.thermalWorkbenchHost().execute('workbench.selection', { ids: [id] }),
-      sourceMarker.id,
-    );
-    await page.locator('.part-properties').waitFor();
-    await waitForAsync(
-      page,
-      (reference) =>
-        document.querySelector('.part-properties input[aria-label="Component reference"]')
-          ?.value === reference,
-      sourceMarker.ref,
-    );
-    assert.equal(
-      await page
-        .locator('.part-properties')
-        .getByRole('combobox', { name: 'Schematic section', exact: true })
-        .count(),
-      0,
-      'A power marker without a Footprint remains Virtual without a misleading membership field.',
-    );
-    await page.evaluate(
-      (id) => window.thermalWorkbenchHost().execute('workbench.selection', { ids: [id] }),
-      sourcePart.id,
-    );
-    await waitForAsync(
-      page,
-      (reference) =>
-        document.querySelector('.part-properties input[aria-label="Component reference"]')
-          ?.value === reference,
-      sourcePart.ref,
-    );
-    assert.equal(
-      await membership.count(),
-      0,
-      'Virtual components have no section field in Properties.',
-    );
-    const xPosition = page.getByRole('spinbutton', { name: 'Component X position', exact: true });
-    await xPosition.fill('100001');
-    await sectionTrigger.click();
-    await assertSection('all');
-    assert.equal(await sectionMenu().count(), 0);
-    assert.equal(await xPosition.inputValue(), '100001');
-    assert.equal((await readDesign()).source, viewBaseline.source);
-    await page.getByRole('button', { name: 'Dismiss message', exact: true }).click();
-    await xPosition.press('Escape');
-    await chooseSection('simulation');
-    await assertSection('simulation');
-    await chooseSection('all');
-    await assertSection('all');
-    await canvas.focus();
-    await canvas.press('w');
-    const drawingBounds = await canvas.boundingBox();
-    await page.mouse.click(
-      drawingBounds.x + drawingBounds.width * 0.48,
-      drawingBounds.y + drawingBounds.height * 0.88,
-    );
-    await canvas.getByTestId('schematic-wire-preview').waitFor({ state: 'attached' });
-    await chooseSection('simulation');
-    await assertSection('simulation');
-    await canvas.getByTestId('schematic-wire-preview').waitFor({ state: 'detached' });
-    assert.equal(
-      (await readDesign()).source,
-      viewBaseline.source,
-      'A section switch cancels a provisional wire without accepting geometry.',
-    );
-    await page.setViewportSize({ width: 1120, height: 780 });
-    const position = await section.evaluate((element) => {
-      const b = element.getBoundingClientRect();
-      const bar = element.closest('footer').getBoundingClientRect();
-      return b.left >= bar.left && b.right <= bar.right;
-    });
-    assert.ok(
-      position,
-      'The section switch fits the drawing footer at a compact viewport.',
-    );
-    assert.ok(await placeSubsheet.isVisible());
-    await page.setViewportSize({ width: 1480, height: 920 });
-    await page.screenshot({ path: 'test-results/schematic-sections-simulation-ui.png' });
-    await setTheme('dark');
-    await page.screenshot({ path: 'test-results/schematic-sections-simulation-dark-ui.png' });
-    await setTheme('light');
-    await page.evaluate(() =>
-      window.thermalWorkbenchHost().execute('source.update', { draft: 'Pending section fixture' }),
-    );
-    assert.equal(await sectionTrigger.isDisabled(), true);
-    assert.equal(await placeSubsheet.isDisabled(), true, 'Pending Source blocks subsheet placement.');
-    await page.evaluate(() => window.thermalWorkbenchHost().execute('source.discard'));
-    await page.evaluate(() => window.thermalWorkbenchHost().execute('history.undo'));
-    await waitForAsync(
-      page,
-      async (expected) =>
-        (await window.thermalWorkbenchHost().query('project.source')) === expected,
-      before.source,
-    );
-    await chooseSection('hardware');
-    await assertSection('hardware');
-    await assertOpacity(sourcePart.id, 0.25);
-    await assertOpacity(membershipPart.id, 1);
-    const restored = await readDesign();
-    assert.equal(restored.history.undoDepth, before.history.undoDepth);
-    const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-    assert.equal(
-      digest(projectNativeFiles(parseProject(restored.source), 'project.kicad_pro')),
-      digest(nativeBefore),
-      'Undo restores the complete native file set byte for byte.',
-    );
-    for (const originSection of ['hardware', 'all', 'simulation']) {
-      await chooseSection(originSection);
-      await assertSection(originSection);
-      const placementBaseline = await readDesign();
-      const viewport = await canvas.getAttribute('viewBox');
-      await page.getByRole('button', { name: 'Add component', exact: true }).click();
-      const chooser = page.getByRole('dialog', { name: 'Components', exact: true });
-      await chooser.locator('.library-results button[data-index="0"]').waitFor();
-      await waitForAsync(page, () => {
-        const place = document.querySelector('dialog[open] button[aria-label="Place"]');
-        return place && !place.disabled;
-      });
-      await chooser.getByRole('button', { name: 'Place', exact: true }).click();
-      await chooser.waitFor({ state: 'detached' });
-      const placementBounds = await canvas.boundingBox();
-      await page.mouse.click(
-        placementBounds.x + placementBounds.width * 0.55,
-        placementBounds.y + placementBounds.height * 0.7,
-      );
-      await waitForAsync(
-        page,
-        async (depth) =>
-          (await window.thermalWorkbenchHost().query('history.get')).undoDepth === depth,
-        placementBaseline.history.undoDepth + 1,
-      );
-      const placed = await readDesign();
-      const placedProject = parseProject(placed.source);
-      const added = placedProject.schematic.parts.find(
-        (part) => !beforeProject.schematic.parts.some((previous) => previous.id === part.id),
-      );
-      assert.ok(added);
-      assert.equal(partFields(added).Footprint || '', '');
-      const boardFlag = val(child(added.raw, 'on_board'));
-      if (originSection === 'simulation') assert.equal(boardFlag, 'no');
-      else assert.notEqual(boardFlag, 'no', 'Real intent retains native board inclusion/default.');
-      await assertSection(originSection === 'all' ? 'all' : 'simulation');
-      assert.ok(placed.workspace.ui.selection.includes(added.id));
-      assert.equal(await canvas.getByTestId(`part-${added.ref}`).isVisible(), true);
-      assert.equal(await canvas.getAttribute('viewBox'), viewport, 'Placement retains the camera.');
-      assert.equal(
-        digest(placedProject.pcb),
-        digest(beforeProject.pcb),
-        'No-Footprint placement preserves PCB data.',
-      );
-      await canvas.press('Escape');
-      await page.evaluate(() => window.thermalWorkbenchHost().execute('history.undo'));
-      await waitForAsync(
-        page,
-        async (expected) =>
-          (await window.thermalWorkbenchHost().query('project.source')) === expected,
-        placementBaseline.source,
-      );
-    }
-    const layoutBaseline = await readDesign();
-    await page.getByRole('button', { name: 'Layout', exact: true }).click();
-    const nonactive = page.getByRole('combobox', { name: 'Non-active layers', exact: true });
-    await nonactive.click();
-    const layerMenu = page.getByRole('listbox', { name: 'Non-active layers', exact: true });
-    assert.deepEqual(await layerMenu.getByRole('option').allTextContents(), ['All', 'Dim', 'Solo']);
-    const layerFieldBounds = await nonactive.boundingBox();
-    const layerPopupBounds = await layerMenu.boundingBox();
-    assert.ok(
-      layerPopupBounds.width >= 127 && layerPopupBounds.width > layerFieldBounds.width,
-      'Layout status modes use a readable content-sized popup.',
-    );
-    for (const option of await layerMenu.getByRole('option').all())
-      assert.equal(
-        await option.locator('strong').evaluate((label) => {
-          const range = document.createRange();
-          range.selectNodeContents(label);
-          return range.getClientRects().length;
-        }),
-        1,
-        'Every Layout status mode name stays complete on one line.',
-      );
-    await page.screenshot({ path: 'test-results/schematic-sections-layout-menu-ui.png' });
-    await setTheme('dark');
-    await page.screenshot({ path: 'test-results/schematic-sections-layout-menu-dark-ui.png' });
-    await setTheme('light');
-    await layerMenu.getByRole('option', { name: 'Dim', exact: true }).click();
-    const layoutViewed = await readDesign();
-    assert.equal(layoutViewed.source, layoutBaseline.source);
-    assert.deepEqual(layoutViewed.history, layoutBaseline.history);
-    assert.equal(layoutViewed.workspace.ui.revision, layoutBaseline.workspace.ui.revision);
-    assert.equal(layoutViewed.workspace.ui.dirty, layoutBaseline.workspace.ui.dirty);
-    assert.equal(statusRequests, 0);
-    assert.equal(runRequests, 0);
-    assert.deepEqual(errors, []);
-    console.log(
-      'Schematic sections passed: All default, Real/Virtual Footprint membership and dimming, shared Fit/camera, native section/package edit and exact undo, new placements, local wire/label isolation, inactive selection gates, IME/draft cancellation, readable compact Schematic/Layout menus, responsive themes and retained PCB copper. No Electron, provider or solver was run.',
-    );
-    return;
-  }
   await page.getByRole('button', { name: 'Layout', exact: true }).click();
   const nativeSidebar = page.getByRole('complementary', { name: 'Layout sidebar', exact: true });
   const sidebarResize = nativeSidebar.locator('..').getByRole('button', {
@@ -1442,6 +832,22 @@ async function runChecks() {
     );
     assert.ok(Math.abs((await parasitics.boundingBox()).width - nativeWidth) <= 2);
     assert.ok(Math.abs((await drawing.boundingBox()).width - nativeDrawingWidth) <= 1);
+    await parasitics.getByRole('tab', { name: 'Tags', exact: true }).click();
+    assert.equal(await layout.getAttribute('data-layout-tag-pick'), 'true');
+    assert.equal(await layout.getAttribute('data-layout-edit'), null);
+    await parasitics.getByRole('combobox', { name: 'Component tag' }).click();
+    await page.getByRole('option', { name: 'Output', exact: true }).click();
+    const routes = parasitics.getByRole('table', { name: 'Tagged routes' });
+    await routes.waitFor();
+    await layout.locator('[data-tag-drawing]').waitFor();
+    await routes.locator('tbody button').first().click();
+    assert.equal(await routes.locator('button[aria-pressed=true]').count(), 1);
+    await layout.press('Escape');
+    await routes.waitFor({ state: 'hidden' });
+    assert.equal(await layout.locator('[data-tag-drawing]').count(), 0);
+    assert.equal(await copy.isDisabled(), true);
+    assert.deepEqual(await readDesign(), originalDesign);
+    await parasitics.getByRole('tab', { name: 'Net', exact: true }).click();
     const copperInput = await parasitics
       .getByRole('textbox', { name: 'Copper thickness', exact: true })
       .boundingBox();
@@ -1879,7 +1285,7 @@ async function runChecks() {
     assert.equal((await readDesign()).source, originalDesign.source);
     assert.deepEqual(errors, []);
     console.log(
-      'Layout Parasitics dock passed: Net and Terminal picking, native 10 MHz series R/L import and one-step undo, editing guards, retained selection, camera, Escape, focus, dock switching and plugin teardown.',
+      'Layout Parasitics dock passed: Output tag, Net and Terminal picking, native 10 MHz series R/L import and one-step undo, editing guards, retained selection, camera, Escape, focus, dock switching and plugin teardown.',
     );
     console.log(`Terminal import screenshots: ${terminalAcShot}, ${terminalSchematicShot}.`);
     return;

@@ -41,6 +41,8 @@ const nativeBefore = new Map(
 const changedNames = projectNativeFiles(parseProject(changedSource), 'rc.kicad_pro')
   .files.filter((file) => nativeBefore.get(file.name) !== file.source)
   .map((file) => file.name);
+const changedCount =
+  changedNames.length === 1 ? '1 changed file' : changedNames.length + ' changed files';
 const nativeSchematic = (text) =>
   projectNativeFiles(parseProject(text), 'rc.kicad_pro').files.find((file) =>
     file.name.endsWith('.kicad_sch'),
@@ -222,7 +224,7 @@ try {
   await button('Git').click();
   const history = page.getByRole('region', { name: 'Git', exact: true });
   const comparison = history.getByRole('region', { name: 'Schematic comparison', exact: true });
-  await history.getByLabel(changedNames.length + ' changed files', { exact: true }).waitFor();
+  await history.getByLabel(changedCount, { exact: true }).waitFor();
   assert.equal(await page.getByRole('dialog', { name: 'Git', exact: true }).count(), 1);
   assert.equal(await button('Git').getAttribute('aria-expanded'), 'true');
   assert.equal(await button('Schematic').getAttribute('aria-pressed'), 'true');
@@ -343,6 +345,14 @@ try {
   const fileComparison = history.getByRole('region', { name: 'File comparison', exact: true });
   await fileComparison.waitFor();
   assert.equal(await fileComparison.locator('.history-file-pane').count(), 2);
+  assert.deepEqual(
+    await fileComparison.locator('.history-file-revision > strong').allTextContents(),
+    ['Before', 'After'],
+  );
+  assert.deepEqual(
+    await fileComparison.locator('.history-file-revision > span').allTextContents(),
+    ['Tune resistor', 'Worktree'],
+  );
   assert.ok((await fileComparison.locator('.history-line-number').count()) > 0);
   assert.ok(
     (await fileComparison.locator('.history-diff-line[data-change="removed"]').count()) > 0,
@@ -366,6 +376,7 @@ try {
   const versionName = history.getByLabel('Commit message');
   await versionName.fill('Composition draft');
   await versionName.dispatchEvent('compositionstart');
+  await button('Commit').click();
   await versionName.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, keyCode: 229 });
   await page.keyboard.press('Escape');
   assert.equal(await history.isVisible(), true, 'IME Escape keeps the Git window open.');
@@ -394,7 +405,7 @@ try {
     .locator('button[aria-current="true"]')
     .filter({ hasText: 'Tune resistor' })
     .waitFor();
-  await history.getByLabel(changedNames.length + ' changed files', { exact: true }).waitFor();
+  await history.getByLabel(changedCount, { exact: true }).waitFor();
   assert.equal(await comparison.locator('.schematic-compare-pane > header').count(), 0);
   const restore = button('Restore rc.kicad_sch');
   const schematicRow = files.getByRole('button', { name: 'Modified · rc.kicad_sch', exact: true });
@@ -468,7 +479,7 @@ try {
   await discard.getByRole('button', { name: 'Discard', exact: true }).click();
   assert.equal(await readSource(page), nativeSchematic(source));
   await button('Git').click();
-  await history.getByLabel(changedNames.length + ' changed files', { exact: true }).waitFor();
+  await history.getByLabel(changedCount, { exact: true }).waitFor();
   await versions.getByRole('button', { name: 'Worktree', exact: true }).click();
   await versionName.fill('Documented baseline');
   await versionName.press('Control+Enter');

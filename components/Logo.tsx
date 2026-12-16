@@ -1,11 +1,12 @@
-export default function Logo({ size = 30 }: { size?: number }) {
+export default function Logo({ size = 30, loading = false }: { size?: number; loading?: boolean }) {
   return (
-    <img
-      src="/brand/openpe-mark.svg"
-      width={size}
-      height={size}
-      alt="OpenPE — Signal E"
-      draggable={false}
-    />
+    <span
+      className={loading ? 'openpe-logo loading-mark' : 'openpe-logo'}
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      <span className="openpe-logo-body" />
+      <span className="openpe-logo-signal">{loading && <span className="loading-signal" />}</span>
+    </span>
   );
 }

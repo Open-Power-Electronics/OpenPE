@@ -329,7 +329,7 @@ try {
   const chat = page.locator('.chat-scroll:visible');
   const latestMessages = button('Latest messages');
   const runningLatest = latestMessages.locator('.lucide-ellipsis');
-  const idleLatest = latestMessages.locator('.lucide-arrow-down');
+  const idleLatest = latestMessages.locator('.lucide-arrow-down:only-child');
   const atBottom = () =>
     waitForAsync(page, () => {
       const element = document.querySelector('.chat-scroll');
@@ -370,6 +370,7 @@ try {
   await append();
   assert.equal(await chat.evaluate((element) => element.scrollTop), readingTop);
   await runningLatest.waitFor();
+  assert.equal(await latestMessages.locator('.lucide-arrow-down').isVisible(), true);
   assert.equal(await latestMessages.getAttribute('aria-description'), 'Agent is working.');
   assert.equal(await latestMessages.innerText(), '');
   assert.equal(

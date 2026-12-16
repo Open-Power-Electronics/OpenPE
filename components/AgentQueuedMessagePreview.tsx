@@ -1,4 +1,5 @@
 'use client';
+import type { AgentFile } from '@/lib/agent-files';
 import type { AgentAnnotation } from '@/lib/agent-annotations';
 import Dialog from './Dialog';
 import FooterAction from './FooterAction';
@@ -7,11 +8,13 @@ import AnnotationAttachments from './AnnotationAttachments';
 export default function AgentQueuedMessagePreview({
   text,
   annotations,
+  files,
   queued,
   onClose,
 }: {
   text: string;
   annotations: AgentAnnotation[];
+  files: AgentFile[];
   queued: boolean;
   onClose: () => void;
 }) {
@@ -30,6 +33,9 @@ export default function AgentQueuedMessagePreview({
         />
       }
     >
+      {queued && annotations.length + files.length > 0 && (
+        <p className="muted">Steer is unavailable for messages with attachments.</p>
+      )}
       {!queued && (
         <p className="muted" role="status">
           No longer queued
@@ -46,7 +52,9 @@ export default function AgentQueuedMessagePreview({
           {text}
         </div>
       )}
-      {annotations.length > 0 && <AnnotationAttachments annotations={annotations} />}
+      {annotations.length + files.length > 0 && (
+        <AnnotationAttachments annotations={annotations} files={files} />
+      )}
     </Dialog>
   );
 }

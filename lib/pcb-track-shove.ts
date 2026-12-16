@@ -6,12 +6,11 @@ import type { Polygon } from './pcb-polygons';
 import { borrowPCBTrackAnchors, type PCBTrackAnchor as Anchor } from './pcb-track-anchors';
 import { createPCBRouter } from './pcb-routing';
 import { preparePCBArtworkObstacles } from './pcb-routing-artwork';
-import type { PCBTrackDragPreview } from './pcb-track-drag';
+import type { PCBTrackDragEngine, PCBTrackDragPreview } from './pcb-track-drag';
 import { isOwnedPCB } from './immutable-project';
 import { createPCBContactIntervals } from './pcb-contact-intervals';
 
 type Track = PCB['tracks'][number];
-type PreviewEngine = { preview: (delta: Point, posture?: boolean) => PCBTrackDragPreview };
 type Sweep = { track: Track; points: Point[] };
 type ChainPart = { track: Track; reversed: boolean };
 type Chain = { parts: ChainPart[]; jointKeys: Set<string> };
@@ -100,10 +99,10 @@ export function createPCBTrackShove(
   board: PCB,
   selections: readonly PCBSelection[],
   clearance: number,
-  prepare: (basis: PCB) => PreviewEngine,
-  walkAround?: () => PreviewEngine,
+  prepare: (basis: PCB) => PCBTrackDragEngine,
+  walkAround?: () => PCBTrackDragEngine,
   cursorMovement = false,
-): PreviewEngine {
+): PCBTrackDragEngine {
   if (isOwnedPCB(board))
     return preparePCBTrackShove(board, selections, clearance, prepare, walkAround, cursorMovement);
   // A caller-owned board can change while a gesture is active, even when its
@@ -135,10 +134,10 @@ function preparePCBTrackShove(
   board: PCB,
   selections: readonly PCBSelection[],
   clearance: number,
-  prepare: (basis: PCB) => PreviewEngine,
-  walkAround?: () => PreviewEngine,
+  prepare: (basis: PCB) => PCBTrackDragEngine,
+  walkAround?: () => PCBTrackDragEngine,
   cursorMovement = false,
-): PreviewEngine {
+): PCBTrackDragEngine {
   const failed = (error: string): PCBTrackDragPreview => ({ board, error, changedIds: [] });
   try {
     const selectedIds = new Set(selections.map((item) => item.id));
@@ -204,9 +203,10 @@ function preparePCBTrackShove(
       if (!ids.has(key)) ids.set(key, uid());
       return ids.get(key)!;
     };
+    const workLimit = 2_000_000;
     let work = 0;
     const spend = () => {
-      if (++work > 2_000_000) throw new Error(limitMessage);
+      if (++work > workLimit) throw new Error(limitMessage);
     };
     const anchors = borrowPCBTrackAnchors(board, { limitMessage });
     if (board.tracks.length + anchors.length > 15000) throw new Error(limitMessage);
@@ -446,15 +446,12 @@ function preparePCBTrackShove(
         maxY: maxY + radius,
       };
     };
-    const originalBodies = new Map(
-      board.tracks.map((track) => [
-        track,
-        body(track.id, track.netId, [track.start, track.end], track.width / 2, [track.layer]),
-      ]),
-    );
-    const anchorBodies = anchors.map((anchor) =>
-      body(anchor.id, anchor.netId, anchor.polygon.outer, 0, anchor.layers, anchor.polygon),
-    );
+    // At pickup there is no partition to compare. Index edges on the first
+    // idle preparation or real movement, after the ordinary anchor bounds.
+    const trackBody = (track: Track) =>
+      body(track.id, track.netId, [track.start, track.end], track.width / 2, [track.layer]);
+    let originalBodies: Map<Track, Body> | undefined;
+    let anchorBodies: Body[] | undefined;
     let stationaryPartition:
       | {
           bodies: Body[];
@@ -464,17 +461,21 @@ function preparePCBTrackShove(
         }
       | undefined;
     const partition = (tracks: Track[], movingIds?: Set<string>) => {
+      const originals = (originalBodies ??= new Map(
+        board.tracks.map((track) => [track, trackBody(track)]),
+      ));
+      anchorBodies ??= anchors.map((anchor) =>
+        body(anchor.id, anchor.netId, anchor.polygon.outer, 0, anchor.layers, anchor.polygon),
+      );
       const fixed: Body[] = [],
         moving: Body[] = [];
       const bodies = tracks.map((track) => {
-        const stationary = originalBodies.get(track);
+        const stationary = originals.get(track);
         if (stationary && !movingIds?.has(track.id)) {
           fixed.push(stationary);
           return stationary;
         }
-        const item =
-          stationary ??
-          body(track.id, track.netId, [track.start, track.end], track.width / 2, [track.layer]);
+        const item = stationary ?? trackBody(track);
         moving.push(item);
         return item;
       });
@@ -599,9 +600,32 @@ function preparePCBTrackShove(
       return groups;
     };
     let originalPartition: Map<string, number> | undefined;
+    let pickupPartition:
+      | {
+          ids: Set<string>;
+          groups: Map<string, number>;
+          fixed: typeof stationaryPartition;
+          cost: number;
+        }
+      | undefined;
+    function originalContacts(moving: Set<string>) {
+      const prepared = pickupPartition;
+      pickupPartition = undefined;
+      if (
+        prepared &&
+        moving.size === prepared.ids.size &&
+        [...moving].every((id) => prepared.ids.has(id))
+      ) {
+        // Charge exactly the same ordered contact pairs as a cold first pose.
+        if ((work += prepared.cost) > workLimit) throw new Error(limitMessage);
+        stationaryPartition = prepared.fixed;
+        return prepared.groups;
+      }
+      return partition(board.tracks, moving);
+    }
     let fixedCaps: Track[] | undefined;
 
-    let detourEngine: PreviewEngine | undefined;
+    let detourEngine: PCBTrackDragEngine | undefined;
     function checked(
       tracks: Track[],
       finalChanged: Track[],
@@ -641,8 +665,7 @@ function preparePCBTrackShove(
       // Original and moved partitions use the same stationary subgraph on
       // the first preview. Check affected original spans separately too,
       // avoiding two preparations of the remaining fixed geometry.
-      originalPartition ??= partition(
-        board.tracks,
+      originalPartition ??= originalContacts(
         new Set(finalChanged.map((track) => track.id).concat([...removedIds])),
       );
       const nextPartition = partition(tracks);
@@ -672,6 +695,33 @@ function preparePCBTrackShove(
     }
 
     return {
+      // One selected line can prepare its two stationary obstacle sets
+      // before motion. This never proposes a displacement or a track ID.
+      // Both queries still match the exact ordered foreign tracks at use.
+      prepareObstacles() {
+        if (selected.length !== 1 || routers.size || !isOwnedPCB(board)) return;
+        const source = selected[0];
+        retainedRouter('sweep', loose.tracks, source);
+        retainedRouter('final', board.tracks, source);
+        // A slide often moves the two directly attached spans too. Only
+        // prepare the original partition, with a much smaller idle work cap.
+        // Detours, new spans and pushed neighbours use their actual set.
+        const ids = new Set([source.id]);
+        for (const point of [source.start, source.end])
+          for (const track of endpoints.get(endpointKey(source, point)) ?? [])
+            if (!track.locked) ids.add(track.id);
+        const start = workLimit - 100_000;
+        work = start;
+        try {
+          const groups = partition(board.tracks, ids);
+          pickupPartition = { ids, groups, fixed: stationaryPartition, cost: work - start };
+        } catch {
+          // A real preview still has its entire ordinary budget and error path.
+        } finally {
+          work = 0;
+          stationaryPartition = undefined;
+        }
+      },
       preview(delta, posture = false) {
         try {
           work = 0;

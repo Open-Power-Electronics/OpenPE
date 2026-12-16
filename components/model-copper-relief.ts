@@ -70,7 +70,7 @@ function maskFrame(mask: SurfaceMesh) {
  * triangles. Vertex positions, mask apertures, native UVs and source images are untouched.
  * Unsupported UV layouts or excessive raster work omit relief, retaining physical tracing.
  */
-export function createModelCopperRelief(mask: SurfaceMesh, copperSurfaces: readonly SurfaceMesh[]) {
+export function bakeModelCopperRelief(mask: SurfaceMesh, copperSurfaces: readonly SurfaceMesh[]) {
   const frame = maskFrame(mask);
   if (!frame || !copperSurfaces.length) return null;
   const longest = Math.max(frame.width, frame.height);
@@ -116,10 +116,13 @@ export function createModelCopperRelief(mask: SurfaceMesh, copperSurfaces: reado
         ) <= 1e-10
       )
         continue;
-      const fromY = Math.max(0, Math.ceil(Math.min(...vertices.map((point) => point.y)) - 0.5));
+      const fromY = Math.max(
+        0,
+        Math.ceil(Math.min(vertices[0].y, vertices[1].y, vertices[2].y) - 0.5),
+      );
       const toY = Math.min(
         height - 1,
-        Math.floor(Math.max(...vertices.map((point) => point.y)) - 0.5),
+        Math.floor(Math.max(vertices[0].y, vertices[1].y, vertices[2].y) - 0.5),
       );
       for (let row = fromY; row <= toY; row++) {
         if (++scanlines > maxScanlines) return null;
@@ -182,13 +185,27 @@ export function createModelCopperRelief(mask: SurfaceMesh, copperSurfaces: reado
           relief *
           height) /
         (2 * frame.height);
-      normal.set(-dx, -dy, 1).normalize();
       const offset = (y * width + x) * 4;
+      if (dx === 0 && dy === 0) {
+        data[offset] = data[offset + 1] = 128;
+        data[offset + 2] = data[offset + 3] = 255;
+        continue;
+      }
+      normal.set(-dx, -dy, 1).normalize();
       data[offset] = Math.round((normal.x * 0.5 + 0.5) * 255);
       data[offset + 1] = Math.round((normal.y * 0.5 + 0.5) * 255);
       data[offset + 2] = Math.round((normal.z * 0.5 + 0.5) * 255);
       data[offset + 3] = 255;
     }
+  return { data, width, height, frame };
+}
+
+export function createModelCopperRelief({
+  data,
+  width,
+  height,
+  frame,
+}: NonNullable<ReturnType<typeof bakeModelCopperRelief>>) {
   const texture = new THREE.DataTexture(
     data,
     width,

@@ -395,9 +395,13 @@ try {
     },
   ];
   await run(
-    'the active layer breaks similar copper hits and persists on a repeated row click',
-    async ({ page, chooseLayer, expectPick }) => {
+    'explicit layer choice breaks similar copper hits and a repeated row restores All',
+    async ({ page, menu, point, chooseLayer, expectPick }) => {
       const nearFront = { x: 30, y: 25.04 };
+      await point({ x: 30, y: 25.15 }, true);
+      await menu.waitFor();
+      await page.keyboard.press('Escape');
+      await chooseLayer('F.Cu');
       await expectPick({ x: 30, y: 25.15 }, ['front-overlap']);
       await expectPick(nearFront, ['front-overlap']);
       await chooseLayer('B.Cu');
@@ -411,7 +415,9 @@ try {
         .getByRole('group', { name: 'Visible layers', exact: true })
         .getByRole('button', { name: 'B.Cu', exact: true })
         .click();
-      assert.equal(await page.evaluate(() => window.layoutContext().priorityLayer), 'B.Cu');
+      assert.equal(await page.evaluate(() => window.layoutContext().priorityLayer), null);
+      assert.equal(await page.evaluate(() => window.layoutContext().layer), 'B.Cu');
+      await chooseLayer('B.Cu');
       await expectPick(nearFront, ['back-overlap']);
       await setLayoutVisibility(page, 'B.Cu', false);
       await chooseLayer('B.Cu');

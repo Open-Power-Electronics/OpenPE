@@ -9,7 +9,7 @@ import { defaultAgentPreferences } from '../server/workspace-format.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 import { assertFooterActions } from './footer-test-helpers.mjs';
 
-import { setLayoutVisibility, toggleLayoutVisualization } from './visualization-test-helpers.mjs';
+import { openVisualization, setLayoutVisibility, toggleLayoutVisualization } from './visualization-test-helpers.mjs';
 
 // Real DesktopWorkspace, Core and deferred engines. All native/service state is
 // in memory; no Electron, user data, providers, model downloads or solver runs.
@@ -181,6 +181,14 @@ const bundle = await build({
             assert.ok(original.includes(marker), 'Test observes the real Assembly projection.');
             return {
               contents: original.replace(marker, `
+      window.ruleTestModelTag = (id) => {
+        const object = components.children.find((item) => item.visible && item.userData.footprintId === id);
+        let color;
+        object?.traverse((node) => {
+          if (node.isMesh && node.material.color) color = node.material.color.getHexString();
+        });
+        return color;
+      };
       window.ruleTestModelPosition = (id) => {
         const object = components.children.find((item) => item.visible && item.userData.footprintId === id);
         if (!object || !host.current) return null;
@@ -250,13 +258,34 @@ const files = new Map(
     file,
   ]),
 );
-const engineChunk = (engine) =>
-  '/bundles/' +
-  path.basename(
-    Object.keys(outputs).find((file) => outputs[file].entryPoint === `lib/${engine}.ts`),
-  );
-const ercChunk = engineChunk('schematic-erc'),
-  drcChunk = engineChunk('pcb-drc');
+// esbuild leaves module-worker URLs relative to the importing chunk. Serve
+// the same worker entries at those URLs so cancellation holds the real DRC
+// startup request, including the first automatic check after Layout opens.
+const workers = await build({
+  entryPoints: [
+    'components/pcbRuleCheck.worker.ts',
+    'components/pcbTagPaths.worker.ts',
+    'components/pcbDisplay.worker.ts',
+    'components/pcbFill.worker.ts',
+    'components/pcbCommitFill.worker.ts',
+  ],
+  bundle: true,
+  write: false,
+  platform: 'browser',
+  format: 'esm',
+  minify: true,
+  outdir: outputDirectory,
+});
+for (const file of workers.outputFiles)
+  files.set('/bundles/' + path.basename(file.path, '.js') + '.ts', file);
+const ercEntry = Object.keys(outputs).find(
+  (file) => outputs[file].entryPoint === 'lib/schematic-erc.ts',
+);
+assert.ok(ercEntry);
+const ercChunk = '/bundles/' + path.basename(ercEntry);
+const drcChunk = '/bundles/pcbRuleCheck.worker.ts';
+assert.ok(files.has(drcChunk));
+assert.ok(!startupInputs.includes('lib/pcb-rule-check.ts'), 'Layout checks stay lazy.');
 const browser = await chromium.launch({
   headless: true,
   channel:
@@ -827,7 +856,7 @@ try {
       );
       const after = await measure();
       assert.ok(Math.abs(after.gap - 12) < 1, 'The Agent-to-editor gap stays at 12 px.');
-      assert.deepEqual(after.leftInsets, [12, 12, 12], 'Agent content keeps its left inset.');
+      assert.deepEqual(after.leftInsets, [4, 4, 4], 'Agent content stays 4 px from the rail.');
       assert.ok(Math.abs(after.scale - before.scale) < 0.001, 'Window resize keeps drawing scale.');
       assert.ok(
         after.center.every((coordinate, axis) => Math.abs(coordinate - before.center[axis]) < 0.1),
@@ -1528,6 +1557,7 @@ try {
   await openDRC();
   const beforeRecheck = await snapshot(1);
   await button('Recheck DRC').click();
+  await waitForRuleReady('DRC');
   await shortIssue.waitFor();
   await widthIssue.waitFor({ state: 'detached' });
   const updatedWidth = await snapshot(1);
@@ -1616,6 +1646,7 @@ try {
   await waitForFooterCounts();
   await openDRC();
   await button('Recheck DRC').click();
+  await waitForRuleReady('DRC');
   const outlineIssue = panel('DRC').locator('li:has(span[aria-description="pcb.outline"]) button');
   await outlineIssue.waitFor();
   await outlineIssue.focus();
@@ -1804,6 +1835,7 @@ try {
   assert.deepEqual(await categories.getByRole('tab').allTextContents(), [
     'Appearance',
     'Workspace',
+    'Render',
     'Agents',
   ]);
   const settingsBounds = await settings.boundingBox();
@@ -2020,8 +2052,189 @@ try {
     window.ruleTestCores[id].load({ ...project, id });
   }, { id: projectIds[0], project: pickProject });
   await button('Schematic').click();
+  await page.getByTestId('part-Q1').waitFor();
+  const beforeTags = await snapshot(0);
   await page.getByTestId('part-Q1').click();
-  await page.getByRole('tab', { name: 'Rule', exact: true }).click();
+  const setup = page.getByRole('tab', { name: 'Setup', exact: true });
+  await setup.click();
+  const setupPanel = page.getByRole('tabpanel', { name: 'Setup', exact: true });
+  const assignments = setupPanel.getByRole('checkbox', { name: /^Assign tag / });
+  await button('Add tag').waitFor();
+  assert.equal(await assignments.count(), 0);
+  await button('Add tag').click();
+  const tagName = setupPanel.getByRole('textbox', { name: 'Tag name' });
+  await tagName.fill('Power stage');
+  await tagName.dispatchEvent('compositionstart');
+  await button('Apply tag').dispatchEvent('click');
+  await tagName.dispatchEvent('compositionend');
+  await tagName.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  assert.equal(await tagName.isVisible(), true);
+  const hex = setupPanel.getByRole('textbox', { name: 'Tag color HEX' });
+  await hex.fill('#ff00');
+  await button('Apply tag').click();
+  assert.equal(await tagName.isVisible(), true);
+  await page.getByRole('tab', { name: 'General', exact: true }).click();
+  await setup.click();
+  assert.equal(await tagName.inputValue(), 'Power stage');
+  assert.equal(await hex.inputValue(), '#ff00');
+  await unchanged(0, beforeTags, 'Unapplied tag drafts leave the design unchanged.');
+  await hex.fill('#fe1234');
+  await setupPanel.screenshot({ path: 'test-results/component-setup-edit.png' });
+  await button('Apply tag').click();
+  const assignment = page.getByRole('checkbox', { name: 'Assign tag Power stage' });
+  await assignment.waitFor();
+  assert.equal(await assignment.isChecked(), true);
+  assert.equal(await assignments.count(), 1);
+  assert.equal((await snapshot(0)).undoDepth, beforeTags.undoDepth + 1);
+  await page.getByTestId('part-Q2').click();
+  await setup.click();
+  await assignment.waitFor();
+  assert.equal(await assignment.isChecked(), false);
+  assert.equal(await assignments.count(), 1);
+  await assignment.check();
+  await button('Edit tag Power stage').click();
+  await setupPanel.getByText('Changes apply to all components with this tag.').waitFor();
+  await tagName.fill('Switches');
+  await button('Apply tag').click();
+  await button('Edit tag Switches').waitFor();
+  await page.evaluate((id) => window.ruleTestCores[id].undo(), projectIds[0]);
+  await settled();
+  await page.getByTestId('part-Q2').click();
+  await setup.click();
+  await assignment.waitFor();
+  await assignment.uncheck();
+  await button('Edit tag Power stage').waitFor({ state: 'hidden' });
+  assert.equal(await assignment.isChecked(), false);
+  assert.equal(await assignments.count(), 1);
+  await page.getByTestId('part-Q1').click();
+  await setup.click();
+  await button('Edit tag Power stage').waitFor();
+  const alignment = await assignment.evaluate((input) => {
+    const checkbox = input.getBoundingClientRect();
+    const text = input.parentElement.lastElementChild.getBoundingClientRect();
+    return { width: checkbox.width, height: checkbox.height, aligned: text.left > checkbox.right &&
+      Math.abs(text.y + text.height / 2 - checkbox.y - checkbox.height / 2) <= 1 };
+  });
+  assert.deepEqual(alignment, { width: 14, height: 14, aligned: true });
+  const showTags = async () => {
+    const drawer = await openVisualization(page);
+    await drawer.getByRole('tab', { name: 'Tags', exact: true }).click();
+    assert.equal(await drawer.getByRole('button', { name: 'Highlight tag Default' }).count(), 0);
+  };
+  await showTags();
+  const highlightTag = button('Highlight tag Power stage');
+  const marked = page.locator('[data-component-tag]:visible');
+  const colorButton = button('Edit color for Power stage');
+  const colorEditor = page.getByRole('group', { name: 'Color for Power stage' });
+  const colorHex = colorEditor.getByRole('textbox', { name: 'Tag color HEX' });
+  const palette = page.getByRole('dialog', { name: 'Choose tag color' });
+  const beforeColor = await snapshot(0);
+  await colorButton.click();
+  await palette.waitFor();
+  await page.screenshot({ path: 'test-results/component-visualization-color.png' });
+  await palette.getByRole('option', { name: 'Cyan' }).click();
+  assert.equal(await colorHex.inputValue(), '#129ec3');
+  await colorHex.fill('#123');
+  assert.equal(await button('Apply tag color').isDisabled(), true);
+  await (await openVisualization(page)).getByRole('tab', { name: 'Nets' }).click();
+  await showTags();
+  assert.equal(await colorHex.inputValue(), '#123');
+  await colorHex.fill('A02CD9');
+  await colorHex.dispatchEvent('compositionstart');
+  await button('Apply tag color').dispatchEvent('click');
+  await colorHex.dispatchEvent('compositionend');
+  await colorHex.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+  await unchanged(0, beforeColor, 'Color and IME drafts leave the project untouched.');
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'false');
+  await button('Apply tag color').click();
+  await colorEditor.waitFor({ state: 'hidden' });
+  const recolored = await snapshot(0);
+  assert.equal(recolored.undoDepth, beforeColor.undoDepth + 1);
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'false');
+  await highlightTag.click();
+  await marked.waitFor();
+  assert.equal(await marked.getAttribute('data-tag-color'), '#a02cd9');
+  await colorButton.click();
+  await palette.getByRole('option', { name: 'Blue' }).click();
+  await page.evaluate((id) => window.ruleTestCores[id].undo(), projectIds[0]);
+  await colorEditor.getByRole('alert').waitFor();
+  assert.equal(await colorHex.inputValue(), '#1d4ed8');
+  assert.equal(await button('Apply tag color').isDisabled(), true);
+  await button('Cancel tag color').click();
+  assert.equal(await marked.getAttribute('data-tag-color'), '#fe1234');
+  await highlightTag.click();
+  const tagged = await snapshot(0);
+  assert.deepEqual(tagged.native, beforeColor.native);
+  assert.equal(await marked.count(), 0);
+  await highlightTag.click();
+  await marked.waitFor();
+  assert.equal(await marked.getAttribute('data-tag-color'), '#fe1234');
+  assert.equal(await page.getByTestId('part-Q2').getAttribute('opacity'),'0.25');
+  assert.equal(await page.getByText('Highlight tags',{exact:true}).count(),0);
+  assert.equal(await page.getByText(/To create a tag/).count(),0);
+  await page.locator('.editor:visible').screenshot({ path: 'test-results/component-setup-tags-schematic.png' });
+  assert.equal(await marked.getAttribute('data-component-tag'), pickProject.schematic.parts[0].id);
+  await button('Layout').click();
+  await page.getByRole('complementary', { name: 'Layout sidebar', exact: true }).waitFor();
+  await showTags();
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'true');
+  await marked.waitFor();
+  assert.equal(await marked.getAttribute('data-component-tag'), pickProject.pcb.footprints[0].id);
+  assert.equal(await marked.count(), 1);
+  await unchanged(0, tagged, 'Switching editors with a highlighted tag leaves native bytes intact.');
+  await colorButton.click();
+  await palette.getByRole('option', { name: 'Cyan' }).click();
+  await button('Apply tag color').click();
+  await colorEditor.waitFor({ state: 'hidden' });
+  assert.equal(await marked.getAttribute('data-tag-color'), '#129ec3');
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'true');
+  assert.equal((await snapshot(0)).undoDepth, tagged.undoDepth + 1);
+  await page.locator('.editor:visible').screenshot({ path: 'test-results/component-setup-tags-layout.png' });
+  await button('Assembly').click();
+  await page.getByRole('complementary', { name: 'Assembly sidebar', exact: true }).waitFor();
+  await showTags();
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'true');
+  const taggedModel = pickProject.pcb.footprints[0].id;
+  const untaggedModel = pickProject.pcb.footprints[1].id;
+  await page.waitForFunction((ids) => ids.every((id) => window.ruleTestModelTag?.(id)), [taggedModel, untaggedModel]);
+  const tinted = await page.evaluate((id) => window.ruleTestModelTag(id), taggedModel);
+  const untaggedColor = await page.evaluate((id) => window.ruleTestModelTag(id), untaggedModel);
+  assert.notEqual(tinted, untaggedColor);
+  assert.match(await colorButton.getAttribute('title'), /#129EC3/);
+  await colorButton.click();
+  await palette.getByRole('option', { name: 'Purple' }).click();
+  await button('Apply tag color').click();
+  await colorEditor.waitFor({ state: 'hidden' });
+  await page.waitForFunction(([id, color]) => window.ruleTestModelTag(id) !== color, [taggedModel, tinted]);
+  const updatedTint = await page.evaluate((id) => window.ruleTestModelTag(id), taggedModel);
+  const assemblyColor = await snapshot(0);
+  assert.equal(assemblyColor.undoDepth, tagged.undoDepth + 2);
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'true');
+  await page.locator('.editor:visible').screenshot({ path: 'test-results/component-setup-tags-assembly.png' });
+  await highlightTag.click();
+  await page.waitForFunction(([id, color]) => window.ruleTestModelTag(id) !== color, [taggedModel, updatedTint]);
+  assert.equal(await page.evaluate((id) => window.ruleTestModelTag(id), untaggedModel), untaggedColor);
+  await button('Schematic').click();
+  await page.getByRole('complementary', { name: 'Schematic sidebar', exact: true }).waitFor();
+  await showTags();
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'false');
+  assert.equal(await marked.count(), 0);
+  assert.match(await colorButton.getAttribute('title'), /#8054C4/);
+  await unchanged(0, assemblyColor, 'Toggling a tag highlight is presentation only.');
+  await page.evaluate(({ id, depth }) => {
+    const core = window.ruleTestCores[id];
+    while (core.getSnapshot().undoDepth > depth) core.undo();
+  }, { id: projectIds[0], depth: beforeTags.undoDepth });
+  await highlightTag.waitFor({ state: 'hidden' });
+  const restoredTags = await snapshot(0);
+  assert.deepEqual(restoredTags.native, beforeTags.native);
+  assert.equal(await page.getByRole('button', { name: /^Highlight tag / }).count(), 0);
+  assert.equal(await marked.count(), 0);
+  assert.equal(await button('Clear tag highlights').count(), 0);
+  await page.locator('.editor:visible').screenshot({ path: 'test-results/component-setup-untagged.png' });
+  await unchanged(0, restoredTags, 'Clearing all assignments leaves an empty tag list.');
+  await page.getByTestId('part-Q1').click();
+  await setup.click();
   assert.equal(await button('Edit project clearance').count(), 0);
 
   const [ownerFootprint, targetFootprint] = pickProject.pcb.footprints;
@@ -2029,7 +2242,7 @@ try {
   const [targetPad] = targetFootprint.pads;
   const owner = page.getByTestId('part-Q1');
   const target = page.getByTestId('part-Q2');
-  const inspector = page.getByRole('tabpanel', { name: 'Rule', exact: true });
+  const inspector = page.getByRole('tabpanel', { name: /^(Setup|Rule)$/ });
   const add = inspector.getByRole('button', { name: 'Add target', exact: true });
   const targetInput = inspector.getByRole('combobox', { name: 'Target 1', exact: true });
   const targetMenu = page.getByRole('listbox', { name: 'Target 1', exact: true });
@@ -2152,7 +2365,7 @@ try {
     await page.mouse.click(at.x, at.y);
   };
   await clickLayoutAt({ x: ownerFootprint.x + 2, y: ownerFootprint.y });
-  await page.getByRole('tab', { name: 'Rule', exact: true }).click();
+  await page.getByRole('tab', { name: 'Setup', exact: true }).click();
   const layoutPickBaseline = await snapshot(0);
   await beginPick();
   await openTarget();
@@ -2179,13 +2392,14 @@ try {
   assert.deepEqual(clearedComponentPad.native, componentPadBaseline.native);
 
   await button('Assembly').click();
+  await page.getByRole('complementary', { name: 'Assembly sidebar', exact: true }).waitFor();
   const modelPosition = async (id) => {
     await page.waitForFunction((id) => window.ruleTestModelPosition?.(id), id);
     return page.evaluate((id) => window.ruleTestModelPosition(id), id);
   };
   const ownerModelPoint = await modelPosition(ownerFootprint.id);
   await page.mouse.click(ownerModelPoint.x, ownerModelPoint.y);
-  await page.getByRole('tab', { name: 'Rule', exact: true }).click();
+  await page.getByRole('tab', { name: 'Setup', exact: true }).click();
   const modelPickBaseline = await snapshot(0);
   await beginPick();
   await openTarget();
@@ -2345,7 +2559,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    'Workspace rule checks passed: component and pad target picking, qualitative pad preferences, automatic and manual distance DRC, severity and pair locating; settled counts, panel retry/IME, Layout cancellation/restart, Assembly diagnostics, lazy engines, Source/close/project gates, native bytes, undo and recovery.',
+    'Workspace checks passed for component tags, three-view highlighting, component and pad target picking, qualitative pad preferences, automatic and manual distance DRC, severity and pair locating; settled counts, panel retry/IME, Layout cancellation/restart, Assembly diagnostics, lazy engines, Source/close/project gates, native bytes, undo and recovery.',
   );
 } finally {
   releaseERC();

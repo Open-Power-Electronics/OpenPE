@@ -33,6 +33,7 @@ export function useAnnotationSelectionOutline(
   view: { x: number; y: number; width: number },
 ) {
   const id = `annotation-outline-${useId().replace(/:/g, '')}`;
+  // The outline is in sheet coordinates. Panning moves it with its source.
   useLayoutEffect(() => {
     const source = svg.current;
     if (!active || !source || !ids.length) return;
@@ -67,8 +68,10 @@ export function useAnnotationSelectionOutline(
       originals.forEach((original, index) => {
         const clone = copies[index];
         const style = getComputedStyle(original);
-        for (const property of paintProperties)
+        for (const property of paintProperties) {
+          if (property === 'opacity' && original.hasAttribute('data-vector-ink')) continue;
           clone.style.setProperty(property, style.getPropertyValue(property));
+        }
         clone.style.pointerEvents = 'none';
         for (const name of [...clone.attributes].map((attribute) => attribute.name))
           if (name === 'id' || name.startsWith('data-') || name.startsWith('on'))
@@ -123,5 +126,5 @@ export function useAnnotationSelectionOutline(
     overlay.prepend(defs);
     overlay.setAttribute('filter', `url(#${id})`);
     return () => overlay.remove();
-  }, [svg, ids, active, view.x, view.y, view.width, id]);
+  }, [svg, ids, active, view.width, id]);
 }

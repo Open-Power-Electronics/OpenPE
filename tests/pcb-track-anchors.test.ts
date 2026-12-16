@@ -2,10 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Footprint, Pad, PCB } from '../lib/pcb';
 import { createEmptyPCB } from '../lib/pcb-layout';
-import { borrowPCBTrackAnchors, preparePCBTrackAnchors } from '../lib/pcb-track-anchors';
+import {
+  borrowPCBTrackAnchors,
+  preparePCBDragAnchors,
+  preparePCBTrackAnchors,
+  trackTouchesAnchor,
+} from '../lib/pcb-track-anchors';
+import { trackTouchesPolygon } from '../lib/pcb-collision';
 import { analyzePCBConnectivity } from '../lib/pcb-connectivity';
 import { ownProjectData } from '../lib/immutable-project';
 import { borrowPCBPadCopperContour, borrowPCBPadOutline } from '../lib/pcb-pad-contour';
+import { circlePolygon, padPolygon } from '../lib/pcb-polygons';
 
 const pad = (id: string): Pad => ({
   id,
@@ -30,6 +37,81 @@ const footprint = (pads: Pad[]): Footprint => ({
   side: 'back',
   graphics: [],
   pads,
+});
+
+test('drag broad phase preserves exact track contact and work on holes, tangencies and misses', () => {
+  const board = createEmptyPCB();
+  board.footprints = [
+    footprint([pad('pad'), { ...pad('rotated'), shape: 'roundrect', rotation: -32.5 }]),
+  ];
+  board.vias = [{ id: 'via', x: 50, y: 60, diameter: 2, drill: 0.5, netId: 'out' }];
+  const anchors = preparePCBDragAnchors(board, { limitMessage: 'limit' });
+  assert.equal(anchors.length, 3);
+  for (const anchor of anchors) {
+    const { x, y } = anchor.center;
+    const width = 0.2;
+    const touch = (dx: number, dy: number, length: number) => {
+      const start = { x: x + dx, y: y + dy };
+      const end = { x: start.x + length, y: start.y - length / 3 };
+      const track = { start, end, width };
+      let work = 0,
+        expectedWork = 0;
+      const expected = trackTouchesPolygon(track, anchor.polygon, () => {
+        expectedWork++;
+      });
+      assert.equal(
+        trackTouchesAnchor(track, anchor, (count = 1) => {
+          work += count;
+        }),
+        expected,
+      );
+      assert.equal(work, expectedWork);
+      return expected;
+    };
+    for (const dx of [-100, -3, -1.5, -0.5, 0, 0.15, 1, 1.8, 3, 10])
+      for (const dy of [-8, -1, 0, 0.5, 1, 5])
+        for (const length of [0, 0.45, 6]) touch(dx, dy, length);
+    if (anchor.id === 'via') {
+      assert.equal(touch(0, 0, 0), false);
+      assert.equal(touch(1.1000009, 0, 0), true);
+      assert.equal(touch(1.1000011, 0, 0), false);
+    }
+    assert.throws(
+      () =>
+        trackTouchesAnchor(
+          { start: { x: 200, y: 200 }, end: { x: 201, y: 201 }, width },
+          anchor,
+          (units = 1) => {
+            if (units > anchor.missWork - 1) throw Error('work exceeded');
+          },
+        ),
+      /work exceeded/,
+    );
+  }
+});
+
+test('shared arc directions preserve exact contours and never alias editable points', () => {
+  const at = { x: -124.492718, y: 1.00013 };
+  for (const radius of [0.11, 0.18, 1.5, 5, 128]) {
+    const ring = circlePolygon(at, radius);
+    for (const [i, point] of ring.entries()) {
+      const angle = (i * Math.PI * 2) / ring.length;
+      assert.deepEqual(point, {
+        x: at.x + radius * Math.cos(angle),
+        y: at.y + radius * Math.sin(angle),
+      });
+    }
+    const first = { ...ring[0] };
+    ring[0].x += 10;
+    assert.deepEqual(circlePolygon(at, radius)[0], first);
+  }
+  const terminal: Pad = { ...pad('pad'), shape: 'roundrect', rotation: -32.5 };
+  const owner = footprint([terminal]);
+  const initial = padPolygon(owner, terminal);
+  const edit = padPolygon(owner, terminal);
+  edit.outer[0].x += 1;
+  assert.notDeepEqual(edit, initial);
+  assert.deepEqual(padPolygon(owner, terminal), initial);
 });
 
 test('fixed contacts retain native transforms, real drill holes, pad/via order and fresh geometry', () => {

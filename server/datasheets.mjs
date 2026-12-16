@@ -119,7 +119,9 @@ export function renderDatasheetPage(
     const worker = new Worker(new URL('./datasheet-worker.mjs', import.meta.url), {
       workerData: { bytes: new Uint8Array(bytes), page, image, pageCount, includeText, operation, query },
       execArgv: [],
-      ...(includeText ? {} : { resourceLimits: { maxOldGenerationSizeMb: 160 } }),
+      ...(includeText && operation !== 'attachment'
+        ? {}
+        : { resourceLimits: { maxOldGenerationSizeMb: 160 } }),
     });
     let settled = false;
     const finish = (error, result) => {

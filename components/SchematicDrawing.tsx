@@ -1,7 +1,7 @@
-import { createContext, memo, useContext, useMemo } from 'react';
+import { createContext, memo, useCallback, useContext, useMemo } from 'react';
 import { fmt, type Circuit, type Label, type Part, type Point, type Wire } from '@/lib/circuit';
 import type { SExpr } from '@/lib/sexpr';
-import type { SchematicLayers } from '@/lib/schematic-layers';
+import type { SchematicDisplayLayers } from '@/lib/schematic-layers';
 import { defaultSchematicLabelText, fieldId, partTransform } from '@/lib/schematic-edit';
 import {
   globalLabelPath,
@@ -9,9 +9,15 @@ import {
   schematicLabelPose,
   schematicWireWidth,
 } from '@/lib/schematic-view';
+import { useSchematicHighlight } from './SchematicVisualization';
+import { inactiveNetOpacity } from './PCBSelectionPaint';
+import { useTagColors } from './TagVisualization';
 import { symbolBodyBounds } from '@/lib/symbol-bounds';
 import { visibleSchematicPins } from '@/lib/schematic-wire-target';
 import SymbolGraphic from './SymbolGraphic';
+import { DrawingPlane } from './drawing/DrawingPlane';
+import { fade, type DrawingBatch } from './drawing/geometry';
+import { paintSymbol, symbolArtwork } from './drawing/symbols';
 import SchematicSelectionPaint, { schematicSelectionTone } from './SchematicSelectionPaint';
 import SchematicPartAnnotations from './SchematicPartAnnotations';
 import SchematicText, { SchematicOutlineHits } from './SchematicText';
@@ -24,7 +30,6 @@ type Offsets = { dx: number; dy: number };
 type ObjectProps<T> = Offsets & {
   object: T;
   selected: boolean;
-  dimmed: boolean;
   onPointerDown: PointerDown;
 };
 
@@ -33,6 +38,9 @@ const HitPadding = createContext(0.5);
 
 const wireHighlight = schematicSelectionTone('var(--wire)');
 const wireEndpointMarker = 0.44;
+function contextAlpha(focus: ReturnType<typeof useSchematicHighlight>, hasTags = false) {
+  return focus?.net !== undefined ? inactiveNetOpacity : focus || hasTags ? 0.25 : 1;
+}
 const pointKey = (x: number, y: number) => `${fmt(x)},${fmt(y)}`;
 
 const DrawingPartHitTarget = memo(function DrawingPartHitTarget({
@@ -44,29 +52,28 @@ const DrawingPartHitTarget = memo(function DrawingPartHitTarget({
 }) {
   const hitPadding = useContext(HitPadding);
   const bounds = useMemo(() => symbolBodyBounds(library, part.unit), [library, part.unit]);
-  return (
-    bounds && (
-      <rect
-        data-export-exclude
-        data-testid={`symbol-hit-${part.ref}`}
-        transform={partTransform(part)}
-        x={bounds.x - hitPadding}
-        y={bounds.y - hitPadding}
-        width={bounds.width + hitPadding * 2}
-        height={bounds.height + hitPadding * 2}
-        fill="transparent"
-      />
-    )
+  return bounds && (
+    <rect
+      data-export-exclude
+      data-testid={`symbol-hit-${part.ref}`}
+      transform={partTransform(part)}
+      x={bounds.x - hitPadding}
+      y={bounds.y - hitPadding}
+      width={bounds.width + hitPadding * 2}
+      height={bounds.height + hitPadding * 2}
+      fill="transparent"
+    />
   );
 });
 
 const DrawingWire = memo(function DrawingWire({
   object: wire,
-  dimmed,
   dx,
   dy,
   onPointerDown,
 }: Omit<ObjectProps<Wire>, 'selected'>) {
+  const focus = useSchematicHighlight();
+  const onNet = focus?.net !== undefined && focus.wires.has(wire.id);
   const coordinates = {
     x1: wire.a.x + dx,
     y1: wire.a.y + dy,
@@ -76,7 +83,8 @@ const DrawingWire = memo(function DrawingWire({
   return (
     <g
       data-selection-id={wire.id}
-      opacity={dimmed ? 0.25 : 1}
+      opacity={onNet ? 1 : contextAlpha(focus)}
+      data-export-opacity={focus ? 1 : undefined}
       onPointerDown={(event) => onPointerDown(event, wire.id)}
     >
       <line
@@ -85,8 +93,9 @@ const DrawingWire = memo(function DrawingWire({
         stroke="transparent"
         strokeWidth="2.5"
       />
-      <g pointerEvents="none">
+      <g data-vector-ink pointerEvents="none">
         <line
+          data-schematic-path={onNet ? wire.id : undefined}
           {...coordinates}
           stroke="var(--wire)"
           strokeWidth={schematicWireWidth}
@@ -102,16 +111,20 @@ const DrawingJunction = memo(function DrawingJunction({
   x,
   y,
   selected,
-  dimmed,
   dx,
   dy,
   onPointerDown,
-}: Offsets & ObjectPoint & { selected: boolean; dimmed: boolean; onPointerDown: PointerDown }) {
+}: Offsets & ObjectPoint & { selected: boolean; onPointerDown: PointerDown }) {
+  const focus = useSchematicHighlight();
+  const member = focus?.markers.has(id);
+  const color = member ? focus?.color : undefined;
   return (
-    <SchematicSelectionPaint selected={selected}>
+    <SchematicSelectionPaint selected={selected} tagColor={color}>
       <circle
+        data-vector-ink
         data-selection-id={id}
-        opacity={dimmed ? 0.25 : 1}
+        opacity={member || selected ? 1 : contextAlpha(focus)}
+        data-export-opacity={focus ? 1 : undefined}
         cx={x + dx}
         cy={y + dy}
         r={schematicJunctionRadius}
@@ -184,22 +197,25 @@ export function SchematicMarkerPreview({
 const DrawingLabel = memo(function DrawingLabel({
   object: label,
   selected,
-  dimmed,
   dx,
   dy,
   onPointerDown,
 }: ObjectProps<Label>) {
   const pose = schematicLabelPose(label);
+  const focus = useSchematicHighlight();
+  const member = focus?.markers.has(label.id);
+  const color = member ? focus?.color : undefined;
   return (
     <g
       data-testid={`label-${label.text}`}
       data-selection-id={label.id}
-      opacity={dimmed ? 0.25 : 1}
+      opacity={member || selected ? 1 : contextAlpha(focus)}
+      data-export-opacity={focus ? 1 : undefined}
       className={`net-annotation${selected ? ' is-selected' : ''}`}
       transform={`translate(${label.x + dx} ${label.y + dy}) rotate(${pose.rotation})`}
       onPointerDown={(event) => onPointerDown(event, label.id)}
     >
-      <SchematicSelectionPaint selected={selected}>
+      <SchematicSelectionPaint selected={selected} tagColor={color}>
         {labelArtwork(label, pose)}
       </SchematicSelectionPaint>
     </g>
@@ -209,7 +225,6 @@ const DrawingLabel = memo(function DrawingLabel({
 const DrawingNoConnect = memo(function DrawingNoConnect({
   object,
   selected,
-  dimmed,
   dx,
   dy,
   onPointerDown,
@@ -221,7 +236,6 @@ const DrawingNoConnect = memo(function DrawingNoConnect({
       <path
         data-testid={`no-connect-${object.id}`}
         data-selection-id={object.id}
-        opacity={dimmed ? 0.25 : 1}
         d={noConnectPath(x, y)}
         {...noConnectStroke}
         onPointerDown={(event) => onPointerDown(event, object.id)}
@@ -272,7 +286,6 @@ const DrawingPart = memo(function DrawingPart({
   object: original,
   library,
   selected,
-  dimmed,
   dx,
   dy,
   pinNames,
@@ -289,11 +302,19 @@ const DrawingPart = memo(function DrawingPart({
     () => (dx || dy ? { ...original, x: original.x + dx, y: original.y + dy } : original),
     [original, dx, dy],
   );
+  const colors = useTagColors();
+  const focus = useSchematicHighlight();
+  const member = (focus?.symbols ?? colors).has(part.id);
+  const tagColor = focus ? (member ? focus.color : undefined) : colors.get(part.id);
+  const inspecting = !!focus || colors.size > 0;
   return (
     <g
       data-selection-id={part.id}
       data-testid={`part-${part.ref}`}
-      opacity={dimmed ? 0.25 : 1}
+      data-component-tag={!focus?.net && colors.has(part.id) ? part.id : undefined}
+      data-tag-color={tagColor}
+      opacity={member || selected ? 1 : contextAlpha(focus, inspecting)}
+      data-export-opacity={inspecting ? 1 : undefined}
       className={`part${selected ? ' is-selected' : ''}`}
       onPointerDown={(event) => onPointerDown(event, part.id)}
     >
@@ -301,6 +322,7 @@ const DrawingPart = memo(function DrawingPart({
       <g transform={partTransform(part)} color="var(--symbol)">
         <SchematicSymbol
           library={library}
+          tagColor={tagColor}
           part={part}
           unit={part.unit}
           orientation={part}
@@ -325,9 +347,7 @@ type DrawingProps = {
   libraries: Circuit['libraries'];
   junctions: Circuit['junctions'];
   selection: string[];
-  layers: SchematicLayers;
-  /** Objects outside the primary section remain displayed at reduced opacity. */
-  sectionIds?: ReadonlySet<string>;
+  layers: SchematicDisplayLayers;
   hitPadding: number;
   outlineHits?: boolean;
   offset: (id: string) => Point;
@@ -337,18 +357,31 @@ type DrawingProps = {
 
 /** Retain document SVG trees independently of camera, overlays and unrelated objects. */
 export default memo(function SchematicDrawing({
-  drawing,
+  drawing: source,
   libraries,
-  junctions,
+  junctions: sourceJunctions,
   selection,
   layers,
-  sectionIds,
   hitPadding,
   outlineHits = false,
   offset,
   onPointerDown,
   onPinPointerDown,
 }: DrawingProps) {
+  const hidden = layers.hiddenConnections;
+  const drawing = useMemo(() => hidden?.size ? {
+    ...source,
+    wires: source.wires.filter(({ id }) => !hidden.has(id)),
+    labels: source.labels.filter(({ id }) => !hidden.has(id)),
+  } : source, [source, hidden]);
+  const junctions = useMemo(() =>
+    hidden?.size ? sourceJunctions.filter(({ id }) => !hidden.has(id)) : sourceJunctions,
+    [sourceJunctions, hidden],
+  );
+  const focus = useSchematicHighlight();
+  const colors = useTagColors();
+  const members = focus?.symbols ?? colors;
+  const contextOpacity = contextAlpha(focus, colors.size > 0);
   const presentationInputs = [
     drawing,
     junctions,
@@ -358,7 +391,7 @@ export default memo(function SchematicDrawing({
     offset,
     onPointerDown,
     onPinPointerDown,
-    sectionIds,
+    members,
   ];
   const retainWire = useRetainedElements(drawing.wires, presentationInputs);
   const retainPart = useRetainedElements(drawing.parts, presentationInputs);
@@ -375,7 +408,6 @@ export default memo(function SchematicDrawing({
           {
             key: wire.id,
             object: wire,
-            dimmed: !!sectionIds && !sectionIds.has(wire.id),
             dx: delta.x,
             dy: delta.y,
             onPointerDown,
@@ -383,18 +415,37 @@ export default memo(function SchematicDrawing({
           ({ key, ...props }) => <DrawingWire key={key} {...props} />,
         );
       }),
-    [drawing.wires, layers.wires, offset, onPointerDown, sectionIds],
+    [drawing.wires, layers.wires, offset, onPointerDown],
   );
+  // Parametric spans follow transient wire moves without re-running connectivity.
+  const paths = useMemo(() => {
+    if (!layers.wires || !focus?.color) return [];
+    const lines = [];
+    for (const { id, a, b } of drawing.wires) {
+      const segments = focus.wires.get(id);
+      if (!segments) continue;
+      const { x, y } = offset(id);
+      const point = (t: number) => ({
+        x: a.x + x + (b.x - a.x) * t,
+        y: a.y + y + (b.y - a.y) * t,
+      });
+      for (const [start, end] of segments)
+        lines.push({ id, a: point(start), b: point(end) });
+    }
+    return lines;
+  }, [drawing.wires, layers.wires, focus, offset]);
   const wireSelection = useMemo(() => {
     const endpoints = new Map<string, Point>();
     const strokes = [];
+    const highlights: { a: Point; b: Point }[] = [];
     if (layers.wires && selection.length) {
       const selected = new Set(selection);
       for (const wire of drawing.wires) {
-        if (!selected.has(wire.id) || (sectionIds && !sectionIds.has(wire.id))) continue;
+        if (!selected.has(wire.id)) continue;
         const { x: dx, y: dy } = offset(wire.id);
         const a = { x: wire.a.x + dx, y: wire.a.y + dy };
         const b = { x: wire.b.x + dx, y: wire.b.y + dy };
+        highlights.push({ a, b });
         endpoints.set(pointKey(a.x, a.y), a);
         endpoints.set(pointKey(b.x, b.y), b);
         strokes.push(
@@ -412,8 +463,85 @@ export default memo(function SchematicDrawing({
         );
       }
     }
-    return { endpoints, strokes };
-  }, [drawing.wires, layers.wires, selection, offset, sectionIds]);
+    return { endpoints, strokes, highlights };
+  }, [drawing.wires, layers.wires, selection, offset]);
+  const paint = useCallback(
+    (batch: DrawingBatch) => {
+      const selected = new Set(selection);
+      const opacity = (id: string, member: boolean) =>
+        member || selected.has(id) ? 1 : contextOpacity;
+      if (layers.wires) {
+        const ink = batch.color('var(--wire)');
+        for (const { id, a, b } of drawing.wires) {
+          const { x, y } = offset(id);
+          batch.segment(
+            { x: a.x + x, y: a.y + y },
+            { x: b.x + x, y: b.y + y },
+            schematicWireWidth,
+            fade(ink, opacity(id, focus?.net !== undefined && focus.wires.has(id))),
+            'square',
+          );
+        }
+        if (focus?.color) {
+          const color = batch.color(focus.color);
+          for (const { a, b } of paths)
+            batch.segment(a, b, schematicWireWidth, color, 'square');
+        }
+        if (wireSelection.highlights.length) {
+          const highlight = batch.color(wireHighlight);
+          for (const { a, b } of wireSelection.highlights)
+            batch.segment(a, b, schematicWireWidth, highlight);
+          for (const point of wireSelection.endpoints.values())
+            batch.box(point, wireEndpointMarker, wireEndpointMarker, 0.08, highlight);
+        }
+        for (const { id, x, y } of junctions) {
+          const delta = offset(id);
+          const point = { x: x + delta.x, y: y + delta.y };
+          const marked =
+            selected.has(id) || wireSelection.endpoints.has(pointKey(point.x, point.y));
+          const member = focus?.markers.has(id);
+          const color = member ? focus?.color : undefined;
+          const tone = marked ? batch.color(wireHighlight) : color ? batch.color(color) : ink;
+          batch.disk(point, schematicJunctionRadius, fade(tone, opacity(id, marked || !!member)));
+        }
+      }
+      if (layers.symbols) {
+        const shapes = new Map<SExpr, Map<number, ReturnType<typeof symbolArtwork>>>();
+        for (const original of drawing.parts) {
+          const delta = offset(original.id);
+          const part =
+            delta.x || delta.y
+              ? { ...original, x: original.x + delta.x, y: original.y + delta.y }
+              : original;
+          const library = libraries[part.libId];
+          let units = shapes.get(library);
+          if (!units) shapes.set(library, (units = new Map()));
+          const unit = part.unit ?? 1;
+          let artwork = units.get(unit);
+          if (!artwork) units.set(unit, (artwork = symbolArtwork(library, unit)));
+          const member = members.has(part.id);
+          const color = focus ? (member ? focus.color : undefined) : colors.get(part.id);
+          paintSymbol(batch, part, library, artwork, selected.has(part.id), opacity(part.id, member), color);
+        }
+      }
+    },
+    [
+      drawing.parts,
+      drawing.wires,
+      junctions,
+      layers.wires,
+      layers.symbols,
+      libraries,
+      offset,
+      selection,
+      wireSelection,
+      paths,
+      focus,
+      members,
+      colors,
+      contextOpacity,
+    ],
+  );
   const dots = useMemo(
     () =>
       layers.wires &&
@@ -429,7 +557,6 @@ export default memo(function SchematicDrawing({
               selection.includes(junction.id) ||
               (wireSelection.endpoints.size > 0 &&
                 wireSelection.endpoints.has(pointKey(junction.x + delta.x, junction.y + delta.y))),
-            dimmed: !!sectionIds && !sectionIds.has(junction.id),
             dx: delta.x,
             dy: delta.y,
             onPointerDown,
@@ -437,7 +564,7 @@ export default memo(function SchematicDrawing({
           ({ key, ...props }) => <DrawingJunction key={key} {...props} />,
         );
       }),
-    [junctions, layers.wires, selection, offset, onPointerDown, sectionIds, wireSelection.endpoints],
+    [junctions, layers.wires, selection, offset, onPointerDown, wireSelection.endpoints],
   );
   const parts = useMemo(
     () =>
@@ -450,7 +577,6 @@ export default memo(function SchematicDrawing({
             object: part,
             library: libraries[part.libId],
             selected: selection.includes(part.id),
-            dimmed: !!sectionIds && !sectionIds.has(part.id),
             dx: delta.x,
             dy: delta.y,
             pinNames: layers.pinNames,
@@ -471,7 +597,6 @@ export default memo(function SchematicDrawing({
       offset,
       onPointerDown,
       onPinPointerDown,
-      sectionIds,
     ],
   );
   const annotations = useMemo(
@@ -488,7 +613,7 @@ export default memo(function SchematicDrawing({
             part,
             library: libraries[part.libId],
             selected: selection.includes(part.id),
-            dimmed: !!sectionIds && !sectionIds.has(part.id),
+            tagDimmed: contextOpacity < 1 && !members.has(part.id) && !selection.includes(part.id),
             referenceSelected: selection.includes(fieldId(part.id, 'Reference')),
             valueSelected: selection.includes(fieldId(part.id, 'Value')),
             parameterSelected: selection.includes(fieldId(part.id, 'Sim.Params')),
@@ -498,8 +623,9 @@ export default memo(function SchematicDrawing({
             offset,
             onPointerDown,
           },
-          ({ key, dimmed, ...props }) => (
-            <g key={key} opacity={dimmed ? 0.25 : 1}>
+          ({ key, tagDimmed, ...props }) => (
+            <g key={key} opacity={tagDimmed ? contextOpacity : 1}
+              data-export-opacity={tagDimmed ? 1 : undefined}>
               <SchematicPartAnnotations {...props} />
             </g>
           ),
@@ -512,9 +638,10 @@ export default memo(function SchematicDrawing({
       layers.references,
       layers.values,
       layers.fields,
+      members,
+      contextOpacity,
       offset,
       onPointerDown,
-      sectionIds,
     ],
   );
   const labels = useMemo(
@@ -527,7 +654,6 @@ export default memo(function SchematicDrawing({
             key: label.id,
             object: label,
             selected: selection.includes(label.id),
-            dimmed: !!sectionIds && !sectionIds.has(label.id),
             dx: delta.x,
             dy: delta.y,
             onPointerDown,
@@ -535,7 +661,7 @@ export default memo(function SchematicDrawing({
           ({ key, ...props }) => <DrawingLabel key={key} {...props} />,
         );
       }),
-    [drawing.labels, layers.labels, selection, offset, onPointerDown, sectionIds],
+    [drawing.labels, layers.labels, selection, offset, onPointerDown],
   );
   const noConnects = useMemo(
     () =>
@@ -547,7 +673,6 @@ export default memo(function SchematicDrawing({
             key: point.id,
             object: point,
             selected: selection.includes(point.id),
-            dimmed: !!sectionIds && !sectionIds.has(point.id),
             dx: delta.x,
             dy: delta.y,
             onPointerDown,
@@ -555,37 +680,63 @@ export default memo(function SchematicDrawing({
           ({ key, ...props }) => <DrawingNoConnect key={key} {...props} />,
         );
       }),
-    [drawing.noConnects, layers.noConnects, selection, offset, onPointerDown, sectionIds],
+    [drawing.noConnects, layers.noConnects, selection, offset, onPointerDown],
   );
   return (
     <HitPadding.Provider value={hitPadding}>
-      {layers.notes && outlineHits && (
-        <SchematicOutlineHits
-          original={drawing.original}
-          hitPadding={hitPadding}
-          onPointerDown={onPointerDown}
-        />
-      )}
-      {wires}
-      {wireSelection.strokes.length > 0 && (
-        <g data-selection-only aria-hidden="true" pointerEvents="none">
-          {wireSelection.strokes}
-          {[...wireSelection.endpoints].map(([key, { x, y }]) => (
-            <rect
-              key={key}
-              data-schematic-wire-endpoint
-              x={x - wireEndpointMarker / 2}
-              y={y - wireEndpointMarker / 2}
-              width={wireEndpointMarker}
-              height={wireEndpointMarker}
-              rx={0.08}
-              fill={wireHighlight}
-            />
-          ))}
-        </g>
-      )}
-      {dots}
-      {parts}
+      <DrawingPlane name="schematic" paint={paint}>
+        {/* Transparent outline hits stay below all wire/part hits. Keeping them
+            after the non-interactive canvas avoids splitting the GPU surfaces. */}
+        {layers.notes && outlineHits && (
+          <SchematicOutlineHits
+            original={drawing.original}
+            hitPadding={hitPadding}
+            onPointerDown={onPointerDown}
+          />
+        )}
+        <g opacity={focus ? 1 : contextOpacity} data-export-opacity={1}>{wires}</g>
+        {!!paths.length && (
+          <g
+            data-vector-ink
+            data-export-exclude
+            aria-hidden="true"
+            pointerEvents="none"
+            stroke={focus?.color}
+            strokeWidth={schematicWireWidth}
+            strokeLinecap="square"
+          >
+            {paths.map(({ id, a, b }, i) => (
+              <line
+                key={i}
+                data-schematic-path={id}
+                x1={a.x}
+                y1={a.y}
+                x2={b.x}
+                y2={b.y}
+              />
+            ))}
+          </g>
+        )}
+        {wireSelection.strokes.length > 0 && (
+          <g data-vector-ink data-selection-only aria-hidden="true" pointerEvents="none">
+            {wireSelection.strokes}
+            {[...wireSelection.endpoints].map(([key, { x, y }]) => (
+              <rect
+                key={key}
+                data-schematic-wire-endpoint
+                x={x - wireEndpointMarker / 2}
+                y={y - wireEndpointMarker / 2}
+                width={wireEndpointMarker}
+                height={wireEndpointMarker}
+                rx={0.08}
+                fill={wireHighlight}
+              />
+            ))}
+          </g>
+        )}
+        {dots}
+        {parts}
+      </DrawingPlane>
       {annotations}
       {layers.notes && (
         <SchematicText
@@ -597,7 +748,7 @@ export default memo(function SchematicDrawing({
         />
       )}
       {labels}
-      {noConnects}
+      <g opacity={contextOpacity} data-export-opacity={1}>{noConnects}</g>
     </HitPadding.Provider>
   );
 });

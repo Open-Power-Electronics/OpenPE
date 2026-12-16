@@ -1,9 +1,9 @@
 /* OpenPE colour roles. Keep the fixed green swatches in sync with lib/openpe-palette.ts. */
 :root {
-  --dock-width: 52px;
+  --dock-width: 44px;
   --dock-control-size: 36px;
   --dock-icon-size: 20px;
-  --dock-gap: 6px;
+  --dock-gap: 2px;
   --font-step: 0px;
   --font-caption: max(12px, calc(12px + var(--font-step)));
   --font-small: max(12px, calc(13px + var(--font-step)));
@@ -327,29 +327,6 @@ p {
   display: flex;
   align-items: center;
 }
-.brand {
-  display: flex;
-  align-items: center;
-}
-.brand-mark {
-  color: var(--on-accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.header-separator {
-  height: 17px;
-  width: 1px;
-  background: var(--line);
-}
-.breadcrumb {
-  display: flex;
-  align-items: center;
-  font-size: var(--font-control);
-}
-.breadcrumb strong {
-  font-weight: 500;
-}
 .workspace {
   display: flex;
   flex: 1;
@@ -385,13 +362,6 @@ p {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-}
-.suggestion {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  text-align: left;
-  border-bottom: 1px solid var(--line);
 }
 .composer textarea {
   resize: none;
@@ -441,8 +411,46 @@ p {
   position: absolute;
   width: 100%;
   height: 100%;
+  /* The fixed wrapper clips the drawing at rest and in motion. Keep the
+     transform active so the first wheel step only changes matrix values. */
+  overflow: visible;
+  transform-origin: 0 0;
+  transform: matrix(1, 0, 0, 1, 0, 0);
   touch-action: none;
   user-select: none;
+}
+/* GPU ink takes the place of these vectors in the same stacking context.
+ * The precise hit areas, SVG text and overlays remain interactive. */
+.canvas-wrap [data-vector-painted] [data-vector-ink] {
+  opacity: 0;
+}
+/* Labels are decorative. The accessible name and pick target stay on the pad. */
+/* Match the label group and each text directly. A band transition only
+   invalidates the selectors for the labels that change paint source. */
+.canvas-wrap [data-vector-band-0] .layout-label-band-0,
+.canvas-wrap [data-vector-band-1] .layout-label-band-1,
+.canvas-wrap [data-vector-band-2] .layout-label-band-2,
+.canvas-wrap [data-vector-band-3] .layout-label-band-3 {
+  display: none;
+}
+/* The largest pad lettering returns to SVG first. Keep its metrics through
+   the switch so reversing the wheel does not reflow the board. */
+.canvas-wrap [data-vector-band-4] .layout-label-band-4 {
+  opacity: 0;
+}
+.canvas-wrap [data-vector-painted] [data-vector-outside] {
+  display: none;
+
+  /* SVG text can still participate in text layout under a hidden group. */
+  & > [data-pad-label] {
+    display: none;
+  }
+}
+/* The editor clips the drawing. Moving GPU crops can extend beyond their
+   stationary SVG mounts without changing overflow on every gesture. */
+.canvas-wrap [data-vector-target] {
+  pointer-events: none;
+  overflow: visible;
 }
 .eyebrow {
   font:
@@ -487,8 +495,9 @@ p {
 .tool-label {
   cursor: crosshair;
 }
-.canvas-wrap.is-panning,
-.canvas-wrap.is-panning .part {
+/* The SVG owns pointer capture throughout a pan. Changing every symbol's
+ * cursor here would restyle the whole drawing on both press and release. */
+.canvas-wrap.is-panning {
   cursor: grabbing;
 }
 .canvas-wrap > svg:focus {
@@ -534,16 +543,6 @@ p {
 }
 .wire-properties {
   padding: 0;
-  font-size: var(--font-control);
-}
-.library-search {
-  display: flex;
-  align-items: center;
-}
-.library-search input {
-  border: 0;
-  background: none;
-  width: 100%;
   font-size: var(--font-control);
 }
 .agent-connections {
@@ -643,29 +642,42 @@ p {
   font-weight: 600;
   line-height: 1.3;
 }
-.loading-mark {
+.openpe-logo {
   display: inline-block;
   flex: none;
   position: relative;
   vertical-align: middle;
-  background: url('/brand/openpe-loading-body.svg') center / contain no-repeat;
 }
-.loading-mark > img {
-  display: block;
-  visibility: hidden;
-}
+.openpe-logo-body,
+.openpe-logo-body::before,
+.openpe-logo-signal,
 .loading-signal {
   position: absolute;
   inset: 0;
-  background-color: color-mix(in srgb, var(--openpe-green) 36%, #292929);
+}
+.openpe-logo-body {
+  background-color: var(--profile-accent);
+  mask: url('/brand/openpe-loading-body.svg') center / contain no-repeat;
+}
+.openpe-logo-body::before {
+  /* The outlined body clips the unoutlined mono mark to the E's interior. */
+  content: '';
+  background-color: var(--text-strong);
+  mask: url('/brand/openpe-mark-mono.svg') center / contain no-repeat;
+}
+.openpe-logo-signal {
+  background-color: var(--profile-accent);
   mask: url('/brand/openpe-signal.svg') center / contain no-repeat;
+}
+.loading-signal {
+  background-color: color-mix(in srgb, var(--profile-accent) 36%, var(--surface));
 }
 .loading-signal::after {
   content: '';
   position: absolute;
   inset: 0 100% 0 -100%;
-  background-color: var(--openpe-green);
-  border-right: 2px solid color-mix(in srgb, var(--openpe-green) 60%, white);
+  background-color: var(--profile-accent);
+  border-right: 2px solid color-mix(in srgb, var(--profile-accent) 60%, white);
   animation: loading-signal-scan 1.4s linear infinite;
 }
 @keyframes loading-signal-scan {
@@ -682,24 +694,20 @@ p {
     animation-timing-function: step-start;
   }
 }
-:root[data-motion='reduced'] .loading-mark {
-  background-image: none;
-}
-:root[data-motion='reduced'] .loading-mark > img {
-  visibility: visible;
-}
 :root[data-motion='reduced'] .loading-signal {
   display: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion='full']) .loading-mark {
-    background-image: none;
-  }
-  :root:not([data-motion='full']) .loading-mark > img {
-    visibility: visible;
-  }
   :root:not([data-motion='full']) .loading-signal {
     display: none;
+  }
+}
+@media (forced-colors: active) {
+  .openpe-logo {
+    forced-color-adjust: none;
+    --text-strong: CanvasText;
+    --profile-accent: Highlight;
+    --surface: Canvas;
   }
 }
 .message {
@@ -733,36 +741,9 @@ p {
   color: var(--muted);
   margin-top: 10px;
 }
-@media (max-width: 1250px) {
-  .chat-welcome {
-    padding-top: 35px;
-  }
-  .suggestion {
-    font-size: var(--font-caption);
-  }
-}
 /* Shared workspace controls (DESIGN.md). */
 button:where(:hover:not(:disabled)) {
   background-color: var(--surface-hover);
-}
-.brand-mark {
-  width: auto;
-  height: auto;
-  border-radius: 0;
-  background: none;
-  line-height: 0;
-}
-.brand-mark img {
-  display: block;
-}
-.breadcrumb strong {
-  color: var(--text-strong);
-}
-.breadcrumb {
-  color: var(--muted);
-}
-.suggestion {
-  border-color: var(--line);
 }
 .composer {
   border-color: var(--line);
@@ -779,13 +760,6 @@ button:where(:hover:not(:disabled)) {
 }
 .inspector-symbol span,
 .inspector label {
-  color: var(--muted);
-}
-.library-search {
-  border-color: var(--line);
-  color: var(--muted);
-}
-.library-search input::placeholder {
   color: var(--muted);
 }
 .connection-item {
@@ -819,12 +793,6 @@ button:where(:hover:not(:disabled)) {
   }
 }
 @media (max-height: 820px) {
-  .chat-welcome {
-    padding-top: 25px;
-  }
-  .suggestion {
-    padding: 12px 0;
-  }
   .composer textarea {
     height: 52px;
   }
@@ -837,9 +805,6 @@ button:where(:hover:not(:disabled)) {
 }
 .chat-panel {
   background: var(--panel);
-}
-.brand strong {
-  color: var(--text-strong);
 }
 .tool-button.active {
   background: var(--tint);

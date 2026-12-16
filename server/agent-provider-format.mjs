@@ -21,9 +21,19 @@ var agentProviders = [
     id: "pi",
     name: "Pi",
     settingsName: "Pi"
+  },
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    settingsName: "Antigravity CLI"
   }
 ];
 var agentProviderIds = agentProviders.map(({ id }) => id);
+var pluginProviders = agentProviders.filter((provider) => provider.id !== "antigravity");
+var pluginProviderIds = pluginProviders.map(({ id }) => id);
+function isPluginProvider(value) {
+  return pluginProviderIds.some((id) => id === value);
+}
 var mutablePluginProviders = ["codex", "claude"];
 function canManageProviderPlugins(provider) {
   return mutablePluginProviders.some((id) => id === provider);
@@ -46,7 +56,8 @@ var providerReasoningEfforts = {
   codex: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
   claude: ["low", "medium", "high", "xhigh", "max"],
   deepseek: [],
-  pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+  pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+  antigravity: ["none", "low", "medium", "high", "xhigh", "max"]
 };
 function isReasoningEffort(value) {
   return typeof value === "string" && reasoningEfforts.some((effort) => effort === value);
@@ -61,7 +72,7 @@ function validModelId(value) {
   return typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:/@\[\]-]{0,199}$/.test(value);
 }
 function validAgentModelId(provider, value) {
-  if (provider === "deepseek")
+  if (provider === "deepseek" || provider === "antigravity")
     return typeof value === "string" && value.length <= 512 && Boolean(value.trim()) && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
   return validModelId(value);
 }
@@ -81,9 +92,12 @@ export {
   canManageProviderPlugins,
   defaultReasoningEffort,
   isAgentProvider,
+  isPluginProvider,
   isProviderReasoningEffort,
   isReasoningEffort,
   mutablePluginProviders,
+  pluginProviderIds,
+  pluginProviders,
   providerReasoningEfforts,
   reasoningEfforts,
   validAgentModelId,

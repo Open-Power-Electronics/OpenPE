@@ -92,7 +92,7 @@ const bundle = await build({
               /[\\/](Canvas\.tsx|CanvasAnnotations\.tsx|SchematicDrawing\.tsx|SchematicText\.tsx|useRetainedElements\.ts|SymbolGraphic\.tsx|circuit\.ts|library\.ts|schematic-text\.ts|schematic-view\.ts|schematic-wire-target\.ts)$/,
           },
           async ({ path: file }) => {
-            const original = await readFile(file, 'utf8');
+            const original = (await readFile(file, 'utf8')).replaceAll('\r\n', '\n');
             const counters = {
               'SymbolGraphic.tsx': [
                 [
@@ -100,9 +100,7 @@ const bundle = await build({
                   'if(part) window.canvasWork.symbols[part.id]=(window.canvasWork.symbols[part.id]||0)+1;',
                 ],
               ],
-              'schematic-view.ts': [
-                ['  const pins = doc.parts.flatMap', 'window.canvasWork.junctions++;'],
-              ],
+              'schematic-view.ts': [['  const pins = [', 'window.canvasWork.junctions++;']],
               'schematic-wire-target.ts': [
                 ['  const positions = pinPositions(part, library),', 'window.canvasWork.pins++;'],
               ],
@@ -113,11 +111,8 @@ const bundle = await build({
                 ],
               ],
               'schematic-text.ts': [
-                ["  return children(original || [], 'text').map", 'window.canvasWork.notes++;'],
-                [
-                  "  return children(original || [], 'polyline').map",
-                  'window.canvasWork.polylines++;',
-                ],
+                ["  return children(original ?? [], 'text').map", 'window.canvasWork.notes++;'],
+                ['  return (original ?? [])\n    .filter(', 'window.canvasWork.polylines++;'],
               ],
               'Canvas.tsx': [
                 ['    for (const target of snapTargets) {', 'window.canvasObjects.snapSearches++;'],
@@ -137,7 +132,7 @@ const bundle = await build({
                 ['  const source = serializeCircuit(d);', 'window.canvasObjects.fingerprints++;'],
               ],
               'SchematicDrawing.tsx': [
-                ['  const x1 = wire.a.x + dx,', 'window.canvasObjects.wires++;'],
+                ['  const coordinates = {', 'window.canvasObjects.wires++;'],
                 ['  const hitPadding = useContext(HitPadding);', 'window.canvasObjects.hits++;'],
                 ['  const part = useMemo(', 'window.canvasObjects.parts++;'],
                 ['        const pin = dx || dy', 'window.canvasObjects.pins++;'],
@@ -300,9 +295,14 @@ try {
       'Selecting parts retains the complete native text subtree.',
     );
     const beforeCamera = await objects();
+    // Selected-item menus contain edit actions. Zoom the retained selection
+    // with real wheel input without clearing it to reveal the blank menu.
+    await page.mouse.move(600, 500);
     for (let index = 0; index < 3; index++) {
-      await runCanvasAction(page, 'Zoom in');
-      await runCanvasAction(page, 'Zoom out');
+      await page.mouse.wheel(0, -120);
+      await nextFrame();
+      await page.mouse.wheel(0, 120);
+      await nextFrame();
     }
     await page.mouse.move(600, 500);
     await page.mouse.down({ button: 'middle' });
@@ -476,6 +476,8 @@ try {
       assert.deepEqual((await work()).symbols, beforeNoteChange.symbols);
     }
 
+    await page.evaluate(() => window.setCanvasSelection([]));
+    await nextFrame();
     await runCanvasAction(page, 'Fit to canvas');
     assert.equal(
       (await objects()).fingerprints,
@@ -644,18 +646,21 @@ try {
       await page.evaluate(() => window.expectedPreview.wires.map(({ id }) => id)),
       'The commit keeps exactly the generated wire identities displayed in its final pose.',
     );
+    await page.evaluate(() => window.setCanvasSelection([]));
+    await nextFrame();
     await runCanvasAction(page, 'Fit to canvas');
     await nextFrame();
     await page.evaluate(() => window.setCanvasTool('annotate'));
     await nextFrame();
     const annotationTarget = await canvas.getByTestId(`symbol-hit-${first.ref}`).boundingBox();
     assert.ok(annotationTarget, 'Fit keeps the annotation target visible.');
-    await page.mouse.move(
+    await page.mouse.click(
       annotationTarget.x + annotationTarget.width / 2,
       annotationTarget.y + annotationTarget.height / 2,
     );
+    await canvas.locator('[data-annotation-selection-outline]').waitFor({ state: 'attached' });
+    await page.locator('.annotation-inline').waitFor();
     await nextFrame();
-    await canvas.locator('.annotation-hover').waitFor();
     await page.mouse.down({ button: 'middle' });
     await nextFrame();
     const beforeAnnotationPan = await objects();

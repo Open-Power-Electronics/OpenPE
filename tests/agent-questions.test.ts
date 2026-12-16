@@ -143,6 +143,26 @@ test('active question cards use the prompt as the visible legend', () => {
   );
   assert.match(html, /<legend class="agent-question-prompt"><span>Output voltage\?<\/span><\/legend>/);
   assert.doesNotMatch(html, />Request</);
+  assert.doesNotMatch(html, /Go to first unanswered question/);
+});
+
+test('only active question batches offer navigation without answering or submitting', () => {
+  const questions = agentQuestions('codex', [
+    ...raw,
+    { id: 'load', header: 'Load', question: 'Output current?', options: [{ label: '2 A' }] },
+  ]);
+  const render = (disabled: boolean) =>
+    renderToStaticMarkup(
+      createElement(AgentQuestions, { questions, disabled, onAnswer: async () => {} }),
+    );
+  const html = render(false);
+  assert.match(html, /0 of 2 answered/);
+  assert.match(html, /type="button"[^>]*aria-label="Go to first unanswered question"/);
+  assert.match(html, /aria-description="Question 1 of 2"/);
+  assert.equal(html.match(/data-unanswered="true"/g)?.length, 2);
+  assert.doesNotMatch(html, /checked/);
+  assert.match(html, /type="submit"[^>]*disabled/);
+  assert.doesNotMatch(render(true), /Go to first unanswered question|data-unanswered/);
 });
 
 test('live work starts expanded and completed work stays collapsed without an attention label', () => {

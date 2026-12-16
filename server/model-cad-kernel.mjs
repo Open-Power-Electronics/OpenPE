@@ -36,11 +36,13 @@ export function appendModelCadPose(lines, volumes, position, rotation) {
 
 // The callers validate their own size ranges. Package leads can be much thinner
 // than the minimum dimension of a project-level mechanical CAD object.
-function appendPrimitive(lines, tag, result, { kind, size }) {
+function appendPrimitive(lines, tag, result, { kind, size, topDiameterMm }) {
   lines.push(
-    kind === 'cylinder'
-      ? `Cylinder(${tag}) = {0,0,${-size.z / 2},0,0,${size.z},${size.x / 2},2*Pi};`
-      : `Box(${tag}) = {${[-size.x / 2, -size.y / 2, -size.z / 2, size.x, size.y, size.z].join(',')}};`,
+    topDiameterMm !== undefined
+      ? `Cone(${tag}) = {0,0,${-size.z / 2},0,0,${size.z},${size.x / 2},${topDiameterMm / 2},2*Pi};`
+      : kind === 'cylinder'
+        ? `Cylinder(${tag}) = {0,0,${-size.z / 2},0,0,${size.z},${size.x / 2},2*Pi};`
+        : `Box(${tag}) = {${[-size.x / 2, -size.y / 2, -size.z / 2, size.x, size.y, size.z].join(',')}};`,
     `${result}() = {${tag}};`,
   );
 }

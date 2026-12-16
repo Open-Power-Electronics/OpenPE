@@ -19,7 +19,6 @@ import {
   Download,
   Maximize,
   Minimize,
-  PanelLeft,
   Printer,
   RotateCw,
   Search,
@@ -41,6 +40,8 @@ import { PdfPrintDialog, PdfPrintDocument, useLibraryPdfOutput } from './Library
 import { isPanelFindShortcut } from './panel-find';
 import InspectorResize, { type InspectorSize } from './InspectorResize';
 import LoadingSignal from './LoadingSignal';
+import { SidebarIcon } from './SidebarToggle';
+import { guardButtonActivation } from './button-activation';
 import WorkspaceLoading from './WorkspaceLoading';
 
 const inset = 8;
@@ -485,11 +486,13 @@ export default function LibraryDatasheet({
           <div className="library-pdf-controls" role="group" aria-label="PDF navigation controls">
             <button
               type="button"
-              className="icon-button"
+              className="icon-button sidebar-toggle"
               aria-label="Toggle PDF sidebar"
               title="Toggle sidebar"
               aria-controls={sidebarId}
               aria-pressed={sidebarOpen}
+              onKeyDown={guardButtonActivation}
+              onKeyUp={guardButtonActivation}
               onClick={(event) => {
                 if (!allowed()) return;
                 if (sidebarOpen && sidebarPane.current?.contains(document.activeElement))
@@ -497,13 +500,14 @@ export default function LibraryDatasheet({
                 setSidebarOpen((open) => !open);
               }}
             >
-              <PanelLeft size={16} aria-hidden="true" />
+              <SidebarIcon side="left" visible={sidebarOpen} size={16} />
             </button>
             <button
               type="button"
               className="icon-button"
-              aria-label="Find in PDF (Ctrl+F)"
-              title="Find in PDF (Ctrl+F / ⌘F)"
+              aria-label="Find in PDF"
+              aria-keyshortcuts="Control+F Meta+F"
+              title="Find in PDF"
               aria-expanded={searchOpen}
               onClick={() => allowed() && showSearch()}
             >
@@ -682,7 +686,7 @@ export default function LibraryDatasheet({
               ref={searchInput}
               type="search"
               aria-label="Search PDF text"
-              placeholder="Find"
+              placeholder="Find in PDF"
               maxLength={160}
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
@@ -700,7 +704,8 @@ export default function LibraryDatasheet({
               <button
                 type="button"
                 aria-label="Retry search"
-                title="Search interrupted. Retry search"
+                title="Retry search"
+                aria-description="Search interrupted"
                 onClick={() => allowed() && search.retry()}
               >
                 <RotateCw size={16} aria-hidden="true" />
@@ -714,7 +719,7 @@ export default function LibraryDatasheet({
             <button
               type="button"
               aria-label="Previous match"
-              title="Previous match (Shift+Enter)"
+              title="Previous match"
               disabled={!search.matches.length}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => moveMatch(-1)}
@@ -724,7 +729,7 @@ export default function LibraryDatasheet({
             <button
               type="button"
               aria-label="Next match"
-              title="Next match (Enter)"
+              title="Next match"
               disabled={!search.matches.length}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => moveMatch(1)}
@@ -734,7 +739,7 @@ export default function LibraryDatasheet({
             <button
               type="button"
               aria-label="Close find"
-              title="Close find (Escape)"
+              title="Close find"
               onPointerDown={(event) => {
                 if (!allowed()) event.preventDefault();
               }}

@@ -1,6 +1,7 @@
 import type { Project } from './project';
 import type { Circuit } from './circuit';
 import { serializeProject } from './project';
+import { withModelCadBoard } from './model-cad';
 import { isOwnedProject, ownProject } from './immutable-project';
 import { onlineFootprintLibrary, partFields, unitGraphics } from './library';
 import { toProjectDocument } from './project-document';
@@ -122,6 +123,7 @@ export class PCBProjectSync {
   private prepared = new WeakMap<Project, SyncedProject>();
   private retainedSheetPCB = new WeakSet<Circuit>();
   private boardSources = new WeakMap<Project['schematic'], string>();
+  private physicalMatches = new WeakMap<Project, boolean>();
   private requiredPackages = new WeakMap<Project, Set<string>>();
   private loadedSchematic?: {
     projectId: string;
@@ -156,6 +158,21 @@ export class PCBProjectSync {
     const fingerprint = schematicPCBSourceFingerprint(project);
     this.boardSources.set(symbols, fingerprint);
     return fingerprint;
+  }
+
+  private matchesLoadedPhysics(project: Project, reference: string): boolean {
+    // Applying a gesture, scheduling package resolution and resolving it can
+    // check the same source. Only reuse the decision against this workbench's
+    // fixed admission fingerprint. Linked packages make the entire project
+    // part of the key. A failed walk or missing library stays retryable.
+    const owned = isOwnedProject(project);
+    const cached = owned ? this.physicalMatches.get(project) : undefined;
+    if (cached !== undefined) return cached;
+    const current = physicalSourceFingerprint(project);
+    if (current === null) return false;
+    const matches = reference === current;
+    if (owned) this.physicalMatches.set(project, matches);
+    return matches;
   }
 
   private remember(project: Project, value: SyncedProject): SyncedProject {
@@ -279,7 +296,7 @@ export class PCBProjectSync {
       this.loadedSchematic?.projectId === project.id &&
       (this.loadedSchematic.fingerprint === this.boardSourceFingerprint(project) ||
         (this.loadedSchematic.physicalFingerprint !== null &&
-          this.loadedSchematic.physicalFingerprint === physicalSourceFingerprint(project)))
+          this.matchesLoadedPhysics(project, this.loadedSchematic.physicalFingerprint)))
     )
       return this.remember(project, { project, warnings: [] });
     const symbols = projectSchematicSymbols(project);
@@ -295,7 +312,7 @@ export class PCBProjectSync {
       this.embedded,
       projectSchematicPages(project),
     );
-    let candidate = result.changed ? { ...project, pcb: result.board } : project;
+    let candidate = result.changed ? withModelCadBoard(project, result.board) : project;
     for (const id of ids) candidate = attachOnlineFootprint(candidate, sources.get(id)!);
     const next = ownProject(candidate, isOwnedProject(project) ? project : undefined);
     this.requiredPackages.delete(project);

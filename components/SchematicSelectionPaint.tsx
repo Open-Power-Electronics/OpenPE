@@ -51,10 +51,12 @@ function visualCopy(children: ReactNode): ReactNode {
 export default function SchematicSelectionPaint({
   selected,
   color,
+  tagColor,
   children,
 }: {
   selected: boolean;
   color?: string;
+  tagColor?: string;
   children: ReactNode;
 }) {
   const rgb = color?.match(/[\d.]+/g)?.map(Number);
@@ -62,6 +64,25 @@ export default function SchematicSelectionPaint({
   return (
     <g style={{ ...sources, ...(color ? { '--schematic-custom-color': color } : {}) }}>
       {children}
+      {tagColor && !selected && (
+        <g
+          data-export-exclude
+          pointerEvents="none"
+          aria-hidden="true"
+          style={
+            {
+              '--symbol': tagColor,
+              '--symbol-physical': tagColor,
+              '--symbol-virtual': tagColor,
+              '--wire': tagColor,
+              '--schematic-net-label': tagColor,
+              '--schematic-global-label': tagColor,
+            } as CSSProperties
+          }
+        >
+          {visualCopy(children)}
+        </g>
+      )}
       {selected && (
         <g
           data-selection-only

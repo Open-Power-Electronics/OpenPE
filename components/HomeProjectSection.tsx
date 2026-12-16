@@ -2,6 +2,7 @@
 
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { guardButtonActivation } from './button-activation';
 
 export default function HomeProjectSection({
   title,
@@ -22,18 +23,8 @@ export default function HomeProjectSection({
             aria-expanded={expanded}
             aria-controls={`${id}-cards`}
             onClick={() => setExpanded((value) => !value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-                event.preventDefault();
-                event.stopPropagation();
-              }
-            }}
-            onKeyUp={(event) => {
-              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-                event.preventDefault();
-                event.stopPropagation();
-              }
-            }}
+            onKeyDown={guardButtonActivation}
+            onKeyUp={guardButtonActivation}
           >
             <ChevronRight size={16} aria-hidden="true" />
             {title}

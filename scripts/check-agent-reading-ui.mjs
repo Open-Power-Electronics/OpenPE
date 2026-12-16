@@ -92,7 +92,7 @@ try {
       });
     if (
       /^\/agents\/[\w.-]+\.svg$/.test(pathname) ||
-      /^\/brand\/openpe-(?:mark|loading-body|signal)\.svg$/.test(pathname)
+      /^\/brand\/openpe-(?:mark|mark-mono|loading-body|signal)\.svg$/.test(pathname)
     )
       return route.fulfill({
         body: await readFile('public' + pathname),

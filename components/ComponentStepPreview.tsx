@@ -2,6 +2,7 @@ import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from
 import { RotateCw } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createModelPreviewSurface } from './model-preview-surface';
 import type { ComponentStepBody } from '@/lib/component-step';
 import type { Footprint, FootprintModel } from '@/lib/pcb';
 import {
@@ -53,12 +54,11 @@ function createPreview(
   canvas: HTMLCanvasElement,
   latest: { current: SceneSettings },
   onScaleChange: () => void,
+  onFailure: (message: string) => void,
 ) {
   const { footprint } = latest.current;
   const vertices = footprint ? componentPadGuides(footprint) : [];
   const placement = footprint ? latest.current.model : undefined;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   const scene = new THREE.Scene();
   const solids = componentStepPlacement(placement);
   const guides = componentStepPlacement(placement);
@@ -108,6 +108,16 @@ function createPreview(
   const highlight = new THREE.LineBasicMaterial({ color: 0x154c91 });
   let fixed: StepAxis = 'z';
   let planeSize = 4;
+  const renderer = createModelPreviewSurface(canvas, scene, camera, {
+    ready: () => latest.current.onReadyChange(true),
+    failed: (message) => {
+      events.abort();
+      finish();
+      orbit.enabled = false;
+      latest.current.onReadyChange(false);
+      onFailure(message);
+    },
+  });
   const render = () => {
     const direction = camera.position
       .clone()
@@ -152,7 +162,7 @@ function createPreview(
       grid.position.copy(center.divideScalar(step).round().multiplyScalar(step));
       grid.position[fixed] = 0;
     }
-    renderer.render(scene, camera);
+    renderer.render();
     onScaleChange();
   };
   orbit.addEventListener('change', render);
@@ -513,9 +523,8 @@ export default function ComponentStepPreview(props: Props) {
   });
   useLayoutEffect(() => {
     try {
-      preview.current = createPreview(canvas.current!, latest, () => updateScale.current());
+      preview.current = createPreview(canvas.current!, latest, () => updateScale.current(), setError);
       setError('');
-      onReadyChange(true);
     } catch (e) {
       setError((e as Error).message);
     }

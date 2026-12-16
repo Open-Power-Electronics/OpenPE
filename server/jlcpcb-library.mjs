@@ -1,9 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { convertJlcpcbComponent } from './jlcpcb-cad.mjs';
-import { libraryPackageQuery, matchesLibraryPackage } from './library-format.mjs';
-import { CatalogHttpError, readCatalogBytes } from './online-library-fetch.mjs';
+import { libraryPackageQuery, matchesLibraryPackage, matchesSupply } from './library-format.mjs';
+import { CatalogHttpError, readCatalogBytes, shareCatalogRead } from './online-library-fetch.mjs';
 import { LibraryAssetUnavailable } from './library-asset-error.mjs';
 import { matchesPricePart } from './library-prices.mjs';
+import { catalogPdfUrl } from './catalog-pdf-url.mjs';
 
 const catalogUrl =
   'https://jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList/v2';
@@ -16,13 +17,19 @@ const categoryId = /^[1-9]\d{0,9}$/;
 const catalogLifetime = 5 * 60_000;
 const cadReadIntervalMs = 1_000;
 const cadTransientRetryMs = 2_000;
+const recoveryIntervalMs = 2_000;
+const recoveryDurationMs = 60_000;
 const cadCooldownMs = 60_000;
 const maximumCadCooldownMs = 5 * 60_000;
 
-function cadRetryError(status, remaining) {
+export class EasyEdaCheckPause extends Error {}
+
+function cadRetryError(status, remaining, paused = false) {
   const seconds = Math.ceil(remaining / 1000);
-  const message = status === 403 ? 'denied the request' : 'is rate-limiting requests';
-  return new Error(
+  const message = paused
+    ? 'requests are paused'
+    : status === 403 ? 'denied the request' : 'is rate-limiting requests';
+  return new EasyEdaCheckPause(
     `${cadProvider} ${message} (HTTP ${status}). Retry in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`,
   );
 }
@@ -83,6 +90,48 @@ function entryFor(row) {
   };
 }
 
+function catalogStock(row) {
+  return Number.isSafeInteger(row.stockCount) && row.stockCount >= 0 ? row.stockCount : undefined;
+}
+
+// International assembly prices only. Reel purchase and internal cost fields
+// have different terms and cannot establish a unit price for assembly.
+function assemblyOffer(row) {
+  const prices = row.componentPrices;
+  if (
+    row.shopShowPriceFlag === false ||
+    row.shopShowForeignPriceFlag === false ||
+    row.shopRealPriceFlag === false ||
+    !Array.isArray(prices) ||
+    !prices.length ||
+    prices.length > 32
+  )
+    return null;
+  const tiers = [];
+  for (const tier of prices) {
+    const quantity = tier?.startNumber;
+    const unitPrice = tier?.productPrice;
+    if (
+      !Number.isSafeInteger(quantity) ||
+      quantity <= 0 ||
+      !Number.isFinite(unitPrice) ||
+      unitPrice <= 0 ||
+      unitPrice > 1_000_000_000
+    )
+      return null;
+    tiers.push({ quantity, unitPrice });
+  }
+  tiers.sort((a, b) => a.quantity - b.quantity);
+  if (tiers.some(({ quantity }, i) => i > 0 && tiers[i - 1].quantity === quantity)) return null;
+  const stock = catalogStock(row);
+  return {
+    sku: row.componentCode,
+    manufacturer: catalogText(row.componentBrandEn ?? '', 200).trim() || null,
+    ...(stock !== undefined && { stock }),
+    tiers,
+  };
+}
+
 function categoryTree(rows) {
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > 2000)
     throw new Error('JLCPCB returned an invalid category catalog.');
@@ -128,18 +177,37 @@ function categoryTree(rows) {
 export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = true } = {}) {
   const shutdown = new AbortController();
   const pages = new Map();
+  const pendingCatalog = new Map();
   const footprintEvidence = new Map();
   const stepAvailability = new Map();
+  const pendingSteps = new Map();
+  const foregroundCad = new Set();
   const details = new Map();
   let categories;
-  let nextCadReadAt = 0;
+  let lastCadStart = -Infinity;
+  let recoveryUntil = 0;
   let pendingCadRead;
+  let pendingStatusCad;
   let cadCooldown;
+  let stepCooldown;
   let cadDenials = 0;
   let active = 0;
 
+  function fetchCad(url, options) {
+    lastCadStart = performance.now();
+    return fetcher(url, options);
+  }
+
   async function readJson(provider, url, options, signal) {
-    const bytes = await readCatalogBytes(provider, fetcher, url, options, 2_000_000, signal);
+    const bytes = await readCatalogBytes(
+      provider,
+      provider === cadProvider ? fetchCad : fetcher,
+      url,
+      options,
+      2_000_000,
+      signal,
+      provider === cadProvider ? cadReadIntervalMs : 0,
+    );
     try {
       return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     } catch {
@@ -148,15 +216,18 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
   }
 
   function catalogRequest(body, signal) {
-    return readJson(
-      'JLCPCB',
-      catalogUrl,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(body),
-      },
-      signal,
+    const payload = JSON.stringify(body);
+    return shareCatalogRead(pendingCatalog, payload, signal, (shared) =>
+      readJson(
+        'JLCPCB',
+        catalogUrl,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: payload,
+        },
+        shared,
+      ),
     );
   }
 
@@ -198,7 +269,26 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
     const entries = rows.map(entryFor);
     if (new Set(entries.map((entry) => entry.id)).size !== entries.length)
       throw new Error('JLCPCB returned duplicate component identities.');
-    const page = { entries, total };
+    const checkedAt = Date.now();
+    const availability = rows.map((row) => ({
+      hasDatasheet: Boolean(
+        catalogPdfUrl({ value: row.dataManualFileAccessIdUrl, code: row.componentCode }, 'jlcpcb'),
+      ),
+      inStock: catalogStock(row) === undefined ? null : row.stockCount > 0,
+      hasPrice: !!assemblyOffer(row),
+      supplyCheckedAt: checkedAt,
+    }));
+    // Rank the whole downloaded page once, before a drawing window can
+    // split off an exact hit. Keep the provider's metadata paired by index.
+    const order = entries.map((_, index) => index);
+    if (keyword) {
+      const term = keyword.toUpperCase();
+      const rank = entries.map((entry) =>
+        entry.id === 'JLCPCB:' + term ? 2 : Number(entry.name.trim().toUpperCase() === term),
+      );
+      order.sort((a, b) => rank[b] - rank[a]);
+    }
+    const page = { entries, total, availability, order };
     signal.throwIfAborted();
     remember(pages, key, page, 16);
     return page;
@@ -211,8 +301,12 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
       category = '',
       offset = 0,
       scanLimit = pageSize,
+      drawingSlots = Infinity,
       includeAssetStatus = false,
       terminalCount,
+      requirePrice,
+      requireStock,
+      requireDatasheet,
     },
     signal,
   ) {
@@ -234,24 +328,51 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
     const match = category ? (await loadCategories(signal)).filters.get(category) : undefined;
     if (category && !match) throw new Error('Choose an available JLCPCB category.');
     const currentPage = Math.floor(offset / pageSize) + 1;
-    const { entries, total } = await loadPage(keyword, currentPage, match?.filter, signal);
+    const { entries, total, availability, order } = await loadPage(
+      keyword,
+      currentPage,
+      match?.filter,
+      signal,
+    );
     const start = offset % pageSize;
-    const end = packageQuery === undefined ? Math.min(pageSize, start + scanLimit) : pageSize;
+    // Scan the already downloaded metadata before spending any EasyEDA slots.
+    // The cursor still counts every raw row, including excluded products.
+    const requirements = { requirePrice, requireStock };
+    const narrow = packageQuery !== undefined || requirePrice || requireStock || requireDatasheet;
+    const end = narrow ? pageSize : Math.min(pageSize, start + scanLimit);
     const matches = [];
     let cursor = start;
     while (cursor < end && matches.length < scanLimit) {
-      const entry = entries[cursor++];
+      const index = packageQuery === undefined ? order[cursor] : cursor;
+      cursor++;
+      const entry = entries[index];
       if (!entry) continue;
+      const facts = availability[index];
+      if (!matchesSupply(facts, requirements) || (requireDatasheet && !facts.hasDatasheet)) continue;
       const evidence = recall(footprintEvidence, entry.id);
       if (
         (includeAssetStatus ||
           evidence !== null ||
           (kind === 'symbols' && terminalCount !== undefined)) &&
-        (packageQuery === undefined || matchesLibraryPackage(entry.package, packageQuery)) &&
-        (evidence || entry.package?.trim() || entry.id === `JLCPCB:${keyword}`)
+        (packageQuery === undefined || matchesLibraryPackage(entry.package, packageQuery))
       ) {
         const footprintPreview = includeAssetStatus ? knownAssetStatus(evidence) : undefined;
-        matches.push(footprintPreview ? { ...entry, footprintPreview } : entry);
+        if (!footprintPreview) {
+          if (!drawingSlots) {
+            cursor--;
+            break;
+          }
+          drawingSlots--;
+        }
+        matches.push(
+          includeAssetStatus
+            ? {
+                ...entry,
+                ...facts,
+                ...(footprintPreview && { footprintPreview }),
+              }
+            : entry,
+        );
       }
     }
     const next = offset - start + cursor;
@@ -284,7 +405,7 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
     return response.result;
   }
 
-  async function loadDetailCad(entry, code, kind, signal) {
+  async function loadDetailCad(entry, code, kind, signal, background) {
     const { id } = entry;
     for (;;) {
       signal.throwIfAborted();
@@ -292,19 +413,27 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
       if (cached) return cached;
       const now = performance.now();
       if (cadCooldown && !cadCooldown.transient && now < cadCooldown.until)
-        throw cadRetryError(cadCooldown.status, cadCooldown.until - now);
+        throw cadRetryError(cadCooldown.status, cadCooldown.until - now, true);
       if (pendingCadRead) {
         await waitForCadRead(pendingCadRead, signal);
         continue;
       }
-      const wait = Math.max(nextCadReadAt, cadCooldown?.until ?? 0) - now;
+      // Recheck priority after every wait. Never interrupt a transfer or bypass
+      // the provider's spacing and cooldown for a foreground preview.
+      if (background && foregroundCad.size) {
+        await waitForCadRead(foregroundCad.values().next().value, signal);
+        continue;
+      }
+      // After a denial, ease background traffic back in. Foreground reads
+      // retain their normal priority and still respect the shared pause.
+      const interval = background && now < recoveryUntil ? recoveryIntervalMs : cadReadIntervalMs;
+      const wait = Math.max(lastCadStart + interval, cadCooldown?.until ?? 0) - now;
       if (wait > 0) {
         await delay(Math.ceil(wait), undefined, { signal });
         continue;
       }
       const { promise, resolve } = Promise.withResolvers();
       pendingCadRead = promise;
-      nextCadReadAt = now + cadReadIntervalMs;
       try {
         const cad = await readCad(code, signal);
         cadCooldown = undefined;
@@ -320,6 +449,7 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
             ? cadTransientRetryMs
             : Math.min(maximumCadCooldownMs, cadCooldownMs * 2 ** Math.max(0, cadDenials - 2)));
         cadCooldown = { status: error.status, transient, until: performance.now() + wait };
+        recoveryUntil = cadCooldown.until + recoveryDurationMs;
         if (!transient) throw cadRetryError(error.status, wait);
       } finally {
         pendingCadRead = undefined;
@@ -345,11 +475,28 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
     return { code, entry };
   }
 
-  async function detail({ id, kind }, signal) {
-    const saved = recall(details, id);
-    if (saved?.[kind]) return saved[kind];
-    const { code, entry } = await catalogPart(id, signal);
-    return loadDetailCad(entry, code, kind, signal);
+  async function detail({ id, kind }, signal, background = false) {
+    let result = recall(details, id)?.[kind];
+    if (!result) {
+      const { code, entry } = await catalogPart(id, signal);
+      const ticket = background ? undefined : Promise.withResolvers();
+      if (ticket) foregroundCad.add(ticket.promise);
+      try {
+        result = await loadDetailCad(entry, code, kind, signal, background);
+      } finally {
+        if (ticket) {
+          foregroundCad.delete(ticket.promise);
+          ticket.resolve();
+        }
+      }
+    }
+    if (
+      kind === 'symbols' &&
+      result.footprintPreview === '2d-and-3d' &&
+      knownAssetStatus(recall(footprintEvidence, id)) === '2d'
+    )
+      return { ...result, footprintPreview: '2d' };
+    return result;
   }
 
   function convertedDetail(entry, kind, cad, signal) {
@@ -375,27 +522,46 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
     return converted[kind];
   }
 
-  async function run(requestSignal, operation) {
+  async function run(requestSignal, operation, background = false) {
     if (shutdown.signal.aborted) throw new Error('JLCPCB library service closed.');
     if (active >= 8) throw new Error('Too many JLCPCB requests. Try again shortly.');
-    const signal = AbortSignal.any([
+    const deadline = () => AbortSignal.any([
       shutdown.signal,
       AbortSignal.timeout(20_000),
       ...(requestSignal ? [requestSignal] : []),
     ]);
+    let signal = deadline();
+    let ticket;
     active++;
     try {
       signal.throwIfAborted();
+      // Two status workers overlap STEP with CAD. Don't spend the second
+      // drawing's transfer deadline waiting for the first drawing to finish.
+      if (background) {
+        if (pendingStatusCad) {
+          while (pendingStatusCad) {
+            await waitForCadRead(pendingStatusCad, signal);
+            signal.throwIfAborted();
+          }
+          signal = deadline();
+        }
+        ticket = Promise.withResolvers();
+        pendingStatusCad = ticket.promise;
+      }
       const result = await operation(signal);
       signal.throwIfAborted();
       return structuredClone(result);
     } catch (error) {
       if (signal.aborted)
-        throw new Error('JLCPCB request cancelled or timed out. Retry when online.');
+        throw new Error('JLCPCB request cancelled or timed out. Retry when online.', { cause: signal.reason });
       if (error instanceof TypeError)
-        throw new Error('JLCPCB request failed. Check your internet connection and retry.');
+        throw new Error('JLCPCB request failed. Check your internet connection and retry.', { cause: error });
       throw error;
     } finally {
+      if (ticket) {
+        pendingStatusCad = undefined;
+        ticket.resolve();
+      }
       active--;
     }
   }
@@ -412,7 +578,7 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
     if (!pending) return '2d';
   }
 
-  async function modelBytes(reference, signal) {
+  async function readStep(reference, signal, headerOnly) {
     if (!allowModelDownloads) throw new Error('EasyEDA model downloads are disabled.');
     const uuid =
       typeof reference === 'string' && /^JLCPCB:([a-f0-9]{32})\.step$/.exec(reference)?.[1];
@@ -424,7 +590,7 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
         stepProvider,
         fetcher,
         `https://modules.easyeda.com/qAxj6KHrDKw4blvCG8QJPs7Y/${uuid}`,
-        {},
+        headerOnly ? { headers: { Range: 'bytes=0-99' } } : {},
         32 * 1024 * 1024,
         AbortSignal.any([
           shutdown.signal,
@@ -440,12 +606,36 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
     }
   }
 
+  async function checkStep(reference, signal) {
+    const now = performance.now();
+    if (stepCooldown?.until > now) {
+      const seconds = Math.ceil((stepCooldown.until - now) / 1000);
+      throw new EasyEdaCheckPause(
+        `${stepProvider} checks are paused (HTTP ${stepCooldown.status}). Retry in ${seconds}s.`,
+      );
+    }
+    try {
+      await readStep(reference, signal, true);
+    } catch (error) {
+      if (!(error instanceof CatalogHttpError) ||
+          !(error.status === 429 || (error.status === 403 && error.retryAfterMs))) throw error;
+      const wait = error.retryAfterMs || cadCooldownMs;
+      const until = performance.now() + wait;
+      if (!stepCooldown || until > stepCooldown.until) stepCooldown = { until, status: error.status };
+      throw new EasyEdaCheckPause(
+        `${stepProvider} checks are paused (HTTP ${error.status}). Retry in ${Math.ceil(wait / 1000)}s.`,
+      );
+    }
+  }
+
   async function hasModel(reference, signal) {
     const cached = recall(stepAvailability, reference);
     if (cached !== undefined) return cached;
     let available = true;
     try {
-      await modelBytes(reference, signal);
+      await shareCatalogRead(pendingSteps, reference, signal, (shared) =>
+        checkStep(reference, shared),
+      );
     } catch (error) {
       signal.throwIfAborted();
       if (
@@ -468,9 +658,9 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
       if (cached) return cached;
       const paths =
         evidence ??
-        (await run(signal, (checked) => detail({ id, kind: 'footprints' }, checked))).models.map(
-          ({ path }) => path,
-        );
+        (
+          await run(signal, (checked) => detail({ id, kind: 'footprints' }, checked, true), true)
+        ).models.map(({ path }) => path);
       const modelSignal = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
       for (const reference of new Set(paths)) {
         if (await hasModel(reference, modelSignal)) return '2d-and-3d';
@@ -489,6 +679,39 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
             ? search(message, signal)
             : detail(message, signal),
       );
+    },
+    price(id, signal) {
+      return run(signal, async (signal) => {
+        const code = /^JLCPCB:(C[1-9]\d{0,11})$/.exec(id)?.[1];
+        if (!code) throw new Error('Invalid JLCPCB component identity.');
+        const { rows } = await readPage(code, 1, undefined, signal);
+        const matches = rows.filter((row) => row?.componentCode === code);
+        if (matches.length !== 1) throw new Error('Could not verify the JLCPCB component code.');
+        const row = matches[0];
+        const entry = entryFor(row);
+        for (const { value, expires } of pages.values()) {
+          if (expires <= Date.now()) continue;
+          const cached = value.entries.find((item) => item.id === id);
+          if (cached && (cached.name !== entry.name || cached.manufacturer !== entry.manufacturer))
+            throw new Error('The JLCPCB component identity changed. Search again.');
+        }
+        const offer = assemblyOffer(row);
+        const stock = catalogStock(row);
+        const checkedAt = Date.now();
+        const inStock = stock === undefined ? null : stock > 0;
+        // Keep only availability in cached catalog pages. A refresh also
+        // corrects the next search without retaining prices or signed links.
+        for (const { value } of pages.values()) {
+          const index = value.entries.findIndex((item) => item.id === id);
+          if (index >= 0)
+            Object.assign(value.availability[index], {
+              hasPrice: !!offer,
+              inStock,
+              supplyCheckedAt: checkedAt,
+            });
+        }
+        return { currency: 'USD', checkedAt, inStock, offers: offer ? [offer] : [] };
+      });
     },
     pricingPart(id, signal) {
       return run(signal, async (signal) => {
@@ -515,7 +738,7 @@ export function createJlcpcbLibrary({ fetcher = fetch, allowModelDownloads = tru
           return { value: matched.dataManualFileAccessIdUrl, code: matched.componentCode };
       });
     },
-    modelBytes,
+    modelBytes: (reference, signal) => readStep(reference, signal, false),
     close() {
       shutdown.abort();
       pages.clear();

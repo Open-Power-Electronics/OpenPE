@@ -200,25 +200,15 @@ test('OpenSCAD export reproduces the EMC Flyback enclosure from its native Model
     scad.match(/^\/\/ (?!OpenPE|Units|OpenSCAD|Cuts).+$/gm),
     model.objects.map((object) => `// ${object.name}`),
   );
-  for (const object of model.objects) {
-    assert.ok(
-      scad.includes(
-        `  translate([${object.position.x}, ${object.position.y}, ${object.position.z}])\n`,
-      ),
-    );
-    assert.ok(
-      scad.includes(
-        object.kind === 'box'
-          ? `cube([${object.size.x}, ${object.size.y}, ${object.size.z}], center = true);`
-          : `square([${object.size.x}, ${object.size.y}], center = true);`,
-      ),
-    );
-  }
-  assert.equal(scad.match(/^color\(\[0\.749, 0\.765, 0\.776, 1\]\)$/gm)?.length, 3);
-  assert.equal(scad.match(/^color\(\[0\.863, 0\.925, 0\.937, 0\.3\]\)$/gm)?.length, 1);
-  assert.equal(scad.match(/difference\(\)/g)?.length, 8);
-  assert.equal(scad.match(/circle\(d = 3\.2\)/g)?.length, 8);
-  assert.ok(!scad.includes('rotate('));
+  assert.equal(scad.match(/^color\(/gm)?.length, 33);
+  assert.equal(scad.match(/hull\(\)/g)?.length, 2);
+  assert.equal(scad.match(/rotate_extrude\(\)/g)?.length, 9);
+  assert.equal(scad.match(/d1 = 8.5, d2 = 3,/g)?.length, 9);
+  assert.equal(scad.match(/d1 = 6.2, d2 = 3,/g)?.length, 9);
+  assert.equal(scad.match(/rotate\(\[0, 90, 0\]\)/g)?.length, 5);
+  assert.equal(scad.match(/d = 3\.4,/g)?.length, 13);
+  assert.equal(scad.match(/d = 3,/g)?.length, 10);
+  assert.ok(scad.includes('translate([100, 88, 22.7])'));
   assert.deepEqual(model, original);
 });
 

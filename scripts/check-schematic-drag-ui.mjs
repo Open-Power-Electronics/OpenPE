@@ -158,17 +158,19 @@ try {
     );
   const renderedWires = () =>
     canvas.evaluate((svg) =>
-      [...svg.children].flatMap((group) => {
-        const line = group.querySelector(':scope > g > line');
-        if (!group.hasAttribute('data-selection-id') || !line) return [];
-        return [
-          {
-            id: group.getAttribute('data-selection-id'),
-            a: { x: Number(line.getAttribute('x1')), y: Number(line.getAttribute('y1')) },
-            b: { x: Number(line.getAttribute('x2')), y: Number(line.getAttribute('y2')) },
-          },
-        ];
-      }),
+      [...svg.querySelectorAll('[data-vector-plane="schematic"] > [data-selection-id]')].flatMap(
+        (group) => {
+          const line = group.querySelector(':scope > [data-vector-ink] > line');
+          if (!line) return [];
+          return [
+            {
+              id: group.getAttribute('data-selection-id'),
+              a: { x: Number(line.getAttribute('x1')), y: Number(line.getAttribute('y1')) },
+              b: { x: Number(line.getAttribute('x2')), y: Number(line.getAttribute('y2')) },
+            },
+          ];
+        },
+      ),
     );
   async function currentCircuit() {
     await button('Source').click();

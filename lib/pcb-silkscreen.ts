@@ -6,7 +6,7 @@ import { footprintPoint } from './pcb-layout';
 /** Resolve linked captions without changing the embedded native field content. */
 export function pcbSilkscreen(
   board: PCB,
-  schematic?: Circuit,
+  schematic?: Pick<Circuit, 'parts'>,
   includeReferenceFallback = true,
 ): BoardLine[] {
   const parts = new Map(schematic?.parts.map((part) => [part.id, part]));

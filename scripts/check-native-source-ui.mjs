@@ -213,7 +213,7 @@ try {
         window.nativeSourceCore.getSnapshot();
       return { undoDepth, redoDepth, sourceDraft, sourceError };
     });
-  const headerDirty = page.locator('.breadcrumb > .dirty-dot');
+  const headerDirty = page.locator('.app-header .dirty-dot');
   await page
     .getByTestId('schematic-canvas')
     .waitFor()

@@ -71,7 +71,7 @@ async function assertHeaderProjectActions(page) {
   );
   const [red, green, blue] = closeGeometry.color.match(/[\d.]+/g).map(Number);
   assert.ok(red > green && red > blue, 'Header project close uses red ink.');
-  const closeIcon = await close.locator('svg.lucide-folder-x').boundingBox();
+  const closeIcon = await close.locator('svg.lucide-x').boundingBox();
   assert.deepEqual([closeIcon.width, closeIcon.height], [drawingIcon.width, drawingIcon.height]);
   const inkSize = (button) =>
     button.locator('svg').evaluate((svg) => {
@@ -81,8 +81,8 @@ async function assertHeaderProjectActions(page) {
     });
   const [drawInk, closeInk] = await Promise.all([inkSize(draw), inkSize(close)]);
   assert.ok(
-    Math.abs(closeInk - drawInk) < 1,
-    'The project action glyphs have the same perceived width.',
+    closeInk >= 9 && closeInk <= 10 && closeInk < drawInk,
+    'The compact project close cross stays visually smaller than the drawing icon.',
   );
   assert.equal(await page.locator('.editor-mode-bar .header-project-close').count(), 0);
   assert.ok(Math.abs(closeGeometry.inset - 12) <= 1 && Math.abs(closeGeometry.offset) <= 1);
@@ -402,14 +402,14 @@ export async function setLayoutVisibility(page, name, checked) {
 }
 
 export async function readModelVisibility(page, name) {
-  const body = await selectModelVisualizationTab(page, 'Display');
+  const body = await selectModelVisualizationTab(page, 'Objects');
   const checked = await body.getByRole('checkbox', { name, exact: true }).isChecked();
   await closeVisualization(page);
   return checked;
 }
 
 export async function toggleModelVisibility(page, name) {
-  const body = await selectModelVisualizationTab(page, 'Display');
+  const body = await selectModelVisualizationTab(page, 'Objects');
   await body.getByRole('checkbox', { name, exact: true }).click();
   await closeVisualization(page);
 }

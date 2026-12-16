@@ -16,6 +16,10 @@ export const schematicLayerOptions = [
 ] as const;
 type SchematicLayer = (typeof schematicLayerOptions)[number]['id'];
 export type SchematicLayers = Record<SchematicLayer, boolean>;
+/** Per-project inspection state, excluded from saved appearance. */
+export type SchematicDisplayLayers = SchematicLayers & {
+  hiddenConnections?: ReadonlySet<string>;
+};
 export const defaultSchematicLayers = Object.fromEntries(
   schematicLayerOptions.map(({ id }) => [id, id !== 'fields']),
 ) as SchematicLayers;

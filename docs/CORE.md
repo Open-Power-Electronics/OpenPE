@@ -25,13 +25,39 @@ Core detaches caller inputs and shares unchanged internally owned subtrees. Call
 Caches are private derivations, never alternate document stores:
 
 - Reuse canonical fingerprints, parsed/materialized trees, native chunks, pin transforms and validated file packets only for exact owned immutable inputs and their current context.
+- Connected schematic motion pairs the original endpoint keys, pin positions and incident wires with the source net identities only after a successful pose. A new sheet object rebuilds the index. Moving targets and adjusted markers use their current coordinates. Unchanged wires remain obstacles throughout routing.
 - Preserve unchanged schematic/PCB records and fills. Native board bytes also depend on linked captions, schematic title and identity. Changes invalidate affected derivations.
 - Properties and participation commands copy only matching component units and changed raw-field containers, retaining unrelated owned libraries and geometry through the normal validation/undo gate.
 - Native schematic fingerprints project the canonical sheet directly and normalize equivalent hidden-field syntax in copied field-layout containers; unchanged embedded libraries are never parsed again. Projection and normalization cannot mutate owned or caller data.
 - Bound indentation/destination variants to three. Return independent mutable public file wrappers/containers and never expose cached arrays or nested metadata.
 - Generated schema functions reuse successful checks only for the exact owned node and schema function. Changed data, project UUID/reference/pin associations, file membership/collisions and aggregate bounds still validate. Failed checks are not cached.
+- A board edit may reuse successful Model CAD parameter checks for the exact internally owned extension. Every new project still checks UUIDs and footprint links against its own board. The private parsed native file set retains the original CAD parameters for settings comparisons. Importing the same files again produces independent editable data.
+- An owned footprint retains one successful local validation for the exact schematic symbols, nets, layer stack and native PCB availability. Replacement or changed context rechecks the affected package. The board pass checks symbol links and UUID order and replays charges for custom pads, cached text and saved copper. It publishes these results only after the remaining board checks succeed. Whole-board reuse also requires unchanged native PCB availability.
 - Validator generation rejects unfamiliar/context-dependent transformations and performs no runtime compilation under renderer CSP.
 - Optional preparation failures remain retryable and cannot reject a valid unchanged import. Clean baseline preparation retains original bytes.
+- Recovery may reuse the recorded save Source only when its embedded native packet is exactly the packet for the current entry name. Generated or redirected entries materialize their own validated bytes. A new baseline replaces the prepared recovery value.
+
+Schematic motion, filled board edits and free footprint placement can prepare an owned candidate in
+steps with `prepareProjectSource`. The synchronous serializer drains those
+same checks. The Workbench schedules short tasks between phases. A new input,
+Save or close inspection can finish a pending schematic motion immediately.
+Only the final transaction changes Source, revision, dirty state or undo.
+
+Workbench uses the same scheduling port for free footprint placement on
+every board. Even a small board may take several frames to validate and
+serialize. After validation the adapter may start read-only display work
+on the exact owned board. Source,
+revision, cancellation and close checks still guard publication. A placement
+retains saved copper and bypasses the fill solver.
+
+For a checked board edit, Core validates the candidate and determines the
+affected copper layers and target zones. Its calculation port receives an
+independent plan. `lib/pcb-fill-preparation.ts` checks the returned zone
+identities, contour framing, point counts and coordinates. Only the requested
+fill fields can change. Core validates the complete resulting project before
+one publication. Cancellation, a superseding revision, pending Source or an
+editing barrier invalidates the calculation. A failed attempt can be retried.
+Presentation caches and pointer previews never supply commit data.
 
 The workspace checks its 12-open-project limit before handing detached validated entries to the first Core mount through exact Source-bound identities. Registration and removal release them. Missing or mismatched entries use ordinary import. Recovery stores Source. Private parsing can certify primitive-source arrays within the applicable structural bounds. Public parsing remains mutable and independent.
 
@@ -146,11 +172,9 @@ transaction. [Capability contract](API.md#layout-parasitics-capabilities)
 
 Schematic section edits use the pure `lib/schematic-section.ts` preparation and
 shared `part.section` command. Native board-inclusion flags, Footprint assignment,
-linked package removal and complete-project undo remain Core data; Real / Virtual / All
-emphasis and interaction eligibility stay in Workbench/Canvas presentation. Filtering never submits a
-partial schematic back to Core or changes solver connectivity. [Format](FORMAT.md#document-ownership)
-owns native membership and [Design](../DESIGN.md#real-and-virtual-sections)
-owns section controls.
+linked package removal and complete-project undo remain Core data.
+[Format](FORMAT.md#document-ownership) defines native membership and
+[Design](../DESIGN.md#real-and-virtual-sections) describes placement.
 
 GUI design operations and Agent commands share domain preparation, not only the
 final validator. Label placement/Properties and no-connect placement use
@@ -169,6 +193,21 @@ second document validator. [API](API.md) owns exact command parameters/results.
 Coincident pin endpoints form a native electrical connection through the schematic geometry. A connected drag may join the two existing nets at that destination pin contact. Pulling the pins apart with connected drag routes an orthogonal lead in the same edit, using native wire segments and retaining stationary pin positions.
 
 `modelCad.add/update/remove/duplicate`, `modelCad.sketch.extrude` and `modelCad.boolean` are ordinary whole-project Core transactions. Box, cylinder, extrusion and Boolean bodies live in `org.openpe.model-cad`. Validation checks finite bounded geometry and global UUIDs; duplication allocates fresh body IDs. Model CAD permits up to 64 bodies; sketch extrusion accepts up to six ordered analytic contours and shares the prepared Boolean-solid path. Dedicated local-hole fields are rejected. Identical replacements are clean; read-only CAD queries remain available with pending Source. Rendering and analytical STEP share geometry; CAD adds no electrical/thermal simulation. [Format](FORMAT.md#document-ownership) owns native persistence and complete geometry limits.
+
+Solid Properties and `modelCad.update` share footprint link validation.
+Ordinary board deletion and schematic synchronization detach removed
+footprints from their CAD bodies in the originating edit. Undo restores
+the links and packages together. Duplicated solids start unlinked.
+Boolean results carry the target's link. Whole-example copies remap links
+to the copied footprint UUIDs.
+
+`modelCad.machine` builds one stock body with subtractive cutters per
+transaction. The [machining parameters](API.md#model-cad-capabilities) use
+the same pure construction and exact geometry gate for GUI and Agent.
+`modelCad.machining` reads supported operands for editing. A pose or
+appearance edit preserves the existing native recipe when the reconstructed
+shape key matches. The key includes the optional cylinder top diameter at
+any operand depth.
 
 ### Component drawing transactions
 
@@ -211,16 +250,67 @@ After the host prepares a [component STEP](API.md#component-step-models),
 cancellation and close state. One `layout.footprint.properties` transaction
 assigns the portable reference. Undo restores the previous model list.
 
+## Component tags
+
+Component Properties, Visualization and Agent use [`part.tags`](API.md#component-tags) to
+assign or remove a tag or edit its shared name and color in one transaction
+with the usual revision, Source and close gates. The [native variable](FORMAT.md#component-tags)
+participates in Save, recovery and history. Highlighting is presentation only.
+
+[`project.tags.delete`](API.md#component-tags) removes the named tag ID and
+all its memberships, including unresolved ones, in one project edit. Other
+tags, symbols and connections remain intact. Clearing the last tag removes
+the native variable. Unknown IDs reject the edit.
+
+[`schematic.tags.assign`](API.md#component-tags) adds memberships for a single
+sheet. Core validates the complete batch against that sheet and the shared
+project tag limits before publishing it. Units share their component's owner.
+Existing tags keep their names, colors and members. A batch that adds nothing
+leaves the revision and history unchanged.
+
+New components and copies start untagged. Removing the last assignment from
+a component leaves it untagged. Only explicit project tags contribute to
+membership counts, highlighting and tagged route analysis.
+
+A component can belong to several tags. Distinct units of the same symbol
+with a shared reference use the lowest unit number as owner. Ordinary deletion
+keeps the assignment on a surviving unit or removes it in the same undo edit.
+Copies have fresh IDs. Layout and Assembly follow the footprint's native
+symbol link. A board-only footprint has no schematic tag target.
+Source and history restore their supplied assignments directly.
+
+## Net deletion
+
+The [preview and command](API.md#net-deletion) use the same project-wide
+schematic contacts as net highlighting. The chosen name must be unique on
+the requested side. Match the other side by exact name or by physical pin
+and pad number through linked footprints, checking both directions.
+Generated wire numbers cannot link by name. Ambiguous references, splits
+and merges block deletion. A net present on only one side can be removed there.
+
+Use `removeSelection` on each affected sheet for wires, junctions, labels
+and single-pin power inputs that name the net. Keep sheet interfaces and
+physical components. Reject remaining direct pin contacts, implicit
+connections and power markers bound to footprints. Remove the PCB net,
+its tracks, vias and board copper zones, clear pad assignments and refresh
+affected fills. Preserve footprints, pads and unrelated routing. Locked
+objects, unsupported copper edits and failed fills block the whole change.
+
+ProjectCore keeps one immutable prepared candidate for the current revision
+and returns only counts and names. The preview creates no history. The
+command rechecks the edit gates and retains the prepared board in one
+whole-project undo step. A revision change invalidates the candidate.
+
 ## Read-only rule checks
 
-`schematic.erc` and `layout.drc` are Core queries with mutation `false`, review `none` and no level/plugin requirement. They lazily load pure engines, capture immutable identity/revision and recheck cancellation, pending Source and close/edit barriers after loading. Superseded content rejects; synchronous bounded geometry loops are not mid-loop cancellable. Query options do not impose command-style `expectedRevision`.
+`schematic.erc` and `layout.drc` are Core queries with mutation `false`, review `none` and no level/plugin requirement. They lazily load pure engines, capture immutable identity/revision and recheck cancellation, pending Source and close/edit barriers after loading. Superseded content rejects. The desktop DRC port can terminate a running Worker. Direct synchronous geometry loops finish before cancellation can be observed. Query options do not impose command-style `expectedRevision`.
 
 ERC returns the checked revision and the requesting sheet identity. An issue in a multi-sheet project also carries the sheet for its location. DRC returns the revision, board and effective settings. Stable object IDs and millimetre positions support locating, while issue IDs belong to that report only. The mounted capability adapter supplies the applied Workbench severity map when the caller omits it. Document or applied settings changes require a fresh matching report.
 
 Checks never apply drafts, mutate Core, emit design changes, advance revision, create undo, write files or refill zones. Capability invocation events still occur. Reports and markers stay in the workbench session. DRC reads its board thresholds and component and pad placement rules from the same accepted native project revision.
 
 `layout.drc.settings` commits board thresholds and the inherited minimum
-Euclidean component clearance together. The Properties Rule tab and Agent use
+Euclidean component clearance together. The component Setup tab, pad Rule tab and Agent use
 `part.rules` and `pad.rules` to replace the owner's rules after the same target,
 distance type and bound validation. Euclidean and routed bounds are validated
 independently. [Design rules](DESIGN-RULES.md#placement-distance-types) owns
@@ -246,25 +336,29 @@ and history retain the rules supplied by the accepted native content.
 
 [Raw KiCad mode](ARCHITECTURE.md#raw-kicad-chat) suspends each retained Core and capability host. Raw chat frames selected file text for the provider and shares the question bridge. Workbench context capture, capability calls and proposal interpretation stay outside this path.
 
-Workbench prepares the accepted project snapshot for Chat when a project opens, including recovery, and refreshes it on accepted project changes. The snapshot is private to that Workbench and reused only for its exact current Core Source. Opening leaves Agent execution idle. Send combines the prepared design data with the current sheet, active view, selection, Source metadata and analysis status. Turns with a capability bridge read detailed presentation and analysis only through scoped queries. Turns without a bridge capture those observations at Send. Scoped queries read current state and return independent results. Inactive-project observations cannot capture another project's visible controls. A project switch while references load rejects the observation before visible controls are captured. [API](API.md#chat-requests-and-sse) owns the validated provider projection.
+Workbench prepares the accepted project snapshot when a Chat submission or progressive observation first needs it. An accepted Source change invalidates that preparation. The snapshot is private to that Workbench and reused only for its exact current Core Source. Opening leaves Agent execution idle. Send combines the prepared design data with the current sheet, active view, selection, Source metadata and analysis status. Turns with a capability bridge read detailed presentation and analysis only through scoped queries. Turns without a bridge capture those observations at Send. Scoped queries read current state and return independent results. Inactive-project observations cannot capture another project's visible controls. A project switch while references load rejects the observation before visible controls are captured. [API](API.md#chat-requests-and-sse) owns the validated provider projection.
 
-On a full submission, Send includes every eligible message from the active conversation in its original order. Failed replies are excluded, and stopped replies contribute their retained partial text. Prior attachments contribute only their metadata. A queued follow-up reads the conversation when it dispatches. On a native continuation, Send delivers the new message, current attachments and fresh bounded project context. The runtime can compact its own context. The Workbench transcript stays complete, and the per-turn tool bridge always receives new credentials. A native session can retain inputs and tool results already delivered within that conversation. [API](API.md#chat-requests-and-sse) owns admission and invalidation.
+On a full submission, Send includes every eligible message from the active conversation in its original order. Failed replies are excluded, and stopped replies contribute their retained partial text. Prior attachments contribute only their metadata. Workbench keeps validated file snapshots with the originating draft or user message in conversation recovery. Reading files and restoring them through Edit never changes project data, undo or the dirty baseline. Only explicit submission includes their content. A queued follow-up reads the conversation when it dispatches. On a native continuation, Send delivers the new message, current attachments and fresh bounded project context. The runtime can compact its own context. The Workbench transcript stays complete, and the per-turn tool bridge always receives new credentials. A native session can retain inputs and tool results already delivered within that conversation. [API](API.md#chat-requests-and-sse) owns admission and invalidation.
 
-**Organize schematic with Agent** starts a transient planning request with the
-current sheet ID and the configured Agent. The first request includes compact,
-bounded sheet geometry and the exact command schema. The Agent can request
-additional geometry through the existing tool transport. When the current
-cached model advertises low reasoning effort, the background request uses it.
-The menu action applies the plan through `schematic.organize` against its
-starting Core revision. The command routes from the accepted drawing to the
-final component and block positions once, checks the project-wide net
-partition and commits in one undo edit.
+**Agent actions** starts a separate request with empty history, the current
+sheet ID, the configured Agent, an optional prompt and the selected command
+schema. It requests low reasoning effort when the cached model supports it.
+The action limits discovery and queries, accepts at most one successful
+command on the starting sheet and rechecks the original Core revision.
+Cancellation or a view change blocks late edits. Each change is one undo step.
 
-All four Workbench adapters use the same scoped query, execute and observe handlers when the turn has a capability bridge. [Agent tools](API.md#agent-tools) owns the provider transports and admission rules. Provider shell, web and unrelated tools stay blocked. Plugin installation does not expand OpenPE permissions. A Workbench turn without a capability bridge can use its submitted context and bounded schematic proposals. Unnamed conversations can request a bounded topic title in the same reply. Successful, origin-bound suggestions update only the existing session name. Manual names take precedence. Reserved title metadata is hidden in presentation and excluded from history replay, while raw reply text is retained. This introduces no Core command or additional tool authority.
+**Organize schematic** supplies bounded geometry and accepts `schematic.organize`.
+The command routes to the final component and block positions once and checks
+the project-wide net partition. **Assign tags** supplies bounded component,
+sheet-local net and tag summaries and accepts only `schematic.tags.assign`.
+It can request `schematic.drafting` for the sheet and `part.tags.get` for
+components on it. A blank prompt asks for functional groups or current loops.
+
+All Workbench adapters use the same scoped query, execute and observe handlers when the turn has a capability bridge. [Agent tools](API.md#agent-tools) owns the provider transports and admission rules. Provider shell, web and unrelated tools stay blocked. Plugin installation does not expand OpenPE permissions. A Workbench turn without a capability bridge can use its submitted context and bounded schematic proposals. Unnamed conversations can request a bounded topic title in the same reply. Successful, origin-bound suggestions update only the existing session name. Manual names take precedence. Reserved title metadata is hidden in presentation and excluded from history replay, while raw reply text is retained. This introduces no Core command or additional tool authority.
 
 `server/schematic-drafting.mjs` supplies fixed schematic drafting methodology to every Agent prompt, independently of the optional PCB guidance plugin. It applies to creation and requested redraws, preserving existing drawings for value/model-only tuning. Live Agents plan functional blocks, inspect the read-only `schematic.drafting` anchors/advisories, and use explicit local wire paths through the shared wire commands before reviewing the drawing and separate ERC evidence. Labels remain available for power notation, interfaces and justified distant connections. Selective discovery and accepted-edit revision reuse reduce unnecessary transport without changing design operations. A Workbench turn without a capability bridge describes the plan and its proposal limits. This guidance adds no file, tool or mutation authority. [API](API.md#schematic-and-component-capabilities) owns the query and wire-command contracts.
 
-The Agent transport also owns a separate question bridge (`server/agent-questions.mjs`) with single-use run/session/Origin-bound answers. All four adapters share its bounded presentation protocol. Questions cannot execute capabilities or grant host permissions. User questions have no response deadline. Cancellation and completion revoke pending answers. Progress and question UI remain outside Core, undo, recovery and history replay. The runtime receives only answers submitted to the bound question. [API](API.md#chat-requests-and-sse) owns schemas and limits.
+The Agent transport also owns a separate question bridge (`server/agent-questions.mjs`) with single-use run/session/Origin-bound answers. All adapters share its bounded presentation protocol. Questions cannot execute capabilities or grant host permissions. User questions have no response deadline. Cancellation and completion revoke pending answers. Progress and question UI remain outside Core, undo, recovery and history replay. The runtime receives only answers submitted to the bound question. [API](API.md#chat-requests-and-sse) owns schemas and limits.
 
 Chat owns each mounted conversation's transient follow-up queue. Enqueue captures immutable message text, annotations and provider/model/effort/proposal-approval choices; dispatch captures fresh bounded design/workspace context and revision, then uses normal admission, history and capability gates. Only successful completion advances the queue; Stop/failure pauses remaining entries. Live capability permissions still follow the current mode. `server/agent-input.mjs` separately binds text steering to the originating run/session/Origin and an ephemeral token. Codex alone registers a native `turn/steer` handler after a turn ID exists; acknowledgment appends a normal user message to conversation history. Steering neither restarts the provider nor changes the original submission basis, grants or tools. Rejected/uncertain delivery retains draft/queue text, and repeated request IDs cannot inject duplicate input. Completion/Stop/disconnect revoke the handler. Queues and bridge identities remain outside design, Core, undo and recovery; only accepted inputs enter conversation history. [Design](../DESIGN.md#agent-conversation) owns controls and settings; [API](API.md#chat-requests-and-sse) owns transport limits.
 

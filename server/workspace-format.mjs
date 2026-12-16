@@ -226,6 +226,77 @@ function displayName(value) {
   return name;
 }
 
+// lib/agent-files.ts
+var maxAgentFiles = 4;
+var maxAgentTextBytes = 128 * 1024;
+var maxAgentPdfBytes = 12 * 1024 * 1024;
+var maxAgentImageBytes = 12 * 1024 * 1024;
+var imageExtensions = ["png", "jpg", "jpeg", "webp"];
+var textExtensions = [
+  "txt",
+  "md",
+  "csv",
+  "tsv",
+  "log",
+  "json",
+  "yaml",
+  "yml",
+  "toml",
+  "xml",
+  "ini",
+  "c",
+  "h",
+  "cpp",
+  "hpp",
+  "py",
+  "js",
+  "ts",
+  "m",
+  "v",
+  "vhd",
+  "sv",
+  "ino",
+  "cir",
+  "sp",
+  "spi",
+  "spice",
+  "net",
+  "asc",
+  "sub",
+  "kicad_pro",
+  "kicad_sch",
+  "kicad_pcb",
+  "kicad_mod",
+  "kicad_sym"
+];
+function agentFileKind(name) {
+  if (typeof name !== "string" || name.length > 200 || name.trim() !== name || /[/\\:\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(name) || name.startsWith(".") || !name.includes("."))
+    throw new Error("Choose a file with a valid display name and extension.");
+  const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+  if (ext === "pdf") return "pdf-text";
+  if (imageExtensions.includes(ext)) return "image";
+  if (textExtensions.includes(ext)) return "text";
+  throw new Error("Unsupported file. Choose a PNG, JPEG, WebP, PDF or UTF-8 text file.");
+}
+function validateAgentFiles(value) {
+  if (value === void 0) return;
+  if (!Array.isArray(value) || value.length > maxAgentFiles)
+    throw new Error("Attach up to four files per message.");
+  let bytes = 0;
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item) || !Object.hasOwn(item, "name") || !Object.hasOwn(item, "kind") || Object.keys(item).length !== 3 || item.kind !== agentFileKind(item.name) || !Object.hasOwn(item, item.kind === "image" ? "image" : "text"))
+      throw new Error("Invalid file attachment.");
+    if (item.kind === "image") {
+      validateAnnotationImage(item.image);
+    } else {
+      if (typeof item.text !== "string" || !item.text.length || item.text.length > maxAgentTextBytes || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]/u.test(item.text))
+        throw new Error("Choose nonempty UTF-8 text files up to 128 KiB without binary data.");
+      bytes += new TextEncoder().encode(item.text).length;
+      if (bytes > maxAgentTextBytes) throw new Error("Text attachments exceed 128 KiB in total.");
+    }
+  }
+}
+
 // lib/chat-sessions.ts
 function restoreSessions(state) {
   const sessions = state.sessions;
@@ -241,7 +312,13 @@ function restoreSessions(state) {
     if (session.name !== void 0 && (typeof session.name !== "string" || displayName(session.name) !== session.name))
       throw new Error("Invalid saved conversation name. The recovery file was preserved.");
     validateAnnotations(session.annotations);
-    for (const message of session.messages) validateAnnotations(message.annotations);
+    validateAgentFiles(session.files);
+    for (const message of session.messages) {
+      validateAnnotations(message.annotations);
+      if (message.role !== "user" && message.files !== void 0)
+        throw new Error("Only user messages can have file attachments.");
+      validateAgentFiles(message.files);
+    }
   }
   if (typeof state.activeSessionId !== "string" || !ids.has(state.activeSessionId))
     throw new Error("The active conversation is missing from the saved sessions.");
@@ -429,9 +506,16 @@ var agentProviders = [
     id: "pi",
     name: "Pi",
     settingsName: "Pi"
+  },
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    settingsName: "Antigravity CLI"
   }
 ];
 var agentProviderIds = agentProviders.map(({ id }) => id);
+var pluginProviders = agentProviders.filter((provider) => provider.id !== "antigravity");
+var pluginProviderIds = pluginProviders.map(({ id }) => id);
 var reasoningEfforts = [
   "none",
   "off",
@@ -450,7 +534,8 @@ var providerReasoningEfforts = {
   codex: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
   claude: ["low", "medium", "high", "xhigh", "max"],
   deepseek: [],
-  pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+  pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+  antigravity: ["none", "low", "medium", "high", "xhigh", "max"]
 };
 function isReasoningEffort(value) {
   return typeof value === "string" && reasoningEfforts.some((effort) => effort === value);
@@ -465,7 +550,7 @@ function validModelId(value) {
   return typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:/@\[\]-]{0,199}$/.test(value);
 }
 function validAgentModelId(provider, value) {
-  if (provider === "deepseek")
+  if (provider === "deepseek" || provider === "antigravity")
     return typeof value === "string" && value.length <= 512 && Boolean(value.trim()) && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
   return validModelId(value);
 }
@@ -630,11 +715,14 @@ function restoreWorkspace(value) {
   if (state.approvalMode !== "review" && state.approvalMode !== "auto")
     throw new Error("Invalid saved Agent approval mode.");
   const models = object(state.models);
-  if (Object.keys(models).length !== agentProviderIds.length)
+  const modelKeys = Object.keys(models);
+  if (modelKeys.some((key) => !isAgentProvider(key)))
     throw new Error("Invalid saved Agent model list.");
-  for (const id of agentProviderIds)
+  for (const id of agentProviderIds) {
+    if (id === "antigravity" && !Object.hasOwn(models, id)) continue;
     if (typeof models[id] !== "string" || models[id] !== "" && !validAgentModelId(id, models[id]))
       throw new Error("Invalid saved Agent model.");
+  }
   return {
     version: 2,
     documents,
@@ -644,7 +732,7 @@ function restoreWorkspace(value) {
     ...agentEfforts && { agentEfforts },
     ...deepseekReasoning && { deepseekReasoning },
     approvalMode: state.approvalMode,
-    models: Object.fromEntries(agentProviderIds.map((id) => [id, models[id]]))
+    models: Object.fromEntries(modelKeys.map((id) => [id, models[id]]))
   };
 }
 export {

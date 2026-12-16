@@ -1,110 +1,66 @@
 .panel {
-  position: absolute;
-  top: 8px;
-  left: 12px;
-  z-index: 24;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: 'title parameters actions';
-  align-items: center;
-  width: max-content;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
   min-width: 0;
-  max-width: min(720px, calc(100% - 24px));
-  max-height: calc(100% - 16px);
-  padding-right: 4px;
-  overflow: hidden;
-  background: var(--surface);
+  padding: var(--properties-inset);
+  gap: var(--properties-group-gap);
   color: var(--text);
   font-size: var(--font-small);
 }
-.header,
 .panel form {
   display: contents;
 }
 .header h2 {
-  grid-area: title;
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  max-width: 10em;
-  min-height: 36px;
   margin: 0;
-  padding: 6px;
-  font-size: inherit;
+  color: var(--text-strong);
+  font-size: var(--font-control);
   font-weight: 600;
-  white-space: nowrap;
 }
 .parameters {
-  grid-area: parameters;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+  flex-direction: column;
   min-height: 0;
-  padding: 6px 4px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
+  gap: var(--properties-group-gap);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
 }
 .fields {
   display: flex;
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--properties-row-gap);
+}
+.fields > label,
+.fields > span,
+.fields > :global(.select-trigger) {
+  flex: 0 0 100%;
+  min-width: 0;
+  color: var(--muted);
 }
 .fields > label {
-  display: flex;
-  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: var(--properties-columns);
   align-items: center;
-  gap: 6px;
+  gap: var(--properties-label-gap);
+}
+.fields > label > :is(:global(.select-trigger), :global(.quantity-input)) {
+  width: 100%;
   min-width: 0;
-  white-space: nowrap;
-}
-.fields > label:has(> button) > span:first-child {
-  display: none;
-}
-.parameters > .fields:first-child > label:first-child > span:first-child {
-  display: none;
-}
-.fields label > :global(.quantity-input) {
-  flex: 0 0 auto;
-  width: max(112px, 8.5em);
-}
-.fields label > :global(.select-trigger) {
-  width: max-content;
-  min-width: 88px;
-}
-.fields > span,
-.fields > button {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-.adjustmentParameters {
-  display: grid;
-}
-.adjustmentFields {
-  flex-wrap: wrap;
-  align-items: end;
-}
-.adjustmentFields > label {
-  display: grid;
-  gap: 2px;
 }
 .edgeSelection,
 .operandSelection {
   display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: var(--properties-row-gap);
+  min-width: 0;
 }
 .edgeSelectionHeader {
-  display: contents;
-}
-.edgeSelectionHeader > span {
-  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 .edgeSelection button,
 .operandSelection button {
@@ -123,7 +79,7 @@
 }
 .edgeList {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 4px;
   margin: 0;
   padding: 0;
@@ -139,7 +95,7 @@
 }
 .operandList {
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   gap: 8px;
   margin: 0;
 }
@@ -177,13 +133,11 @@
   flex: none;
 }
 .footer {
-  grid-area: actions;
   display: flex;
   align-self: stretch;
   align-items: center;
   gap: 4px;
-  padding: 6px 4px;
-  border-left: 1px solid var(--line-soft);
+  justify-content: flex-end;
 }
 .footer .edit,
 .footer .close {
@@ -203,7 +157,7 @@
   color: var(--text-strong);
 }
 .error {
-  flex: 0 0 240px;
+  flex: none;
   margin: 0;
   color: var(--error-ink);
   line-height: 1.4;
@@ -211,7 +165,7 @@
 }
 .readout {
   display: flex;
-  flex: 0 0 auto;
+  flex-wrap: wrap;
   gap: 8px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;

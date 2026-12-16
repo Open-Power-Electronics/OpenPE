@@ -25,8 +25,13 @@ import { emcFlybackPassiveValue, prepareEmcFlybackValues } from './emc-flyback-v
 import { homeExampleNativePath } from '../lib/home-examples';
 import models from '../resources/emc-flyback-models-lock.json';
 import { prepareEmcFlybackModelBindings } from './emc-flyback-model-bindings';
-import { emcAnalyticalReplacement } from './emc-flyback-analytical-models.mjs';
+import {
+  emcAnalyticalReplacement,
+  mountingFootprints,
+  mountingModelLink,
+} from './emc-flyback-analytical-models.mjs';
 import { prepareEmcFlybackTestbench } from './emc-flyback-testbench';
+import { tagEmcFlyback } from './emc-flyback-tags';
 import layout from './emc-flyback-layout.json';
 import { writeHomeExampleNativeFiles, writeExampleFile as writeFile } from './example-native-files';
 
@@ -190,6 +195,12 @@ function preparePCB(source: string) {
   for (const fp of children(board, 'footprint')) {
     // The enclosure belongs to Model CAD, not the PCB's footprint collection.
     const reference = children(fp, 'property').find((node) => val(node) === 'Reference');
+    if (/^MH[1-5]$/.test(val(reference, 2))) {
+      if (!mountingFootprints.includes(val(fp)) || child(fp, 'model'))
+        throw new Error('Unexpected EMC mounting hardware assignment.');
+      const { path, offset, scale, rotate } = mountingModelLink();
+      fp.push(['model', quote(path), offset, scale, rotate]);
+    }
     if (
       (val(reference, 2) === 'MECH1' && val(fp) === 'EMC_Demo:Case_UChannel_revD') ||
       (val(reference, 2) === 'MECH2' && val(fp) === 'EMC_Demo:Cover_PMMA_revD')
@@ -446,7 +457,11 @@ if (!drc.complete || drc.issues.length)
     `EMC Flyback failed OpenPE DRC. ${drc.issues.map((issue) => issue.message).join(' ')}`,
   );
 project.pcb = parsed.board;
-project.extensions[MODEL_CAD_EXTENSION] = emcFlybackModelCad(parsed.board, stable);
+project.extensions[MODEL_CAD_EXTENSION] = emcFlybackModelCad(
+  parsed.board,
+  project.schematic,
+  stable,
+);
 project.extensions['org.openpe.emc-flyback-example'] = {
   id: 'emc-flyback-demo',
   repository: 'https://github.com/ChengminLi/AI-PCB-layout',
@@ -455,7 +470,7 @@ project.extensions['org.openpe.emc-flyback-example'] = {
   license: 'CC-BY-4.0',
   attribution: 'Chengmin Li and AI-PCB-layout contributors; KiCad library contributors',
   changes:
-    'Native KiCad 7 board normalized to supported KiCad 10 records. Footprints are repositioned to clear courtyard overlaps and align local pad connections. Tracks use horizontal, vertical and 45-degree paths. Redundant local segments are removed and zones are refilled. Original nets, pad shapes, vias and retained track identities and locks are preserved. Passive Values retain only the nominal value; rating, dielectric, package and series text is preserved in Specifications fields. Instance Reference/Value text is arranged for legibility. Five power flags declare existing rails and the project symbol library carries the embedded LED, TL431DBZ and LTV-817S drawings. Four editable OpenPE CAD panels replace the MECH1/MECH2 enclosure placeholders, which are omitted from PCB footprints and project footprint libraries. L2 and T1 use OpenPE analytical models aligned to the footprint pads. Original source files and static enclosure assets are pinned separately. Behavioural transient model and board-only thermal analysis are bounded approximations.',
+    'Native KiCad 7 board normalized to supported KiCad 10 records. Footprints are repositioned to clear courtyard overlaps and align local pad connections. Tracks use horizontal, vertical and 45-degree paths. Redundant local segments are removed and zones are refilled. Original nets, pad shapes, vias and retained track identities and locks are preserved. Passive Values retain only the nominal value; rating, dielectric, package and series text is preserved in Specifications fields. Instance Reference/Value text is arranged for legibility. Five power flags declare existing rails and the project symbol library carries the embedded LED, TL431DBZ and LTV-817S drawings. The drilled U-channel, vented cover and mounting hardware are 33 editable OpenPE CAD solids with slots aligned to the adjusted J1 and J3 positions. They replace the MECH1/MECH2 enclosure placeholders, which are omitted from PCB footprints and project footprint libraries. L2 and T1 use OpenPE analytical models aligned to the footprint pads. Original source files and static enclosure assets are pinned separately. Behavioural transient model and board-only thermal analysis are bounded approximations.',
 };
 const native = projectNativeFiles(project, filename);
 native.files.find((f) => f.name.endsWith('.kicad_pro'))!.source = settingsSource;
@@ -507,7 +522,7 @@ symbolLibrary.source = symbolLibrary.source.replace(
   /\)\s*$/,
   localSymbols.map((symbol) => `  ${writeSExpr(symbol, 1)}\n`).join('') + ')\n',
 );
-project.nativeFiles = native;
+project.nativeFiles = tagEmcFlyback({ ...project, nativeFiles: native }).nativeFiles;
 validateProject(project);
 project.schematic = projectFromNativeFiles(projectNativeFiles(project, filename)).schematic;
 await writeHomeExampleNativeFiles(project, 'emc-flyback-demo');

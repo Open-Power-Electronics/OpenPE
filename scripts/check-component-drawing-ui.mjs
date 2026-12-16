@@ -1,3 +1,4 @@
+import { observeGraphicsContexts, verifyGraphicsContexts, verifyPreviewCanvas } from './webgpu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -160,6 +161,7 @@ try {
     }
     return route.fulfill({ json: footprintDetail(entry, linked ? libraryPath : undefined) });
   });
+  await page.addInitScript(observeGraphicsContexts);
   await page.goto('http://localhost');
   for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
@@ -1102,7 +1104,7 @@ try {
   assert.equal(await inspector.getByLabel('Pin number').inputValue(), '2');
   assert.equal(await objects('pin').last().locator('[data-drawing-pin-number]').getAttribute('fill'), 'var(--schematic-pin-number)');
   assert.equal(await objects('pin').last().locator('[data-drawing-pin-name]').getAttribute('fill'), 'var(--schematic-pin-name)');
-  assert.equal(await inspector.getByRole('button', { name: 'Rotate 90°', exact: true }).count(), 0);
+  assert.equal(await inspector.getByRole('button', { name: 'Rotate 90°', exact: true }).count(), 1);
   assert.equal(await inspector.getByRole('button', { name: 'Duplicate', exact: true }).count(), 0);
   await button('Visualization').click();
   await choose('Pin shape', 'Inverted clock');
@@ -1223,7 +1225,7 @@ try {
   const beforeSymbolCopy = await state();
   await open('symbol');
   await openSetup();
-  const sourceSearch = setupDialog.getByRole('textbox', { name: 'Search components' });
+  const sourceSearch = setupDialog.getByLabel('Search components', { exact: true });
   const sourceRow = drawingSource(/CatalogSymbol/);
   await sourceRow.waitFor();
   assert.ok(await sourceSearch.evaluate((input) => document.activeElement === input));
@@ -1242,7 +1244,8 @@ try {
   await drawingResults.getByText('No matching symbols.', { exact: true }).waitFor();
   assert.ok(await setupDialog.getByRole('button', { name: 'Load drawing', exact: true }).isDisabled());
   for (const provider of ['NextPCB', 'JLCPCB', 'KiCad']) {
-    await setupOption('Library source', provider);
+    const sources = { NextPCB: 'HQ Online · NextPCB', JLCPCB: 'JLCPCB · EasyEDA' };
+    await setupOption('Library source', sources[provider] ?? provider);
     await sourceSearch.fill('CatalogSymbol');
     await sourceSearch.press('Enter');
     await sourceRow.waitFor();
@@ -1275,7 +1278,7 @@ try {
   const beforeCompanions = await state();
   await open('symbol');
   await openSetup();
-  await setupOption('Library source', 'NextPCB');
+  await setupOption('Library source', 'HQ Online · NextPCB');
   await drawingSource(/CatalogSymbol/).click();
   await finishSetup('Load drawing');
   assert.equal(await objects('pin').count(), 2);
@@ -1297,7 +1300,7 @@ try {
   assert.deepEqual((await state()).project, beforeCompanions.project);
   await open('step');
   await openSetup();
-  await setupOption('Library source', 'NextPCB');
+  await setupOption('Library source', 'HQ Online · NextPCB');
   await drawingSource(/CatalogPackage/).click();
   await finishSetup('Load drawing');
   await typeTab('Footprint').click();
@@ -1356,7 +1359,7 @@ try {
   await drawingName.fill('StandalonePackage');
   await button('Pad').click();
   await clickDrawing(-2.5, 0);
-  assert.equal(await inspector.getByRole('button', { name: 'Rotate 90°', exact: true }).count(), 0);
+  assert.equal(await inspector.getByRole('button', { name: 'Rotate 90°', exact: true }).count(), 1);
   assert.equal(await inspector.getByRole('button', { name: 'Duplicate', exact: true }).count(), 0);
   await choose('Pad shape', 'Circle');
   await inspector.getByLabel('Diameter', { exact: true }).fill('2');
@@ -1446,7 +1449,7 @@ try {
   const beforeFootprintCopy = await state();
   await open('footprint');
   await openSetup();
-  await setupOption('Library source', 'JLCPCB');
+  await setupOption('Library source', 'JLCPCB · EasyEDA');
   await drawingSource(/CatalogPackage/).click();
   await setupDialog.getByRole('img', { name: 'Footprint preview', exact: true }).waitFor();
   assert.deepEqual(await state(), beforeFootprintCopy, 'Footprint preview preserves Core.');
@@ -1682,8 +1685,9 @@ try {
   const beforeStep = await state();
   await open('step');
   const preview = drawing.locator('canvas[aria-label="3D model preview"]');
+  await verifyPreviewCanvas(page,preview);
   await button('Isometric view').click();
-  await typeTab('Display').click();
+  await typeTab('Objects').click();
   assert.equal(await visibility('Origin axes').count(), 0);
   const plane = visibility('Reference plane');
   assert.equal(await plane.isChecked(), true, 'An unlinked empty Model has a reference plane.');
@@ -1711,10 +1715,12 @@ try {
   await plane.check();
   assert.ok((await preview.screenshot()).equals(planeWithoutGrid), 'Showing the plane restores the view.');
   await choose('Model grid', gridSpacing);
-  await typeTab('Display').press('ArrowLeft');
+  await typeTab('Objects').press('ArrowLeft');
   await drawingName.fill('PanelModel');
   await button('Add cylinder').click();
   await drawing.getByLabel('Height', { exact: true }).fill('3.25');
+  await verifyPreviewCanvas(page,preview,{loss:true});
+  assert.equal(await drawing.getByLabel('Height', { exact: true }).inputValue(),'3.25');
   assert.equal(await button('Place drawing').isDisabled(), true);
   await loadModelFootprint(/UIPackage/);
   assert.equal(await selected('Selected solid'), 'Cylinder 1');
@@ -1726,7 +1732,7 @@ try {
   await compareCanvas(preview, 'Model', false);
   await button('Add box').click();
   await drawing.getByLabel('Width', { exact: true }).fill('5');
-  await typeTab('Display').click();
+  await typeTab('Objects').click();
   const visibleModel = await preview.screenshot();
   await visibility('Solids').uncheck();
   assert.equal(await selected('Selected solid'), 'Select solid');
@@ -1738,7 +1744,7 @@ try {
   await visibility('Solids').check();
   await choose('Selected solid', 'Box 1');
   assert.deepEqual(await preview.screenshot(), visibleModel);
-  await typeTab('Display').press('ArrowLeft');
+  await typeTab('Objects').press('ArrowLeft');
   assert.equal(Number(await drawing.getByLabel('Width', { exact: true }).inputValue()), 5);
   const stage = await preview.boundingBox();
   await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
@@ -1939,6 +1945,7 @@ try {
   await leaveDrawing();
   await drawing.waitFor({ state: 'hidden' });
   assert.deepEqual((await state()).project, beforeStep.project);
+  console.log('STEP editor',await verifyGraphicsContexts(page));
   assert.deepEqual(errors, []);
   console.log(
     'PASS: Symbol → Footprint → Model, unlinked drafts, parent creation, matching canvas bounds, shared dropdowns and view controls, arcs, precision grids, tilted bores, pad alignment, keyboard navigation, arrays, local history, placement, compact layout, invalid/IME/stale draft retention, native undo and mocked STEP preparation.',

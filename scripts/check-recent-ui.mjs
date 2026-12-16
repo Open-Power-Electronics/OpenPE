@@ -91,11 +91,23 @@ try {
   await exampleToggle.dispatchEvent('keyup', { key: 'Enter', isComposing: true, keyCode: 229 });
   assert.equal(await exampleToggle.getAttribute('aria-expanded'), 'false');
   await exampleToggle.click();
+  const projectActions = page.getByRole('button', { name: 'Project actions', exact: true });
+  assert.equal(await projectActions.count(), 1, 'Only a Recent card offers project actions.');
+  await projectActions.focus();
+  await projectActions.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  assert.equal(await projectActions.getAttribute('aria-expanded'), 'false');
+  await projectActions.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Recent project actions', exact: true });
+  await menu.waitFor();
+  assert.equal(await projectActions.getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await projectActions.evaluate((el) => document.activeElement === el), true);
+  assert.equal(await projectActions.getAttribute('aria-expanded'), 'false');
   await page
     .getByRole('button', { name: 'Open EMC Flyback example', exact: true })
     .click({ button: 'right' });
   assert.equal(
-    await page.getByRole('menuitem', { name: 'Remove', exact: true }).isDisabled(),
+    await page.getByRole('menuitem', { name: 'Remove from Recent', exact: true }).isDisabled(),
     true,
   );
   await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
@@ -158,7 +170,8 @@ try {
   const card = page.getByRole('button', { name: 'Open Latest.kicad_pcb', exact: true });
   await card.scrollIntoViewIfNeeded();
   await waitForAsync(page, () => document.querySelectorAll('#recent-heading svg use').length > 0);
-  await card.click({ button: 'right' });
+  await card.hover();
+  await projectActions.click();
   await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
   await waitForAsync(page, () => window.fixture.list.sections[0].examples[0]?.pinned === true);
   assert.equal(await page.locator('#recent-heading small').textContent(), 'C:/Latest.kicad_pcb');
@@ -170,15 +183,14 @@ try {
   assert.equal(await card.locator('.home-example-pin').count(), 0);
   await card.focus();
   await page.keyboard.press('Shift+F10');
-  const menu = page.getByRole('menu', { name: 'Recent project actions', exact: true });
   await menu.waitFor();
-  await assertContextMenuGroups(menu, [['Pin'], ['Remove']]);
+  await assertContextMenuGroups(menu, [['Pin'], ['Remove from Recent']]);
   await menu.dispatchEvent('keydown', { key: 'Escape', isComposing: true, keyCode: 229 });
   assert.equal(await menu.isVisible(), true, 'IME cannot dismiss or activate the menu.');
   await page.keyboard.press('Escape');
   assert.equal(await menu.count(), 0);
   await card.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Remove', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Remove from Recent', exact: true }).click();
   await waitForAsync(page, () => document.querySelectorAll('#recent-heading h3').length === 0);
   assert.deepEqual(errors, []);
   console.log(

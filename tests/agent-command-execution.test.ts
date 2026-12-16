@@ -73,21 +73,12 @@ test('Review executes presentation commands and queries but holds design and fil
   const f = fixture();
   let selection: string[] = [];
   let view = '';
-  let section = 'hardware';
-  let sectionAllowed = true;
-  let sectionChanges = 0;
   let saves = 0;
   const remove = registerWorkbenchCapabilities(f.host, () => ({
     revision: () => String(f.core.getSnapshot().revision),
-    state: () => ({ ui: { schematicSection: section } }),
+    state: () => ({ ui: { view } }),
     view: (next: string) => {
       view = next;
-      return true;
-    },
-    schematicSection: (next) => {
-      sectionChanges++;
-      if (!sectionAllowed) return false;
-      section = next;
       return true;
     },
     selection: (ids: string[]) => {
@@ -114,28 +105,7 @@ test('Review executes presentation commands and queries but holds design and fil
     await resolve('workbench.view', { view: 'layout' });
     await resolve('workbench.selection', { ids: [f.input('').partId] });
     await resolve('workbench.panel', { panel: 'parts' });
-    await resolve('workbench.schematicSection', { section: 'simulation' });
-    assert.deepEqual(await f.host.query('workbench.state'), {
-      ui: { schematicSection: 'simulation' },
-    });
-    await resolve('workbench.schematicSection', { section: 'all' });
-    assert.equal(section, 'all');
-    const sectionCommand = f.host
-      .catalog()
-      .find((entry) => entry.id === 'workbench.schematicSection')!;
-    assert.equal(sectionCommand.mutation, 'session');
-    assert.equal(sectionCommand.review, 'none');
-    await assert.rejects(
-      resolve('workbench.schematicSection', { section: 'invalid' }),
-      /Invalid input/,
-    );
-    assert.equal(sectionChanges, 2);
-    sectionAllowed = false;
-    await assert.rejects(
-      resolve('workbench.schematicSection', { section: 'hardware' }),
-      /finish pending edits/,
-    );
-    assert.equal(section, 'all');
+    assert.deepEqual(await f.host.query('workbench.state'), { ui: { view: 'layout' } });
     await resolve('simulation.show');
     await resolveAgentCapability(
       { ...f.request('core.state', {}), tool: 'openpe_query' },

@@ -201,7 +201,7 @@ export function validateComponentRuleDocument(input: unknown): ComponentRuleDocu
 }
 
 /** Use the first physical unit by unit number, independent of sheet ordering. */
-export function componentRuleParts(schematic: Circuit): Map<string, Part> {
+export function componentRuleParts(schematic: Pick<Circuit, 'parts'>): Map<string, Part> {
   const eligible = schematic.parts.filter((part) => partSchematicSection(part) === 'hardware');
   const byReference = new Map<string, Part>();
   for (const part of eligible) {

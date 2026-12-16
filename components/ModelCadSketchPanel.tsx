@@ -1,8 +1,9 @@
 'use client';
+import { hexagonContours, replaceSketch, type SolidSketch } from './model-cad-parameters';
 import QuantityInput from './QuantityInput';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, Focus, Pencil, RotateCcw, Undo2, X } from 'lucide-react';
+import { Focus, Pencil, RotateCcw, Undo2, X } from 'lucide-react';
 import type { Point } from '@/lib/circuit';
 import type { ModelCadObject, ModelCadBooleanOperation } from '@/lib/model-cad';
 import {
@@ -23,6 +24,7 @@ import styles from './ModelCadFeaturePanel.module.css';
 export type ModelCadSketchPlane = 'XY' | 'XZ' | 'YZ';
 export type ModelCadSketchPhase = 'plane' | 'sketch' | 'profile' | 'extrude';
 export type ModelCadSketch = {
+  local?: boolean;
   phase: ModelCadSketchPhase;
   plane: ModelCadSketchPlane;
   origin: { x: number; y: number; z: number };
@@ -92,6 +94,7 @@ function adjustContour(
 export default function ModelCadSketchPanel({
   board,
   seed,
+  source,
   disabled,
   revision,
   baseRevision,
@@ -110,6 +113,7 @@ export default function ModelCadSketchPanel({
 }: {
   board: PCB;
   seed: ModelCadObject;
+  source?: SolidSketch | null;
   disabled: boolean;
   revision: string;
   baseRevision: string;
@@ -118,7 +122,11 @@ export default function ModelCadSketchPanel({
   onApply: (action: ModelCadFeatureAction) => Promise<void>;
   onSketchChange: (sketch: ModelCadSketch | null) => void;
   onInput: (input: ModelCadSketchInput | null) => void;
-  onAlignView: (plane: ModelCadSketchPlane, origin: ModelCadSketch['origin']) => void;
+  onAlignView: (
+    plane: ModelCadSketchPlane,
+    origin: ModelCadSketch['origin'],
+    span?: number,
+  ) => void;
   onLeaveView: () => void;
   onReturnCanvasFocus?: () => void;
   phase: ModelCadSketchPhase;
@@ -127,13 +135,30 @@ export default function ModelCadSketchPanel({
   onReadyChange: (ready: boolean) => void;
 }) {
   const [plane, setPlane] = useState<ModelCadSketchPlane>('XY');
+  const [preset, setPreset] = useState('draw');
+  const [dimensions, setDimensions] = useState({ flats: '5.5', bore: '2.5' });
+  const focusDimensions = useRef(dimensions);
+  const presetFace = useMemo(() => {
+    if (phase !== 'plane' || preset === 'draw') return null;
+    try {
+      return {
+        contours: hexagonContours(
+          parseNumericInput(dimensions.flats, 'Across flats'),
+          preset === 'bored' ? parseNumericInput(dimensions.bore, 'Bore diameter') : undefined,
+        ),
+        error: '',
+      };
+    } catch (cause) {
+      return { contours: null, error: (cause as Error).message };
+    }
+  }, [phase, preset, dimensions]);
   const [offsets, setOffsets] = useState({
     XY: '0',
     XZ: '0',
     YZ: '0',
   });
   const [points, setPoints] = useState<Point[]>([]);
-  const [contours, setContours] = useState<ModelCadSketchContour[]>([]);
+  const [contours, setContours] = useState<ModelCadSketchContour[]>(() => source?.contours ?? []);
   const [contourHistory, setContourHistory] = useState<ModelCadSketchContour[][]>([]);
   const [editing, setEditing] = useState<SketchEdit | null>(null);
   const [selectedContour, setSelectedContour] = useState(0);
@@ -144,8 +169,10 @@ export default function ModelCadSketchPanel({
   const [operation, setOperation] = useState<ModelCadBooleanOperation>('union');
   const [cursor, setCursor] = useState<Point | null>(null);
   const [closed, setClosed] = useState(false);
-  const [depth, setDepth] = useState('10');
-  const [direction, setDirection] = useState<'positive' | 'negative' | 'symmetric'>('positive');
+  const [depth, setDepth] = useState(String(source?.size.z ?? 10));
+  const [direction, setDirection] = useState<'positive' | 'negative' | 'symmetric'>(
+    source ? 'symmetric' : 'positive',
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const drag = useRef<Point | null>(null);
@@ -161,6 +188,7 @@ export default function ModelCadSketchPanel({
   const stale = revision !== baseRevision;
   const blocked = disabled || busy || stale;
   const workplane = useMemo(() => {
+    if (source) return { origin: { x: 0, y: 0, z: 0 }, error: '' };
     try {
       const offset = parseNumericInput(offsets[plane], 'Plane offset');
       if (Math.abs(offset) > 100000) throw new Error('Plane offset must be within ±100000 mm.');
@@ -175,8 +203,12 @@ export default function ModelCadSketchPanel({
     } catch (cause) {
       return { origin: null, error: (cause as Error).message };
     }
-  }, [plane, offsets, seed.position.x, seed.position.y, board.thickness]);
+  }, [plane, offsets, seed.position.x, seed.position.y, board.thickness, source]);
   const origin = workplane.origin;
+  const span = source ? Math.max(source.size.x, source.size.y) : undefined;
+  useLayoutEffect(() => {
+    if (source && origin && phase === 'sketch') onAlignView(plane, origin, span);
+  }, [source, origin, plane, phase, span, onAlignView]);
   const currentContour = useMemo(() => {
     try {
       return {
@@ -241,7 +273,7 @@ export default function ModelCadSketchPanel({
     cornerDistance,
     contourOperation,
   ]);
-  const combined = editingResult.contours ?? acceptedContours;
+  const combined = presetFace?.contours ?? editingResult.contours ?? acceptedContours;
   const pendingContour =
     points.length > 0 && (!currentContour.contour || (!closed && shape !== 'polygon'));
   const canAdjust =
@@ -286,11 +318,16 @@ export default function ModelCadSketchPanel({
         distance: parseNumericInput(depth, 'Extrusion distance'),
         direction,
       };
-      return { object: extrudeModelCadSketch(input), input, error: '' };
+      const extrusion = extrudeModelCadSketch(input);
+      return {
+        object: source ? replaceSketch(seed, source, extrusion) : extrusion,
+        input,
+        error: '',
+      };
     } catch (cause) {
       return { object: null, input: null, error: (cause as Error).message };
     }
-  }, [parameters, profileResult, depth, direction]);
+  }, [parameters, profileResult, depth, direction, source, seed]);
   const ready = Boolean(profileResult.object && !pendingContour);
   useLayoutEffect(
     () => onReadyChange(ready && !blocked && !editing),
@@ -301,6 +338,7 @@ export default function ModelCadSketchPanel({
       !stale && origin
         ? {
             phase,
+            local: Boolean(source),
             plane,
             origin,
             shape,
@@ -329,6 +367,7 @@ export default function ModelCadSketchPanel({
         : null,
     [
       phase,
+      source,
       stale,
       plane,
       origin,
@@ -346,8 +385,8 @@ export default function ModelCadSketchPanel({
     ],
   );
   useEffect(() => {
-    onSketchChange(sketch);
-  }, [sketch, onSketchChange]);
+    onSketchChange(source && phase === 'extrude' ? null : sketch);
+  }, [sketch, source, phase, onSketchChange]);
   useEffect(() => () => onSketchChange(null), [onSketchChange]);
   useEffect(() => {
     onPreview(phase === 'extrude' && !stale ? parsed.object : null);
@@ -484,8 +523,16 @@ export default function ModelCadSketchPanel({
   function enterSketch() {
     if (blocked || !origin || composition.current) return;
     setError('');
+    if (presetFace) {
+      if (!presetFace.contours || !ready) return;
+      setContours(presetFace.contours);
+      setClosed(true);
+      onPhaseChange('profile');
+      onReturnCanvasFocus?.();
+      return;
+    }
     onPhaseChange('sketch');
-    onAlignView(plane, origin);
+    if (!source) onAlignView(plane, origin);
     onReturnCanvasFocus?.();
   }
   function finishSketch() {
@@ -494,7 +541,7 @@ export default function ModelCadSketchPanel({
     setCursor(null);
     setError('');
     onLeaveView();
-    onPhaseChange('profile');
+    onPhaseChange(source ? 'extrude' : 'profile');
     onReturnCanvasFocus?.();
   }
   useLayoutEffect(() => {
@@ -662,7 +709,8 @@ export default function ModelCadSketchPanel({
     setError('');
     try {
       if (!parsed.input) return;
-      await onApply({ kind: 'sketch', sketch: parsed.input });
+      if (source) await onApply({ kind: 'solid', object: parsed.object });
+      else await onApply({ kind: 'sketch', sketch: parsed.input });
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -674,7 +722,7 @@ export default function ModelCadSketchPanel({
     : error ||
       editingResult.error ||
       (phase === 'plane'
-        ? workplane.error
+        ? workplane.error || presetFace?.error || (presetFace && profileResult.error)
         : phase === 'extrude'
           ? parsed.error
           : closed ||
@@ -698,7 +746,7 @@ export default function ModelCadSketchPanel({
   };
   const close = () => {
     if (busy || composition.current) return;
-    if (phase === 'extrude') cancelExtrusion();
+    if (phase === 'extrude' && !source) cancelExtrusion();
     else onClose();
   };
   const normalAxis = plane === 'XY' ? 'Z' : plane === 'XZ' ? 'Y' : 'X';
@@ -712,7 +760,7 @@ export default function ModelCadSketchPanel({
   if (!circle) adjustmentFields.push({ key: 'height', label: 'Height' });
   return (
     <aside
-      className={`${styles.panel} editor-tool-sheet`}
+      className={styles.panel + ' model-tool-popup editor-tool-sheet'}
       aria-label={phase === 'profile' ? title : `${title} settings`}
       onCompositionStart={() => {
         composition.current = true;
@@ -738,6 +786,8 @@ export default function ModelCadSketchPanel({
               setAdjustment(focusAdjustment.current);
               setError('');
             } else if (editing) setCornerDistance(focusCornerDistance.current);
+            else if (phase === 'plane' && event.target.closest('[data-profile-dimension]'))
+              setDimensions(focusDimensions.current);
             else if (phase === 'plane')
               setOffsets((previous) => ({ ...previous, [plane]: focusOffset.current }));
             else setDepth(focusDepth.current);
@@ -749,15 +799,7 @@ export default function ModelCadSketchPanel({
       }}
     >
       <header className={styles.header}>
-        <h2>
-          {adjusting
-            ? 'Contour'
-            : phase === 'extrude'
-              ? 'Distance'
-              : phase === 'profile'
-                ? 'Size'
-                : 'Plane'}
-        </h2>
+        <h2>{adjusting ? 'Edit contour' : title}</h2>
       </header>
       <form
         onSubmit={(event) => {
@@ -767,11 +809,7 @@ export default function ModelCadSketchPanel({
           else if (phase === 'extrude') void apply();
         }}
       >
-        <div
-          className={
-            adjusting ? `${styles.parameters} ${styles.adjustmentParameters}` : styles.parameters
-          }
-        >
+        <div className={styles.parameters}>
           {phase === 'plane' ? (
             <div className={styles.fields}>
               <label>
@@ -804,11 +842,51 @@ export default function ModelCadSketchPanel({
                   }}
                 />
               </label>
+              <label>
+                <span>Profile</span>
+                <Select
+                  label="Sketch profile"
+                  value={preset}
+                  disabled={blocked}
+                  options={[
+                    { value: 'draw', label: 'Draw on plane' },
+                    { value: 'hexagon', label: 'Hexagon' },
+                    { value: 'bored', label: 'Hexagon with bore' },
+                  ]}
+                  onChange={(value) => {
+                    if (!composition.current) setPreset(value);
+                  }}
+                />
+              </label>
+              {presetFace && (
+                <>
+                  {(['flats', 'bore'] as const).map((key) => {
+                    if (key === 'bore' && preset !== 'bored') return null;
+                    const label = key === 'flats' ? 'Across flats' : 'Bore diameter';
+                    return (
+                      <label key={key} data-profile-dimension>
+                        <span>{label}</span>
+                        <QuantityInput
+                          unit="mm"
+                          aria-label={label + ' (mm)'}
+                          inputMode="decimal"
+                          value={dimensions[key]}
+                          disabled={blocked}
+                          onFocus={() => {
+                            focusDimensions.current = dimensions;
+                          }}
+                          onValueChange={(value) =>
+                            setDimensions((previous) => ({ ...previous, [key]: value }))
+                          }
+                        />
+                      </label>
+                    );
+                  })}
+                </>
+              )}
             </div>
           ) : phase === 'sketch' && editing ? (
-            <div
-              className={adjusting ? `${styles.fields} ${styles.adjustmentFields}` : styles.fields}
-            >
+            <div className={styles.fields}>
               <label>
                 <span>Contour</span>
                 <Select
@@ -931,12 +1009,12 @@ export default function ModelCadSketchPanel({
               )}
               <button
                 type="submit"
-                className="icon-button property-apply-action"
+                className="secondary layout-owner-action"
                 aria-label="Apply sketch operation"
                 title="Apply sketch operation"
                 disabled={blocked || !editingResult.contours || !profileResult.object}
               >
-                <Check size={17} aria-hidden />
+                Update contour
               </button>
               <button
                 type="button"
@@ -989,7 +1067,7 @@ export default function ModelCadSketchPanel({
                 title="Align view"
                 disabled={blocked}
                 onClick={() => {
-                  if (origin) onAlignView(plane, origin);
+                  if (origin) onAlignView(plane, origin, span);
                 }}
               >
                 <Focus size={17} aria-hidden />
@@ -1024,23 +1102,25 @@ export default function ModelCadSketchPanel({
                   }}
                 />
               </label>
-              <label>
-                <span>Direction</span>
-                <Select
-                  label="Extrusion direction"
-                  value={direction}
-                  options={[
-                    { value: 'positive', label: 'Positive' },
-                    { value: 'negative', label: 'Negative' },
-                    { value: 'symmetric', label: 'Symmetric' },
-                  ]}
-                  disabled={blocked}
-                  onChange={(value) => {
-                    setDirection(value as typeof direction);
-                    setError('');
-                  }}
-                />
-              </label>
+              {!source && (
+                <label>
+                  <span>Direction</span>
+                  <Select
+                    label="Extrusion direction"
+                    value={direction}
+                    options={[
+                      { value: 'positive', label: 'Positive' },
+                      { value: 'negative', label: 'Negative' },
+                      { value: 'symmetric', label: 'Symmetric' },
+                    ]}
+                    disabled={blocked}
+                    onChange={(value) => {
+                      setDirection(value as typeof direction);
+                      setError('');
+                    }}
+                  />
+                </label>
+              )}
             </div>
           ) : null}
           {profile && phase !== 'plane' && !adjusting && (
@@ -1061,12 +1141,10 @@ export default function ModelCadSketchPanel({
           {phase === 'plane' ? (
             <button
               type="submit"
-              className="icon-button property-apply-action"
-              aria-label="Start sketch"
-              title="Start sketch"
-              disabled={blocked || !origin}
+              className="secondary layout-owner-action"
+              disabled={blocked || !origin || Boolean(presetFace && !ready)}
             >
-              <Check size={17} aria-hidden="true" />
+              {presetFace ? 'Use profile' : 'Start sketch'}
             </button>
           ) : phase !== 'sketch' ? (
             <>
@@ -1083,13 +1161,13 @@ export default function ModelCadSketchPanel({
               {phase === 'extrude' && (
                 <button
                   type="submit"
-                  className="icon-button property-apply-action"
+                  className="secondary layout-owner-action"
                   aria-label="Apply"
                   title={busy ? 'Applying…' : 'Apply'}
                   aria-busy={busy}
                   disabled={blocked || !parsed.object}
                 >
-                  <Check size={17} aria-hidden="true" />
+                  {source ? 'Update solid' : 'Create solid'}
                 </button>
               )}
             </>

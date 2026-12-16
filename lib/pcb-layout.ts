@@ -1,4 +1,5 @@
-import { uid, type Point } from './circuit';
+import type { Point } from './circuit';
+import { isOwnedPCB } from './immutable-project';
 import type { SchematicSymbols } from './schematic-hierarchy';
 import type { BoardLine, BoardText, CopperLayer, Footprint, Pad, PCB } from './pcb';
 import { child, children, val, type SExpr } from './sexpr';
@@ -43,13 +44,18 @@ function fail(message: string): never {
 }
 const coordinate = (n: number) => {
   if (!Number.isFinite(n) || Math.abs(n) > 100000) fail('Coordinates must be within ±100000 mm.');
-  return round(n);
+  // Detour searches revisit the same native coordinates thousands of times.
+  // At this bound the product's rounding error is below 0.00002 nm. Keep
+  // decimal rounding for ties and their neighbourhood, including negatives.
+  const scaled = n * 1_000_000;
+  const nearest = Math.round(scaled);
+  return Math.abs(scaled - nearest) < 0.4999 ? nearest / 1_000_000 + 0 : round(n);
 };
 const point = (p: Point): Point => ({ x: coordinate(p.x), y: coordinate(p.y) });
 
 export function createEmptyPCB(): PCB {
   return {
-    id: uid(),
+    id: crypto.randomUUID(),
     thickness: 1.6,
     layers: ['F.Cu', 'B.Cu'],
     nets: [],
@@ -261,7 +267,7 @@ function sourceFootprintText(node: SExpr, graphicLayers: readonly string[]): Boa
     italic = sourceFlag(font, 'italic', 'The text font');
   const position = sourcePoint(at, 'Text position');
   return {
-    id: uid(),
+    id: crypto.randomUUID(),
     kind: 'text',
     start: position,
     end: { ...position },
@@ -397,7 +403,7 @@ export function readLibraryFootprint(detail: {
       if (!layerName) fail('Unsupported footprint reference point layer.');
       referencePoints.push({
         ...sourcePoint(at, context),
-        id: uid(),
+        id: crypto.randomUUID(),
         size: sourcePositive(size, 1, context, 0.000001),
         layer: layerName,
       });
@@ -601,7 +607,7 @@ export function readLibraryFootprint(detail: {
       if (type === 'thru_hole' && drillClearance() <= 1e-12)
         fail('A through-hole drill must be smaller than and stay inside its copper pad.');
       pads.push({
-        id: uid(),
+        id: crypto.randomUUID(),
         number,
         ...land,
         rotation,
@@ -688,7 +694,7 @@ export function readLibraryFootprint(detail: {
       if (edgeLayer && (filled || width <= 0))
         fail('Footprint board edges require an unfilled contour with a positive stroke.');
       const common = {
-        id: uid(),
+        id: crypto.randomUUID(),
         width,
         layer: layer as BoardLine['layer'],
         stroke: strokeType as BoardLine['stroke'],
@@ -758,7 +764,7 @@ export function readLibraryFootprint(detail: {
             : [start, end];
         for (let i = 1; i < points.length; i++)
           graphics.push({
-            id: uid(),
+            id: crypto.randomUUID(),
             start: { ...points[i - 1] },
             end: { ...points[i] },
             width,
@@ -811,7 +817,7 @@ export function createPCBFootprint(
     ['Value', 'F.Fab', 3],
   ] as const) {
     geometry.graphics.push({
-      id: uid(),
+      id: crypto.randomUUID(),
       kind: 'text',
       layer,
       width: 0,
@@ -827,7 +833,7 @@ export function createPCBFootprint(
     });
   }
   return {
-    id: uid(),
+    id: crypto.randomUUID(),
     symbolId,
     libraryId: detail.id,
     ...point(at),
@@ -909,6 +915,11 @@ function footprintLocalPoint(owner: Footprint, at: Point): Point {
   );
 }
 
+function assertFootprintsUnlocked(board: PCB, includes: (id: string) => boolean) {
+  if (board.footprints.some((f) => f.locked && includes(f.id)))
+    fail('Unlock selected footprints before editing.');
+}
+
 export function assertPCBSelectionUnlocked(board: PCB, selection: Selection) {
   if (
     board.graphics.some((graphic) => graphic.locked && selected(selection, 'graphic', graphic.id))
@@ -922,12 +933,7 @@ export function assertPCBSelectionUnlocked(board: PCB, selection: Selection) {
     )
   )
     fail('Unlock selected footprint text before editing.');
-  if (
-    board.footprints.some(
-      (footprint) => footprint.locked && selected(selection, 'footprint', footprint.id),
-    )
-  )
-    fail('Unlock selected footprints before editing.');
+  assertFootprintsUnlocked(board, (id) => selected(selection, 'footprint', id));
   if (board.tracks.some((track) => track.locked && selected(selection, 'track', track.id)))
     fail('Unlock selected tracks before editing.');
   if (board.vias.some((via) => via.locked && selected(selection, 'via', via.id)))
@@ -972,8 +978,19 @@ export function setPCBTrackProperties(
 export function movePCBSelection(board: PCB, selection: Selection, delta: Point): PCB {
   const d = point(delta);
   if (!d.x && !d.y) return board;
-  assertPCBSelectionUnlocked(board, selection);
   const move = (p: Point) => point({ x: p.x + d.x, y: p.y + d.y });
+  // Moving whole packages changes only their origins. Retain the immutable
+  // board arrays so copper and connectivity can reuse the exact same inputs.
+  const items = 'kind' in selection ? [selection] : selection;
+  if (isOwnedPCB(board) && items.every((s) => s.kind === 'footprint')) {
+    const ids = new Set(items.map((s) => s.id));
+    assertFootprintsUnlocked(board, (id) => ids.has(id));
+    return {
+      ...board,
+      footprints: board.footprints.map((f) => (ids.has(f.id) ? { ...f, ...move(f) } : f)),
+    };
+  }
+  assertPCBSelectionUnlocked(board, selection);
   return {
     ...board,
     footprints: board.footprints.map((f) =>

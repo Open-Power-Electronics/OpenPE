@@ -1236,6 +1236,7 @@ await Promise.all([
   writeGeneratedFile('server/datasheet-format.d.mts', declaration('../lib/example-datasheets')),
   service('lib/agent-settings.ts', 'server/agent-settings-format.mjs'),
   service('lib/agent-annotations.ts', 'server/annotation-format.mjs'),
+  service('lib/agent-files.ts', 'server/agent-file-format.mjs'),
   build({
     stdin: {
       contents:

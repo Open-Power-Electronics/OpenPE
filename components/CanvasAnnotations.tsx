@@ -58,7 +58,7 @@ type Props = {
   mode: AnnotationMode;
   onMode: (mode: AnnotationMode) => void;
   onExit: () => void;
-  /** Model uses the same comment UI with a rendered WebGL capture. */
+  /** Model uses the same comment UI with a rendered WebGPU capture. */
   objectView?: string;
   modelCad?: ModelCAD | null;
   captureImage?: typeof captureAnnotationImage;

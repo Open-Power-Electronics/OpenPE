@@ -104,7 +104,9 @@ try {
   assert.equal(await marker(), null);
   assert.equal(await chatWidth(), originalWidth);
 
-  const available = (viewportWidth) => viewportWidth - 20 - 52 - 8 - 12;
+  const railWidth = (await page.locator('.nav-rail').first().boundingBox()).width;
+  assert.equal(railWidth, 44);
+  const available = (viewportWidth) => viewportWidth - 20 - railWidth - 8 - 12;
   await expectChatWidth(available(1400) * 0.3);
   await resize(1220);
   await expectChatWidth(available(1220) * 0.3);
@@ -119,8 +121,8 @@ try {
   await page.mouse.up();
   const draggedWidth = await chatWidth();
   assert.ok(draggedWidth > originalWidth + 190);
-  await resize(1120);
-  await expectChatWidth(available(1120) - 560);
+  await resize(1100);
+  await expectChatWidth(available(1100) - 560);
   assert.equal((await page.locator('.editor').first().boundingBox()).width, 560);
   await resize(1400);
   await expectChatWidth(draggedWidth);

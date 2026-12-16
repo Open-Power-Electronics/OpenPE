@@ -54,6 +54,16 @@ try {
   );
   await fields.getByRole('button', { name: 'Add field', exact: true }).click();
   const name = fields.getByPlaceholder('Name', { exact: true }).last();
+  assert.equal(await name.evaluate((element) => element === document.activeElement), true);
+  const fieldCount = await fields.locator('.property-field').count();
+  await name.fill('未完成');
+  await name.dispatchEvent('compositionstart');
+  await fields.getByRole('button', { name: 'Add field', exact: true }).click();
+  assert.equal(await fields.locator('.property-field').count(), fieldCount);
+  assert.equal(await name.evaluate((element) => element === document.activeElement), true);
+  await name.dispatchEvent('keydown', { key: 'Escape' });
+  assert.equal(await name.inputValue(), '未完成');
+  await name.dispatchEvent('compositionend');
   await name.fill('Retained field');
   await name.press('Tab');
   const fieldValue = fields.getByPlaceholder('Value', { exact: true }).last();
@@ -75,10 +85,10 @@ try {
   );
 
   const model = page.getByRole('complementary', { name: 'Solid properties settings', exact: true });
-  const placement = model.locator('summary').filter({ hasText: /^Placement$/ });
-  assert.equal(await placement.locator('..').getAttribute('open'), null);
+  assert.equal(await model.getByRole('button', { name: 'Apply', exact: true }).count(), 0);
+  await model.getByRole('tab', { name: 'General', selected: true }).waitFor();
+  assert.equal(await model.locator('details').count(), 0);
   assert.equal(await model.getByRole('button', { name: 'Add hole', exact: true }).count(), 0);
-  await placement.click();
   const x = model.getByLabel('Solid X position (mm)', { exact: true });
   await mkdir('test-results/compact-properties', { recursive: true });
   await page.screenshot({ path: 'test-results/compact-properties/light-model-placement.png' });
@@ -88,23 +98,62 @@ try {
   assert.equal(await x.inputValue(), originalX);
   await x.fill('12.345');
   await x.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
+  await x.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+  await x.dispatchEvent('keydown', { key: 's', ctrlKey: true, keyCode: 229 });
+  assert.equal(await x.inputValue(), '12.345');
+  await x.press('Tab');
+  assert.equal(await model.getByLabel('Solid X position (mm) unit').evaluate(
+    (element) => element === document.activeElement,
+  ), true);
   assert.equal(await page.evaluate(() => window.solidApplies), 0);
-  await placement.click();
-  await page.getByRole('button', { name: 'Toggle assembly', exact: true }).click();
-  await page.getByRole('button', { name: 'Toggle assembly', exact: true }).click();
-  await placement.click();
-  assert.equal(await x.inputValue(), '12.35');
-  const apply = model.getByRole('button', { name: 'Apply', exact: true });
-  assert.equal(await apply.textContent(), '');
-  assert.equal(await apply.getAttribute('title'), 'Apply');
-  assert.equal(await apply.locator('svg').count(), 1);
-  const applyBounds = await apply.boundingBox();
-  assert.equal(applyBounds.width, 30);
-  assert.equal(applyBounds.height, 30);
-  await apply.click();
+  await page.keyboard.press('Tab');
+  const y = model.getByLabel('Solid Y position (mm)', { exact: true });
+  assert.equal(await y.evaluate((element) => element === document.activeElement), true);
   assert.equal(await page.evaluate(() => window.solidApplies), 1);
   assert.equal(await page.evaluate(() => window.draft.position.x), 12.345);
-  await placement.click();
+  const originalY = await y.inputValue();
+  await y.fill('1');
+  await y.press('Escape');
+  assert.equal(await y.inputValue(), originalY);
+  await y.fill('-');
+  await y.press('ControlOrMeta+s');
+  await page.getByRole('button', { name: 'Toggle assembly', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle assembly', exact: true }).click();
+  assert.equal(await y.inputValue(), '-');
+  assert.equal(await x.inputValue(), '12.35');
+  await page.evaluate(() => (window.rejectSolid = true));
+  await y.fill('19.75');
+  await y.press('ControlOrMeta+s');
+  await model.getByText('Rejected solid edit').waitFor();
+  assert.equal(await y.inputValue(), '19.75');
+  assert.deepEqual(await page.evaluate(() => window.solidSaves), []);
+  assert.equal(await page.evaluate(() => window.solidApplies), 1);
+  await page.evaluate(() => (window.rejectSolid = false));
+  await y.press('ControlOrMeta+Shift+s');
+  assert.deepEqual(await page.evaluate(() => window.solidSaves), [[true, 2]]);
+  await y.blur();
+  assert.equal(await page.evaluate(() => window.solidApplies), 2);
+  assert.equal(await page.evaluate(() => window.draft.position.y), 19.75);
+  await page.getByRole('button',{name:'pillar',exact:true}).click();
+  const faceButton=model.getByRole('button',{name:'2D face',exact:true});
+  const solidButton=model.getByRole('button',{name:'3D solid',exact:true});
+  const flats=model.getByLabel('Across flats (mm)',{exact:true});
+  const depth=model.getByLabel('Extrusion distance (mm)',{exact:true});
+  assert.equal(await flats.count(),0);
+  await model.screenshot({path:'test-results/compact-properties/pillar.png'});
+  await faceButton.click();
+  assert.equal(await page.evaluate(()=>window.sketchPath),'');
+  await solidButton.click();
+  assert.equal(await flats.count(),0);
+  assert.equal(Number(await depth.inputValue()),30);
+  assert.equal(await page.evaluate(()=>window.locatedId===window.draft.id),true);
+  await model.screenshot({path:'test-results/compact-properties/pillar-solid.png'});
+  await depth.fill('40');
+  await depth.press('Enter');
+  await model.getByRole('button',{name:'Back to General'}).click();
+  assert.deepEqual(await page.evaluate(()=>window.draft.boolean.operands.map(op=>[op.shape.size.y,op.shape.size.z])),[[5.5,40],[2.5,42]]);
+  assert.equal(await page.evaluate(()=>window.solidApplies),3);
+  await page.getByRole('button',{name:'pad',exact:true}).click();
 
   await mkdir('test-results/compact-properties', { recursive: true });
   const assertControlBounds = async (context) => {
@@ -288,7 +337,7 @@ try {
     );
     assert.ok(geometryGroups.every(Boolean), `${context}: grouped geometry retains compact rows.`);
     const solidDimensions = await page
-      .locator('[aria-label="Solid dimensions"] input')
+      .locator('[aria-label="Solid dimensions"] .layout-property-grid input')
       .evaluateAll((inputs) => {
         if (!inputs.length) return true;
         const columns = getComputedStyle(
@@ -457,7 +506,6 @@ try {
     ),
     'Default Layout pad dock',
   );
-  await placement.click();
   for (const section of ['Solid dimensions', 'Solid position', 'Solid rotation']) {
     await assertInlineQuantities(
       model.locator(`[aria-label="${section}"] .quantity-input:visible`),
@@ -465,7 +513,6 @@ try {
     );
   }
   await assertControlBounds('300px default Assembly placement');
-  await placement.click();
   await main.evaluate((element, width) => {
     element.style.setProperty('--inspector-width', width);
   }, fixtureWidth);
@@ -487,7 +534,7 @@ try {
         if (choice === 'footprint') {
           assert.equal(tabs.length, 2);
           const general = tabList.getByRole('tab', { name: 'General', selected: true });
-          const rule = tabList.getByRole('tab', { name: 'Rule', exact: true });
+          const rule = tabList.getByRole('tab', { name: 'Setup', exact: true });
           assert.equal(await general.innerText(), 'General');
           assert.ok(await inspector.getByRole('tabpanel', { name: 'General' }).isVisible());
           await general.press('ArrowRight');
@@ -556,11 +603,6 @@ try {
     if (width === 480) await page.getByRole('button', { name: 'Resize', exact: true }).click();
     for (const choice of ['pad', 'footprint', 'dimension', 'cylinder', 'extrusion', 'boolean']) {
       await page.getByRole('button', { name: choice, exact: true }).click();
-      if (choice === 'cylinder')
-        await model
-          .locator('summary')
-          .filter({ hasText: /^Placement$/ })
-          .click();
       await assertControlBounds(`19px UI ${width}px ${choice}`);
       audit.push({ theme: 'dark', width, choice, interfaceSize: 19 });
       await page.screenshot({
@@ -574,7 +616,7 @@ try {
     JSON.stringify({ scenarios: audit }, null, 2) + '\n',
   );
   console.log(
-    'PASS: inline default-width geometry, 26 inspector cases in light/dark at 280/480 px, measured 8 px group spacing, 224 px vias, 19 px UI, retained drafts, keyboard/IME and Assembly Apply.',
+    'PASS: inline default-width geometry, 27 inspector cases in light/dark at 280/480 px, measured 8 px group spacing, 224 px vias, 19 px UI, retained drafts, keyboard/IME and Assembly field commits.',
   );
 } finally {
   await browser.close();

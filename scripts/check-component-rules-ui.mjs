@@ -126,12 +126,14 @@ try {
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
   };
   await loadFixture();
-  const rule = page.getByRole('tab', { name: 'Rule', exact: true });
+  const rule = page.getByRole('tab', { name: /^(Setup|Rule)$/ });
   const general = page.getByRole('tab', { name: 'General', exact: true });
-  const panel = page.getByRole('tabpanel', { name: 'Rule', exact: true });
+  const panel = page.getByRole('tabpanel', { name: /^(Setup|Rule)$/ });
   const button = (name) => panel.getByRole('button', { name, exact: true });
   await general.press('ArrowRight');
   assert.equal(await rule.getAttribute('aria-selected'), 'true');
+  assert.equal(await rule.getAttribute('aria-label'), 'Setup');
+  await button('Add tag').waitFor();
   await button('Add target').waitFor();
   assert.equal(await panel.getByText('Project clearance', { exact: true }).count(), 0);
   assert.equal(await button('Edit project clearance').count(), 0);
@@ -422,7 +424,13 @@ try {
     'Changing direction commits the pending distance once.',
   );
   assert.equal(await keepAway(second).count(), 0);
-  assert.equal(await panel.getByRole('checkbox').count(), 0);
+  const rulesRegion = panel.getByRole('region', { name: 'Component rules' });
+  assert.equal(await rulesRegion.getByRole('checkbox').count(), 0);
+  assert.equal(await panel.getByRole('checkbox', { name: 'Assign tag Default' }).count(), 0);
+  assert.equal(
+    await panel.getByRole('checkbox', { name: /^Assign tag /, checked: true }).count(),
+    0,
+  );
   assert.equal(await panel.getByText(/leave a distance blank/i).count(), 0);
   await openTarget(1);
   await targetSelect(1).press('Escape');
@@ -695,6 +703,8 @@ try {
   await page.getByRole('button', { name: 'Pad', exact: true }).click();
   await general.press('ArrowRight');
   assert.equal(await rule.getAttribute('aria-selected'), 'true');
+  assert.equal(await rule.getAttribute('aria-label'), 'Rule');
+  assert.equal(await button('Add tag').count(), 0);
   await panel.getByRole('region', { name: 'Pad rules', exact: true }).waitFor();
   assert.equal(await panel.getByText('Project clearance', { exact: true }).count(), 0);
   assert.equal(await button('Apply').count(), 0);

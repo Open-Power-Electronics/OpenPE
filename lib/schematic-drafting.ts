@@ -1,7 +1,13 @@
 import { pinPositions, type Circuit, type Part, type Point } from './circuit';
+import { componentTagGroups, type ComponentTag } from './component-tags';
 import { symbolAnnotation, unitGraphics } from './library';
 import { documentPinKey, projectPhysicalNetGroups } from './project-net-groups';
 import { fieldId } from './schematic-edit';
+import {
+  conflictingSchematicReferences,
+  preferredNetNames,
+  schematicConnectivity,
+} from './schematic-connectivity';
 import { schematicSheetBlocks, schematicSheetPorts } from './schematic-hierarchy';
 import { child, children, val } from './sexpr';
 import { symbolBodyBounds } from './symbol-bounds';
@@ -65,6 +71,48 @@ function boundedGeometry<T, Row>(source: readonly T[], budget: number, row: (ite
     items.push(entry);
   }
   return { items, total: source.length, truncated: items.length < source.length };
+}
+
+/** Keep electrical evidence local to this sheet, even for shared multi-unit tags. */
+export function schematicTagContext(sheet: Circuit, parts: Part[], tags: ComponentTag[]) {
+  const groups = componentTagGroups(parts, tags);
+  const memberships = new Map<string, string[]>();
+  for (const tag of groups.tags) {
+    for (const id of tag.componentIds) {
+      const ids = memberships.get(id) ?? [];
+      ids.push(tag.id);
+      memberships.set(id, ids);
+    }
+  }
+  const pages = [{ circuit: sheet, name: sheet.title }];
+  const { pins, names, root } = schematicConnectivity(
+    pages,
+    new Set(conflictingSchematicReferences(pages).keys()),
+  );
+  const labels = preferredNetNames(names, root);
+  const nets = new Map<string, Set<string | number>>();
+  for (const { part, index, noConnect } of pins) {
+    if (noConnect) continue;
+    const node = root(index);
+    const connections = nets.get(part.id) ?? new Set<string | number>();
+    connections.add(labels.get(node)?.[0]?.name ?? node);
+    nets.set(part.id, connections);
+  }
+  return {
+    tags: boundedGeometry(tags, 2200, ({ id, name, color }) => [id, name, color]),
+    components: boundedGeometry(
+      sheet.parts.filter((part) => !part.ref.startsWith('#')),
+      8900,
+      (part) => [
+        part.id,
+        part.ref,
+        part.value,
+        part.libId,
+        [...(nets.get(part.id) ?? [])],
+        memberships.get(groups.owners.get(part.id)?.id ?? part.id) ?? [],
+      ],
+    ),
+  };
 }
 
 /** Compact geometry for the initial organization request. Native coordinates

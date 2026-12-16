@@ -668,11 +668,73 @@
     },
     {
       "id": "MountingHole:MountingHole_3.2mm_M3",
-      "models": []
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/M3_8mm_StandOff_Assembly.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
     },
     {
       "id": "MountingHole:MountingHole_3.2mm_M3_Pad_Via",
-      "models": []
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/M3_8mm_StandOff_Assembly.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
     },
     {
       "id": "Package_DIP:SMDIP-4_W9.53mm",
@@ -1102,6 +1164,12 @@
       "sha256": "0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",
       "size": 78220
     },
+    "emc-flyback-demo/M3_8mm_StandOff_Assembly.step": {
+      "file": "models/M3_8mm_StandOff_Assembly.step",
+      "sha256": "1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",
+      "size": 42711,
+      "analytical": true
+    },
     "emc-flyback-demo/PinHeader_1x02_P2.54mm_Vertical.step": {
       "file": "design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
       "sha256": "ea4d0799007ebdd3945072bf255d673d2fe87eb05fda85fd8d7993ad9397da41",
@@ -1211,6 +1279,10 @@
     }
   ],
   "supplementalLicenses": [
+    {
+      "file": "MOUNTING-HARDWARE.md",
+      "sha256": "7a2938583915c6ad5c2b33c3253046e61442d8a780a89527698f42a6480c4a07"
+    },
     {
       "file": "MODEL-SOURCES.md",
       "sha256": "6a4e211d1b70d124259d9bfc4faee0a8bf8cb40048d3799e25bb097c427fc731"

@@ -1,6 +1,7 @@
 import type { Circuit } from '@/lib/circuit';
 import { assemblyRuleDefinitions, type AssemblyRuleSeverities } from '@/lib/design-rule-checks';
 import type { PCB } from '@/lib/pcb';
+import type { ModelCAD } from '@/lib/model-cad';
 
 export const assemblyCheckCode = 'ARC';
 export const assemblyCheckName = 'Assembly Rule Check';
@@ -34,6 +35,7 @@ export type ModelCheckIssue = {
 export type ModelCheckReport = {
   board: PCB;
   schematic?: Circuit;
+  modelCad?: ModelCAD | null;
   issues: readonly ModelCheckIssue[];
   state: 'loading' | 'ready' | 'error';
   complete: boolean;

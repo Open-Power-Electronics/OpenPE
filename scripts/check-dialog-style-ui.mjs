@@ -108,7 +108,10 @@ try {
         const dialog = page.getByRole('dialog', { name, exact: true });
         await dialog.waitFor();
         await page.evaluate((theme) => window.theme(theme), theme);
-        await assertFooterActions(dialog.locator('.dialog-footer'), mode === 'settings' ? ['Reset', action] : [action]);
+        await assertFooterActions(
+          dialog.locator('.dialog-footer'),
+          mode === 'settings' ? ['Reset', 'Apply', action] : [action],
+        );
         const style = await dialog.evaluate((element) => {
           const footer = element.querySelector('.dialog-footer'),
             rect = footer.getBoundingClientRect();

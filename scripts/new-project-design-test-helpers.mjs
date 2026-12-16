@@ -175,20 +175,20 @@ export async function exerciseNewProjectDesign(page, step) {
     exact: true,
   });
   await inspector.waitFor();
-  await inspector.getByLabel('Solid name', { exact: true }).fill('Test mounting block');
-  await inspector
-    .locator('summary')
-    .filter({ hasText: /^Placement$/ })
-    .click();
   for (const [name, value] of [
+    ['Solid name', 'Test mounting block'],
     ['Length (mm)', 26],
     ['Solid X position (mm)', 30],
     ['Solid Y position (mm)', 25],
     ['Solid Z position (mm)', 10],
     ['Solid Z rotation (degrees)', 30],
     ['Opacity (%)', 85],
-  ])
-    await inspector.getByLabel(name, { exact: true }).fill(String(value));
+  ]) {
+    const field = inspector.getByLabel(name, { exact: true });
+    await field.fill(String(value));
+    await field.press('Enter');
+    await inspector.getByRole('status', { name: 'Unapplied changes' }).waitFor({ state: 'hidden' });
+  }
   const material = inspector.getByRole('combobox', { name: 'Solid material', exact: true });
   await material.scrollIntoViewIfNeeded();
   await material.focus();
@@ -200,7 +200,7 @@ export async function exerciseNewProjectDesign(page, step) {
   await material.press('End');
   await material.press('Enter');
   assert.equal(await material.innerText(), 'Plastic');
-  await inspector.getByRole('button', { name: 'Apply', exact: true }).click();
+  await inspector.getByRole('status', { name: 'Unapplied changes' }).waitFor({ state: 'hidden' });
   const finished = await read('Assembly');
   assertModel(finished);
   const finalModel = JSON.stringify(finished.extensions['org.openpe.model-cad']);

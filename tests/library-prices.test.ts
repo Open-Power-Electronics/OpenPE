@@ -5,8 +5,119 @@ import path from 'node:path';
 import test from 'node:test';
 import { libraryPriceSources } from '../lib/library';
 import { createLibraryService } from '../server/libraries.mjs';
+import { hqProduct, hqUrl, hqSearch, shopRow, shopPage } from './hq-product-fixture';
+import { readNextpcbSupplyPrices } from '../server/nextpcb-prices.mjs';
+import { matchesPricePart, readLcscPrices } from '../server/library-prices.mjs';
+import { verifyHqProduct } from '../server/hq-product.mjs';
 
-test('all three catalogs use each selected price source through host-resolved part identities', async () => {
+test('storefront maker names retain exact order codes and exclude other manufacturers', async () => {
+  const signal = new AbortController().signal;
+  const part = { manufacturer: 'STMicroelectronics', mpn: 'TIP3055' };
+  const product = (productCode: string, brandNameEn: string, productModel: string) => ({
+    productCode,
+    brandNameEn,
+    productModel,
+    productPriceList: [{ ladder: 1, usdPrice: 1.25 }],
+  });
+  const fetcher = async () =>
+    Response.json({
+      code: 200,
+      result: {
+        dataList: [
+          product('C48859', 'ST', 'TIP3055'),
+          product('C2907893', 'SPTECH', 'TIP3055'),
+          product('C123', 'ST', 'TIP3055-R'),
+          product('C456', 'ST Power', 'TIP3055'),
+        ],
+      },
+    });
+  const offers = await readLcscPrices(fetcher, part, signal);
+  assert.deepEqual(
+    offers.map(({ sku, manufacturer }) => [sku, manufacturer]),
+    [['C48859', 'ST']],
+  );
+  assert.equal(matchesPricePart(part, 'TIP3055', 'ST'), false, 'PDF matching stays unchanged.');
+  for (const lcscSku of ['C2907893', 'C123', 'C456', 'C789']) {
+    assert.deepEqual(await readLcscPrices(fetcher, { ...part, lcscSku }, signal), []);
+  }
+  const ti = { manufacturer: 'Texas Instruments', mpn: 'LM358DR', lcscSku: 'C5423' };
+  const lcsc = await readLcscPrices(
+    async () => Response.json({
+      code: 200,
+      result: { dataList: [product('C5423', 'TI', 'LM358DR')] },
+    }),
+    ti,
+    signal,
+  );
+  assert.equal(lcsc[0].sku, ti.lcscSku);
+  const sku = '1050956427';
+  const distributorUrl = hqUrl(sku);
+  const check = (manufacturer: string, mpn: string) =>
+    verifyHqProduct(
+      async () => hqProduct(distributorUrl, mpn, 'KOA Speer(日本兴亚)'),
+      { manufacturer, mpn: 'RK73B2BTTD104J' },
+      { sku, distributorUrl },
+      signal,
+    );
+  assert.equal(await check('KOA', 'RK73B2BTTD104J'), 'KOA Speer(日本兴亚)');
+  const hqTi = (label: string) =>
+    verifyHqProduct(
+      async () => hqProduct(distributorUrl, ti.mpn, label),
+      { manufacturer: 'Texas Instruments (TI)', mpn: ti.mpn },
+      { sku, distributorUrl },
+      signal,
+    );
+  assert.equal(await hqTi('TI(德州仪器)'), 'TI(德州仪器)');
+  await assert.rejects(hqTi('TI(Other)'), /identity/);
+  await assert.rejects(check('KOA', 'RK73B2BTTD104F'), /identity/);
+  await assert.rejects(check('Other', 'RK73B2BTTD104J'), /identity/);
+});
+
+test('HQ rejects mismatched storefront manufacturers, order suffixes, page IDs and untrusted links', async () => {
+  const part = { manufacturer_id: '8822', manufacturer: 'DOWO', mpn: 'SMCJ15A' };
+  const url = hqUrl('1005384411');
+  for (const [distributorUrl, page] of [
+    [url, hqProduct(url, 'SMCJ15A', 'AnBon')],
+    [url, hqProduct(url, 'SMCJ15A-R', 'DOWO')],
+    [url, hqProduct(hqUrl('2'), 'SMCJ15A', 'DOWO')],
+    [url, new Response('unrecognized page')],
+    [url + '?redirect=other', null],
+    [url.replace('www.hqonline.com', 'other.invalid'), null],
+    [hqUrl('2'), null],
+  ] as const) {
+    let pageRequests = 0;
+    const fetcher: typeof fetch = async (input, init) => {
+      if (String(input).endsWith('/searchSupplyChain'))
+        return Response.json({
+          code: 200000,
+          result: [
+            {
+              mfgId: 8822,
+              mpn: part.mpn,
+              sku: '1005384411',
+              vendor: 'hqself',
+              distributorUrl,
+              stock: 3021,
+              price: [{ breakMin: 5, usd: 0.15224 }],
+            },
+          ],
+        });
+      pageRequests++;
+      assert.equal(init?.credentials, 'omit');
+      assert.equal(init?.redirect, 'error');
+      assert.equal(input, url);
+      assert.ok(page);
+      return page;
+    };
+    const [result] = await readNextpcbSupplyPrices(fetcher, [part], new AbortController().signal);
+    assert.equal(pageRequests, page ? 1 : 0);
+    assert.deepEqual(result.quote.offers, []);
+    assert.equal(result.inStock, null);
+    assert.match(result.error ?? '', /identity/);
+  }
+});
+
+test('bundled symbols never query prices and online catalogs only accept matching suppliers', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'openpe-price-sources-'));
   const kiCadId = 'Regulator_Switching:LM2596S-5';
   const nextId = 'NextPCB:9728_LM2596S-5.0%2FNOPB';
@@ -24,46 +135,12 @@ test('all three catalogs use each selected price source through host-resolved pa
         result: { mfgId: 9728, mpn: 'LM2596S-5.0/NOPB', mfg: 'Texas Instruments (TI)' },
       });
     }
-    if (url.endsWith('/queryPage')) {
-      assert.equal(JSON.parse(String(init?.body)).desc, 'LM2596S-5.0/NOPB');
-      return Response.json({
-        code: 200000,
-        total: 3,
-        result: [
-          {
-            manufacturer_id: '9728',
-            mpn: 'LM2596S-5.0/NOPB',
-            manufacturer: 'Texas Instruments (TI)',
-          },
-          {
-            manufacturer_id: '123',
-            mpn: 'LM2596T-5.0/NOPB',
-            manufacturer: 'Texas Instruments (TI)',
-          },
-          {
-            manufacturer_id: '124',
-            mpn: 'LM2596S-5.0/NOPB',
-            manufacturer: 'Different manufacturer',
-          },
-        ],
-      });
-    }
-    assert.equal(url, 'https://library.nextpcb.com/api/chiplet/kicad/searchSupplyChain');
-    assert.deepEqual(JSON.parse(String(init?.body)), ['9728-LM2596S-5.0/NOPB']);
-    calls.push('huaqiu');
-    return Response.json({
-      code: 200000,
-      result: [
-        {
-          mfgId: 9728,
-          mpn: 'LM2596S-5.0/NOPB',
-          vendor: 'hqself',
-          sku: 'HQ1',
-          stock: 8,
-          price: [{ breakMin: 1, usd: 0.25 }],
-        },
-      ],
+    assert.equal(url, hqSearch);
+    assert.deepEqual(JSON.parse(String(init?.body)), {
+      keyword: 'LM2596S-5.0/NOPB', current: 1, size: 50,
     });
+    calls.push('huaqiu');
+    return shopPage([shopRow('LM2596S-5.0/NOPB', 'TI', 2500013854)]);
   };
   const jlcpcbFetcher: typeof fetch = async (input, init) => {
     assert.match(String(input), /^https:\/\/jlcpcb\.com\//);
@@ -76,7 +153,13 @@ test('all three catalogs use each selected price source through host-resolved pa
           pageNum: 1,
           pageSize: 100,
           list: [
-            { componentCode: 'C123', componentModelEn: 'LM2596S-5.0/NOPB', componentBrandEn: 'TI' },
+            {
+              componentCode: 'C123',
+              componentModelEn: 'LM2596S-5.0/NOPB',
+              componentBrandEn: 'TI',
+              stockCount: 7,
+              componentPrices: [{ startNumber: 1, productPrice: 0.25 }],
+            },
           ],
         },
       },
@@ -124,9 +207,21 @@ test('all three catalogs use each selected price source through host-resolved pa
       path.join(root, 'symbols', 'Regulator_Switching.kicad_sym'),
       '(kicad_symbol_lib (version 20241209) (symbol "LM2596S-5" (property "Reference" "U") (property "Value" "LM2596S-5") (property "Datasheet" "http://www.ti.com/lit/ds/symlink/lm2596.pdf")))',
     );
-    const expectedSku = { lcsc: 'C123', huaqiu: 'HQ1' };
+    const expectedSku = { jlcpcb: 'C123', lcsc: 'C123', huaqiu: '2500013854' };
     for (const id of [kiCadId, nextId, jlcId]) {
       for (const source of libraryPriceSources) {
+        if (
+          id === kiCadId ||
+          (id === nextId && source !== 'huaqiu') ||
+          (id === jlcId && source === 'huaqiu')
+        ) {
+          for (const kind of ['symbols', 'footprints'])
+            await assert.rejects(
+              libraries.price({ id, kind, source }),
+              /Invalid component price request/,
+            );
+          continue;
+        }
         const quote = await libraries.price({ id, kind: 'symbols', source });
         assert.equal(quote.source, source);
         assert.equal(quote.currency, 'USD');
@@ -137,19 +232,19 @@ test('all three catalogs use each selected price source through host-resolved pa
         assert.deepEqual(quote.offers[0].tiers, [{ quantity: 1, unitPrice: 0.25 }]);
       }
     }
-    assert.deepEqual(calls, [
-      'lcsc:LM2596S-5.0/NOPB',
-      'huaqiu',
-      'lcsc:LM2596S-5.0/NOPB',
-      'huaqiu',
-      'lcsc:C123',
-      'huaqiu',
-    ]);
-    await assert.rejects(libraries.price({ id: kiCadId, kind: 'symbols', source: 'unknown' }));
+    assert.deepEqual(calls, ['huaqiu', 'lcsc:C123']);
     await assert.rejects(
-      libraries.price({ id: kiCadId, kind: 'symbols', source: 'lcsc' }, AbortSignal.abort()),
+      libraries.price({ id: jlcId, kind: 'symbols', source: 'lcsc' }, AbortSignal.abort()),
     );
-    assert.equal(calls.length, 6);
+    const input = { action: 'search', kind: 'symbols', query: 'LM2596S-5', requireDatasheet: true };
+    const local = await libraries.request(input);
+    assert.equal(local.entries[0].id, kiCadId);
+    for (const key of ['requireStock', 'requirePrice'])
+      await assert.rejects(
+        libraries.request({ ...input, [key]: true }),
+        /Invalid library search filter/,
+      );
+    assert.deepEqual(calls, ['huaqiu', 'lcsc:C123']);
   } finally {
     libraries.close();
     await rm(root, { recursive: true, force: true });

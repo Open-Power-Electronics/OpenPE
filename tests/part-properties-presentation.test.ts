@@ -21,6 +21,8 @@ test('General keeps the value read-only when the SPICE tab owns source parameter
     assert.match(html, /aria-label="SPICE" aria-selected="false"/);
     assert.doesNotMatch(html, /aria-label="(?:Pulsed )?[Vv]oltage \(V\)"/);
     assert.match(html, /aria-label="Component value"[^>]*readOnly=""/);
+    assert.match(html, /Value \(SPICE\)/);
+    assert.match(html, /aria-description="Source parameters are on the SPICE tab\."/);
     assert.doesNotMatch(html, /aria-label="Params"/);
     assert.deepEqual(part, before);
   }
@@ -218,6 +220,6 @@ test('Layout via, mechanical footprint, outline and mixed selections expose Gene
       createElement(LayoutProperties, { ...base, selectionCount: 0 }),
     );
     assert.doesNotMatch(empty, /role="tab"/);
-    assert.match(empty, /Select an object to view its properties/);
+    assert.match(empty, /Select a footprint, track, via or zone to inspect its properties/);
   }
 });

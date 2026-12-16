@@ -238,7 +238,7 @@ export default function PanelFind({
         ref={input}
         type="search"
         aria-label={`Search ${scope === 'agent' ? 'Agent' : 'Preview'}`}
-        placeholder="Find"
+        placeholder={scope === 'agent' ? 'Find in chat' : 'Find in view'}
         maxLength={512}
         value={query}
         onChange={(event) => {
@@ -246,14 +246,19 @@ export default function PanelFind({
           if (!composing.current) setTerm(event.target.value);
         }}
       />
-      <span role="status" aria-live="polite">
+      <span
+        role="status"
+        aria-live="polite"
+        data-no-match={Boolean(term && !status.count) || undefined}
+        aria-label={term && !status.count ? 'No matches' : undefined}
+      >
         {status.current}/{status.count}
         {status.truncated ? '+' : ''}
       </span>
       <button
         type="button"
         aria-label="Previous match"
-        title="Previous match (Shift+Enter)"
+        title="Previous match"
         disabled={!status.count}
         onPointerDown={(event) => {
           event.preventDefault();
@@ -265,7 +270,7 @@ export default function PanelFind({
       <button
         type="button"
         aria-label="Next match"
-        title="Next match (Enter)"
+        title="Next match"
         disabled={!status.count}
         onPointerDown={(event) => {
           event.preventDefault();
@@ -277,7 +282,7 @@ export default function PanelFind({
       <button
         type="button"
         aria-label="Close find"
-        title="Close find (Escape)"
+        title="Close find"
         onPointerDown={(event) => {
           if (composing.current || composition.current) event.preventDefault();
         }}

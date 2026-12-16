@@ -5783,7 +5783,10 @@ function schematicBranch(pages, parentId, blockIds) {
 }
 
 // lib/wiring.ts
-var samePoint = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 1e-4;
+function samePoint(a, b) {
+  const dx = a.x - b.x, dy = a.y - b.y;
+  return dx > -1e-4 && dx < 1e-4 && dy > -1e-4 && dy < 1e-4 && (dx === 0 || dy === 0 || Math.hypot(dx, dy) < 1e-4);
+}
 function onWire(p, w) {
   const dx = w.b.x - w.a.x, dy = w.b.y - w.a.y;
   return Math.abs((p.x - w.a.x) * dy - (p.y - w.a.y) * dx) < 1e-4 && p.x >= Math.min(w.a.x, w.b.x) - 1e-4 && p.x <= Math.max(w.a.x, w.b.x) + 1e-4 && p.y >= Math.min(w.a.y, w.b.y) - 1e-4 && p.y <= Math.max(w.a.y, w.b.y) + 1e-4;
@@ -6095,6 +6098,12 @@ var models2 = {
     file: "design/EMC_Demo.3dshapes/LED_0805_2012Metric.step",
     sha256: "0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",
     size: 78220
+  },
+  "emc-flyback-demo/M3_8mm_StandOff_Assembly.step": {
+    file: "models/M3_8mm_StandOff_Assembly.step",
+    sha256: "1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",
+    size: 42711,
+    analytical: true
   },
   "emc-flyback-demo/PinHeader_1x02_P2.54mm_Vertical.step": {
     file: "design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
@@ -7096,9 +7105,9 @@ function pointSegmentDistance(p, a, b) {
   const x = a.x + t * (b.x - a.x), y = a.y + t * (b.y - a.y);
   return (p.x - x) ** 2 + (p.y - y) ** 2;
 }
+var cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
 function segmentDistance(a, b, c, d) {
-  const cross2 = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-  if (cross2(a, b, c) * cross2(a, b, d) < 0 && cross2(c, d, a) * cross2(c, d, b) < 0) return 0;
+  if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return 0;
   return Math.min(
     pointSegmentDistance(a, c, d),
     pointSegmentDistance(b, c, d),
@@ -8337,6 +8346,60 @@ function pcbBarcodes(records2) {
 
 // lib/pcb.ts
 var fmt2 = (n) => String(Number(n.toFixed(12)));
+function cachedSome(matches) {
+  const results = /* @__PURE__ */ new WeakMap();
+  return (items) => {
+    const cached2 = results.get(items);
+    if (cached2 !== void 0) return cached2;
+    const present = items.some(matches);
+    if (isOwnedProjectNode(items)) results.set(items, present);
+    return present;
+  };
+}
+function copperGraphicTest(matches) {
+  const onGraphics = cachedSome(matches);
+  const onFootprints = cachedSome((footprint) => onGraphics(footprint.graphics));
+  return (board) => onGraphics(board.graphics) || onFootprints(board.footprints);
+}
+function footprintPadTest(matches) {
+  const onPads = cachedSome(matches);
+  return cachedSome((footprint) => onPads(footprint.pads));
+}
+function copperZoneTest(matches) {
+  const onZones = cachedSome(matches);
+  const onFootprints = cachedSome(
+    (footprint) => footprint.zones && onZones(footprint.zones)
+  );
+  return (board) => onZones(board.zones) || onFootprints(board.footprints);
+}
+var hasAssignedGraphic = cachedSome((graphic) => graphic.netId !== void 0);
+function isUnassignedSavedCopperZone(zone) {
+  return zone.nativeUnassignedFill === true;
+}
+var hasUnassignedSavedCopperZones = copperZoneTest(isUnassignedSavedCopperZone);
+var hasEnabledZoneSmoothing = copperZoneTest(
+  (zone) => zone.fillEnabled !== false && (zone.cornerSmoothing?.radius ?? 0) > 0
+);
+var hasNativePCBCurvedCopper = copperGraphicTest(
+  (graphic) => (graphic.polygonArcs || graphic.kind === "curve") && (graphic.layer === "Edge.Cuts" || graphic.layer.endsWith(".Cu"))
+);
+var hasNativePCBCurvedRuleAreas = copperZoneTest(
+  (zone) => zone.nativeCircularOutline || zone.nativeOutlineArcs
+);
+var hasPadstacks = footprintPadTest((pad) => pad.padstack);
+var hasMachining = footprintPadTest(
+  (pad) => pad.postMachining || pad.fabricationProperty === "pad_prop_pressfit"
+);
+var hasCustomPads = footprintPadTest((pad) => pad.nativeCustomPad);
+var hasPadPruning = footprintPadTest((pad) => pad.removeUnusedLayers);
+var hasPadTeardrops = footprintPadTest((pad) => pad.teardrops?.enabled === true);
+var hasPCBGraphicMask = copperGraphicTest((graphic) => graphic.maskLayer);
+var hasNetTies = cachedSome((footprint) => footprint.netTiePadGroups?.length);
+var hasJumpers = cachedSome((footprint) => footprint.jumperPadGroups?.length);
+var hasNativeCopperText = copperGraphicTest((graphic) => {
+  const text2 = graphic.text ?? graphic.dimension?.caption;
+  return graphic.layer.endsWith(".Cu") && !text2?.hidden && Boolean(graphic.textBox || text2?.fontFace || text2?.knockout);
+});
 function resolvePCBGraphic(g, reference, value) {
   if (!g.text) return g;
   const text2 = g.text.property === "Reference" ? reference : g.text.property === "Value" ? value : g.text.value.replaceAll("${REFERENCE}", reference).replaceAll("${VALUE}", value);
@@ -51485,8 +51548,8 @@ var manifest_default3 = {
 var manifest_default4 = {
   id: "layout-parasitics@openpe",
   name: "Layout Parasitics",
-  description: "Extract R/L networks from filled copper, tracks and vias on the selected PCB net.",
-  detail: "Inspect PCB net connections, copy or import the R/L network, or measure between two copper terminals.",
+  description: "Extract R/L networks and measure copper routes by net, terminal or component tag.",
+  detail: "Inspect PCB nets, measure routes between tagged components or two terminals, and copy or import R/L results.",
   version: "2.2.0",
   author: "OpenPE",
   category: "PCB design",
@@ -51495,7 +51558,8 @@ var manifest_default4 = {
     "Filled copper zones",
     "SPICE subcircuits",
     "Schematic import",
-    "Two-terminal measurement"
+    "Two-terminal measurement",
+    "Component tag measurements"
   ],
   apiVersion: 1,
   runtime: "builtin",
@@ -52029,7 +52093,10 @@ function shapeSchema(depth) {
     edgeTreatment: modelCadEdgeTreatmentSchema
   };
   const alternatives = [
-    object({ kind: { enum: ["box", "cylinder"] }, ...common }, ["edgeTreatment"]),
+    object({ kind: { enum: ["box", "cylinder"] }, ...common, topDiameterMm: number3(0.5, 1e3) }, [
+      "edgeTreatment",
+      "topDiameterMm"
+    ]),
     object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, [
       "edgeTreatment"
     ])
@@ -52063,11 +52130,13 @@ var modelCadShapeSchema = shapeSchema(0);
 var modelCadObjectSchema = object(
   {
     id: identity,
+    footprintId: identity,
     name: { type: "string", minLength: 1, maxLength: 80, pattern: "^[^\\x00-\\x1f\\x7f]+$" },
     kind: { enum: ["box", "cylinder", "extrusion", "boolean"] },
     position: vector2(-1e5, 1e5),
     rotation: vector2(-360, 360),
     size: vector2(0.5, 1e3),
+    topDiameterMm: number3(0.5, 1e3),
     material: { enum: ["aluminium", "pmma", "plastic"] },
     opacity: number3(0.05, 1),
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", minLength: 7, maxLength: 7 },
@@ -52080,7 +52149,7 @@ var modelCadObjectSchema = object(
       additionalProperties: false
     }
   },
-  ["profile", "edgeTreatment", "boolean", "color"]
+  ["profile", "edgeTreatment", "boolean", "color", "topDiameterMm", "footprintId"]
 );
 var modelCadSchema = object({
   version: { const: 1 },
@@ -52094,14 +52163,14 @@ var fail4 = (message) => {
   throw new Error(`Model CAD: ${message}`);
 };
 var epsilon = 1e-6;
-var cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+var cross2 = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 var segmentDistance2 = (p, a, b) => {
   const dx = b.x - a.x, dy = b.y - a.y;
   const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 };
 function intersects(a, b, c, d) {
-  const abC = cross(a, b, c), abD = cross(a, b, d), cdA = cross(c, d, a), cdB = cross(c, d, b);
+  const abC = cross2(a, b, c), abD = cross2(a, b, d), cdA = cross2(c, d, a), cdB = cross2(c, d, b);
   if (abC * abD < 0 && cdA * cdB < 0) return true;
   return [
     [abC, c, a, b],
@@ -52149,7 +52218,7 @@ function validateModelCadProfile(input, size) {
   return profile;
 }
 function selectableEdges(shape) {
-  if (shape.kind === "boolean") return [];
+  if (shape.kind === "boolean" || shape.topDiameterMm !== void 0) return [];
   const edges = [];
   const profile = shape.kind === "extrusion" ? shape.profile : shape.kind === "cylinder" ? { kind: "circle" } : { kind: "rectangle" };
   const points2 = profile.kind === "polygon" ? profile.points : [
@@ -52195,6 +52264,8 @@ function validateModelCadShape(input) {
   if (!result.valid) return fail4(`Invalid shape: ${result.error}.`);
   let operations = 0;
   const visit = (shape, depth) => {
+    if (shape.topDiameterMm !== void 0 && (shape.kind !== "cylinder" || shape.topDiameterMm >= shape.size.x - epsilon))
+      return fail4("A taper requires a cylinder with a smaller top diameter.");
     if (shape.kind === "cylinder" && shape.size.x !== shape.size.y)
       return fail4("A cylinder must have equal X and Y diameters.");
     if (shape.kind === "extrusion") validateModelCadProfile(shape.profile, shape.size);
@@ -52226,6 +52297,7 @@ function modelCadShape(body) {
     kind: body.kind,
     size: { x: body.size.x, y: body.size.y, z: body.size.z }
   };
+  if (body.topDiameterMm !== void 0) shape.topDiameterMm = body.topDiameterMm;
   if (body.profile)
     shape.profile = body.profile.kind === "polygon" ? { kind: "polygon", points: body.profile.points.map(({ x, y }) => ({ x, y })) } : { kind: body.profile.kind };
   if (body.edgeTreatment)
@@ -52281,10 +52353,12 @@ function validateModelCadObject(input) {
   validateModelCadShape(modelCadShape(body));
   return body;
 }
+var validatedModels = /* @__PURE__ */ new WeakSet();
 function validateModelCad(input) {
+  const model = input;
+  if (validatedModels.has(model)) return model;
   const result = checkModel(input);
   if (!result.valid) return fail4(`Invalid model: ${result.error}.`);
-  const model = input;
   if (JSON.stringify(model).length > 256e3)
     return fail4("Model parameters exceed the supported 256,000-character native limit.");
   const identities = /* @__PURE__ */ new Set();
@@ -52293,11 +52367,17 @@ function validateModelCad(input) {
     if (identities.has(body.id.toLowerCase())) return fail4("Object identities must be unique.");
     identities.add(body.id.toLowerCase());
   }
+  if (isOwnedProjectNode(model)) validatedModels.add(model);
   return model;
 }
 function modelCadFromProject(project) {
   const input = project.extensions[MODEL_CAD_EXTENSION];
   return input === void 0 ? null : validateModelCad(input);
+}
+function modelCadFootprints(model) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const body of model?.objects ?? []) if (body.footprintId) ids.add(body.footprintId);
+  return ids;
 }
 function nativeModelCadExtensions(previous, loaded) {
   const extensions = { ...previous };
@@ -52482,6 +52562,53 @@ function validateSimulationModels(models3) {
       throw new Error(`Unsupported, duplicate or invalid simulation model reference ${model.id}.`);
     ids.add(model.id);
   }
+}
+
+// lib/component-tags.ts
+var MAX_COMPONENT_TAGS = 128;
+var MAX_TAG_MEMBERSHIPS = 4096;
+var MAX_TAG_NAME = 64;
+function tagRecord(input, keys3) {
+  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => !keys3.includes(key)))
+    throw new Error("Invalid component tag settings.");
+  return input;
+}
+function validText(value, max) {
+  return typeof value === "string" && value.length > 0 && value.length <= max && value.trim() === value && !/[\p{Cc}\p{Cs}]/u.test(value);
+}
+function readComponentTags(input) {
+  const { version, tags } = tagRecord(input, ["version", "tags"]);
+  if (version !== 1 || !Array.isArray(tags) || tags.length > MAX_COMPONENT_TAGS)
+    throw new Error("Use version 1 and at most " + MAX_COMPONENT_TAGS + " component tags.");
+  const ids = /* @__PURE__ */ new Set();
+  const names = /* @__PURE__ */ new Set();
+  let total = 0;
+  return tags.map((tag) => {
+    const { id, name, color, componentIds } = tagRecord(tag, [
+      "id",
+      "name",
+      "color",
+      "componentIds"
+    ]);
+    if (id === "default") throw new Error('The tag ID "default" is reserved.');
+    if (!validText(id, 200) || ids.has(id)) throw new Error("Use a unique ID for each tag.");
+    ids.add(id);
+    if (!validText(name, MAX_TAG_NAME))
+      throw new Error("Enter a tag name of 1\u201364 characters without leading or trailing spaces.");
+    const key = name.normalize().toLowerCase();
+    if (key === "default") throw new Error('The tag name "Default" is reserved.');
+    if (names.has(key)) throw new Error("Use a different name for each tag.");
+    names.add(key);
+    if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))
+      throw new Error("Choose a six-digit HEX color for each tag.");
+    if (!Array.isArray(componentIds) || (total += componentIds.length) > MAX_TAG_MEMBERSHIPS)
+      throw new Error(
+        "Use at most " + MAX_TAG_MEMBERSHIPS + " component assignments across all tags."
+      );
+    if (componentIds.some((member) => !validText(member, 200)) || new Set(componentIds).size !== componentIds.length)
+      throw new Error("Choose each component only once per tag.");
+    return { id, name, color, componentIds: [...componentIds] };
+  });
 }
 
 // lib/placement-distance.ts
@@ -52916,9 +53043,10 @@ var utf8Size = (source) => typeof source === "string" && !/[^\x00-\x7f]/.test(so
 var ownedNativeFileSizes = /* @__PURE__ */ new WeakMap();
 var MODEL_VARIABLE = "OPENPE_SIMULATION_MODELS";
 var PROJECT_NAME_VARIABLE = "OPENPE_PROJECT_NAME";
+var COMPONENT_TAGS_VARIABLE = "OPENPE_COMPONENT_TAGS";
 var COMPONENT_RULES_VARIABLE = "OPENPE_COMPONENT_RULES";
 var PAD_PLACEMENT_RULES_VARIABLE = "OPENPE_PAD_PLACEMENT_RULES";
-var MAX_PLACEMENT_RULE_SOURCE_LENGTH = 512e3;
+var MAX_PROJECT_VARIABLE_LENGTH = 512e3;
 var ext = (name, suffix) => name.toLowerCase().endsWith(suffix);
 var stem = (name) => name.replace(/\.kicad_(?:pro|sch|pcb)$/i, "");
 var fail5 = (message) => {
@@ -53074,13 +53202,13 @@ function nativeModelCad(settings) {
   }
   return validateModelCad(input);
 }
-function nativePlacementRuleValue(settings, variable, label) {
+function nativeProjectVariable(settings, variable, label) {
   const variables = settings.text_variables;
   if (variables !== void 0 && (!variables || typeof variables !== "object" || Array.isArray(variables)))
     return fail5("native text_variables must be an object.");
   const value = variables?.[variable];
   if (value === void 0) return void 0;
-  if (typeof value !== "string" || value.length > MAX_PLACEMENT_RULE_SOURCE_LENGTH)
+  if (typeof value !== "string" || value.length > MAX_PROJECT_VARIABLE_LENGTH)
     return fail5(`${label} must be a bounded native text variable string.`);
   try {
     return JSON.parse(value);
@@ -53088,12 +53216,16 @@ function nativePlacementRuleValue(settings, variable, label) {
     return fail5(`${label} are invalid JSON.`);
   }
 }
+function nativeComponentTags(settings) {
+  const input = nativeProjectVariable(settings, COMPONENT_TAGS_VARIABLE, "component tags");
+  return input === void 0 ? [] : readComponentTags(input);
+}
 function nativeComponentRules(settings) {
-  const input = nativePlacementRuleValue(settings, COMPONENT_RULES_VARIABLE, "component rules");
+  const input = nativeProjectVariable(settings, COMPONENT_RULES_VARIABLE, "component rules");
   return input === void 0 ? { version: 1, bounds: {}, rules: [] } : validateComponentRuleDocument(input);
 }
 function nativePadPlacementRules(settings) {
-  const input = nativePlacementRuleValue(settings, PAD_PLACEMENT_RULES_VARIABLE, "pad placement rules");
+  const input = nativeProjectVariable(settings, PAD_PLACEMENT_RULES_VARIABLE, "pad placement rules");
   return input === void 0 ? { version: 1, rules: [] } : validatePadPlacementRuleDocument(input);
 }
 var blankNativeSchematic = (name) => ({
@@ -53229,13 +53361,15 @@ function parseFiles(bundle, owner) {
   const projectFile = bundle.files.find((file) => ext(file.name, ".kicad_pro"));
   const settings = projectFile && projectSettings(projectFile.source);
   const componentRules = settings && nativeComponentRules(settings);
+  let modelCad;
   if (settings) {
+    nativeComponentTags(settings);
     nativePadPlacementRules(settings);
     readKiCadPCBDesignRuleLimits(settings);
     referencedModels(settings);
     if (settings.text_variables && typeof settings.text_variables === "object" && Object.hasOwn(settings.text_variables, "OPENPE_ENCLOSURE"))
       fail5("unsupported retired enclosure data. Use current Model CAD objects.");
-    nativeModelCad(settings);
+    modelCad = nativeModelCad(settings);
     nativeProjectName(settings);
   }
   const parsedPages = parseSchematicPages(bundle, settings);
@@ -53248,9 +53382,9 @@ function parseFiles(bundle, owner) {
   const boardCircuit = pages.length > 1 ? schematicSymbols(pages) : schematic;
   if (componentRules) validateComponentRuleParts(boardCircuit, componentRules);
   const board = boardFile ? parseKiCadPCB(boardFile.source, boardCircuit, schematic.id).board : null;
-  if (settings && nativeModelCad(settings) && !board) fail5("Model CAD requires its PCB layout.");
+  if (modelCad && !board) fail5("Model CAD requires its PCB layout.");
   if (!nativeSchematic && !board) fail5("no supported schematic or PCB file was found.");
-  const parsed = { schematic: nativeSchematic, pages, board, projectFile };
+  const parsed = { schematic: nativeSchematic, pages, board, projectFile, modelCad };
   if (trustedOwner) ownedParsedFiles.set(bundle, parsed);
   return parsed;
 }
@@ -53300,7 +53434,7 @@ function validateNativeSourceFiles(bundle, owner) {
 function projectFromNativeFiles(bundle) {
   const parsed = parseFiles(bundle);
   const models3 = parsed.projectFile ? referencedModels(projectSettings(parsed.projectFile.source)) : void 0;
-  const modelCad = parsed.projectFile ? nativeModelCad(projectSettings(parsed.projectFile.source)) : void 0;
+  const { modelCad } = parsed;
   const schematic = parsed.schematic?.circuit ?? blankNativeSchematic(parsed.projectFile?.name ?? bundle.entry);
   const project = {
     ...createProject(schematic),
@@ -53852,8 +53986,8 @@ function projectNativeFilesSnapshot(project, entryName) {
     data.text_variables = variables;
     settingsChanged = true;
   }
-  const existingModelCad = nativeModelCad(data), modelCad = modelCadFromProject(project);
-  if (JSON.stringify(existingModelCad ?? null) !== JSON.stringify(modelCad)) {
+  const modelCad = modelCadFromProject(project);
+  if (JSON.stringify(parsed?.modelCad ?? null) !== JSON.stringify(modelCad)) {
     const variables = { ...data.text_variables };
     if (modelCad) variables[MODEL_CAD_NATIVE_VARIABLE] = JSON.stringify(modelCad);
     else delete variables[MODEL_CAD_NATIVE_VARIABLE];
@@ -59040,6 +59174,11 @@ function validateProjectContent(input) {
     fail7("unsupported retired enclosure data. Use current Model CAD objects.");
   const modelCad = modelCadFromProject(project);
   if (modelCad && !project.pcb) fail7("Model CAD requires its PCB layout.");
+  const targets = modelCadFootprints(modelCad);
+  if (targets.size) {
+    for (const footprint of project.pcb.footprints) targets.delete(footprint.id);
+    if (targets.size) fail7("A Model CAD link targets a missing PCB footprint.");
+  }
   if (project.nativeFiles) validateNativeSourceFiles(project.nativeFiles, project);
   else if (project.pcb?.groupLocks?.length) fail7("native PCB group locks require retained Source.");
   const ids = /* @__PURE__ */ new Set();
@@ -59166,7 +59305,8 @@ function validateProjectContent(input) {
   if (certificate && certificate.pins === void 0) certificate.pins = pins;
   const cachedBoard = reusable ? validatedOwnedBoards.get(board) : void 0;
   const childFiles = symbols === d ? void 0 : project.nativeFiles;
-  if (cachedBoard?.libraries === d.libraries && cachedBoard.pins === pins && cachedBoard.childFiles === childFiles) {
+  const nativePCB = hasNativePCBSource(project);
+  if (cachedBoard?.libraries === d.libraries && cachedBoard.pins === pins && cachedBoard.childFiles === childFiles && cachedBoard.nativePCB === nativePCB) {
     for (const value of cachedBoard.ids) id(value);
     return;
   }
@@ -59266,7 +59406,6 @@ function validateProjectContent(input) {
     }
   };
   let filledVertices = 0;
-  const nativePCB = hasNativePCBSource(project);
   const fillLimit = nativePCB ? MAX_SAVED_PCB_FILL_VERTICES : 6e4;
   const zone = (z, footprint = false) => {
     id(z.id);
@@ -59319,16 +59458,8 @@ function validateProjectContent(input) {
     }
   };
   const reusableFootprints = isOwnedProject(project) && reusable && isOwnedProjectNode(board.footprints) && isOwnedProjectNode(board.nets) && isOwnedProjectNode(board.layers);
-  const footprintCertificate = reusableFootprints ? ownedFootprintCertificates.get(board.footprints) : void 0;
-  let pendingFootprintCertificate;
-  if (footprintCertificate && footprintCertificate.schematic === symbols && footprintCertificate.nets === board.nets && footprintCertificate.layers === board.layers) {
-    for (const value of footprintCertificate.ids) id(value);
-    filledVertices += footprintCertificate.filledVertices;
-    textCacheVertices += footprintCertificate.textCacheVertices;
-  } else {
-    const footprintIdStart = boardIds?.length ?? 0;
-    const initialFilledVertices = filledVertices;
-    const initialTextCacheVertices = textCacheVertices;
+  const pendingFootprints = /* @__PURE__ */ new Map();
+  const validateFootprints = () => {
     const linked = /* @__PURE__ */ new Set();
     let customPadWork = 0;
     for (const f of board.footprints) {
@@ -59348,6 +59479,24 @@ function validateProjectContent(input) {
         fail7("linked footprints derive their reference and value from the schematic symbol.");
       if (p && linked.has(p.ref)) fail7(`multiple footprints refer to ${p.ref}.`);
       if (p) linked.add(p.ref);
+      const saved = reusableFootprints ? ownedFootprintCertificates.get(f) : void 0;
+      if (saved && saved.schematic === symbols && saved.nets === board.nets && saved.layers === board.layers && saved.nativePCB === nativePCB) {
+        for (const value of saved.ids) id(value);
+        customPadWork += saved.customPadWork;
+        if (customPadWork > customPadWorkLimit)
+          fail7("custom pads exceed the board geometry limit.");
+        textCacheVertices += saved.textCacheVertices;
+        if (textCacheVertices > maxPCBTextCacheBoardVertices)
+          fail7("PCB text render caches exceed the board vertex limit.");
+        filledVertices += saved.filledVertices;
+        if (filledVertices > fillLimit)
+          fail7(`saved copper fills exceed the ${fillLimit}-vertex board limit.`);
+        continue;
+      }
+      const firstId = boardIds?.length ?? 0;
+      const startWork = customPadWork;
+      const startText = textCacheVertices;
+      const startFill = filledVertices;
       const pins2 = new Set(
         symbols.parts.filter((part) => p && part.ref === p.ref).flatMap((part) => children(symbols.symbolLibrary?.(part.id) ?? d.libraries[part.libId], "symbol")).flatMap((s) => children(s, "pin")).map((p2) => val(child(p2, "number")))
       );
@@ -59422,17 +59571,20 @@ function validateProjectContent(input) {
           fail7("footprint reference point exceeds the board coordinate limit.");
       }
       for (const z of f.zones ?? []) zone(z, true);
+      if (reusableFootprints)
+        pendingFootprints.set(f, {
+          schematic: symbols,
+          nets: board.nets,
+          layers: board.layers,
+          nativePCB,
+          ids: boardIds.slice(firstId),
+          customPadWork: customPadWork - startWork,
+          textCacheVertices: textCacheVertices - startText,
+          filledVertices: filledVertices - startFill
+        });
     }
-    if (reusableFootprints)
-      pendingFootprintCertificate = {
-        schematic: symbols,
-        nets: board.nets,
-        layers: board.layers,
-        ids: Object.freeze(boardIds.slice(footprintIdStart)),
-        filledVertices: filledVertices - initialFilledVertices,
-        textCacheVertices: textCacheVertices - initialTextCacheVertices
-      };
-  }
+  };
+  validateFootprints();
   const trackRecord = (track) => {
     id(track.id);
     if (track.netId) net(track.netId);
@@ -59482,9 +59634,16 @@ function validateProjectContent(input) {
   }
   for (const z of board.zones) zone(z);
   validatePCBGroupLocks(board, fail7);
-  if (reusable) validatedOwnedBoards.set(board, { libraries: d.libraries, pins, childFiles, ids: boardIds });
-  if (pendingFootprintCertificate)
-    ownedFootprintCertificates.set(board.footprints, pendingFootprintCertificate);
+  if (reusable)
+    validatedOwnedBoards.set(board, {
+      libraries: d.libraries,
+      pins,
+      childFiles,
+      nativePCB,
+      ids: boardIds
+    });
+  for (const [footprint, result] of pendingFootprints)
+    ownedFootprintCertificates.set(footprint, result);
 }
 function parseProject(source) {
   if (exceedsUtf8ByteLimit(source, MAX_NATIVE_PCB_SNAPSHOT_BYTES))
@@ -59557,14 +59716,29 @@ var ownedProjectSources = /* @__PURE__ */ new WeakMap();
 function serializeProject(project) {
   const cached2 = ownedProjectSources.get(project);
   if (cached2 !== void 0) return cached2;
+  const steps = prepareProjectSource(project);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+function* prepareProjectSource(project) {
+  const cached2 = ownedProjectSources.get(project);
+  if (cached2 !== void 0) return cached2;
+  const owned = isOwnedProject(project);
   validateProject(project);
+  if (owned) yield;
   const document2 = toProjectDocument(project, true);
-  if (project.nativeFiles) document2.nativeFiles = projectNativeFilesSnapshot(project);
+  if (owned) yield;
+  if (project.nativeFiles) {
+    document2.nativeFiles = projectNativeFilesSnapshot(project);
+    if (owned) yield;
+  }
   validateFileDocument(document2, true);
+  if (owned) yield;
   const source = formatProjectJson(document2);
   const sizeLimit = hasNativePCBSource(project) ? MAX_NATIVE_PCB_SNAPSHOT_BYTES : MAX_PROJECT_BYTES;
   if (exceedsUtf8ByteLimit(source, sizeLimit)) fail7(`file exceeds ${sizeLimit / 1e6} MB.`);
-  if (isOwnedProject(project)) ownedProjectSources.set(project, source);
+  if (owned) ownedProjectSources.set(project, source);
   return source;
 }
 function importDocument(source) {
@@ -59664,6 +59838,7 @@ export {
   footprintModels,
   importDocument,
   parseProject,
+  prepareProjectSource,
   projectBoundTiModels,
   projectDocumentFootprints,
   projectFilename,

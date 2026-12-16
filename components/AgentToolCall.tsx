@@ -7,9 +7,8 @@ import {
   CircleSlash,
   Eye,
   Search,
-  Terminal,
   TriangleAlert,
-  X,
+  Wrench,
 } from 'lucide-react';
 import type { AgentToolActivity, ToolStatus } from '@/lib/agent-tool-activity';
 import type { AgentCommandReview } from '@/lib/chat-stream';
@@ -29,7 +28,7 @@ const labels: Record<ToolStatus, string> = {
 };
 
 function AgentToolIcon({ tool, running }: { tool: AgentToolActivity['tool']; running: boolean }) {
-  const Icon = tool === 'openpe_query' ? Search : tool === 'openpe_observe' ? Eye : Terminal;
+  const Icon = tool === 'openpe_query' ? Search : tool === 'openpe_observe' ? Eye : Wrench;
   return (
     <Icon
       size={15}
@@ -157,15 +156,14 @@ export default memo(function AgentToolCall({
       {(status === 'applying' || (status === 'review' && onApply && onReject)) && (
         <div className="tool-actions">
           <button
-            className="proposal-apply tool-reject"
+            className="proposal-apply dialog-footer-text tool-reject"
             aria-disabled={status === 'applying' || undefined}
             onClick={() => {
               if (status === 'review') onReject?.();
             }}
             aria-label={`Reject ${name}`}
-            title={`Reject ${name}`}
           >
-            <X size={18} aria-hidden="true" />
+            Reject
           </button>
           <button
             className="proposal-apply dialog-footer-text"
@@ -175,7 +173,6 @@ export default memo(function AgentToolCall({
             }}
             aria-label={`Apply ${name}`}
             aria-busy={status === 'applying'}
-            title={status === 'applying' ? 'Applying…' : `Apply ${name}`}
           >
             {status === 'applying' ? 'Applying…' : 'Apply'}
           </button>

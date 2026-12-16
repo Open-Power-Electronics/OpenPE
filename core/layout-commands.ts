@@ -19,7 +19,7 @@ import { createPCBInteractiveDrag } from '../lib/pcb-interactive-drag';
 import { createPCBRouter } from '../lib/pcb-routing';
 import { createPCBViaValidator } from '../lib/pcb-via-routing';
 import { preparePCBRoute } from '../lib/pcb-route-edit';
-import { fillCopperZone, fillCopperZones } from '../lib/pcb-polygons';
+import { planCopperFill, solveCopperFill } from '../lib/pcb-polygons';
 import type { PCBFillRuleContext } from '../lib/pcb-clearance-sources';
 import { estimateFootprintContacts, readFootprintDrawing } from '../lib/footprint-drawing';
 import { componentStepBodiesSchema, componentStepBodyLimit } from '../lib/component-step';
@@ -570,6 +570,15 @@ export function queryLayout(board: PCB | null | undefined, id: string, args: Rec
   return router.route(args.start, args.end, args.mode, args.posture);
 }
 
+export function planLayoutFill(
+  board: PCB | null | undefined,
+  args: Record<string, any>,
+  rules?: PCBFillRuleContext,
+) {
+  checkBoard(board, args.boardId);
+  return planCopperFill(board, args.zoneId, args.clearance, rules);
+}
+
 export function executeLayout(
   board: PCB | null | undefined,
   id: string,
@@ -791,9 +800,7 @@ export function executeLayout(
       break;
     }
     case 'layout.fill':
-      next = args.zoneId
-        ? fillCopperZone(board, args.zoneId, args.clearance, options.fillRules)
-        : fillCopperZones(board, args.clearance, options.fillRules);
+      next = solveCopperFill(planLayoutFill(board, args, options.fillRules));
       break;
     case 'layout.net': {
       const name = args.name.trim();

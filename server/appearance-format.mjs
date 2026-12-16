@@ -5427,6 +5427,12 @@ var require_clipper = __commonJS({
   }
 });
 
+// lib/immutable-project-ownership.mjs
+var ownedNodes = /* @__PURE__ */ new WeakSet();
+function isOwnedProjectNode(value) {
+  return ownedNodes.has(value);
+}
+
 // lib/project-size-limits.ts
 var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
 var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
@@ -5541,6 +5547,62 @@ var pcbPadZoneOverrideFields = [
   ["thermal_gap", "thermalGap"],
   ["thermal_bridge_width", "thermalBridge"]
 ];
+
+// lib/pcb.ts
+function cachedSome(matches) {
+  const results = /* @__PURE__ */ new WeakMap();
+  return (items) => {
+    const cached = results.get(items);
+    if (cached !== void 0) return cached;
+    const present = items.some(matches);
+    if (isOwnedProjectNode(items)) results.set(items, present);
+    return present;
+  };
+}
+function copperGraphicTest(matches) {
+  const onGraphics = cachedSome(matches);
+  const onFootprints = cachedSome((footprint) => onGraphics(footprint.graphics));
+  return (board) => onGraphics(board.graphics) || onFootprints(board.footprints);
+}
+function footprintPadTest(matches) {
+  const onPads = cachedSome(matches);
+  return cachedSome((footprint) => onPads(footprint.pads));
+}
+function copperZoneTest(matches) {
+  const onZones = cachedSome(matches);
+  const onFootprints = cachedSome(
+    (footprint) => footprint.zones && onZones(footprint.zones)
+  );
+  return (board) => onZones(board.zones) || onFootprints(board.footprints);
+}
+var hasAssignedGraphic = cachedSome((graphic) => graphic.netId !== void 0);
+function isUnassignedSavedCopperZone(zone) {
+  return zone.nativeUnassignedFill === true;
+}
+var hasUnassignedSavedCopperZones = copperZoneTest(isUnassignedSavedCopperZone);
+var hasEnabledZoneSmoothing = copperZoneTest(
+  (zone) => zone.fillEnabled !== false && (zone.cornerSmoothing?.radius ?? 0) > 0
+);
+var hasNativePCBCurvedCopper = copperGraphicTest(
+  (graphic) => (graphic.polygonArcs || graphic.kind === "curve") && (graphic.layer === "Edge.Cuts" || graphic.layer.endsWith(".Cu"))
+);
+var hasNativePCBCurvedRuleAreas = copperZoneTest(
+  (zone) => zone.nativeCircularOutline || zone.nativeOutlineArcs
+);
+var hasPadstacks = footprintPadTest((pad) => pad.padstack);
+var hasMachining = footprintPadTest(
+  (pad) => pad.postMachining || pad.fabricationProperty === "pad_prop_pressfit"
+);
+var hasCustomPads = footprintPadTest((pad) => pad.nativeCustomPad);
+var hasPadPruning = footprintPadTest((pad) => pad.removeUnusedLayers);
+var hasPadTeardrops = footprintPadTest((pad) => pad.teardrops?.enabled === true);
+var hasPCBGraphicMask = copperGraphicTest((graphic) => graphic.maskLayer);
+var hasNetTies = cachedSome((footprint) => footprint.netTiePadGroups?.length);
+var hasJumpers = cachedSome((footprint) => footprint.jumperPadGroups?.length);
+var hasNativeCopperText = copperGraphicTest((graphic) => {
+  const text2 = graphic.text ?? graphic.dimension?.caption;
+  return graphic.layer.endsWith(".Cu") && !text2?.hidden && Boolean(graphic.textBox || text2?.fontFace || text2?.knockout);
+});
 
 // lib/project-validator.mjs
 var __getOwnPropNames2 = Object.getOwnPropertyNames;
@@ -5828,8 +5890,8 @@ var manifest_default3 = {
 var manifest_default4 = {
   id: "layout-parasitics@openpe",
   name: "Layout Parasitics",
-  description: "Extract R/L networks from filled copper, tracks and vias on the selected PCB net.",
-  detail: "Inspect PCB net connections, copy or import the R/L network, or measure between two copper terminals.",
+  description: "Extract R/L networks and measure copper routes by net, terminal or component tag.",
+  detail: "Inspect PCB nets, measure routes between tagged components or two terminals, and copy or import R/L results.",
   version: "2.2.0",
   author: "OpenPE",
   category: "PCB design",
@@ -5838,7 +5900,8 @@ var manifest_default4 = {
     "Filled copper zones",
     "SPICE subcircuits",
     "Schematic import",
-    "Two-terminal measurement"
+    "Two-terminal measurement",
+    "Component tag measurements"
   ],
   apiVersion: 1,
   runtime: "builtin",
@@ -6337,7 +6400,10 @@ function shapeSchema(depth) {
     edgeTreatment: modelCadEdgeTreatmentSchema
   };
   const alternatives = [
-    object({ kind: { enum: ["box", "cylinder"] }, ...common }, ["edgeTreatment"]),
+    object({ kind: { enum: ["box", "cylinder"] }, ...common, topDiameterMm: number(0.5, 1e3) }, [
+      "edgeTreatment",
+      "topDiameterMm"
+    ]),
     object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, [
       "edgeTreatment"
     ])
@@ -6371,11 +6437,13 @@ var modelCadShapeSchema = shapeSchema(0);
 var modelCadObjectSchema = object(
   {
     id: identity,
+    footprintId: identity,
     name: { type: "string", minLength: 1, maxLength: 80, pattern: "^[^\\x00-\\x1f\\x7f]+$" },
     kind: { enum: ["box", "cylinder", "extrusion", "boolean"] },
     position: vector(-1e5, 1e5),
     rotation: vector(-360, 360),
     size: vector(0.5, 1e3),
+    topDiameterMm: number(0.5, 1e3),
     material: { enum: ["aluminium", "pmma", "plastic"] },
     opacity: number(0.05, 1),
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", minLength: 7, maxLength: 7 },
@@ -6388,7 +6456,7 @@ var modelCadObjectSchema = object(
       additionalProperties: false
     }
   },
-  ["profile", "edgeTreatment", "boolean", "color"]
+  ["profile", "edgeTreatment", "boolean", "color", "topDiameterMm", "footprintId"]
 );
 var modelCadSchema = object({
   version: { const: 1 },
@@ -11615,6 +11683,12 @@ var models2 = {
     file: "design/EMC_Demo.3dshapes/LED_0805_2012Metric.step",
     sha256: "0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",
     size: 78220
+  },
+  "emc-flyback-demo/M3_8mm_StandOff_Assembly.step": {
+    file: "models/M3_8mm_StandOff_Assembly.step",
+    sha256: "1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",
+    size: 42711,
+    analytical: true
   },
   "emc-flyback-demo/PinHeader_1x02_P2.54mm_Vertical.step": {
     file: "design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",

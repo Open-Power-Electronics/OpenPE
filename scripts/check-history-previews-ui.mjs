@@ -145,7 +145,7 @@ try {
       return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
     if (
       [
-        '/brand/openpe-mark.svg',
+        '/brand/openpe-mark-mono.svg',
         '/brand/openpe-loading-body.svg',
         '/brand/openpe-signal.svg',
         '/brand/site-circuit.svg',

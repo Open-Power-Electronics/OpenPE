@@ -8,6 +8,7 @@ import {
   setPCBDimensionOverrideValue,
 } from '@/lib/pcb-dimension-text';
 import {
+  type LayoutCommit,
   PropertySelect as Select,
   NumberField,
   TextField,
@@ -25,7 +26,8 @@ type Props = {
   resetKey: boolean;
   snap: (value: number) => number;
   layers: BoardLayer[];
-  onCommit: (graphic: BoardLine) => boolean;
+  onCommit: (graphic: BoardLine) => LayoutCommit;
+  onRequestSave?: (saveAs: boolean) => void;
   geometry?: boolean;
   actions?: ReactNode;
   fieldContent?: { value: string; onCommit?: (value: string) => boolean };
@@ -40,17 +42,18 @@ export default function LayoutGraphicProperties({
   snap,
   layers,
   onCommit,
+  onRequestSave,
   geometry = true,
   actions,
   fieldContent,
 }: Props) {
   const [vertexLimit, setVertexLimit] = useState(128);
-  const field = { active, resetKey };
+  const field = { active, resetKey, onRequestSave };
   const update = (changes: Partial<BoardLine>) => active && onCommit({ ...graphic, ...changes });
   const number = (
     label: string,
     value: number,
-    onChange: (value: number) => boolean,
+    onChange: (value: number) => LayoutCommit,
     options: {
       min?: number;
       max?: number;
@@ -68,7 +71,7 @@ export default function LayoutGraphicProperties({
       {...options}
     />
   );
-  const point = (label: string, value: Point, onChange: (value: Point) => boolean) => (
+  const point = (label: string, value: Point, onChange: (value: Point) => LayoutCommit) => (
     <PropertyGrid>
       {number(`${label} X (mm)`, value.x, (x) => onChange({ ...value, x }), { normalize: snap })}
       {number(`${label} Y (mm)`, value.y, (y) => onChange({ ...value, y }), { normalize: snap })}
@@ -91,9 +94,9 @@ export default function LayoutGraphicProperties({
   );
   const textFields = (
     text: BoardText,
-    onChange: (text: BoardText) => boolean,
+    onChange: (text: BoardText) => LayoutCommit,
     hideable: boolean,
-    commitContent: ((value: string) => boolean) | undefined,
+    commitContent: ((value: string) => LayoutCommit) | undefined,
     positionFields?: ReactNode,
   ) => {
     const change = (changes: Partial<BoardText>) => onChange({ ...text, ...changes });

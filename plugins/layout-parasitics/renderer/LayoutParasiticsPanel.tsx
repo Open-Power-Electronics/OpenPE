@@ -11,6 +11,8 @@ import { Eraser, FileInput, RotateCcw } from 'lucide-react';
 import EditorAnalysisHeader from '@/components/EditorAnalysisHeader';
 import FooterAction from '@/components/FooterAction';
 import LoadingSignal from '@/components/LoadingSignal';
+import { useLayoutTagAnalysis } from '@/components/LayoutTagAnalysis';
+import { TagResults, TagSelection, useTagMeasurements } from './TagMeasurements';
 import type { CapabilityHost } from '@/api/capabilities';
 import type { Circuit } from '@/lib/circuit';
 import type { SheetPage } from '@/lib/schematic-hierarchy';
@@ -37,6 +39,7 @@ const branchValueFormat = new Intl.NumberFormat('en', { maximumSignificantDigits
 const analysisModes = [
   ['net', 'Net'],
   ['terminal', 'Terminal'],
+  ['tags', 'Tags'],
 ] as const;
 
 export type LayoutParasiticsMode = (typeof analysisModes)[number][0];
@@ -139,6 +142,41 @@ export default function LayoutParasiticsPanel({
         .sort((a, b) => a.label.localeCompare(b.label)),
     [board.nets],
   );
+  const tagScope = useLayoutTagAnalysis();
+  const tag = mode === 'tags' ? tagScope : null;
+  const settings = useMemo(
+    () => ({ copperThicknessMm, viaPlatingMm, frequencyHz }),
+    [copperThicknessMm, viaPlatingMm, frequencyHz],
+  );
+  const batch = useTagMeasurements({
+    host,
+    board,
+    revision,
+    settings,
+    retry,
+    paths: tag?.paths,
+    enabled: parametersValid && !isComposing && !composing.current,
+  });
+  const pair = tag?.focus;
+  const measured = pair && batch.values?.get(pair);
+  const route = useMemo<CompletedAnalysis | null>(
+    () =>
+      pair && measured && 'measurement' in measured
+        ? {
+            board,
+            revision,
+            ...settings,
+            selection: {
+              mode: 'terminal',
+              target: { startId: pair.startPadId, endId: pair.endPadId },
+            },
+            status: 'measurement',
+            measurement: measured.measurement,
+          }
+        : null,
+    [board, revision, pair, measured, settings],
+  );
+  const canSelect = () => !composing.current && !importingRequest.current;
   const netId = mode === 'net' ? selectedNetId : undefined;
   const [startId, endId] = mode === 'terminal' ? terminalIds : [];
   const terminals = useMemo(
@@ -151,14 +189,15 @@ export default function LayoutParasiticsPanel({
     if (startId && endId && startId !== endId)
       return { mode: 'terminal', target: { startId, endId } };
   }, [netId, startId, endId]);
-  const current =
-    !isComposing &&
-    analysis?.board === board &&
-    analysis.revision === revision &&
-    analysis.selection === selection &&
-    analysis.copperThicknessMm === copperThicknessMm &&
-    analysis.viaPlatingMm === viaPlatingMm &&
-    analysis.frequencyHz === frequencyHz
+  const current = tag
+    ? route
+    : !isComposing &&
+        analysis?.board === board &&
+        analysis.revision === revision &&
+        analysis.selection === selection &&
+        analysis.copperThicknessMm === copperThicknessMm &&
+        analysis.viaPlatingMm === viaPlatingMm &&
+        analysis.frequencyHz === frequencyHz
       ? analysis
       : null;
   const network = current?.status === 'network' ? current.network : null;
@@ -320,10 +359,13 @@ export default function LayoutParasiticsPanel({
           if (composing.current || importingRequest.current) return;
           let next: number;
           if (event.key === 'Home') next = 0;
-          else if (event.key === 'End') next = 1;
-          else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
-            next = mode === 'net' ? 1 : 0;
-          else return;
+          else if (event.key === 'End') next = analysisModes.length - 1;
+          else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            const index = analysisModes.findIndex(([id]) => id === mode);
+            next =
+              (index + (event.key === 'ArrowLeft' ? -1 : 1) + analysisModes.length) %
+              analysisModes.length;
+          } else return;
           event.preventDefault();
           event.stopPropagation();
           onModeChange(analysisModes[next][0]);
@@ -358,7 +400,9 @@ export default function LayoutParasiticsPanel({
       >
         <section className="layout-property-section" aria-label="Selection">
           <h3>Selection</h3>
-          {mode === 'net' ? (
+          {mode === 'tags' ? (
+            <TagSelection disabled={importing} canSelect={canSelect} />
+          ) : mode === 'net' ? (
             <label className="layout-field">
               <span>PCB net</span>
               <Select
@@ -432,7 +476,16 @@ export default function LayoutParasiticsPanel({
             </p>
           )}
         </section>
-        {current && (
+        {tag && (
+          <TagResults
+            board={board}
+            schematic={schematic}
+            batch={batch}
+            disabled={importing}
+            canSelect={canSelect}
+          />
+        )}
+        {!tag && current && (
           <section
             className="layout-property-section"
             aria-busy={current.status === 'pending'}
@@ -464,15 +517,15 @@ export default function LayoutParasiticsPanel({
                 {current.message}
               </p>
             )}
-            {importFailure?.analysis === current && (
-              <p className="dialog-error" role="alert">
-                {importFailure.message}
-              </p>
-            )}
-            {importTooLarge && (
-              <p className="layout-parasitics-import-limit">Too many nodes to calculate.</p>
-            )}
           </section>
+        )}
+        {importFailure?.analysis === current && (
+          <p className="dialog-error" role="alert">
+            {importFailure.message}
+          </p>
+        )}
+        {importTooLarge && (
+          <p className="layout-parasitics-import-limit">Too many nodes to calculate.</p>
         )}
       </div>
       <footer className="editor-analysis-footer">
@@ -480,9 +533,13 @@ export default function LayoutParasiticsPanel({
           label="Clear selection"
           icon={Eraser}
           variant="quiet"
-          disabled={!(mode === 'net' ? netId : startId) || importing}
+          disabled={
+            !(mode === 'tags' ? tag?.selected : mode === 'net' ? netId : startId) || importing
+          }
           onClick={() => {
-            if (!composing.current && !importingRequest.current) onClearSelection();
+            if (!canSelect()) return;
+            if (tag) tag.select('');
+            else onClearSelection();
           }}
         />
         <CopyButton
@@ -498,7 +555,7 @@ export default function LayoutParasiticsPanel({
           disabled={!importAnalysis || importing}
           onClick={() => void importSchematic()}
         />
-        {current?.status === 'error' && (
+        {(current?.status === 'error' || batch.failed) && (
           <FooterAction
             label="Retry analysis"
             icon={RotateCcw}

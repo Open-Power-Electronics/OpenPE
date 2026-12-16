@@ -1,7 +1,4 @@
-/** Bound Three's shader polling and keep renderer disposal with its scene owner.
- * In the bundled Three renderer, dispose clears material program properties;
- * compileAsync then drops those materials on its next 10 ms polling check.
- */
+/** Bound device and pipeline preparation to the lifetime of the 3D view. */
 export function prepareModelShaders({
   compile,
   dispose,

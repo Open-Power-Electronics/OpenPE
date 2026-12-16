@@ -21,7 +21,7 @@ export function registerProjectCapabilities(
         kind: 'query',
         owner: 'core',
         available: () => {
-          if (definition.id === 'modelCad.get' || definition.id.startsWith('pad.rules.'))
+          if (definition.id.startsWith('modelCad.') || definition.id.startsWith('pad.rules.'))
             return !!core.getSnapshot().project?.pcb || 'This project has no PCB layout.';
           if (definition.id === 'layout.placement.preview') {
             const snapshot = core.getSnapshot();
@@ -127,12 +127,13 @@ export function registerProjectCapabilities(
           } else if (definition.id === 'project.replace')
             candidate = parseProject((input as { source: string }).source);
           const pending = candidate ? core.pendingModelCadGeometry(candidate) : [];
-          if (!pending.length)
-            return result(
-              core.execute(definition.id, replay, {
-                expectedRevision: context.expectedRevision,
-              }),
-            );
+          if (!pending.length) {
+            const value = core.execute(definition.id, replay, {
+              expectedRevision: context.expectedRevision,
+              signal: context.signal,
+            });
+            return value instanceof Promise ? value.then(result) : result(value);
+          }
           if (!options.prepareModelCad)
             throw new Error('The Model CAD geometry kernel is unavailable.');
           return (async () => {

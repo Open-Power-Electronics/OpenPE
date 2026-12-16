@@ -82,7 +82,7 @@ import {
   schematicSheetBlocks,
   schematicSheetPorts,
 } from './schematic-hierarchy';
-import { modelCadFromProject } from './model-cad';
+import { modelCadFootprints, modelCadFromProject } from './model-cad';
 import { pcbBarcodes } from './pcb-barcode';
 import {
   MAX_NATIVE_PCB_NODES,
@@ -223,6 +223,8 @@ function bounded(value: unknown, depth: number, budget: { nodes: number; limit: 
   return 0;
 }
 type FootprintCertificate = {
+  nativePCB: boolean;
+  customPadWork: number;
   schematic: Circuit;
   nets: PCB['nets'];
   layers: PCB['layers'];
@@ -230,16 +232,23 @@ type FootprintCertificate = {
   filledVertices: number;
   textCacheVertices: number;
 };
-// Copper edits retain this exact immutable collection and its local semantic
-// context. Keep only its latest successful context; global IDs and the combined
-// board fill budget are still checked for every new candidate below.
-const ownedFootprintCertificates = new WeakMap<PCB['footprints'], FootprintCertificate>();
+// A placement changes only some packages. Keep one successful local context
+// per exact owned footprint. Link uniqueness, global IDs and combined geometry
+// limits remain checks on the complete candidate.
+type BoardFootprint = PCB['footprints'][number];
+const ownedFootprintCertificates = new WeakMap<BoardFootprint, FootprintCertificate>();
 const validatedOwnedProjects = new WeakSet<Project>();
 const validatedOwnedCircuits = new WeakMap<Circuit, { ids: string[]; pins?: string }>();
 const validatedOwnedSExpressions = new WeakSet<SExpr>();
 const validatedOwnedBoards = new WeakMap<
   PCB,
-  { libraries: Circuit['libraries']; pins: string; childFiles?: Project['nativeFiles']; ids: string[] }
+  {
+    libraries: Circuit['libraries'];
+    pins: string;
+    childFiles?: Project['nativeFiles'];
+    nativePCB: boolean;
+    ids: string[];
+  }
 >();
 export function validateProject(input: unknown): asserts input is Project {
   if (validatedOwnedProjects.has(input as Project)) return;
@@ -263,6 +272,11 @@ function validateProjectContent(input: unknown): void {
     fail('unsupported retired enclosure data. Use current Model CAD objects.');
   const modelCad = modelCadFromProject(project);
   if (modelCad && !project.pcb) fail('Model CAD requires its PCB layout.');
+  const targets = modelCadFootprints(modelCad);
+  if (targets.size) {
+    for (const footprint of project.pcb!.footprints) targets.delete(footprint.id);
+    if (targets.size) fail('A Model CAD link targets a missing PCB footprint.');
+  }
   if (project.nativeFiles) validateNativeSourceFiles(project.nativeFiles, project);
   else if (project.pcb?.groupLocks?.length) fail('native PCB group locks require retained Source.');
   const ids = new Set<string>();
@@ -412,7 +426,13 @@ function validateProjectContent(input: unknown): void {
   if (certificate && certificate.pins === undefined) certificate.pins = pins;
   const cachedBoard = reusable ? validatedOwnedBoards.get(board) : undefined;
   const childFiles = symbols === d ? undefined : project.nativeFiles;
-  if (cachedBoard?.libraries === d.libraries && cachedBoard.pins === pins && cachedBoard.childFiles === childFiles) {
+  const nativePCB = hasNativePCBSource(project);
+  if (
+    cachedBoard?.libraries === d.libraries &&
+    cachedBoard.pins === pins &&
+    cachedBoard.childFiles === childFiles &&
+    cachedBoard.nativePCB === nativePCB
+  ) {
     for (const value of cachedBoard.ids) id(value);
     return;
   }
@@ -561,7 +581,6 @@ function validateProjectContent(input: unknown): void {
     }
   };
   let filledVertices = 0;
-  const nativePCB = hasNativePCBSource(project);
   const fillLimit = nativePCB ? MAX_SAVED_PCB_FILL_VERTICES : 60000;
   const zone = (z: BoardZone, footprint = false) => {
     id(z.id);
@@ -648,25 +667,8 @@ function validateProjectContent(input: unknown): void {
     isOwnedProjectNode(board.footprints) &&
     isOwnedProjectNode(board.nets) &&
     isOwnedProjectNode(board.layers);
-  const footprintCertificate = reusableFootprints
-    ? ownedFootprintCertificates.get(board.footprints)
-    : undefined;
-  let pendingFootprintCertificate: FootprintCertificate | undefined;
-  if (
-    footprintCertificate &&
-    footprintCertificate.schematic === symbols &&
-    footprintCertificate.nets === board.nets &&
-    footprintCertificate.layers === board.layers
-  ) {
-    // Replay the complete original order against all other project identities,
-    // including earlier sheets/CAD and later tracks, graphics and board zones.
-    for (const value of footprintCertificate.ids) id(value);
-    filledVertices += footprintCertificate.filledVertices;
-    textCacheVertices += footprintCertificate.textCacheVertices;
-  } else {
-    const footprintIdStart = boardIds?.length ?? 0;
-    const initialFilledVertices = filledVertices;
-    const initialTextCacheVertices = textCacheVertices;
+  const pendingFootprints = new Map<BoardFootprint, FootprintCertificate>();
+  const validateFootprints = () => {
     const linked = new Set<string>();
     let customPadWork = 0;
     for (const f of board.footprints) {
@@ -689,6 +691,30 @@ function validateProjectContent(input: unknown): void {
         fail('linked footprints derive their reference and value from the schematic symbol.');
       if (p && linked.has(p.ref)) fail(`multiple footprints refer to ${p.ref}.`);
       if (p) linked.add(p.ref);
+      const saved = reusableFootprints ? ownedFootprintCertificates.get(f) : undefined;
+      if (
+        saved &&
+        saved.schematic === symbols &&
+        saved.nets === board.nets &&
+        saved.layers === board.layers &&
+        saved.nativePCB === nativePCB
+      ) {
+        for (const value of saved.ids) id(value);
+        customPadWork += saved.customPadWork;
+        if (customPadWork > customPadWorkLimit)
+          fail('custom pads exceed the board geometry limit.');
+        textCacheVertices += saved.textCacheVertices;
+        if (textCacheVertices > maxPCBTextCacheBoardVertices)
+          fail('PCB text render caches exceed the board vertex limit.');
+        filledVertices += saved.filledVertices;
+        if (filledVertices > fillLimit)
+          fail(`saved copper fills exceed the ${fillLimit}-vertex board limit.`);
+        continue;
+      }
+      const firstId = boardIds?.length ?? 0;
+      const startWork = customPadWork;
+      const startText = textCacheVertices;
+      const startFill = filledVertices;
       const pins = new Set(
         symbols.parts
           .filter((part) => p && part.ref === p.ref)
@@ -801,17 +827,20 @@ function validateProjectContent(input: unknown): void {
           fail('footprint reference point exceeds the board coordinate limit.');
       }
       for (const z of f.zones ?? []) zone(z, true);
+      if (reusableFootprints)
+        pendingFootprints.set(f, {
+          schematic: symbols,
+          nets: board.nets,
+          layers: board.layers,
+          nativePCB,
+          ids: boardIds!.slice(firstId),
+          customPadWork: customPadWork - startWork,
+          textCacheVertices: textCacheVertices - startText,
+          filledVertices: filledVertices - startFill,
+        });
     }
-    if (reusableFootprints)
-      pendingFootprintCertificate = {
-        schematic: symbols,
-        nets: board.nets,
-        layers: board.layers,
-        ids: Object.freeze(boardIds!.slice(footprintIdStart)),
-        filledVertices: filledVertices - initialFilledVertices,
-        textCacheVertices: textCacheVertices - initialTextCacheVertices,
-      };
-  }
+  };
+  validateFootprints();
   const trackRecord = (track: PCB['tracks'][number]) => {
     id(track.id);
     if (track.netId) net(track.netId);
@@ -872,10 +901,17 @@ function validateProjectContent(input: unknown): void {
   }
   for (const z of board.zones) zone(z);
   validatePCBGroupLocks(board, fail);
-  if (reusable) validatedOwnedBoards.set(board, { libraries: d.libraries, pins, childFiles, ids: boardIds! });
+  if (reusable)
+    validatedOwnedBoards.set(board, {
+      libraries: d.libraries,
+      pins,
+      childFiles,
+      nativePCB,
+      ids: boardIds!,
+    });
   // A later track/zone error must not publish a new local certificate.
-  if (pendingFootprintCertificate)
-    ownedFootprintCertificates.set(board.footprints, pendingFootprintCertificate);
+  for (const [footprint, result] of pendingFootprints)
+    ownedFootprintCertificates.set(footprint, result);
 }
 export function parseProject(source: string): Project {
   if (exceedsUtf8ByteLimit(source, MAX_NATIVE_PCB_SNAPSHOT_BYTES))
@@ -966,17 +1002,35 @@ const ownedProjectSources = new WeakMap<Project, string>();
 export function serializeProject(project: Project): string {
   const cached = ownedProjectSources.get(project);
   if (cached !== undefined) return cached;
+  const steps = prepareProjectSource(project);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** The synchronous serializer and interactive preparation share every check.
+ * Only immutable inputs may pause, and no partial source is observable. */
+export function* prepareProjectSource(project: Project): Generator<void, string> {
+  const cached = ownedProjectSources.get(project);
+  if (cached !== undefined) return cached;
+  const owned = isOwnedProject(project);
   validateProject(project);
+  if (owned) yield;
   const document = toProjectDocument(project, true);
+  if (owned) yield;
   // IPC/recovery/history must carry the same native bytes that Source displays.
   // The working model may still retain the pre-edit native backing files, while
   // the private object format omits redundant native defaults and raw ordering.
-  if (project.nativeFiles) document.nativeFiles = projectNativeFilesSnapshot(project);
+  if (project.nativeFiles) {
+    document.nativeFiles = projectNativeFilesSnapshot(project);
+    if (owned) yield;
+  }
   validateFileDocument(document, true);
+  if (owned) yield;
   const source = formatProjectJson(document);
   const sizeLimit = hasNativePCBSource(project) ? MAX_NATIVE_PCB_SNAPSHOT_BYTES : MAX_PROJECT_BYTES;
   if (exceedsUtf8ByteLimit(source, sizeLimit)) fail(`file exceeds ${sizeLimit / 1_000_000} MB.`);
-  if (isOwnedProject(project)) ownedProjectSources.set(project, source);
+  if (owned) ownedProjectSources.set(project, source);
   return source;
 }
 export function importDocument(source: string): Project {

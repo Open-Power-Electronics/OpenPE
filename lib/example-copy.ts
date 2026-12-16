@@ -55,7 +55,7 @@ export function copyExampleSource(
         }
         if (key === 'simulationModels') continue;
         if (
-          ['id', 'symbolId', 'netId'].includes(key) &&
+          ['id', 'symbolId', 'netId', 'footprintId'].includes(key) &&
           typeof item === 'string' &&
           identifiers.has(item)
         )

@@ -3,9 +3,13 @@ import test from 'node:test';
 import {
   createPCBFillWorkerProcessor,
   type PCBFillWorkerRequest,
-  type PCBFillWorkerResponse,
+  type PCBFillSolution,
+  previewFrame,
 } from '../components/pcbFillWorkerProtocol';
 import { uid, type Point } from '../lib/circuit';
+import { ownProjectData } from '../lib/immutable-project';
+import { preparePCBTrackPresentation } from '../components/pcbPresentationAnalysis';
+import { createPCBFillWorkerClient } from '../components/pcbFillWorkerClient';
 import { createEmptyPCB, movePCBSelection } from '../lib/pcb-layout';
 import { invalidatePCBFill, type PCB } from '../lib/pcb';
 import { filledCopperPolygons, fillCopperZones, type Polygon } from '../lib/pcb-polygons';
@@ -58,10 +62,22 @@ function fixture() {
   return fillCopperZones(board);
 }
 
-function filled(response: PCBFillWorkerResponse | undefined) {
+function filled(response: PCBFillSolution | undefined) {
   assert.ok(response);
   assert.equal(response.error, undefined);
   assert.ok(response.board);
+  const frame = previewFrame(response);
+  assert.equal('board' in frame, false);
+  assert.deepEqual(frame.paths, response.paths);
+  assert.deepEqual(
+    frame.error === undefined && frame.filledZones,
+    [
+      ...response.board.zones,
+      ...response.board.footprints.flatMap((footprint) => footprint.zones ?? []),
+    ]
+      .filter((zone) => zone.filledPolygons !== undefined)
+      .map((zone) => zone.id),
+  );
   assert.ok(response.paths);
   return { board: response.board, paths: response.paths };
 }
@@ -84,6 +100,50 @@ const contains = (polygons: Polygon[], point: Point) =>
     (polygon) =>
       insideRing(polygon.outer, point) && !polygon.holes.some((hole) => insideRing(hole, point)),
   );
+
+test('only an exact stationary immutable pose can send tracks alone, with identical gaps and masks', () => {
+  const basis = ownProjectData(fixture());
+  const id = basis.tracks[0].id;
+  const tracks = movePCBSelection(basis, { kind: 'track', id }, { x: 0, y: 1.5 }).tracks;
+  const { board } = preparePCBTrackPresentation(basis, {
+    board: { ...basis, tracks },
+    error: '',
+    changedIds: [id],
+  });
+  const submit = (candidate: PCB) => {
+    const messages: PCBFillWorkerRequest[] = [];
+    const client = createPCBFillWorkerClient(
+      {
+        onmessage: null,
+        onerror: null,
+        terminate() {},
+        postMessage(message) {
+          messages.push(structuredClone(message));
+        },
+      },
+      () => assert.fail('Unexpected synchronous reply'),
+    );
+    client.submit(basis, candidate);
+    client.dispose();
+    assert.equal(messages.length, 2);
+    const process = createPCBFillWorkerProcessor();
+    assert.equal(process(messages[0]), undefined);
+    return { request: messages[1], result: filled(process(messages[1])) };
+  };
+  const compact = submit(board);
+  assert.equal(compact.request.type, 'tracks');
+  assert.equal('board' in compact.request, false);
+  assert.deepEqual(compact.request.tracks, tracks);
+  assert.notDeepEqual(compact.result.board.zones[0].filledPolygons, basis.zones[0].filledPolygons);
+  const detached = submit(Object.freeze({ ...board }));
+  assert.equal(detached.request.type, 'fill');
+  assert.deepEqual(compact.result, detached.result);
+  const change = ownProjectData({ ...board, thickness: basis.thickness + 0.1 }, board);
+  const other = submit(change);
+  assert.equal(other.request.type, 'fill');
+  assert.equal(other.result.board.thickness, change.thickness);
+  assert.equal(submit(ownProjectData({ ...board, arcTracks: [] }, board)).request.type, 'fill');
+});
 
 test('worker results refill one current route gap and persist inherited native clearance without a ghost gap', () => {
   const basis = fixture();

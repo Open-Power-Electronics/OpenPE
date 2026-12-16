@@ -33,6 +33,41 @@ export const GroundIcon = createLucideIcon('Ground', [
   ['path', { d: 'M12 3v10M5 13h14l-7 8Z', key: 'ground' }],
 ]);
 
+export const NetLabelIcon = createLucideIcon('NetLabel', [
+  ['path', { d: 'M3 18h18M6 6h14M6 11h8', key: 'label' }],
+  ['circle', { cx: '5', cy: '18', r: '2.5', fill: 'currentColor', stroke: 'none', key: 'anchor' }],
+]);
+
+export const GlobalLabelIcon = createLucideIcon('GlobalLabel', [
+  ['path', { d: 'M2 12l6-7h13v14H8ZM10 12h6', key: 'flag' }],
+]);
+
+export const NoConnectIcon = createLucideIcon('NoConnect', [
+  ['path', { d: 'M2 12h12m-6-6 12 12M8 18 20 6', key: 'pin' }],
+]);
+
+export const TrackIcon = createLucideIcon('Track', [
+  ['circle', { cx: '4.5', cy: '18', r: '2.5', key: 'start' }],
+  ['path', { d: 'M7 18h3l9.5-9.5', key: 'trace' }],
+  ['circle', { cx: '19.5', cy: '6', r: '2.5', key: 'end' }],
+]);
+
+export const ThroughViaIcon = createLucideIcon('ThroughVia', [
+  ['path', { d: 'M2 18.5h3.5l2-2M16.5 7.5l2-2H22', key: 'traces' }],
+  ['circle', { cx: '12', cy: '12', r: '6.4', key: 'annulus' }],
+  ['circle', { cx: '12', cy: '12', r: '2', key: 'drill' }],
+]);
+
+export const ChamferIcon = createLucideIcon('Chamfer', [
+  ['path', { d: 'M4 21v-6L15 4h6', key: 'bevel' }],
+  ['path', { d: 'M4 9V4h5', opacity: '0.45', key: 'corner' }],
+]);
+
+export const FilletIcon = createLucideIcon('Fillet', [
+  ['path', { d: 'M4 21v-5A12 12 0 0 1 16 4h5', key: 'round' }],
+  ['path', { d: 'M4 9V4h5', opacity: '0.45', key: 'corner' }],
+]);
+
 export const EuclideanDistanceIcon = createLucideIcon('EuclideanDistance', [
   ['line', { x1: '6.8', y1: '17.2', x2: '17.2', y2: '6.8', key: 'distance' }],
   ['circle', { cx: '5', cy: '19', r: '2.5', key: 'start' }],

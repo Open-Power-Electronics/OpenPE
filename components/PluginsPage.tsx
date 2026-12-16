@@ -9,11 +9,11 @@ import {
   Power,
   PowerOff,
   RefreshCw,
-  Search,
   Trash2,
 } from 'lucide-react';
 import { api } from '@/lib/bridge';
 import WorkspaceLoading from './WorkspaceLoading';
+import SearchField from './SearchField';
 import type { CapabilityHost } from '@/api/capabilities';
 import { SPICE_PLUGIN_ID, THERMAL_PLUGIN_ID, PCB_DESIGN_PLUGIN_ID } from '../plugins/catalog.mjs';
 import {
@@ -30,16 +30,17 @@ import PluginCommandDialog from '../plugins/runtime/PluginCommandDialog';
 import type { PluginCommand } from '../api/plugins';
 import AgentMarkdown from './AgentMarkdown';
 import AgentLogo from './AgentLogo';
+import Logo from './Logo';
 import PluginLogo, { hasPluginLogo } from './PluginLogo';
 import {
   agentName,
-  agentProviderIds,
-  agentProviders,
+  pluginProviderIds,
+  pluginProviders,
   canManageProviderPlugins,
   isAgentProvider,
 } from '@/lib/agent-providers';
 
-const providers = ['openpe', ...agentProviderIds] as const;
+const providers = ['openpe', ...pluginProviderIds] as const;
 type Provider = (typeof providers)[number];
 const providerName = (provider: Provider) =>
   provider === 'openpe' ? 'OpenPE' : agentName(provider);
@@ -88,7 +89,7 @@ const origins = [
     label: 'OpenPE',
     description: 'Workbench plugins and Agent plugins installed through OpenPE.',
   },
-  ...agentProviders.map(({ id, name }) => ({
+  ...pluginProviders.map(({ id, name }) => ({
     id,
     label: name,
     description: `Plugins from your ${name} setup.`,
@@ -103,7 +104,7 @@ const categories = [allCategory, ...origins] as const;
 type PluginCategory = (typeof categories)[number];
 function CategoryIcon({ id }: { id: string }) {
   if (id === 'all') return <Blocks size={20} />;
-  if (id === 'openpe') return <img src="/brand/openpe-mark.svg" width={20} height={20} alt="" />;
+  if (id === 'openpe') return <Logo size={20} />;
   if (id === 'unknown') return <CircleHelp size={20} />;
   return <AgentLogo provider={id} size={20} />;
 }
@@ -437,18 +438,17 @@ export default function PluginsPage({
             {selectedPlugin?.name || (aggregate ? 'Plugins' : currentCategory.label)}
           </h1>
           <div className="plugins-toolbar">
-            <label className="plugins-search">
-              <Search size={17} aria-hidden="true" />
-              <input
-                aria-label="Search plugins"
-                placeholder="Search plugins"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setSelected(null);
-                }}
-              />
-            </label>
+            <SearchField
+              className="plugins-search"
+              aria-label="Search plugins"
+              clearLabel="Clear plugin search"
+              placeholder="Search plugins"
+              value={search}
+              onChange={(value) => {
+                setSearch(value);
+                setSelected(null);
+              }}
+            />
             {typeof window !== 'undefined' && window.openpe?.installPlugin && (
               <button
                 className="icon-button"

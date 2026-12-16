@@ -263,11 +263,6 @@
 .toolbarNotice {
   padding: var(--space-1) var(--space-2) 0;
 }
-.toolbarScroll {
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-}
 .toolbar {
   display: flex;
   min-width: 100%;

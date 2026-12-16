@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { libraryPdfOutline, searchLibraryPdf } from './library-pdf-content.mjs';
+import { maxAgentPdfPages, maxAgentTextBytes } from './agent-file-format.mjs';
 
 const root = path
   .dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
@@ -67,12 +68,29 @@ try {
     return result;
   }
   const { operation, page, query } = workerData;
+  async function attachmentText() {
+    if (document.numPages > maxAgentPdfPages) return { rejected: 'pages' };
+    const pages = [];
+    let size = 0;
+    let hasText = false;
+    for (let number = 1; number <= document.numPages; number++) {
+      const { text } = await readPage(number);
+      if (text.trim()) hasText = true;
+      const section = `[Page ${number}]\n${text}`;
+      size += Buffer.byteLength(section) + (number > 1 ? 2 : 0);
+      if (size > maxAgentTextBytes) return { rejected: 'size' };
+      pages.push(section);
+    }
+    return hasText ? { text: pages.join('\n\n') } : { rejected: 'empty' };
+  }
   parentPort.postMessage(
-    operation === 'outline'
-      ? await libraryPdfOutline(document)
-      : operation === 'search'
-        ? await searchLibraryPdf(document, page, query)
-        : await readPage(page),
+    operation === 'attachment'
+      ? await attachmentText()
+      : operation === 'outline'
+        ? await libraryPdfOutline(document)
+        : operation === 'search'
+          ? await searchLibraryPdf(document, page, query)
+          : await readPage(page),
   );
 } catch (error) {
   parentPort.postMessage({ error: String(error.message).slice(0, 1000) });

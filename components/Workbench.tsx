@@ -19,7 +19,9 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { ProjectCore, schematicOrganizationInputSchema } from '@/core/project-core';
+import { ProjectCore } from '@/core/project-core';
+import { scheduleSchematicMotion } from './schematicMotion';
+import { prepareBoardSource } from './projectPreparation';
 import { isCommandModifier } from '@/lib/command-modifier';
 import PanelFindController, { type PanelFindHandle } from './PanelFindController';
 import {
@@ -34,6 +36,7 @@ import { createNativeProjectDirtyChecker } from '@/lib/native-project-dirty';
 import { createBlankProject, DEFAULT_PROJECT_FILENAME } from '@/lib/create-blank-project';
 import { modelCadFromProject, MODEL_CAD_EXTENSION } from '@/lib/model-cad';
 import { prepareModelCadObjects } from './model-cad-preparation';
+import { createPCBDisplaySession, pcbCalculationPorts } from './pcbCommitFill';
 import { createCapabilityHost, type CapabilityActor } from '@/api/capabilities';
 import { registerProjectCapabilities } from '@/core/register-project';
 import {
@@ -60,7 +63,10 @@ import {
   ComponentHighlightIcon,
   EditProjectIcon,
   GitIcon,
+  GlobalLabelIcon,
   GroundIcon,
+  NetLabelIcon,
+  NoConnectIcon,
   SheetIcon,
   SymbolIcon,
   WireIcon,
@@ -74,25 +80,24 @@ import {
   ClipboardCheck,
   FolderPlus,
   FolderOpen,
-  FolderX,
-  MessageSquareText,
-  Home as HomeIcon,
   List,
-  MousePointer2,
   PencilRuler,
   Redo2,
   RotateCw,
   RotateCcw,
   Settings,
   SlidersHorizontal,
-  Tag,
   Undo2,
   X,
 } from 'lucide-react';
 import { circuitFingerprint, labelShapes, fmt, type Circuit, type Point } from '@/lib/circuit';
-import { requestSchematicOrganization } from './organize-schematic';
+import {
+  requestSchematicAction,
+  schematicAgentActions,
+  type SchematicAgentAction,
+} from './schematic-agent-actions';
+import { guardButtonActivation } from './button-activation';
 import { cachedAgentModel } from './ModelSelect';
-import { schematicOrganizationGeometry } from '@/lib/schematic-drafting';
 import {
   hasSchematicHierarchy,
   maxSchematicPages,
@@ -113,6 +118,7 @@ import {
   getProjectPadPlacementRules,
   newSubsheetIdentity,
   projectComponentRuleDocument,
+  projectComponentTags,
   projectPCBDesignRules,
   projectSchematicPages,
   projectSchematicFingerprint,
@@ -168,8 +174,6 @@ import Canvas, {
 } from './Canvas';
 import CanvasCoordinates, { createCanvasCoordinates } from './CanvasCoordinates';
 import ModelSketchCoordinates, { createModelSketchCoordinates } from './ModelSketchCoordinates';
-import { MeasurementReadout } from './CanvasMeasurement';
-import { createCanvasMeasurement } from '@/lib/canvas-measurement';
 import type { Agent } from './Chat';
 import ConversationSession from './ConversationSession';
 import {
@@ -191,9 +195,12 @@ import EditorViewSwitch, { editorViewLabels, type EditorView } from './EditorVie
 import { paintLoading } from '@/lib/paint-loading';
 import RevealButton from './RevealButton';
 import EditorStatusBar from './EditorStatusBar';
+import CanvasModeSwitch, { useCanvasModes } from './CanvasModeSwitch';
+import { bindToolbarWheel } from './toolbar-scroll';
 import RuleStatus from './RuleStatus';
 import type { LayoutAnalysisTerminal } from './LayoutEditor';
-const LayoutEditor = lazy(() => import('./LayoutEditor'));
+const loadLayoutEditor = () => import('./LayoutEditor');
+const LayoutEditor = lazy(loadLayoutEditor);
 import type { PCB3DViewState } from './PCBModelPreview';
 import {
   applyAssemblyRuleSeverities,
@@ -212,13 +219,11 @@ import { loadLibraryFootprint, prepareSchematicPackage } from '@/lib/library-pac
 import { attachOnlineFootprint } from '@/lib/library-project-assets';
 import type { FootprintSource } from '@/lib/pcb-sync';
 import SchematicLayers from './SchematicLayers';
+import SchematicVisualization, { useSchematicNetVisibility } from './SchematicVisualization';
+import { ComponentTagProvider } from './TagVisualization';
+import { LayoutTagAnalysisProvider } from './LayoutTagAnalysis';
+import type { LayoutParasiticsMode } from '../plugins/layout-parasitics/renderer/LayoutParasiticsPanel';
 import { schematicOutlineIds, visibleSchematicIds } from '@/lib/schematic-view';
-import {
-  partSchematicSection,
-  schematicSectionIds,
-  type SchematicSectionView,
-} from '@/lib/schematic-section';
-import SchematicSectionSwitch from './SchematicSectionSwitch';
 import {
   defaultSchematicSelectionFilters,
   selectableSchematicIds,
@@ -250,7 +255,7 @@ import {
 import WorkspaceDivider from './WorkspaceDivider';
 import type { useAppearance } from './AppearanceSettings';
 import PartsList from './PartsList';
-import PropertiesEmptyState from './PropertiesEmptyState';
+import PropertiesEmptyState, { propertyHints } from './PropertiesEmptyState';
 import ConfirmationDialog, { type ConfirmationKind } from './ConfirmationDialog';
 import RenameDialog from './RenameDialog';
 import type { FootprintDetail } from './LibraryChooser';
@@ -338,7 +343,6 @@ const ThermalSimulation = lazy(
 const LayoutParasiticsPanel = lazy(
   () => import('../plugins/layout-parasitics/renderer/LayoutParasiticsPanel'),
 );
-type ParasiticsMode = 'net' | 'terminal';
 const noParasiticsTerminals: readonly LayoutAnalysisTerminal[] = [];
 const EmcAnalysisPanel = lazy(() => import('../plugins/emc-analysis/renderer/EmcAnalysisPanel'));
 const PowerIntegrityPanel = lazy(
@@ -386,6 +390,16 @@ function useEditorAction<Args extends unknown[], Result>(action: (...args: Args)
   return useCallback((...args: Args) => latest.current(...args), []);
 }
 
+const electricalMarkers = [
+  { value: 'label', label: 'Net label', icon: <NetLabelIcon size={16} aria-hidden /> },
+  { value: 'global-label', label: 'Global label', icon: <GlobalLabelIcon size={16} aria-hidden /> },
+  {
+    value: 'no-connect',
+    label: 'No-connect marker',
+    icon: <NoConnectIcon size={16} aria-hidden />,
+  },
+];
+
 const RetainedSchematicToolbar = memo(
   function RetainedSchematicToolbar({ children }: { visible: boolean; children: () => ReactNode }) {
     return children();
@@ -399,6 +413,7 @@ type Modal =
   | 'library'
   | 'settings'
   | 'agent-settings'
+  | 'render-settings'
   | 'rules'
   | 'about'
   | 'parts'
@@ -411,6 +426,14 @@ type Confirmation = {
   documentTitle?: string;
   action: (saveFirst?: boolean) => void | Promise<void>;
 };
+function matchesAssemblyReport(report: ModelCheckReport, project: Project | null) {
+  return (
+    report.board === project?.pcb &&
+    report.schematic === projectSchematicSymbols(project) &&
+    report.modelCad === (project.extensions[MODEL_CAD_EXTENSION] ?? null)
+  );
+}
+
 function ToolButton({
   label,
   hint = label,
@@ -536,6 +559,8 @@ export default function Workbench({
   const prepareProject = useRef<(next: Project, previous: Project | null, retainSchematicPCB: boolean) => Project>(
     (next) => next,
   );
+  const [pcbDisplay] = useState(createPCBDisplaySession);
+  useLayoutEffect(() => pcbDisplay.dispose, [pcbDisplay, active, documentId]);
   const [core] = useState(() => {
     const next = new ProjectCore(
       initialState
@@ -545,6 +570,13 @@ export default function Workbench({
       {
         draft: initialState?.sourceDraft,
         nativeEntryName: initialState ? projectFilename(initialState.filename) : undefined,
+        ...pcbCalculationPorts,
+        scheduleBoardSource: (advance, signal, positioning) =>
+          prepareBoardSource(
+            advance,
+            signal,
+            positioning && (() => pcbDisplay.position(positioning, signal)),
+          ),
         prepare: (next, previous, retainPCB) => prepareProject.current(next, previous, retainPCB),
       },
     );
@@ -590,9 +622,6 @@ export default function Workbench({
   }, [schematicFileId, doc?.id]);
   const current = useRef<Circuit | null>(doc);
   current.current = doc;
-  const [schematicSection, setSchematicSection] = useState<SchematicSectionView>('all');
-  const schematicSectionRef = useRef(schematicSection);
-  schematicSectionRef.current = schematicSection;
   const schematicComposing = useRef(false);
   const editComposing = useRef(false);
   const propertiesPending = useRef(false);
@@ -665,7 +694,17 @@ export default function Workbench({
   const [inspectedPartId, setInspectedPartId] = useState<string | null>(null);
   const [explicitPropertiesId, setExplicitPropertiesId] = useState<string | null>(null);
   const [propertiesDismissed, setPropertiesDismissed] = useState(false);
-  const [tool, setTool] = useState<Tool>('select');
+  const canvasModes = useCanvasModes();
+  const { annotating, setAnnotating } = canvasModes;
+  const [schematicTool, setSchematicTool] = useState<Exclude<Tool, 'annotate'>>('select');
+  const tool: Tool = annotating ? 'annotate' : schematicTool;
+  const setTool = useCallback((next: Tool) => {
+    setAnnotating(next === 'annotate');
+    setSchematicTool(next === 'annotate' ? 'select' : next);
+  }, [setAnnotating]);
+  useEffect(() => {
+    if (annotating) setSchematicTool('select');
+  }, [annotating]);
   const [modelMode, setModelMode] = useState('Interaction mode');
   const [modelErrorTarget, setModelErrorTarget] = useState<HTMLSpanElement | null>(null);
   const moveRequestSequence = useRef(0);
@@ -988,7 +1027,7 @@ export default function Workbench({
     if (solved && (solved.board !== project?.pcb || solved.revision !== coreSnapshot.revision))
       powerIntegrityRun.current = null;
   }, [project?.pcb, coreSnapshot.revision]);
-  const [parasiticsMode, setParasiticsMode] = useState<ParasiticsMode>('net');
+  const [parasiticsMode, setParasiticsMode] = useState<LayoutParasiticsMode>('net');
   const [parasiticsNet, setParasiticsNet] = useState<{ boardId: string; netId: string }>();
   const [parasiticsTerminalPick, setParasiticsTerminalPick] = useState<{
     board: PCB;
@@ -1028,8 +1067,7 @@ export default function Workbench({
   const modelCheckRecheck = useRef<(() => boolean) | null>(null);
   const onModelChecksChange = useEditorAction((report: ModelCheckReport) => {
     const current = core.getSnapshot().project;
-    if (report.board === current?.pcb && report.schematic === current?.schematic)
-      setModelCheckReport(report);
+    if (matchesAssemblyReport(report, current)) setModelCheckReport(report);
   });
   const [ruleReports, setRuleReports] = useState<Record<'erc' | 'drc', StoredRuleReport | null>>({
     erc: null,
@@ -1054,11 +1092,10 @@ export default function Workbench({
   const currentModelCheckReport = useMemo(
     () =>
       modelCheckReport &&
-      modelCheckReport.board === project?.pcb &&
-      modelCheckReport.schematic === boardSchematic
+      matchesAssemblyReport(modelCheckReport, project)
         ? applyAssemblyRuleSeverities(modelCheckReport, arcSeverities)
         : null,
-    [modelCheckReport, project?.pcb, boardSchematic, arcSeverities],
+    [modelCheckReport, project, arcSeverities],
   );
   const recheckAssemblyRules = useEditorAction(() => {
     const snapshot = core.getSnapshot();
@@ -1068,8 +1105,7 @@ export default function Workbench({
       !currentModelCheckReport?.canRecheck ||
       snapshot.sourceDraft !== null ||
       snapshot.editingBlocked ||
-      currentModelCheckReport.board !== snapshot.project?.pcb ||
-      currentModelCheckReport.schematic !== projectSchematicSymbols(snapshot.project)
+      !matchesAssemblyReport(currentModelCheckReport, snapshot.project)
     )
       return;
     if (modelCheckRecheck.current?.()) setModelCheckFocus(null);
@@ -1085,6 +1121,7 @@ export default function Workbench({
     [nativeFiles],
   );
   const ruleSettingsDraft = useRef<RuleSettingsDraft | null>(null);
+  const componentTags = useMemo(() => projectComponentTags(nativeFiles), [nativeFiles]);
   const openRuleSettings = useEditorAction(() => {
     const snapshot = core.getSnapshot();
     if (
@@ -1418,8 +1455,7 @@ export default function Workbench({
       if (!target) return;
       setTool('select');
       setSchematicFileId(target.id);
-      const section = revealSchematicTargets(target, issue.objectIds);
-      const selectable = selectableSchematicIds(target, layers, selectionFilters, section);
+      const selectable = selectableSchematicIds(target, layers, selectionFilters);
       setCanvasSelection(issue.objectIds.filter((id) => selectable.has(id)));
       setInspectedPartId(null);
       setExplicitPropertiesId(null);
@@ -1452,8 +1488,7 @@ export default function Workbench({
       !report.issues.includes(issue) ||
       snapshot.sourceDraft !== null ||
       snapshot.editingBlocked ||
-      report.board !== snapshot.project?.pcb ||
-      report.schematic !== projectSchematicSymbols(snapshot.project)
+      !matchesAssemblyReport(report, snapshot.project)
     )
       return false;
     if (!(await changeView('3d', signal))) return false;
@@ -1467,8 +1502,7 @@ export default function Workbench({
       ruleLifetime.current.screen !== 'workspace' ||
       ruleLifetime.current.view !== '3d' ||
       appliedRuleSeverities.current.arc !== arcSeverities ||
-      latest.project?.pcb !== report.board ||
-      projectSchematicSymbols(latest.project) !== report.schematic
+      !matchesAssemblyReport(report, latest.project)
     )
       return false;
     if (signal) setOpenRuleView('3d');
@@ -1491,7 +1525,7 @@ export default function Workbench({
     const current = core.getSnapshot().project!;
     if (current.pcb?.id !== boardId) throw new Error('This PCB layout is no longer in the project.');
     const report =
-      modelCheckReport?.board === current.pcb && modelCheckReport.schematic === projectSchematicSymbols(current)
+      modelCheckReport && matchesAssemblyReport(modelCheckReport, current)
         ? applyAssemblyRuleSeverities(modelCheckReport, readRuleSeverities().arc)
         : null;
     return modelCheckObservation(boardId, report);
@@ -1626,7 +1660,8 @@ export default function Workbench({
   useLayoutEffect(() => {
     if (operationNoticeText.current) operationNoticeText.current.scrollTop = 0;
   }, [actionError]);
-  const layers = useMemo(
+  const netVisibility = useSchematicNetVisibility(pages);
+  const displayLayers = useMemo(
     () => ({
       ...appearanceSettings.appearance.schematicLayers,
       symbols: true,
@@ -1636,13 +1671,17 @@ export default function Workbench({
     }),
     [appearanceSettings.appearance.schematicLayers],
   );
+  const layers = useMemo(
+    () => ({ ...displayLayers, hiddenConnections: netVisibility.hiddenConnections }),
+    [displayLayers, netVisibility.hiddenConnections],
+  );
   const grid = layers.grid;
   const gridSpacing = appearanceSettings.appearance.gridSpacing;
   const layoutGridSpacing = appearanceSettings.appearance.layoutGridSpacing;
   const modelGridSpacing = appearanceSettings.appearance.modelGridSpacing;
   const selectableIds = useMemo(
-    () => (doc ? selectableSchematicIds(doc, layers, selectionFilters, schematicSection) : null),
-    [doc, layers, selectionFilters, schematicSection],
+    () => (doc ? selectableSchematicIds(doc, layers, selectionFilters) : null),
+    [doc, layers, selectionFilters],
   );
   const selectableOutlineIds = useMemo(
     () => (doc ? selectableSchematicOutlineIds(doc, layers, selectionFilters) : null),
@@ -1663,7 +1702,6 @@ export default function Workbench({
   const [fitKey, setFitKey] = useState(1);
   const [coordinates] = useState(createCanvasCoordinates);
   const [modelSketchCoordinates] = useState(createModelSketchCoordinates);
-  const [modelMeasurement] = useState(createCanvasMeasurement);
   const [pcbSynchronizer] = useState(() => new PCBProjectSync(project));
   const pcbSync = useRef(pcbSynchronizer);
   const [layoutRetry, setLayoutRetry] = useState(0);
@@ -1808,7 +1846,7 @@ export default function Workbench({
           null;
         if (event.type === 'history.changed' || event.type === 'source.applied') {
           setSelected(null);
-          setTool('select');
+          setSchematicTool('select');
         }
       }),
     [core],
@@ -1903,11 +1941,10 @@ export default function Workbench({
   ]);
   useEffect(() => {
     setSchematicSelection(emptySelection);
-    setSchematicSection('all');
     setInspectedPartId(null);
     setExplicitPropertiesId(null);
     setPropertiesDismissed(false);
-    setTool('select');
+    setSchematicTool('select');
     setPlacement(undefined);
     setModal(null);
   }, [doc?.id]);
@@ -1949,7 +1986,27 @@ export default function Workbench({
   fileActionRef.current = handleFileAction;
   const directoryEditorRef = useRef(directoryObservation);
   directoryEditorRef.current = directoryObservation;
+  const pendingMotion = useRef<ReturnType<typeof scheduleSchematicMotion> | null>(null);
+  const commitMotion = useCallback((pose: Circuit, settled: () => void) => {
+    try {
+      pendingMotion.current?.finish();
+      const advance = core.prepareSchematicMotion(pose);
+      pendingMotion.current = scheduleSchematicMotion(advance, (error) => {
+        pendingMotion.current = null;
+        settled();
+        if (error) reportError(error.message);
+      });
+    } catch (error) {
+      settled();
+      reportError((error as Error).message);
+    }
+  }, [core, reportError]);
+  useLayoutEffect(
+    () => () => pendingMotion.current?.cancel(),
+    [core, coreSnapshot.revision, active, screen, view, doc?.id],
+  );
   const readCloseSnapshot = useCallback((): CloseSnapshot => {
+    pendingMotion.current?.finish();
     const current = core.getSnapshot();
     return {
       native: {
@@ -2027,20 +2084,32 @@ export default function Workbench({
     [core, reportError],
   );
   const commitBoard = useCallback(
-    (board: PCB, source?: FootprintSource, edit?: 'footprint-position') => {
+    (board: PCB) => {
       try {
-        const snapshot = core.getSnapshot();
-        if (!snapshot.project) return false;
-        const packaged = source
-          ? attachOnlineFootprint({ ...snapshot.project, pcb: board }, source)
-          : snapshot.project;
-        return core.replaceBoard(board, packaged.nativeFiles, edit);
+        return core.replaceBoard(board);
       } catch (error) {
         reportError((error as Error).message);
         return false;
       }
     },
     [core, reportError],
+  );
+  const pendingBoardCommit = useRef<AbortSignal | null>(null);
+  const commitBoardWithFill = useCallback(
+    (board: PCB, source: FootprintSource | undefined, edit: 'footprint-position' | undefined, signal: AbortSignal) => {
+      const { project } = core.getSnapshot();
+      if (!project) return false;
+      if (nativeFileBusy.current || closingDocument.current)
+        throw new Error('Wait for the current project file operation to finish.');
+      const files = source ? attachOnlineFootprint({ ...project, pcb: board }, source).nativeFiles : project.nativeFiles;
+      const accepted = core.replaceBoardWithFill(board, files, edit, signal);
+      if (!(accepted instanceof Promise)) return accepted;
+      pendingBoardCommit.current = signal;
+      return accepted.finally(() => {
+        if (pendingBoardCommit.current === signal) pendingBoardCommit.current = null;
+      });
+    },
+    [core],
   );
   const sourcePreparation = useRef<AbortController | null>(null);
   const editorPreparation = useRef<AbortController | null>(null);
@@ -2050,6 +2119,7 @@ export default function Workbench({
     navigationIntent.current++;
     sourcePreparation.current?.abort();
     editorPreparation.current?.abort();
+    setSchematicNavigationRequest(null);
     setCanvasFocus(null);
     setModelComponentFocus(null);
     return navigationIntent.current;
@@ -2104,7 +2174,7 @@ export default function Workbench({
     }
     if (pending) {
       setSelected(null);
-      setTool('select');
+      setSchematicTool('select');
     }
     return next;
   }
@@ -2133,6 +2203,13 @@ export default function Workbench({
           detail: editorProjectTitle,
         });
         await paintLoading(control.signal);
+        const opening = core.getSnapshot();
+        if (next === 'layout' && !layoutOpened && opening.sourceDraft === null && opening.project?.pcb) {
+          // Read existing pours while the editor module loads. Source and
+          // navigation are rechecked below before changing the active view.
+          void loadLayoutEditor().catch(() => undefined);
+          await pcbDisplay.open(opening.project.pcb, control.signal);
+        }
       }
       if (next !== 'source' && !(await applySource(navigationSignal))) return false;
       navigationSignal?.throwIfAborted();
@@ -2175,73 +2252,11 @@ export default function Workbench({
     setModal('history');
     return true;
   }
-  const changeSchematicSection = useCallback(
-    (next: SchematicSectionView) => {
-      const state = core.getSnapshot();
-      if (
-        !active ||
-        screen !== 'workspace' ||
-        view !== 'canvas' ||
-        !state.project ||
-        modal ||
-        confirmation ||
-        document.querySelector('dialog[open]') ||
-        state.sourceDraft !== null ||
-        state.editingBlocked ||
-        schematicComposing.current
-      )
-        return false;
-      if (propertiesDraftPending()) {
-        reportError('Apply or discard the Properties edits before switching section.');
-        return false;
-      }
-      if (next === schematicSectionRef.current) return true;
-      cancelPendingNavigation();
-      setSchematicMoveRequest(null);
-      setSchematicNavigationRequest(null);
-      setRuleFocus(null);
-      setCanvasFocus(null);
-      setPropertiesFocusRequest(null);
-      setInspectedPartId(null);
-      setExplicitPropertiesId(null);
-      setPropertiesDismissed(false);
-      setTool('select');
-      setSchematicSection(next);
-      return true;
-    },
-    [active, screen, view, modal, confirmation, core, reportError],
-  );
-  function revealSchematicTargets(
-    sheet: Circuit,
-    objectIds: readonly string[],
-  ): SchematicSectionView {
-    const section = schematicSectionRef.current;
-    if (section === 'all') return section;
-    const ids = schematicSectionIds(sheet, section);
-    if (objectIds.every((id) => ids.has(id))) return section;
-    setSchematicMoveRequest(null);
-    setSchematicNavigationRequest(null);
-    setRuleFocus(null);
-    setCanvasFocus(null);
-    setPropertiesFocusRequest(null);
-    setSchematicSection('all');
-    return 'all';
-  }
-  function followSchematicPartSection(schematicId: string, partId: string) {
+  function selectCommittedSchematicPart(schematicId: string, partId: string) {
     const snapshot = core.getSnapshot();
     const sheet = snapshot.project ? findSchematic(snapshot.project, schematicId) : null;
     const part = sheet?.parts.find((part) => part.id === partId);
     if (!sheet || !part) return false;
-    const previous = schematicSectionRef.current;
-    const section = previous === 'all' ? 'all' : partSchematicSection(part);
-    if (section !== previous) {
-      setSchematicMoveRequest(null);
-      setSchematicNavigationRequest(null);
-      setRuleFocus(null);
-      setCanvasFocus(null);
-      setPropertiesFocusRequest(null);
-      setSchematicSection(section);
-    }
     setCanvasSelection([part.id]);
     setPropertiesDismissed(false);
     setInspectedPartId(null);
@@ -2378,6 +2393,9 @@ export default function Workbench({
     actor: CapabilityActor = 'human',
   ): Promise<'saved' | 'cancelled' | Error> {
     if (!doc) return 'cancelled';
+    pendingMotion.current?.finish();
+    if (pendingBoardCommit.current && !pendingBoardCommit.current.aborted)
+      return new Error('Wait for the Layout edit to finish or cancel it before saving.');
     if (nativeFileBusy.current || closingDocument.current)
       return new Error('A project file operation is already in progress.');
     const checkOrdinaryDrafts = () => {
@@ -2590,7 +2608,6 @@ export default function Workbench({
         sheetPropertiesDrafts.current.clear();
         propertiesPending.current = false;
         setSchematicMoveRequest(null);
-        setSchematicNavigationRequest(null);
         setSelected(null);
         setTool('select');
         setDrawingPending(false);
@@ -2826,10 +2843,9 @@ export default function Workbench({
       !sheet?.parts.some((part) => part.id === id)
     )
       return;
-    const section = revealSchematicTargets(sheet, [id]);
     showRightSidebar();
     setSchematicSectionOpen('properties', true);
-    setCanvasSelection(visibleSchematicIds(sheet, layers, section).has(id) ? [id] : emptySelection);
+    setCanvasSelection(visibleSchematicIds(sheet, layers).has(id) ? [id] : emptySelection);
     setPropertiesDismissed(false);
     setExplicitPropertiesId(null);
     setInspectedPartId(id);
@@ -2903,7 +2919,7 @@ export default function Workbench({
     const commitFields = () => {
       const accepted = commit(d);
       if (accepted && assignment !== previousAssignment && view === 'canvas')
-        followSchematicPartSection(sourceCircuit.id, selectedPart.id);
+        selectCommittedSchematicPart(sourceCircuit.id, selectedPart.id);
       return accepted;
     };
     if (
@@ -3055,7 +3071,7 @@ export default function Workbench({
       if (e.altKey || drawingOpen) return;
       if (e.key === 'Escape') {
         setModal(null);
-        setTool('select');
+        if (view === 'canvas') setTool('select');
         setSelected(null);
         return;
       }
@@ -3408,9 +3424,9 @@ export default function Workbench({
     return preparedChatProject.current.project;
   }, [core]);
   useEffect(() => {
-    if (source) prepareChatProject();
-    else preparedChatProject.current = null;
-  }, [source, prepareChatProject]);
+    // Keep Send current without parsing a whole unused Agent document on each edit.
+    if (preparedChatProject.current?.source !== source) preparedChatProject.current = null;
+  }, [source]);
 
   async function readWorkspaceContext(
     signal?: AbortSignal,
@@ -3473,7 +3489,6 @@ export default function Workbench({
         active,
         view,
         activeSchematicId: schematic.id,
-        schematicSection,
         selection,
       },
       simulation: !spiceAvailable
@@ -3504,7 +3519,7 @@ export default function Workbench({
           diskObservationSelected ||
           (!!observedSourceFile && 'readOnly' in observedSourceFile && observedSourceFile.readOnly),
         dirty: nativeProjectDirty(state.project, cleanSourceRef.current, filenameRef.current),
-        layers,
+        layers: displayLayers,
         selectionFilters,
         grid,
         gridSpacing,
@@ -3575,7 +3590,7 @@ export default function Workbench({
         snapshot.sourceDraft !== null &&
         ((id === 'workbench.view' && input.view !== 'source') ||
           (id === 'workbench.panel' && ['layers', 'history'].includes(String(input.panel))) ||
-          ['workbench.schematicSection', 'simulation.show', 'thermal.show'].includes(id))
+          ['simulation.show', 'thermal.show'].includes(id))
       )
         throw new Error('Apply the pending Source edits before changing the workspace view.');
     },
@@ -3583,10 +3598,6 @@ export default function Workbench({
     datasheet: readProjectDatasheet,
     datasheetPage: readProjectDatasheetPage,
     view: changeView,
-    schematicSection: (section, signal) => {
-      signal.throwIfAborted();
-      return changeSchematicSection(section);
-    },
     sourceFile: {
       available: () => {
         const available = nativeActionAvailability();
@@ -3607,7 +3618,7 @@ export default function Workbench({
     },
     selection: (ids) => {
       if (!doc) throw new Error('Open a schematic before selecting objects.');
-      const visible = selectableSchematicIds(doc, layers, selectionFilters, schematicSection);
+      const visible = selectableSchematicIds(doc, layers, selectionFilters);
       if (ids.some((id) => !visible.has(id)))
         throw new Error(
           'Choose visible objects allowed by the active schematic selection filters.',
@@ -4124,7 +4135,7 @@ export default function Workbench({
                 : []),
               {
                 label: sidebarVisible ? 'Hide left panel' : 'Show left panel',
-                run: () => setSidebarVisible((value) => !value),
+                run: toggleSidebar,
                 separatorBefore: true,
               },
               ...(rightSidebarAvailable
@@ -4146,20 +4157,20 @@ export default function Workbench({
   ];
   const canvasProperties = useEditorAction(openObjectProperties);
   const canvasDelete = useEditorAction(remove);
-  const organizationRun = useRef<AbortController | null>(null);
-  const [organizing, setOrganizing] = useState(false);
-  const [organizationStatus, setOrganizationStatus] = useState('');
+  const schematicAgentRun = useRef<AbortController | null>(null);
+  const [schematicAgentBusy, setSchematicAgentBusy] = useState(false);
+  const [schematicAgentStatus, setSchematicAgentStatus] = useState('');
   const [organizationMotion, setOrganizationMotion] = useState<{ from: Circuit; to: Circuit }>();
   useEffect(() => {
-    setOrganizationStatus('');
+    setSchematicAgentStatus('');
     setOrganizationMotion(undefined);
-    return () => organizationRun.current?.abort();
+    return () => schematicAgentRun.current?.abort();
   }, [active, screen, view, doc?.id, drawingOpen]);
   useEffect(() => {
-    if (!organizationStatus || organizing) return;
-    const timer = window.setTimeout(() => setOrganizationStatus(''), 2400);
+    if (!schematicAgentStatus || schematicAgentBusy) return;
+    const timer = window.setTimeout(() => setSchematicAgentStatus(''), 2400);
     return () => window.clearTimeout(timer);
-  }, [organizationStatus, organizing]);
+  }, [schematicAgentStatus, schematicAgentBusy]);
   const pendingSheetFocus = useRef<string | null>(null);
   const canNavigateSheets = useEditorAction(() => {
     const live = core.getSnapshot();
@@ -4185,9 +4196,7 @@ export default function Workbench({
       return;
     }
     cancelPendingNavigation();
-    setCanvasFocus(null);
     setRuleFocus(null);
-    setSchematicNavigationRequest(null);
     setSchematicMoveRequest(null);
     if (tool === 'place-sheet') setTool('select');
     pendingSheetFocus.current = id;
@@ -4214,56 +4223,91 @@ export default function Workbench({
     const target = pages.find((page) => page.parentId === doc?.id && page.blockId === blockId);
     if (target) navigateSheet(target.circuit.id);
   });
-  const organizeSchematic = useEditorAction(async () => {
-    if (!doc || !canNavigateSheets() || propertiesDraftPending())
-      throw new Error('Apply pending edits before organizing the schematic.');
-    if (organizationRun.current) return;
-    if (!agents.some((agent) => agent.id === provider && agent.available))
-      throw new Error('Choose an available Agent in Settings to organize the schematic.');
-    const control = new AbortController();
-    organizationRun.current = control;
-    setOrganizing(true);
-    setOrganizationStatus('Organizing schematic…');
-    const sheet = doc;
-    const revision = core.getSnapshot().revision;
-    try {
-      const workspace = await readWorkspaceContext(control.signal, 'progressive');
-      control.signal.throwIfAborted();
-      const model = cachedAgentModel(provider, models[provider] || '');
-      const applied = await requestSchematicOrganization({
-        schematicId: sheet.id,
-        title: sheet.title,
-        basis: circuitFingerprint(sheet),
-        workspace,
-        geometry: schematicOrganizationGeometry(sheet),
-        inputSchema: schematicOrganizationInputSchema,
-        provider,
-        model: models[provider] || model?.id,
-        effort: model?.efforts?.includes('low') ? 'low' : undefined,
-        signal: control.signal,
-        query: (name, input) => chatCapabilities.query(name, input, { signal: control.signal }),
-        apply: (plan) => {
-          control.signal.throwIfAborted();
-          if (!canNavigateSheets() || current.current?.id !== sheet.id || propertiesDraftPending())
-            throw new Error('The active schematic changed while organizing it.');
-          const result = core.execute('schematic.organize', plan, { expectedRevision: revision });
-          const project = core.getSnapshot().project;
-          const next = project && findSchematic(project, sheet.id);
-          if (next && next !== sheet) setOrganizationMotion({ from: sheet, to: next });
-          return result;
-        },
-      });
-      setOrganizationStatus(applied ? 'Schematic organized' : 'No arrangement proposed');
-    } catch (error) {
-      setOrganizationStatus('');
-      if (!control.signal.aborted) throw error;
-    } finally {
-      if (organizationRun.current === control) {
-        organizationRun.current = null;
-        setOrganizing(false);
+  const runSchematicAgent = useEditorAction(
+    async (action: SchematicAgentAction, instructions: string) => {
+      if (schematicAgentRun.current) return;
+      if (!doc || !boardSchematic || !canNavigateSheets() || propertiesDraftPending())
+        throw new Error('Apply pending edits before running an Agent action.');
+      if (!agents.some((agent) => agent.id === provider && agent.available))
+        throw new Error('Choose an available Agent in Settings to run this action.');
+      const control = new AbortController();
+      schematicAgentRun.current = control;
+      setSchematicAgentBusy(true);
+      setSchematicAgentStatus(action.running);
+      const sheet = doc;
+      const revision = core.getSnapshot().revision;
+      const checkCurrent = () => {
+        control.signal.throwIfAborted();
+        if (
+          !canNavigateSheets() ||
+          current.current?.id !== sheet.id ||
+          core.getSnapshot().revision !== revision ||
+          propertiesDraftPending()
+        )
+          throw new Error('The active schematic changed during the Agent action.');
+      };
+      try {
+        const workspace = await readWorkspaceContext(control.signal, 'progressive');
+        checkCurrent();
+        const model = cachedAgentModel(provider, models[provider] || '');
+        const applied = await requestSchematicAction({
+          action,
+          instructions,
+          sheet,
+          parts: boardSchematic.parts,
+          tags: componentTags,
+          basis: circuitFingerprint(sheet),
+          workspace,
+          provider,
+          model: models[provider] || model?.id,
+          effort: model?.efforts?.includes('low') ? 'low' : undefined,
+          signal: control.signal,
+          query: (name, input) => {
+            checkCurrent();
+            return chatCapabilities.query(name, input, { signal: control.signal });
+          },
+          apply: (plan) => {
+            checkCurrent();
+            const result = core.execute(action.command, plan, {
+              expectedRevision: revision,
+              signal: control.signal,
+            });
+            if (action.command === 'schematic.organize') {
+              const project = core.getSnapshot().project;
+              const next = project && findSchematic(project, sheet.id);
+              if (next && next !== sheet) setOrganizationMotion({ from: sheet, to: next });
+            }
+            return result;
+          },
+        });
+        if (!control.signal.aborted)
+          setSchematicAgentStatus(
+            applied && core.getSnapshot().revision !== revision
+              ? action.complete
+              : action.unchanged,
+          );
+      } catch (error) {
+        setSchematicAgentStatus('');
+        if (!control.signal.aborted) throw error;
+      } finally {
+        if (schematicAgentRun.current === control) {
+          schematicAgentRun.current = null;
+          setSchematicAgentBusy(false);
+        }
       }
-    }
-  });
+    },
+  );
+  const agentMenuActions = useMemo<CanvasMenuAction[]>(
+    () =>
+      schematicAgentActions.map((action) => ({
+        id: action.command,
+        group: 'agent',
+        label: action.label,
+        icon: action.icon,
+        run: (prompt = '') => runSchematicAgent(action, prompt),
+      })),
+    [runSchematicAgent],
+  );
   const createSubsheet = useEditorAction((ids: string[]) => {
     if (!doc || !canNavigateSheets() || pages.length >= maxSchematicPages) return;
     if (propertiesDraftPending()) {
@@ -4364,7 +4408,7 @@ export default function Workbench({
       return false;
     }
     if (!commit(next, prepared?.nativeFiles)) return false;
-    followSchematicPartSection(next.id, id);
+    selectCommittedSchematicPart(next.id, id);
     return true;
   });
   const onCanvasViewportChange = useCallback(
@@ -4434,6 +4478,7 @@ export default function Workbench({
   );
   const applyChatProposal = useEditorAction(onApply);
   const openChatSettings = useCallback(() => setModal('agent-settings'), []);
+  const openRenderSettings = useCallback(() => setModal('render-settings'), []);
   const newChatSession = useEditorAction(() => {
     const candidate = createSession();
     setSessionState((current) => openNewSession(current, candidate, runningSessions));
@@ -4494,7 +4539,7 @@ export default function Workbench({
       snapshot.project?.pcb === board
     );
   }
-  const changeParasiticsMode = useEditorAction((mode: ParasiticsMode) => {
+  const changeParasiticsMode = useEditorAction((mode: LayoutParasiticsMode) => {
     const currentBoard = core.getSnapshot().project?.pcb;
     if (currentBoard && canPickLayoutParasitics(currentBoard)) setParasiticsMode(mode);
   });
@@ -4533,7 +4578,7 @@ export default function Workbench({
     const board = core.getSnapshot().project?.pcb;
     if (!board) return;
     if (parasiticsMode === 'net') selectLayoutParasiticsNet({ board });
-    else selectLayoutParasiticsTerminal({ board });
+    else if (parasiticsMode === 'terminal') selectLayoutParasiticsTerminal({ board });
   });
   const getParasiticsImportBlock = useEditorAction(() => {
     const snapshot = core.getSnapshot();
@@ -4580,7 +4625,6 @@ export default function Workbench({
       setCanvasFocus(null);
       setPropertiesFocusRequest(null);
       setSelection(emptySelection);
-      setSchematicSection('all');
       setTool('select');
       setSchematicFileId(schematicId);
       setView('canvas');
@@ -5236,8 +5280,7 @@ export default function Workbench({
         const sheet = findSchematic(current.project!, target.sheetId);
         if (!sheet) return;
         setSchematicFileId(sheet.id);
-        const targetSection = revealSchematicTargets(sheet, [target.partId]);
-        const eligible = selectableSchematicIds(sheet, layers, selectionFilters, targetSection);
+        const eligible = selectableSchematicIds(sheet, layers, selectionFilters);
         setCanvasSelection(eligible.has(target.partId) ? [target.partId] : emptySelection);
         setInspectedPartId(null);
         setExplicitPropertiesId(null);
@@ -5395,26 +5438,19 @@ export default function Workbench({
   // and icons while stable actions read current Source/view state on activation.
   const schematicModeActions = useMemo(
     () => (
-      <div className="editor-tool-group" role="group" aria-label="Canvas modes">
-        <ToolButton
-          label="Interaction mode"
-          active={schematicCanvasView && tool === 'select'}
-          onClick={() => activateSchematicTool('select')}
-        >
-          <MousePointer2 size={17} />
-        </ToolButton>
-        <ToolButton
-          label="Annotation mode"
-          active={schematicCanvasView && tool === 'annotate'}
-          disabled={sourcePending}
-          onClick={() => activateSchematicTool('annotate')}
-        >
-          <MessageSquareText size={17} />
-        </ToolButton>
-      </div>
+      <CanvasModeSwitch
+        interacting={tool === 'select'}
+        annotating={tool === 'annotate'}
+        annotationDisabled={sourcePending}
+        onInteraction={() => activateSchematicTool('select')}
+        onAnnotation={() => activateSchematicTool('annotate')}
+      />
     ),
-    [schematicCanvasView, tool, sourcePending, activateSchematicTool],
+    [tool, sourcePending, activateSchematicTool],
   );
+  const activeMarker = schematicCanvasView
+    ? electricalMarkers.find((marker) => marker.value === tool)
+    : undefined;
   const schematicPlaceActions = useMemo(
     () => (
       <div className="editor-tool-group" role="group" aria-label="Place and connect">
@@ -5444,25 +5480,16 @@ export default function Workbench({
         >
           <SheetIcon width={17} height={17} strokeWidth={(2 * 16) / 24} />
         </ToolButton>
-        <div
-          className={
-            schematicCanvasView && ['label', 'global-label', 'no-connect'].includes(tool)
-              ? 'tool-menu active'
-              : 'tool-menu'
-          }
-        >
+        <div className={activeMarker ? 'tool-menu active' : 'tool-menu'}>
           <Select
             label="Place electrical marker"
-            value=""
-            icon={<Tag size={16} />}
+            value={activeMarker?.value ?? ''}
+            placeholder="Choose a marker"
+            icon={activeMarker?.icon ?? electricalMarkers[0].icon}
             compact
             iconOnly
             showChevron={false}
-            options={[
-              { value: 'label', label: 'Net label' },
-              { value: 'global-label', label: 'Global label' },
-              { value: 'no-connect', label: 'No-connect marker' },
-            ]}
+            options={electricalMarkers}
             onChange={(value) => activateSchematicTool(value as Tool)}
           />
         </div>
@@ -5473,6 +5500,7 @@ export default function Workbench({
       tool,
       sheetPlacementDisabled,
       powerChooserOpen,
+      activeMarker,
       openSchematicLibrary,
       openSchematicPower,
       activateSchematicWire,
@@ -5569,6 +5597,7 @@ export default function Workbench({
     () => (
       <AppHeader
         title={screen === 'workspace' && hasDocument ? headerProjectTitle : undefined}
+        home={screen === 'home'}
         inert={projectOpening}
         onHome={openWorkspaceHome}
       >
@@ -5601,7 +5630,7 @@ export default function Workbench({
             />
             <RevealButton
               className="header-project-close"
-              icon={FolderX}
+              icon={X}
               label="Close project"
               onClick={closeHeaderProject}
             />
@@ -5654,7 +5683,6 @@ export default function Workbench({
   const workspaceNavigationActions = useMemo(
     () => (
       <>
-        <NavigationButton compact icon={HomeIcon} label="Home" onClick={openWorkspaceHome} />
         <NavigationButton
           compact
           icon={FolderPlus}
@@ -5670,7 +5698,7 @@ export default function Workbench({
         <NavigationButton compact icon={Blocks} label="Plugins" onClick={openWorkspacePlugins} />
       </>
     ),
-    [openWorkspaceHome, createWorkspaceProject, openWorkspaceProject, openWorkspacePlugins],
+    [createWorkspaceProject, openWorkspaceProject, openWorkspacePlugins],
   );
   const openWorkspaceSettings = useCallback(() => setModal('settings'), []);
   const providerBusy = Boolean(runningSessions[activeSessionId]);
@@ -5872,37 +5900,15 @@ export default function Workbench({
         coordinates={
           view === 'canvas' ? (
             <CanvasCoordinates coordinates={coordinates} />
-          ) : view === '3d' && modelMode === 'Measure distance' ? (
-            <MeasurementReadout measurement={modelMeasurement} spatial />
           ) : view === '3d' && modelMode === 'Draw sketch' ? (
             <ModelSketchCoordinates coordinates={modelSketchCoordinates} />
           ) : undefined
         }
         status={draftStatus || undefined}
-        actions={
-          view === 'canvas' ? (
-            <div className="layout-status-selects">
-              <SchematicSectionSwitch
-                value={schematicSection}
-                onChange={changeSchematicSection}
-                composing={schematicComposing}
-                disabled={
-                  !active ||
-                  sourcePending ||
-                  !!coreSnapshot.editingBlocked ||
-                  !!modal ||
-                  !!confirmation
-                }
-              />
-              {gridDensityControl}
-            </div>
-          ) : view === '3d' ? (
-            <>
-              <span className="model-error-target" ref={setModelErrorTarget} />
-              {gridDensityControl}
-            </>
-          ) : undefined
+        controls={
+          view === '3d' ? <span className="model-error-target" ref={setModelErrorTarget} /> : undefined
         }
+        actions={gridDensityControl}
       />
     ),
     [
@@ -5914,17 +5920,10 @@ export default function Workbench({
       schematicMoveMode,
       tool,
       coordinates,
-      modelMeasurement,
       modelSketchCoordinates,
       gridDensityControl,
       draftStatus,
       ruleStatus,
-      schematicSection,
-      changeSchematicSection,
-      sourcePending,
-      coreSnapshot.editingBlocked,
-      modal,
-      confirmation,
     ],
   );
   const schematicViewFocus =
@@ -5984,7 +5983,6 @@ export default function Workbench({
         scopeKey={`${activeSessionId}:${view}:${sidebarVisible}`}
       />
       <DesktopTitlebar
-        loading={projectOpening}
         menus={projectOpening ? undefined : titlebarMenus}
         editMenu={projectOpening ? undefined : editMenu}
         composing={editComposing}
@@ -6061,14 +6059,7 @@ export default function Workbench({
             }}
           >
             <nav className="nav-rail" aria-label="Workspace navigation">
-              {!sidebarVisible && (
-                <SidebarToggle
-                  side="left"
-                  visible={false}
-                  onToggle={toggleSidebar}
-                  className="conversation-restore"
-                />
-              )}
+              <SidebarToggle side="left" visible={sidebarVisible} onToggle={toggleSidebar} />
               {workspaceNavigationActions}
               <ProjectNavigation
                 projects={projects}
@@ -6096,9 +6087,9 @@ export default function Workbench({
                 onFind={toggleAgentFind}
                 setSessions={setSessions}
                 getDesign={getChatDesign}
+                hasDesign={Boolean(boardSchematic?.parts.length || project?.pcb?.footprints.length)}
                 annotationDesign={session.annotations?.length ? chatAnnotationDesign : undefined}
                 sidebarVisible={sidebarVisible}
-                onToggleSidebar={toggleSidebar}
                 getWorkspaceContext={readChatContext}
                 capabilities={chatCapabilities}
                 agents={agents}
@@ -6138,6 +6129,24 @@ export default function Workbench({
                 hidden={!projectEditorVisible}
                 inert={drawingOpen}
               >
+                <ComponentTagProvider
+                  tags={componentTags}
+                  parts={boardSchematic?.parts}
+                  editing={{
+                    host: capabilityHost,
+                    revision: coreSnapshot.revision,
+                    netDeleteBlock: () =>
+                      schematicComposing.current || propertiesDraftPending()
+                        ? 'Finish editing Properties before deleting a net.'
+                        : layoutSyncStatus.pending || layoutSyncStatus.error
+                          ? 'Complete PCB synchronization before deleting a net.'
+                          : '',
+                    disabled:
+                      !active || screen !== 'workspace' || !rightSidebarVisible ||
+                      !!modal || !!confirmation || sourceDraft !== null || drawingDisabled,
+                  }}
+                >
+                <SchematicVisualization pages={pages} boardNets={project?.pcb?.nets} visibility={netVisibility}>
                 <div
                   className="file-editor-surface schematic-surface"
                   hidden={view !== 'canvas'}
@@ -6151,13 +6160,13 @@ export default function Workbench({
                     >
                       {() => (
                         <div
+                          ref={bindToolbarWheel}
                           className="editor-toolbar"
                           role="group"
                           aria-label="Schematic tools"
                           hidden={view !== 'canvas'}
                         >
                           <div className="editor-primary-actions">
-                            {schematicModeActions}
                             {schematicPlaceActions}
                             <div
                               className="editor-tool-group editor-history-actions"
@@ -6224,13 +6233,12 @@ export default function Workbench({
                           }
                           onNavigationRequestHandled={onNavigationRequestHandled}
                           key={doc.id}
-                          sectionView={schematicSection}
                           onViewportChange={onCanvasViewportChange}
                           initialViewport={sheetViewports.current.get(doc.id)}
                           onOpenSheet={openSheetBlock}
                           onCreateSubsheet={createSubsheet}
                           onPlaceSheet={placeSubsheet}
-                          onOrganizeSchematic={organizeSchematic}
+                          agentActions={schematicAgentBusy ? undefined : agentMenuActions}
                           organizationMotion={organizationMotion}
                           doc={doc}
                           pages={pages}
@@ -6249,6 +6257,7 @@ export default function Workbench({
                           onAnnotationsChange={onAnnotationsChange}
                           onAnnotationAdd={onAnnotationAdd}
                           onCommit={commit}
+                          onCommitMotion={commitMotion}
                           getRevision={getPropertiesRevision}
                           onPlacePart={placeCanvasPart}
                           setTool={setTool}
@@ -6262,17 +6271,20 @@ export default function Workbench({
                           leftButtonDrag={appearanceSettings.appearance.leftButtonDrag}
                           onError={reportError}
                         />
-                        {organizationStatus && (
-                          <div className="schematic-organization-status">
-                            {organizing && <LoadingSignal />}
-                            <span role="status">{organizationStatus}</span>
-                            {organizing && (
+                        {view === 'canvas' && schematicModeActions}
+                        {schematicAgentStatus && (
+                          <div className="schematic-agent-status">
+                            {schematicAgentBusy && <LoadingSignal />}
+                            <span role="status">{schematicAgentStatus}</span>
+                            {schematicAgentBusy && (
                               <button
                                 type="button"
                                 className="icon-button"
-                                aria-label="Cancel schematic organization"
-                                title="Cancel schematic organization"
-                                onClick={() => organizationRun.current?.abort()}
+                                aria-label="Cancel Agent action"
+                                title="Cancel Agent action"
+                                onKeyDown={guardButtonActivation}
+                                onKeyUp={guardButtonActivation}
+                                onClick={() => schematicAgentRun.current?.abort()}
                               >
                                 <X size={15} aria-hidden="true" />
                               </button>
@@ -6594,8 +6606,10 @@ export default function Workbench({
                         <section className="schematic-properties-empty">
                           <PropertiesEmptyState icon={SymbolIcon}>
                             {tool === 'annotate'
-                              ? 'Exit annotation mode to inspect component properties.'
-                              : 'Select a component to view its properties.'}
+                              ? propertyHints.annotate
+                              : wire
+                                ? propertyHints.wire
+                                : propertyHints.schematic}
                           </PropertiesEmptyState>
                         </section>
                       )}
@@ -6608,7 +6622,7 @@ export default function Workbench({
                         onOpenChange={(open) => setSchematicSectionOpen('visualization', open)}
                       >
                         <SchematicLayers
-                          layers={layers}
+                          layers={displayLayers}
                           onChange={(schematicLayers) =>
                             appearanceSettings.update({
                               ...appearanceSettings.appearance,
@@ -6633,207 +6647,215 @@ export default function Workbench({
                     </div>
                   </div>
                 </div>
+                </SchematicVisualization>
                 {layoutOpened && project && (
-                  <div
-                    className="file-editor-surface"
-                    hidden={view !== 'layout'}
-                    inert={Boolean(editorLoading)}
+                  <LayoutTagAnalysisProvider
+                    board={project.pcb ?? undefined}
+                    open={parasiticsVisible}
+                    enabled={parasiticsPicking && parasiticsMode === 'tags'}
                   >
-                    <Suspense
-                      fallback={
-                        <WorkspaceLoading
-                          panel
-                          detail={editorProjectTitle}
-                          label="Loading the PCB layout editor"
-                        />
-                      }
+                    <div
+                      className="file-editor-surface"
+                      hidden={view !== 'layout'}
+                      inert={Boolean(editorLoading)}
                     >
-                      <RetainedLayoutEditor
-                        fillRules={fillRules}
-                        getComponentActions={layoutComponentActions}
-                        visible={
-                          active &&
-                          screen === 'workspace' &&
-                          view === 'layout' &&
-                          projectEditorVisible
+                      <Suspense
+                        fallback={
+                          <WorkspaceLoading
+                            panel
+                            detail={editorProjectTitle}
+                            label="Loading the PCB layout editor"
+                          />
                         }
-                        sidebarVisible={rightSidebarVisible}
-                        sidebarSizing={planarSidebarSizing}
-                        onShowSidebar={showRightSidebar}
-                        ruleFocus={layoutViewFocus}
-                        showRuleMarker={layoutViewFocus !== canvasFocus}
-                        capabilityHost={capabilityHost}
-                        agentContextRef={layoutAgentContext}
-                        board={project.pcb ?? undefined}
-                        schematic={boardSchematic!}
-                        grid={grid}
-                        gridSpacing={layoutGridSpacing}
-                        placementSuggestionRevision={
-                          appearanceSettings.layoutPreferences.enabled &&
-                          !sourcePending &&
-                          !coreSnapshot.editingBlocked
-                            ? coreSnapshot.revision
-                            : undefined
-                        }
-                        leftButtonDrag={appearanceSettings.appearance.leftButtonDrag}
-                        gridControl={view === 'layout' ? gridDensityControl : undefined}
-                        ruleStatus={view === 'layout' ? ruleStatus : undefined}
-                        rulePanel={view === 'layout' ? rulePanel : undefined}
-                        draftStatus={draftStatus || undefined}
-                        imageExportBlocked={sourcePending || Boolean(coreSnapshot.editingBlocked)}
-                        active={
-                          active &&
-                          screen === 'workspace' &&
-                          view === 'layout' &&
-                          !modal &&
-                          !confirmation
-                        }
-                        onCommit={commitBoard}
-                        fileId={fileId}
-                        projectSource={source}
-                        getRevision={getPropertiesRevision}
-                        onPickRuleTarget={
-                          view === 'layout' && canPickRuleTarget ? startRuleTargetPick : undefined
-                        }
-                        ruleTargetPicker={view === 'layout' ? currentRuleTargetPicker : undefined}
-                        spiceAvailable={spiceAvailable}
-                        onSavePartProperties={saveLayoutPartProperties}
-                        onEditFootprintText={editFootprintText}
-                        onRequestSave={requestPropertiesSave}
-                        syncStatus={layoutSyncStatus}
-                        undoAction={undoAction}
-                        analysisAction={layoutPluginActions}
-                        analysisDrawing={thermalDrawing}
-                        analysisComponentSurface={currentThermalPresentation?.surface}
-                        analysisComponentDetail={thermalComponentDetail}
-                        analysisMarkers={thermalMarkers}
-                        onAnalysisComponentChange={setThermalSelectedFootprint}
-                        analysisOutlineSurface={
-                          currentThermalPresentation?.shown &&
-                          currentThermalPresentation.outlinesShown
-                            ? currentThermalPresentation.surface
-                            : undefined
-                        }
-                        analysisReadout={thermalReadout}
-                        analysisPanel={layoutAnalysisPanelMount}
-                        analysisPanelMode={layoutAnalysis}
-                        powerIntegrityResult={powerIntegrityResult}
-                        analysisLocateRef={thermalLocateRef}
-                        analysisObjectLocateRef={emcLocateRef}
-                        onAnalysisProbe={
-                          currentThermalPresentation?.probing
-                            ? currentThermalPresentation.probeAt
-                            : undefined
-                        }
-                        analysisComposing={
-                          powerIntegrityVisible
-                            ? editComposing
-                            : parasiticsPicking
-                              ? parasiticsComposing
+                      >
+                        <RetainedLayoutEditor
+                          canvasModes={canvasModes}
+                          fillRules={fillRules}
+                          getComponentActions={layoutComponentActions}
+                          visible={
+                            active &&
+                            screen === 'workspace' &&
+                            view === 'layout' &&
+                            projectEditorVisible
+                          }
+                          sidebarVisible={rightSidebarVisible}
+                          sidebarSizing={planarSidebarSizing}
+                          onShowSidebar={showRightSidebar}
+                          ruleFocus={layoutViewFocus}
+                          showRuleMarker={layoutViewFocus !== canvasFocus}
+                          capabilityHost={capabilityHost}
+                          agentContextRef={layoutAgentContext}
+                          board={project.pcb ?? undefined}
+                          schematic={boardSchematic!}
+                          grid={grid}
+                          gridSpacing={layoutGridSpacing}
+                          placementSuggestionRevision={
+                            appearanceSettings.layoutPreferences.enabled &&
+                            !sourcePending &&
+                            !coreSnapshot.editingBlocked
+                              ? coreSnapshot.revision
                               : undefined
-                        }
-                        analysisNetId={parasiticsNetId}
-                        analysisNetSelectionRef={layoutParasiticsSelection}
-                        onAnalysisNetSelection={
-                          parasiticsPicking && parasiticsMode === 'net'
-                            ? selectLayoutParasiticsNet
-                            : undefined
-                        }
-                        analysisTerminals={parasiticsTerminals}
-                        onAnalysisTerminalSelection={
-                          parasiticsPicking && parasiticsMode === 'terminal'
-                            ? selectLayoutParasiticsTerminal
-                            : undefined
-                        }
-                        analysisImportBlockRef={
-                          parasiticsPicking ? layoutParasiticsImportBlock : undefined
-                        }
-                        annotationSessionId={activeSessionId}
-                        annotations={annotations}
-                        onAnnotationsChange={onAnnotationsChange}
-                        annotationDisabled={sourcePending}
-                        onAnnotationAdd={onAnnotationAdd}
-                      />
-                    </Suspense>
-                    {/* Keep plugin lifecycle updates outside the retained editor's hidden tree. */}
-                    {layoutAnalysisPanelTarget &&
-                      createPortal(
-                        <>
-                          {thermalPanel}
-                          {powerIntegrityOpened && powerIntegrityAvailable && project.pcb && (
-                            <Suspense fallback={null}>
-                              <PowerIntegrityPanel
-                                key={project.pcb.id}
-                                board={project.pcb}
-                                schematic={boardSchematic!}
-                                revision={coreSnapshot.revision}
-                                visible={powerIntegrityVisible}
-                                onClose={closePowerIntegrity}
-                                onRun={runPowerIntegrity}
-                                onResult={publishPowerIntegrityOverlay}
-                                spiceImport={powerIntegritySpice}
-                              />
-                            </Suspense>
-                          )}
-                          {emcVisible && project.pcb && (
-                            <Suspense fallback={null}>
-                              <EmcAnalysisPanel
-                                host={capabilityHost}
-                                revision={coreSnapshot.revision}
-                                board={project.pcb}
-                                selectedNetId={emcSelectedNetId}
-                                onLocate={(objectId) => {
-                                  const current = core.getSnapshot();
-                                  if (
-                                    !emcVisible ||
-                                    !contextActive.current ||
-                                    modal ||
-                                    confirmation ||
-                                    current.sourceDraft !== null ||
-                                    current.editingBlocked ||
-                                    current.revision !== coreSnapshot.revision ||
-                                    current.project?.pcb !== project.pcb ||
-                                    schematicComposing.current ||
-                                    propertiesDraftPending()
-                                  )
-                                    return false;
-                                  return emcLocateRef.current?.(objectId) ?? false;
-                                }}
-                                onClose={() => {
-                                  setLayoutAnalysis((current) =>
-                                    current === 'emc' ? null : current,
-                                  );
-                                  emcButton.current?.focus({ preventScroll: true });
-                                }}
-                              />
-                            </Suspense>
-                          )}
-                          {parasiticsVisible && project.pcb && (
-                            <Suspense fallback={null}>
-                              <LayoutParasiticsPanel
-                                board={project.pcb}
-                                schematic={boardSchematic!}
-                                pages={pages}
-                                parentSchematicId={doc?.id ?? project.schematic.id}
-                                host={capabilityHost}
-                                revision={coreSnapshot.revision}
-                                mode={parasiticsMode}
-                                onModeChange={changeParasiticsMode}
-                                terminalIds={parasiticsTerminalIds}
-                                onClearSelection={clearLayoutParasiticsSelection}
-                                selectedNetId={parasiticsNetId}
-                                onSelectNet={setParasiticsNet}
-                                composing={parasiticsComposing}
-                                onClose={closeParasitics}
-                                getImportBlock={getParasiticsImportBlock}
-                                onImported={showImportedParasitics}
-                              />
-                            </Suspense>
-                          )}
-                        </>,
-                        layoutAnalysisPanelTarget,
-                      )}
-                  </div>
+                          }
+                          leftButtonDrag={appearanceSettings.appearance.leftButtonDrag}
+                          gridControl={view === 'layout' ? gridDensityControl : undefined}
+                          ruleStatus={view === 'layout' ? ruleStatus : undefined}
+                          rulePanel={view === 'layout' ? rulePanel : undefined}
+                          draftStatus={draftStatus || undefined}
+                          imageExportBlocked={sourcePending || Boolean(coreSnapshot.editingBlocked)}
+                          active={
+                            active &&
+                            screen === 'workspace' &&
+                            view === 'layout' &&
+                            !modal &&
+                            !confirmation
+                          }
+                          onCommit={commitBoardWithFill}
+                          fileId={fileId}
+                          projectSource={source}
+                          getRevision={getPropertiesRevision}
+                          onPickRuleTarget={
+                            view === 'layout' && canPickRuleTarget ? startRuleTargetPick : undefined
+                          }
+                          ruleTargetPicker={view === 'layout' ? currentRuleTargetPicker : undefined}
+                          spiceAvailable={spiceAvailable}
+                          onSavePartProperties={saveLayoutPartProperties}
+                          onEditFootprintText={editFootprintText}
+                          onRequestSave={requestPropertiesSave}
+                          syncStatus={layoutSyncStatus}
+                          undoAction={undoAction}
+                          analysisAction={layoutPluginActions}
+                          analysisDrawing={thermalDrawing}
+                          analysisComponentSurface={currentThermalPresentation?.surface}
+                          analysisComponentDetail={thermalComponentDetail}
+                          analysisMarkers={thermalMarkers}
+                          onAnalysisComponentChange={setThermalSelectedFootprint}
+                          analysisOutlineSurface={
+                            currentThermalPresentation?.shown &&
+                            currentThermalPresentation.outlinesShown
+                              ? currentThermalPresentation.surface
+                              : undefined
+                          }
+                          analysisReadout={thermalReadout}
+                          analysisPanel={layoutAnalysisPanelMount}
+                          analysisPanelMode={layoutAnalysis}
+                          powerIntegrityResult={powerIntegrityResult}
+                          analysisLocateRef={thermalLocateRef}
+                          analysisObjectLocateRef={emcLocateRef}
+                          onAnalysisProbe={
+                            currentThermalPresentation?.probing
+                              ? currentThermalPresentation.probeAt
+                              : undefined
+                          }
+                          analysisComposing={
+                            powerIntegrityVisible
+                              ? editComposing
+                              : parasiticsPicking
+                                ? parasiticsComposing
+                                : undefined
+                          }
+                          analysisNetId={parasiticsNetId}
+                          analysisNetSelectionRef={layoutParasiticsSelection}
+                          onAnalysisNetSelection={
+                            parasiticsPicking && parasiticsMode === 'net'
+                              ? selectLayoutParasiticsNet
+                              : undefined
+                          }
+                          analysisTerminals={parasiticsTerminals}
+                          onAnalysisTerminalSelection={
+                            parasiticsPicking && parasiticsMode === 'terminal'
+                              ? selectLayoutParasiticsTerminal
+                              : undefined
+                          }
+                          analysisImportBlockRef={
+                            parasiticsPicking ? layoutParasiticsImportBlock : undefined
+                          }
+                          annotationSessionId={activeSessionId}
+                          annotations={annotations}
+                          onAnnotationsChange={onAnnotationsChange}
+                          annotationDisabled={sourcePending}
+                          onAnnotationAdd={onAnnotationAdd}
+                        />
+                      </Suspense>
+                      {/* Keep plugin lifecycle updates outside the retained editor's hidden tree. */}
+                      {layoutAnalysisPanelTarget &&
+                        createPortal(
+                          <>
+                            {thermalPanel}
+                            {powerIntegrityOpened && powerIntegrityAvailable && project.pcb && (
+                              <Suspense fallback={null}>
+                                <PowerIntegrityPanel
+                                  key={project.pcb.id}
+                                  board={project.pcb}
+                                  schematic={boardSchematic!}
+                                  revision={coreSnapshot.revision}
+                                  visible={powerIntegrityVisible}
+                                  onClose={closePowerIntegrity}
+                                  onRun={runPowerIntegrity}
+                                  onResult={publishPowerIntegrityOverlay}
+                                  spiceImport={powerIntegritySpice}
+                                />
+                              </Suspense>
+                            )}
+                            {emcVisible && project.pcb && (
+                              <Suspense fallback={null}>
+                                <EmcAnalysisPanel
+                                  host={capabilityHost}
+                                  revision={coreSnapshot.revision}
+                                  board={project.pcb}
+                                  selectedNetId={emcSelectedNetId}
+                                  onLocate={(objectId) => {
+                                    const current = core.getSnapshot();
+                                    if (
+                                      !emcVisible ||
+                                      !contextActive.current ||
+                                      modal ||
+                                      confirmation ||
+                                      current.sourceDraft !== null ||
+                                      current.editingBlocked ||
+                                      current.revision !== coreSnapshot.revision ||
+                                      current.project?.pcb !== project.pcb ||
+                                      schematicComposing.current ||
+                                      propertiesDraftPending()
+                                    )
+                                      return false;
+                                    return emcLocateRef.current?.(objectId) ?? false;
+                                  }}
+                                  onClose={() => {
+                                    setLayoutAnalysis((current) =>
+                                      current === 'emc' ? null : current,
+                                    );
+                                    emcButton.current?.focus({ preventScroll: true });
+                                  }}
+                                />
+                              </Suspense>
+                            )}
+                            {parasiticsVisible && project.pcb && (
+                              <Suspense fallback={null}>
+                                <LayoutParasiticsPanel
+                                  board={project.pcb}
+                                  schematic={boardSchematic!}
+                                  pages={pages}
+                                  parentSchematicId={doc?.id ?? project.schematic.id}
+                                  host={capabilityHost}
+                                  revision={coreSnapshot.revision}
+                                  mode={parasiticsMode}
+                                  onModeChange={changeParasiticsMode}
+                                  terminalIds={parasiticsTerminalIds}
+                                  onClearSelection={clearLayoutParasiticsSelection}
+                                  selectedNetId={parasiticsNetId}
+                                  onSelectNet={setParasiticsNet}
+                                  composing={parasiticsComposing}
+                                  onClose={closeParasitics}
+                                  getImportBlock={getParasiticsImportBlock}
+                                  onImported={showImportedParasitics}
+                                />
+                              </Suspense>
+                            )}
+                          </>,
+                          layoutAnalysisPanelTarget,
+                        )}
+                    </div>
+                  </LayoutTagAnalysisProvider>
                 )}
                 {objectOpened && project && (
                   <div
@@ -6885,6 +6907,7 @@ export default function Workbench({
                           }
                         >
                           <RetainedModelPreview
+                            canvasModes={canvasModes}
                             projectTitle={editorProjectTitle}
                             revertAction={projectRevertAction}
                             getComponentActions={modelComponentActions}
@@ -6902,7 +6925,7 @@ export default function Workbench({
                             sidebarVisible={rightSidebarVisible}
                             sidebarSizing={assemblySidebarSizing}
                             onShowSidebar={showRightSidebar}
-                            onToggleSidebar={toggleRightSidebar}
+                            onRenderSettings={openRenderSettings}
                             active={
                               active &&
                               screen === 'workspace' &&
@@ -6926,7 +6949,6 @@ export default function Workbench({
                             onModeChange={setModelMode}
                             onSketchPointerChange={modelSketchCoordinates.update}
                             onEditingDraftChange={setModelDrawingBlocked}
-                            distanceMeasurement={modelMeasurement}
                             schematic={boardSchematic!}
                             grid={grid}
                             gridSpacing={modelGridSpacing}
@@ -6961,6 +6983,7 @@ export default function Workbench({
                     </div>
                   </div>
                 )}
+                </ComponentTagProvider>
                 <div
                   className="file-editor-surface"
                   hidden={view !== 'source'}
@@ -7065,7 +7088,7 @@ export default function Workbench({
                       onClose={closeComponentDrawing}
                       onApplied={(kind, id) => {
                         if (kind === 'symbol' && id) {
-                          followSchematicPartSection(doc.id, id);
+                          selectCommittedSchematicPart(doc.id, id);
                           setTool('select');
                         }
                         void closeComponentDrawing('canvas');
@@ -7134,12 +7157,6 @@ export default function Workbench({
         {screen === 'plugins' && (
           <div className="plugins-layout" inert={projectOpening}>
             <nav className="home-sidebar" aria-label="Plugin page navigation">
-              <NavigationButton
-                compact
-                icon={HomeIcon}
-                label="Home"
-                onClick={openWorkspaceHome}
-              />
               <NavigationButton
                 compact
                 icon={FolderPlus}
@@ -7242,7 +7259,11 @@ export default function Workbench({
             onLocate={async (id) => {
               if (schematicComposing.current || propertiesDraftPending()) return;
               const schematicId = doc.id;
-              if (!(await changeView('canvas'))) return;
+              // A newer view can start preparing after changeView resolves
+              // but before this continuation runs. Never queue its stale fit.
+              const opening = changeView('canvas');
+              const intent = navigationIntent.current;
+              if (!(await opening) || intent !== navigationIntent.current) return;
               const snapshot = core.getSnapshot();
               const sheet = snapshot.project ? findSchematic(snapshot.project, schematicId) : null;
               if (
@@ -7255,8 +7276,7 @@ export default function Workbench({
                 !sheet?.parts.some((part) => part.id === id)
               )
                 return;
-              const section = revealSchematicTargets(sheet, [id]);
-              const selectable = selectableSchematicIds(sheet, layers, selectionFilters, section);
+              const selectable = selectableSchematicIds(sheet, layers, selectionFilters);
               setCanvasSelection(selectable.has(id) ? [id] : emptySelection);
               setPropertiesDismissed(false);
               setInspectedPartId(null);
@@ -7299,10 +7319,9 @@ export default function Workbench({
                   schematicComposing.current ||
                   propertiesDraftPending() ||
                   !target ||
-                  !selectableSchematicIds(target, layers, selectionFilters, 'all').has(id)
+                  !selectableSchematicIds(target, layers, selectionFilters).has(id)
                 )
                   return false;
-                revealSchematicTargets(target, [id]);
                 setSchematicFileId(target.id);
                 setCanvasSelection([id]);
                 setPropertiesDismissed(false);
@@ -7387,10 +7406,16 @@ export default function Workbench({
             />
           </DeferredDialog>
         )}
-        {(modal === 'settings' || modal === 'agent-settings') && (
+        {(modal === 'settings' || modal === 'agent-settings' || modal === 'render-settings') && (
           <DeferredDialog title="Settings" onClose={() => setModal(null)}>
             <SettingsDialog
-              initialSection={modal === 'agent-settings' ? 'agents' : 'appearance'}
+              initialSection={
+                modal === 'render-settings'
+                  ? 'render'
+                  : modal === 'agent-settings'
+                    ? 'agents'
+                    : 'appearance'
+              }
               appearance={appearanceSettings}
               agents={agents}
               detecting={detecting}

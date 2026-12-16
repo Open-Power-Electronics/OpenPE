@@ -2,7 +2,6 @@ import type { Circuit } from './circuit';
 import { fieldId, selectedField } from './schematic-edit';
 import type { SchematicLayers } from './schematic-layers';
 import { schematicOutlineIds, visibleSchematicIds } from './schematic-view';
-import type { SchematicSectionView } from './schematic-section';
 import { schematicSheetBlocks, schematicSheetPorts } from './schematic-hierarchy';
 
 export const schematicSelectionFilterOptions = [
@@ -35,9 +34,8 @@ export function selectableSchematicIds(
   doc: Circuit,
   layers: SchematicLayers,
   filters: SchematicSelectionFilters = defaultSchematicSelectionFilters,
-  sectionView: SchematicSectionView = 'all',
 ): Set<string> {
-  const visible = visibleSchematicIds(doc, layers, sectionView);
+  const visible = visibleSchematicIds(doc, layers);
   const ports = layers.labels ? schematicSheetPorts(doc) : [];
   for (const { id } of ports) visible.add(id);
   const sheets = layers.symbols ? schematicSheetBlocks(doc) : [];

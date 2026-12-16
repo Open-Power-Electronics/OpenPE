@@ -9,8 +9,6 @@ type Props = {
   conductors: PowerIntegrityResult['conductors'];
   paintLayerOrder: readonly BoardLayer[];
   hiddenNets: ReadonlySet<string>;
-  dimInactive: boolean;
-  activeLayer: BoardLayer;
 };
 
 export default memo(function PowerIntegrityOverlay({
@@ -18,8 +16,6 @@ export default memo(function PowerIntegrityOverlay({
   conductors,
   paintLayerOrder,
   hiddenNets,
-  dimInactive,
-  activeLayer,
 }: Props) {
   const maximumCurrentA = conductors.reduce(
     (maximum, { currentA }) => Math.max(maximum, Math.abs(currentA)),
@@ -91,7 +87,7 @@ export default memo(function PowerIntegrityOverlay({
     >
       {[...drawingByLayer].map(([layer, drawing]) =>
         drawing.length ? (
-          <g key={layer} opacity={dimInactive && layer !== activeLayer ? 0.25 : undefined}>
+          <g key={layer}>
             {drawing}
           </g>
         ) : null,

@@ -122,8 +122,8 @@ var manifest_default3 = {
 var manifest_default4 = {
   id: "layout-parasitics@openpe",
   name: "Layout Parasitics",
-  description: "Extract R/L networks from filled copper, tracks and vias on the selected PCB net.",
-  detail: "Inspect PCB net connections, copy or import the R/L network, or measure between two copper terminals.",
+  description: "Extract R/L networks and measure copper routes by net, terminal or component tag.",
+  detail: "Inspect PCB nets, measure routes between tagged components or two terminals, and copy or import R/L results.",
   version: "2.2.0",
   author: "OpenPE",
   category: "PCB design",
@@ -132,7 +132,8 @@ var manifest_default4 = {
     "Filled copper zones",
     "SPICE subcircuits",
     "Schematic import",
-    "Two-terminal measurement"
+    "Two-terminal measurement",
+    "Component tag measurements"
   ],
   apiVersion: 1,
   runtime: "builtin",

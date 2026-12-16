@@ -34,7 +34,8 @@ export function MeasurementReadout({
   const estimated = value.start.estimated || value.end.estimated;
   return (
     <span
-      className="measurement-distance"
+      className="measurement-distance editor-tool-sheet"
+      role="group"
       title={`${detail}. Angle from native +X toward +Y${spatial ? '; elevation from the XY plane' : ''}.`}
       aria-label={`Distance ${formatMeasurement(result.distance)} mm. ${detail}${estimated ? '. Estimated body' : ''}`}
     >

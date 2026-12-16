@@ -24,6 +24,8 @@ const bundle = await build({
   stdin: {
     contents: `import React,{useState,useRef,useLayoutEffect} from 'react';import {createRoot} from 'react-dom/client';
       import LayoutEditor from './components/LayoutEditor';
+      import {useCanvasModes} from './components/CanvasModeSwitch';
+      import SidebarToggle from './components/SidebarToggle';
       import Dialog from './components/Dialog';import Select from './components/Select';
       function Test(){const [board,setBoard]=useState(window.fixture.board);const [active,setActive]=useState(true);
         const [schematic,setSchematic]=useState(window.fixture.schematic);const context=useRef(null);
@@ -34,11 +36,18 @@ const bundle = await build({
         window.layoutContext=()=>context.current;
         useLayoutEffect(()=>{window.committedLayoutFixture={board,schematic}},[board,schematic]);
         window.openSelectDialog=()=>{window.dialogSelectChanges=0;setSelectDialog(true)};
-        return <><LayoutEditor board={board} schematic={schematic} active={active} agentContextRef={context}
+        const commit=next=>{if(window.rejectCommit)return false;window.lastBoard=next;window.commits++;setBoard(next);return true};
+        const deferred=(next,source,edit,signal)=>new Promise(resolve=>{
+          window.submissions=(window.submissions||0)+1;
+          window.acceptPending=()=>resolve(!signal.aborted&&commit(next));
+        });
+        const modes=useCanvasModes();
+        return <><LayoutEditor canvasModes={modes} board={board} schematic={schematic} active={active} agentContextRef={context}
           leftButtonDrag={leftButtonDrag}
           sidebarVisible={sidebar} onShowSidebar={()=>setSidebar(true)}
-          onToggleSidebar={window.fixture.sidebarControls?()=>setSidebar(previous=>!previous):undefined}
-          onCommit={next=>{if(window.rejectCommit)return false;window.lastBoard=next;window.commits++;setBoard(next);return true}}
+          undoAction={window.fixture.sidebarControls?<SidebarToggle visible={sidebar} onToggle={()=>setSidebar(previous=>!previous)}/>:undefined}
+          onCommit={window.fixture.deferredCommit?deferred:commit}
+          onRequestSave={window.fixture.deferredCommit?saveAs=>(window.saves??=[]).push({saveAs,x:window.lastBoard.footprints[0].x}):undefined}
           annotations={[]} annotationSessionId="editing" onAnnotationsChange={()=>{}}/>
           {selectDialog&&<Dialog title="Select keyboard guard" onClose={()=>setSelectDialog(false)}>
             <Select label="Dialog layer" value="F.Cu" options={[{value:'F.Cu',label:'F.Cu'},{value:'B.Cu',label:'B.Cu'}]}
@@ -49,6 +58,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outdir: 'test-results/layout-editing-bundle',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
@@ -126,6 +136,10 @@ const board = {
     ].map(([start, end], i) => ({ id: `edge-${i}`, start, end, width: 0.1, layer: 'Edge.Cuts' })),
   ],
 };
+// A stationary hit at the centre inspects the pad. Use the silk edge
+// when the operation targets the owning footprint.
+const a1Body = { x: 20, y: 21 };
+const b2Body = { x: 30, y: 21 };
 const placementLibrary = {
   id: 'Test:Editing',
   name: 'Editing',
@@ -157,6 +171,7 @@ async function run(
   fixtureSchematic = emptyCircuit(),
   libraryDetail,
   leftButtonDrag = 'drag-any',
+  deferredCommit = false,
 ) {
   if (casePattern && !casePattern.test(name)) return;
   matchedCases++;
@@ -194,11 +209,18 @@ async function run(
       sidebarControls,
       libraryDetail,
       leftButtonDrag,
+      deferredCommit,
     },
   );
   for (const content of styles) await page.addStyleTag({ content });
-  await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.addStyleTag({
+    content: 'html,body,#root{height:100%;margin:0}#root{display:flex;flex-direction:column}',
+  });
+  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+    await page.addStyleTag({ content: file.text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
   await canvas.focus();
@@ -778,6 +800,47 @@ try {
     },
   );
 
+  {
+    const input = placementFixture();
+    await run(
+      'pending copper draws one stationary footprint through placement and acceptance',
+      async ({ page, canvas, point, snapshot }) => {
+        const dialog = await openFootprintChooser(page);
+        await dialog.getByRole('button', { name: 'Place', exact: true }).click();
+        const preview = canvas.locator('.layout-footprint.is-placement');
+        await preview.waitFor();
+        await point({ x: 54, y: 34 });
+        await page.keyboard.press('r');
+        const id = await preview.getAttribute('data-selection-id');
+        const pose = () => preview.locator(':scope > g').first().getAttribute('transform');
+        const expected = await pose();
+        await point({ x: 54, y: 34 }, true);
+        await page.locator('[data-copper-pending]').waitFor();
+        await point({ x: 67, y: 44 });
+        assert.equal(await preview.count(), 1);
+        assert.equal(await pose(), expected);
+        assert.deepEqual(await snapshot(), { board: input.board, commits: 0 });
+        await page.evaluate(() => window.acceptPending());
+        await page.locator('[data-copper-pending]').waitFor({ state: 'detached' });
+        assert.equal(await preview.count(), 0);
+        const placed = canvas.locator(`.layout-footprint[data-selection-id="${id}"]`);
+        assert.equal(await placed.count(), 1);
+        assert.equal(
+          await placed.locator(':scope > g').first().getAttribute('transform'),
+          expected,
+        );
+        const result = await snapshot();
+        assert.equal(result.commits, 1);
+        assert.equal(result.board.footprints.length, input.board.footprints.length + 1);
+      },
+      input.board,
+      false,
+      input.schematic,
+      placementLibrary,
+      'drag-any',
+      true,
+    );
+  }
   for (const update of ['already placed', 'deleted']) {
     const input = placementFixture();
     await run(
@@ -914,7 +977,7 @@ try {
     await run(
       'tool number continuity: ' + label + ' restores its draft before cancelling the route',
       async ({ page, canvas, point, snapshot, selected }) => {
-        await point({ x: 20, y: 20 }, true);
+        await point(a1Body, true);
         assert.deepEqual(await selected(), ['A1'], 'The initial footprint pickup is selected.');
         await page.getByRole('button', { name: 'Route tracks', exact: true }).click();
         await point({ x: 50, y: 35 }, true);
@@ -1132,7 +1195,7 @@ try {
   await run(
     'tool select continuity: closed Via net Escape returns to Interaction and retains selection',
     async ({ page, canvas, point, snapshot, selected }) => {
-      await point({ x: 20, y: 20 }, true);
+      await point(a1Body, true);
       await page.getByRole('button', { name: 'Place through via', exact: true }).click();
       await page.getByRole('combobox', { name: 'Via placement net', exact: true }).focus();
       await page.keyboard.press('Escape');
@@ -1189,26 +1252,28 @@ try {
   for (const target of ['selected', 'hovered']) {
     await run(
       'inspection continuity: E reveals collapsed Properties for the ' + target + ' footprint',
-      async ({ page, canvas, point, snapshot }) => {
-        if (target === 'selected') await point({ x: 20, y: 20 }, true);
+      async ({ page, canvas, point, snapshot, selected }) => {
+        if (target === 'selected') await point(a1Body, true);
         await page.getByRole('button', { name: 'Toggle right sidebar', exact: true }).click();
         assert.equal(
           await page.getByRole('complementary', { name: 'Layout sidebar' }).isVisible(),
           false,
         );
-        await point({ x: 30, y: 20 });
+        await point(b2Body);
         await canvas.press('e');
         const inspector = page.getByRole('complementary', { name: 'Layout properties' });
         await inspector.waitFor({ state: 'visible' });
+        assert.deepEqual(await selected(), [target === 'selected' ? 'A1' : 'B2']);
         assert.equal(
-          await inspector.locator('header strong').innerText(),
-          target === 'selected' ? 'A1' : 'B2',
+          await inspector.locator('.inspector-symbol strong').innerText(),
+          'Test:Editing',
         );
         const field = inspector.getByRole('spinbutton', { name: 'X (mm)', exact: true });
-        await page.waitForFunction(
-          () => document.activeElement?.getAttribute('aria-label') === 'X (mm)',
+        assert.equal(
+          await inspector.evaluate((node) => node.contains(document.activeElement)),
+          true,
         );
-        assert.equal(await field.inputValue(), target === 'selected' ? '20' : '30');
+        assert.equal(await field.inputValue(), target === 'selected' ? '20.00' : '30.00');
         assert.deepEqual(await snapshot(), { board, commits: 0 });
       },
       board,
@@ -1220,7 +1285,7 @@ try {
     await run(
       'inspection continuity: snapped no-op and accepted coordinates normalize after ' + method,
       async ({ page, canvas, point, snapshot }) => {
-        await point({ x: 20, y: 20 });
+        await point(a1Body);
         await canvas.press('e');
         const inspector = page.getByRole('complementary', { name: 'Layout properties' });
         const x = inspector.getByRole('spinbutton', { name: 'X (mm)', exact: true });
@@ -1230,14 +1295,14 @@ try {
         else await y.focus();
         assert.equal(
           await x.inputValue(),
-          '20',
+          '20.00',
           'A successful grid no-op displays its accepted coordinate.',
         );
         assert.deepEqual(await snapshot(), { board, commits: 0 });
         await x.fill('20.7');
         if (method === 'Enter') await x.press('Enter');
         else await y.focus();
-        assert.equal(await x.inputValue(), '20.5');
+        assert.equal(await x.inputValue(), '20.50');
         const result = await snapshot();
         assert.equal(result.commits, 1);
         assert.equal(result.board.footprints[0].x, 20.5);
@@ -1256,7 +1321,7 @@ try {
           ' retains its draft after ' +
           method,
         async ({ page, canvas, point, snapshot }) => {
-          await point({ x: 20, y: 20 });
+          await point(a1Body);
           await canvas.press('e');
           const inspector = page.getByRole('complementary', { name: 'Layout properties' });
           const x = inspector.getByRole('spinbutton', { name: 'X (mm)', exact: true });
@@ -1268,7 +1333,7 @@ try {
           assert.match(await x.getAttribute('aria-description'), /Enter a number/);
           assert.deepEqual(await snapshot(), { board, commits: 0 });
           await x.press('Escape');
-          assert.equal(await x.inputValue(), '20');
+          assert.equal(await x.inputValue(), '20.00');
           assert.equal(await x.getAttribute('aria-invalid'), null);
           assert.deepEqual(await snapshot(), { board, commits: 0 });
         },
@@ -1277,10 +1342,64 @@ try {
   }
 
   await run(
+    'pending copper preserves a rejected property, blocks premature Save and applies a retry once',
+    async ({ page, canvas, point, snapshot }) => {
+      await point({ x: 20, y: 20 });
+      await canvas.press('e');
+      await page.getByRole('button', { name: 'Footprint properties' }).click();
+      const x = page
+        .getByRole('complementary', { name: 'Layout properties' })
+        .getByRole('spinbutton', { name: 'X (mm)', exact: true });
+      const pending = page.locator('[data-copper-pending]');
+      await page.evaluate(() => {
+        window.rejectCommit = true;
+      });
+      await x.fill('20.7');
+      await x.press('ControlOrMeta+s');
+      await pending.waitFor();
+      assert.equal(await x.isDisabled(), true);
+      assert.deepEqual(await snapshot(), { board, commits: 0 });
+      assert.equal(await page.evaluate(() => window.submissions), 1);
+      await page.evaluate(() => window.acceptPending());
+      await pending.waitFor({ state: 'detached' });
+      assert.equal(await x.inputValue(), '20.7');
+      assert.equal(await x.getAttribute('aria-invalid'), 'true');
+      assert.deepEqual(await page.evaluate(() => window.saves ?? []), []);
+      await page.evaluate(() => {
+        window.rejectCommit = false;
+      });
+      await x.press('ControlOrMeta+s');
+      await pending.waitFor();
+      await page.keyboard.press('Escape');
+      await pending.waitFor({ state: 'detached' });
+      await page.evaluate(() => window.acceptPending());
+      assert.deepEqual(await snapshot(), { board, commits: 0 });
+      assert.deepEqual(await page.evaluate(() => window.saves ?? []), []);
+      assert.equal(await x.inputValue(), '20.7');
+      await x.press('ControlOrMeta+Shift+s');
+      await pending.waitFor();
+      assert.deepEqual(await page.evaluate(() => window.saves ?? []), []);
+      await page.evaluate(() => window.acceptPending());
+      await pending.waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.submissions), 3);
+      assert.deepEqual(await page.evaluate(() => window.saves), [{ saveAs: true, x: 20.5 }]);
+      assert.equal(await x.inputValue(), '20.50');
+      assert.equal(await x.getAttribute('aria-invalid'), null);
+      assert.equal((await snapshot()).commits, 1);
+    },
+    board,
+    false,
+    emptyCircuit(),
+    undefined,
+    'drag-any',
+    true,
+  );
+  await run(
     'inspection continuity: host rejection preserves an unaccepted coordinate for retry',
     async ({ page, canvas, point, snapshot }) => {
       await point({ x: 20, y: 20 });
       await canvas.press('e');
+      await page.getByRole('button', { name: 'Footprint properties' }).click();
       const x = page
         .getByRole('complementary', { name: 'Layout properties' })
         .getByRole('spinbutton', { name: 'X (mm)', exact: true });
@@ -1299,7 +1418,7 @@ try {
         window.rejectCommit = false;
       });
       await x.press('Enter');
-      assert.equal(await x.inputValue(), '20.5');
+      assert.equal(await x.inputValue(), '20.50');
       const result = await snapshot();
       assert.equal(result.commits, 1);
       assert.equal(result.board.footprints[0].x, 20.5);
@@ -1311,7 +1430,7 @@ try {
     let pickup;
     let fields;
     if (kind === 'footprint') {
-      pickup = { x: 20, y: 20 };
+      pickup = a1Body;
       fields = [
         { label: 'X (mm)', value: 20 },
         { label: 'Y (mm)', value: 20 },
@@ -1382,7 +1501,7 @@ try {
                 .focus();
             assert.equal(
               await field.inputValue(),
-              String(entry.value),
+              entry.value.toFixed(2),
               entry.label + ' normalizes a successful no-op.',
             );
             assert.deepEqual(await snapshot(), { board: input, commits: 0 });
@@ -1392,7 +1511,7 @@ try {
         const field = inspector.getByRole('spinbutton', { name: first.label, exact: true });
         await field.fill(String(first.value + 0.7));
         await field.press('Enter');
-        assert.equal(await field.inputValue(), String(first.value + 0.5));
+        assert.equal(await field.inputValue(), (first.value + 0.5).toFixed(2));
         const expected = structuredClone(input);
         if (kind === 'footprint') expected.footprints[0].x = 20.5;
         else if (kind === 'via') expected.vias[0].x = 30.5;
@@ -1415,7 +1534,7 @@ try {
   await run(
     'inspection continuity: unchanged off-grid coordinates remain exact through Enter and blur',
     async ({ page, canvas, point, snapshot }) => {
-      await point({ x: 20.2, y: 20.3 });
+      await point({ x: 20.2, y: 21.3 });
       await canvas.press('e');
       const inspector = page.getByRole('complementary', { name: 'Layout properties' });
       const x = inspector.getByRole('spinbutton', { name: 'X (mm)', exact: true });
@@ -1424,8 +1543,8 @@ try {
       await y.focus();
       await y.press('Enter');
       await x.focus();
-      assert.equal(await x.inputValue(), '20.2');
-      assert.equal(await y.inputValue(), '20.3');
+      assert.equal(await x.inputValue(), '20.20');
+      assert.equal(await y.inputValue(), '20.30');
       assert.deepEqual(await snapshot(), { board: exactCoordinate, commits: 0 });
     },
     exactCoordinate,
@@ -1436,7 +1555,7 @@ try {
       'continuous editing: changed ' + change + ' cancels M before Enter or pointer placement',
       async ({ page, canvas, point, snapshot, selected }) => {
         if (change === 'PageUp') await canvas.press('PageDown');
-        await point({ x: 20, y: 20 });
+        await point(a1Body);
         await canvas.press('m');
         await point({ x: 24, y: 23 });
         assert.equal(await page.locator('.layout-canvas.is-moving').count(), 1);
@@ -1470,7 +1589,7 @@ try {
     await run(
       'continuous editing: same-layer ' + change + ' retains the exact M preview',
       async ({ page, canvas, point, snapshot }) => {
-        await point({ x: 20, y: 20 });
+        await point(a1Body);
         await canvas.press('m');
         await point({ x: 24, y: 23 });
         const target = canvas.locator('[data-footprint-body="A1"]');
@@ -1503,7 +1622,7 @@ try {
         (legacy ? '229' : 'isComposing') +
         ' preserve drafts and design',
       async ({ page, canvas, point, snapshot, selected }) => {
-        await point({ x: 20, y: 20 });
+        await point(a1Body);
         await canvas.press('e');
         const field = page
           .getByRole('complementary', { name: 'Layout properties' })
@@ -1538,7 +1657,7 @@ try {
           assert.deepEqual(await snapshot(), { board, commits: 0 });
         }
         await page.keyboard.press('Escape');
-        assert.equal(await field.inputValue(), '20');
+        assert.equal(await field.inputValue(), '20.00');
         assert.equal(
           await field.evaluate((input) => document.activeElement === input),
           true,
@@ -1571,7 +1690,7 @@ try {
         .getByRole('spinbutton', { name: 'Track width (mm)', exact: true });
       await field.fill('0.7');
       await page.keyboard.press('Escape');
-      assert.equal(await field.inputValue(), '0.4');
+      assert.equal(await field.inputValue(), '0.40');
       assert.equal(await canvas.evaluate((svg) => document.activeElement === svg), true);
       assert.equal(
         await route.count(),
@@ -1639,12 +1758,12 @@ try {
   await run(
     'routing ignores edit shortcuts for selected and hovered footprints',
     async ({ page, canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 }, true);
+      await point(a1Body, true);
       const routeTool = page.getByRole('button', { name: 'Route tracks', exact: true });
       await routeTool.click();
       await point({ x: 15, y: 15 }, true);
       await point({ x: 25, y: 15 }, true);
-      await point({ x: 30, y: 20 });
+      await point(b2Body);
       for (const key of ['r', 'f', 'Delete']) {
         await canvas.press(key);
         assert.deepEqual(
@@ -1663,7 +1782,7 @@ try {
   await run(
     'Backspace removes only the last zone corner and finishing commits the revised outline once',
     async ({ page, canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 }, true);
+      await point(a1Body, true);
       await page.getByRole('button', { name: 'Draw polygon', exact: true }).click();
       for (const corner of [
         { x: 15, y: 15 },
@@ -1698,6 +1817,7 @@ try {
     await run(
       `arrow keys adjust the pending move and ${finish} commits the displayed preview`,
       async ({ page, canvas, point, snapshot }) => {
+        await point(a1Body, true);
         await point({ x: 20, y: 20 });
         await canvas.press('m');
         await canvas.press('ArrowRight');
@@ -1734,7 +1854,7 @@ try {
     await run(
       `changing ${setting} cancels a pending move before later Enter or click`,
       async ({ page, canvas, point, snapshot }) => {
-        await point({ x: 20, y: 20 });
+        await point(a1Body);
         await canvas.press('m');
         await point({ x: 24, y: 23 });
         assert.deepEqual(await snapshot(), { board, commits: 0 });
@@ -1762,7 +1882,7 @@ try {
   await run(
     'hover M moves a footprint with one click and one undo transaction',
     async ({ canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 });
+      await point(a1Body);
       await canvas.press('m');
       await point({ x: 24.2, y: 22.3 });
       assert.deepEqual(await snapshot(), { board, commits: 0 }, 'Live movement stays transient.');
@@ -1787,7 +1907,7 @@ try {
   await run(
     'Escape cancels keyboard move including pending rotation',
     async ({ canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 });
+      await point(a1Body);
       await canvas.press('m');
       await point({ x: 24, y: 23 });
       await canvas.press('r');
@@ -1841,7 +1961,9 @@ try {
   offGridBoard.footprints[0].pads[0].y = 0.67;
   await run(
     'an off-grid pad remains the pickup anchor through move rotation and flip',
-    async ({ canvas, point, snapshot }) => {
+    async ({ canvas, point, snapshot, selected }) => {
+      await point(a1Body, true);
+      assert.deepEqual(await selected(), ['A1']);
       await point(padPosition(offGridBoard.footprints[0], offGridBoard.footprints[0].pads[0]));
       await canvas.press('m');
       await point({ x: 24.2, y: 22.3 });
@@ -1898,7 +2020,7 @@ try {
   await run(
     'an inverse rotation during M leaves a no-op click clean',
     async ({ canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 });
+      await point(a1Body);
       await canvas.press('m');
       await canvas.press('r');
       await canvas.press('Shift+r');
@@ -1910,7 +2032,7 @@ try {
   await run(
     'Move selection from the menu returns focus for rotation, cancellation and placement',
     async ({ page, canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 }, true);
+      await point(a1Body, true);
       const menuMove = async () => {
         await canvas.press('Shift+F10');
         await page.getByRole('menuitem', { name: 'Move', exact: true }).click();
@@ -1963,7 +2085,7 @@ try {
   await run(
     'R and Shift+R rotate hovered geometry in opposite directions',
     async ({ canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 });
+      await point(a1Body);
       await canvas.press('r');
       const rotated = await snapshot();
       assert.equal(rotated.commits, 1);
@@ -1978,7 +2100,7 @@ try {
   await run(
     'F flips the hovered footprint without changing copper or IDs',
     async ({ canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 });
+      await point(a1Body);
       await canvas.press('f');
       const flipped = await snapshot();
       assert.equal(flipped.commits, 1);
@@ -1992,36 +2114,35 @@ try {
   );
 
   await run(
-    'E focuses Properties once, input Escape retains selection and closing restores canvas focus',
+    'E focuses Properties once, input Escape retains selection and a canvas click restores focus',
     async ({ page, canvas, point, snapshot, selected }) => {
-      await point({ x: 20, y: 20 });
+      await point(a1Body);
       await canvas.press('e');
       const inspector = page.getByRole('complementary', { name: 'Layout properties' });
       await inspector.waitFor();
-      assert.equal(await inspector.locator('header strong').innerText(), 'A1');
+      assert.deepEqual(await selected(), ['A1']);
       const x = inspector.getByRole('spinbutton', { name: 'X (mm)', exact: true });
-      await page.waitForFunction(
-        () => document.activeElement?.getAttribute('aria-label') === 'X (mm)',
-      );
+      assert.equal(await inspector.evaluate((node) => node.contains(document.activeElement)), true);
       await x.fill('28');
       await page.keyboard.press('Escape');
       assert.equal(
         await x.inputValue(),
-        '20',
+        '20.00',
         'Input Escape discards only its uncommitted coordinate.',
       );
       assert.deepEqual(await selected(), ['A1']);
-      await point({ x: 30, y: 20 });
+      await point(b2Body);
       await page.keyboard.press('f');
       await page.keyboard.press('r');
       assert.deepEqual(await snapshot(), { board, commits: 0 });
-      await page.getByRole('button', { name: 'Close properties', exact: true }).click();
+      await point({ x: 50, y: 35 }, true);
+      assert.deepEqual(await selected(), []);
       assert.equal(await canvas.evaluate((svg) => document.activeElement === svg), true);
-      await point({ x: 30, y: 20 }, true);
+      await point(b2Body, true);
       await page.evaluate(
         () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
       );
-      assert.equal(await inspector.locator('header strong').innerText(), 'B2');
+      assert.deepEqual(await selected(), ['B2']);
       assert.equal(
         await canvas.evaluate((svg) => document.activeElement === svg),
         true,
@@ -2034,7 +2155,7 @@ try {
   await run(
     'Delete removes the hovered package while retaining copper',
     async ({ canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 });
+      await point(a1Body);
       await canvas.press('Delete');
       const result = await snapshot();
       assert.equal(result.commits, 1);
@@ -2047,8 +2168,8 @@ try {
   await run(
     'existing selection takes priority over a hovered shortcut target',
     async ({ canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 }, true);
-      await point({ x: 30, y: 20 });
+      await point(a1Body, true);
+      await point(b2Body);
       await canvas.press('f');
       const result = await snapshot();
       assert.equal(result.commits, 1);
@@ -2076,17 +2197,17 @@ try {
   );
 
   await run(
-    'supplied selected-object drag preference selects over unselected footprints and moves selected footprints',
+    'selected-object drag preference starts a marquee over a track and moves a selected footprint',
     async ({ page, canvas, point, screen, selected, snapshot }) => {
-      await point({ x: 20, y: 20 });
+      await point({ x: 20, y: 30 });
       await page.mouse.down();
-      const end = await screen({ x: 33, y: 23 });
+      const end = await screen({ x: 23, y: 32 });
       await page.mouse.move(end.x, end.y, { steps: 4 });
       assert.equal(await canvas.locator('[data-selection-box]').count(), 1);
       await page.mouse.up();
       assert.deepEqual(await selected(), []);
       assert.deepEqual(await snapshot(), { board, commits: 0 });
-      await point({ x: 20, y: 20 }, true);
+      await point(a1Body, true);
       await page.mouse.down();
       await page.mouse.move(end.x, end.y, { steps: 4 });
       assert.equal(await canvas.locator('[data-selection-box]').count(), 0);
@@ -2103,22 +2224,32 @@ try {
   );
 
   await run(
-    'default left-button gesture selects unselected footprints and commits an exact selected-object drag',
+    'default drag on an unselected pad moves its footprint and a selected drag commits the exact pose',
     async ({ page, canvas, point, screen, selected, snapshot }) => {
       assert.equal(
         await page.getByRole('combobox', { name: 'Left button drag', exact: true }).count(),
         0,
       );
+      assert.deepEqual(await selected(), []);
       await point({ x: 20, y: 20 });
       await page.mouse.down();
       const end = await screen({ x: 33, y: 23 });
       await page.mouse.move(end.x, end.y, { steps: 4 });
-      assert.equal(await canvas.locator('[data-selection-box]').count(), 1);
-      await page.mouse.up();
-      assert.deepEqual(await selected(), []);
+      assert.equal(await canvas.locator('[data-selection-box]').count(), 0);
+      assert.equal(
+        await canvas.locator('[data-footprint-body="A1"]').getAttribute('transform'),
+        'translate(33 23) rotate(0)',
+      );
       assert.deepEqual(await snapshot(), { board, commits: 0 });
-      await point({ x: 20, y: 20 }, true);
+      await canvas.press('Escape');
+      await page.mouse.up();
       assert.deepEqual(await selected(), ['A1']);
+      assert.deepEqual(await snapshot(), { board, commits: 0 });
+      assert.equal(
+        await canvas.locator('[data-footprint-body="A1"]').getAttribute('transform'),
+        'translate(20 20) rotate(0)',
+      );
+      await point({ x: 20, y: 20 });
       await page.mouse.down();
       const target = await screen({ x: 24, y: 23 });
       await page.mouse.move(target.x, target.y, { steps: 4 });
@@ -2144,7 +2275,7 @@ try {
   await run(
     'selection-rectangle preference permits box selection over selected footprints',
     async ({ page, canvas, point, screen, selected, snapshot }) => {
-      await point({ x: 20, y: 20 }, true);
+      await point(a1Body, true);
       await page.evaluate(() => window.setLayoutActive(false));
       await page.evaluate(() => window.setLayoutActive(true));
       await point({ x: 20, y: 20 });
@@ -2156,7 +2287,7 @@ try {
       await page.mouse.up();
       assert.deepEqual(await selected(), ['A1']);
       await page.keyboard.down('Shift');
-      await point({ x: 30, y: 20 }, true);
+      await point(b2Body, true);
       await page.keyboard.up('Shift');
       assert.deepEqual(await selected(), ['A1', 'B2']);
       assert.deepEqual(await snapshot(), { board, commits: 0 });
@@ -2171,7 +2302,7 @@ try {
   await run(
     'box modifiers add, toggle and subtract without design writes',
     async ({ point, selected, box, snapshot }) => {
-      await point({ x: 20, y: 20 }, true);
+      await point(a1Body, true);
       await box({ x: 27, y: 17 }, { x: 33, y: 23 }, ['Shift']);
       assert.deepEqual(await selected(), ['A1', 'B2']);
       await box({ x: 17, y: 17 }, { x: 23, y: 23 }, ['Control']);
@@ -2194,7 +2325,7 @@ try {
     await run(
       cancellation + ' cancels a selection box while retaining the previous selection',
       async ({ page, canvas, point, screen, selected, snapshot, captured }) => {
-        await point({ x: 20, y: 20 }, true);
+        await point(a1Body, true);
         await point({ x: 27, y: 17 });
         await page.mouse.down();
         const end = await screen({ x: 33, y: 23 });
@@ -2237,7 +2368,7 @@ try {
   await run(
     'replacement data invalidates a pending keyboard move',
     async ({ page, canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 });
+      await point(a1Body);
       await canvas.press('m');
       await point({ x: 24, y: 23 });
       const replacement = structuredClone(board);
@@ -2251,7 +2382,7 @@ try {
   await run(
     'hiding Layout cancels a pending move before it becomes active again',
     async ({ page, canvas, point, snapshot }) => {
-      await point({ x: 20, y: 20 });
+      await point(a1Body);
       await canvas.press('m');
       await point({ x: 24, y: 23 });
       await page.evaluate(() => window.setLayoutActive(false));

@@ -341,14 +341,14 @@ try {
         ruleHeadingNames.get(id),
       ),
     ),
-    [columnHeadings, columnHeadings, ['Severity levels']],
+    [columnHeadings, columnHeadings, columnHeadings],
   );
   assert.match(renderedPanels[0], /No settings available\./);
   assert.doesNotMatch(renderedPanels[0], /<input\b[^>]*\btype="number"/);
   assert.equal([...ruleSettings.matchAll(/<svg\b[^>]*\blucide-list-checks\b[^>]*>/g)].length, 3);
   assert.equal(
     [...ruleSettings.matchAll(/<svg\b[^>]*\blucide-numerical-limits\b[^>]*>/g)].length,
-    2,
+    3,
   );
   for (const heading of ruleHeadings) {
     const headingIconsHidden = React.Children.toArray(heading.children)
@@ -419,6 +419,7 @@ try {
       ['Copper connectivity', 'Outline & keepouts', 'Footprint courtyards', 'Component placement'],
       ['Component placement', 'Copper & tracks', 'Holes & vias', 'Board edge', 'Silkscreen'],
       ['3D models'],
+      [],
     ],
   );
   const componentSeverity = /aria-label="Component clearance severity"/g;

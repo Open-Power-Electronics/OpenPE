@@ -1,6 +1,11 @@
-import type { PCB } from '../lib/pcb';
+import { samePCBTrackCopper, type PCB } from '../lib/pcb';
 import { samePCBFillRules, type PCBFillRuleContext } from '../lib/pcb-clearance-sources';
-import type { PCBFillWorkerRequest, PCBFillWorkerResponse } from './pcbFillWorkerProtocol';
+import {
+  withoutFills,
+  type PCBFillWorkerRequest,
+  type PCBFillWorkerResponse,
+} from './pcbFillWorkerProtocol';
+import { isTrackOnlyPreview } from './pcbPresentationAnalysis';
 
 export type PCBFillWorkerResult = PCBFillWorkerResponse & {
   basis: PCB;
@@ -24,17 +29,21 @@ type Job = {
   rules?: PCBFillRuleContext;
 };
 
-/** Saved contours belong to the worker's one basis message, not every pose.
- * Reading their references to omit them never visits their vertices. */
-function withoutFills(board: PCB): PCB {
-  const strip = ({ filledPolygons: _filled, ...zone }: PCB['zones'][number]) => zone;
-  return {
-    ...board,
-    zones: board.zones.map(strip),
-    footprints: board.footprints.map((footprint) =>
-      footprint.zones ? { ...footprint, zones: footprint.zones.map(strip) } : footprint,
-    ),
-  };
+// Check on completion, outside the pointer path. A snapped drag can return
+// to an in-flight pose with new objects. Only compact, immutable poses from
+// this generation have an identical board outside their ordered segments.
+function returnedToTrackPose(basis: PCB, solved: PCB, next: PCB) {
+  return (
+    isTrackOnlyPreview(basis, solved) &&
+    isTrackOnlyPreview(basis, next) &&
+    solved.tracks.length === next.tracks.length &&
+    solved.tracks.every((track, i) => {
+      const current = next.tracks[i];
+      return (
+        track === current || (track.locked === current.locked && samePCBTrackCopper(track, current))
+      );
+    })
+  );
 }
 
 /** One active calculation and one replaceable latest pose. A finished current-
@@ -88,12 +97,12 @@ export function createPCBFillWorkerClient(
         });
         sentGeneration = job.generation;
       }
-      worker.postMessage({
-        type: 'fill',
-        generation: job.generation,
-        requestId: job.requestId,
-        board: withoutFills(job.candidate),
-      });
+      const identity = { generation: job.generation, requestId: job.requestId };
+      worker.postMessage(
+        isTrackOnlyPreview(job.basis, job.candidate)
+          ? { type: 'tracks', ...identity, tracks: job.candidate.tracks }
+          : { type: 'fill', ...identity, board: withoutFills(job.candidate) },
+      );
     } catch (error) {
       fail(
         error instanceof Error ? error.message : 'Copper fill worker could not receive this pose.',
@@ -112,6 +121,17 @@ export function createPCBFillWorkerClient(
       return;
     const finished = active;
     active = null;
+    if (
+      data.error === undefined &&
+      pending &&
+      finished.generation === generation &&
+      pending.generation === generation &&
+      returnedToTrackPose(finished.basis, finished.candidate, pending.candidate)
+    ) {
+      finished.candidate = pending.candidate;
+      pending = null;
+      latest = finished;
+    }
     if (finished.generation === generation)
       onResult({
         ...data,

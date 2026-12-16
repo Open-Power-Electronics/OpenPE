@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { PCB } from '@/lib/pcb';
 import type { Circuit, Point } from '@/lib/circuit';
 import type { AgentAnnotation, AnnotationBounds } from '@/lib/agent-annotations';
@@ -31,6 +31,8 @@ export default function PCB3DAnnotations({
   view,
   captureImage,
   pick,
+  onOrbit,
+  onZoom,
   onExit,
   onSelection,
   disabled: _disabled,
@@ -43,9 +45,12 @@ export default function PCB3DAnnotations({
   view: ObjectAnnotationView;
   captureImage: typeof captureAnnotationImage;
   pick: (point: Point) => string | null;
+  onOrbit: (dx: number, dy: number) => void;
+  onZoom: (event: WheelEvent) => void;
   onExit: () => void;
   onSelection: (ids: string[]) => void;
 }) {
+  const overlay = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const controller = useRef<CanvasAnnotationsHandle>(null);
   const selectableIdsKey = JSON.stringify([...new Set(view.elements.map(({ id }) => id))].sort());
@@ -54,6 +59,8 @@ export default function PCB3DAnnotations({
     [selectableIdsKey],
   );
   const [mode, setMode] = useState<AnnotationMode>('element');
+  const [orbitPointer, setOrbitPointer] = useState<number | null>(null);
+  const orbitPoint = useRef<Point>({ x: 0, y: 0 });
   const [gesture, setGesture] = useState<{
     pointer: number;
     start: Point;
@@ -64,6 +71,40 @@ export default function PCB3DAnnotations({
     setGesture(null);
     onSelection([]);
   }, [active, props.sessionId, view.basis, view.elements, board, onSelection]);
+  // A new projection invalidates left-button geometry, but must not end the
+  // right-button drag that produced it.
+  useEffect(() => {
+    setOrbitPointer(null);
+  }, [active, props.sessionId, board]);
+  useEffect(() => {
+    if (orbitPointer === null) return;
+    const canvas = svg.current;
+    const stop = () => setOrbitPointer(null);
+    window.addEventListener('blur', stop);
+    return () => {
+      window.removeEventListener('blur', stop);
+      if (canvas?.hasPointerCapture(orbitPointer)) canvas.releasePointerCapture(orbitPointer);
+    };
+  }, [orbitPointer]);
+  const zoomView = useEffectEvent((event: WheelEvent) => {
+    // Let the comment editor, list and toolbar handle their own scrolling.
+    const target = event.target;
+    if (!active || !(target instanceof Element) || event.defaultPrevented) return;
+    if (!svg.current?.contains(target) && !target.closest('.annotation-pin')) return;
+    event.preventDefault();
+    if (!gesture && orbitPointer === null && event.deltaY !== 0) onZoom(event);
+  });
+  useEffect(() => {
+    const element = overlay.current;
+    if (!element || !active) return;
+    const wheel = (event: WheelEvent) => zoomView(event);
+    element.addEventListener('wheel', wheel, { passive: false });
+    return () => element.removeEventListener('wheel', wheel);
+  }, [active]);
+  function cancelPointer(e: PointerEvent<SVGSVGElement>) {
+    if (orbitPointer === e.pointerId) setOrbitPointer(null);
+    if (gesture?.pointer === e.pointerId) setGesture(null);
+  }
   function point(e: PointerEvent<SVGSVGElement>): Point {
     const rect = e.currentTarget.getBoundingClientRect();
     return {
@@ -72,22 +113,41 @@ export default function PCB3DAnnotations({
     };
   }
   return (
-    <div className="pcb-object-annotations" hidden={!active}>
+    <div ref={overlay} className="pcb-object-annotations" hidden={!active}>
       <svg
         ref={svg}
         className="pcb-object-annotation-canvas"
         tabIndex={0}
         aria-label="3D annotation canvas"
+        aria-description="Right-drag to rotate the view. Scroll to zoom."
+        data-rotating={orbitPointer !== null || undefined}
         viewBox={`0 0 1000 ${1000 * view.ratio}`}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
-          if (e.button !== 0 || !active) return;
+          if (!active || gesture || orbitPointer !== null || (e.button !== 0 && e.button !== 2))
+            return;
           e.preventDefault();
           e.currentTarget.focus();
           e.currentTarget.setPointerCapture(e.pointerId);
+          if (e.button === 2) {
+            orbitPoint.current = { x: e.clientX, y: e.clientY };
+            setOrbitPointer(e.pointerId);
+            return;
+          }
           const p = point(e);
           setGesture({ pointer: e.pointerId, start: p, end: p, points: [p] });
         }}
         onPointerMove={(e) => {
+          if (orbitPointer === e.pointerId) {
+            if (!active || !(e.buttons & 2)) {
+              setOrbitPointer(null);
+              return;
+            }
+            const last = orbitPoint.current;
+            orbitPoint.current = { x: e.clientX, y: e.clientY };
+            onOrbit(e.clientX - last.x, e.clientY - last.y);
+            return;
+          }
           if (!gesture || gesture.pointer !== e.pointerId) return;
           const p = point(e);
           setGesture({
@@ -101,9 +161,13 @@ export default function PCB3DAnnotations({
             ],
           });
         }}
-        onPointerCancel={() => setGesture(null)}
-        onLostPointerCapture={() => setGesture(null)}
+        onPointerCancel={cancelPointer}
+        onLostPointerCapture={cancelPointer}
         onPointerUp={(e) => {
+          if (orbitPointer === e.pointerId) {
+            setOrbitPointer(null);
+            return;
+          }
           if (!gesture || gesture.pointer !== e.pointerId) return;
           const end = point(e);
           const moved =
@@ -142,7 +206,8 @@ export default function PCB3DAnnotations({
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
             e.preventDefault();
-            if (gesture) setGesture(null);
+            if (orbitPointer !== null) setOrbitPointer(null);
+            else if (gesture) setGesture(null);
             else onExit();
           }
         }}

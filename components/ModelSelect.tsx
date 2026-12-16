@@ -54,14 +54,14 @@ type CatalogRequest = {
   catalog?: ModelCatalog;
   error?: string;
 };
-type DeepSeekReasoningRequest = {
+type ModelReasoningRequest = {
   control: AbortController;
-  reasoning?: DeepSeekReasoning | null;
+  model?: ModelOption;
   error?: string;
 };
 
 const catalogRequests = new Map<string, CatalogRequest>();
-const deepseekReasoningRequests = new Map<string, DeepSeekReasoningRequest>();
+const modelReasoningRequests = new Map<string, ModelReasoningRequest>();
 const catalogListeners = new Set<() => void>();
 
 function subscribeToCatalogs(listener: () => void) {
@@ -158,15 +158,16 @@ export function loadAgentModelCatalog(provider: string) {
     .catch((error) => settle({ error: error.message || 'Model discovery failed.' }));
 }
 
-function loadDeepSeekReasoning(model: string) {
-  if (deepseekReasoningRequests.has(model)) return;
+function loadModelReasoning(provider: string, model: string) {
+  const key = provider + ':' + model;
+  if (modelReasoningRequests.has(key)) return;
   const control = new AbortController();
-  deepseekReasoningRequests.set(model, { control });
+  modelReasoningRequests.set(key, { control });
   notifyCatalogListeners();
-  const query = new URLSearchParams({ provider: 'deepseek', model });
-  function settle(result: Omit<DeepSeekReasoningRequest, 'control'>) {
+  const query = new URLSearchParams({ provider, model });
+  function settle(result: Omit<ModelReasoningRequest, 'control'>) {
     if (control.signal.aborted) return;
-    deepseekReasoningRequests.set(model, { control, ...result });
+    modelReasoningRequests.set(key, { control, ...result });
     notifyCatalogListeners();
   }
   void api(`models?${query}`, { signal: control.signal, cache: 'no-store' })
@@ -175,24 +176,28 @@ function loadDeepSeekReasoning(model: string) {
       const item = Array.isArray(catalog.models)
         ? catalog.models.find((entry: ModelOption) => entry?.id === model)
         : undefined;
-      if (!validModelOption('deepseek', item) || item.deepseekReasoning === undefined)
+      if (
+        !validModelOption(provider, item) ||
+        (provider === 'deepseek' ? item.deepseekReasoning : item.efforts) === undefined
+      )
         throw new Error('The Agent returned invalid reasoning options.');
-      settle({ reasoning: item.deepseekReasoning });
+      settle({ model: item });
     })
     .catch((error) => settle({ error: error.message || 'Reasoning discovery failed.' }));
 }
 
 export function resetAgentModelCatalogs() {
   for (const request of catalogRequests.values()) request.control.abort();
-  for (const request of deepseekReasoningRequests.values()) request.control.abort();
+  for (const request of modelReasoningRequests.values()) request.control.abort();
   catalogRequests.clear();
-  deepseekReasoningRequests.clear();
+  modelReasoningRequests.clear();
   notifyCatalogListeners();
 }
 
 export function cachedAgentModel(provider: string, value: string) {
   const catalog = catalogRequests.get(provider)?.catalog;
-  return catalog?.models.find(({ id }) => id === (value || catalog.defaultModel));
+  const selected = catalog?.models.find(({ id }) => id === (value || catalog.defaultModel));
+  return selected && (modelReasoningRequests.get(provider + ':' + selected.id)?.model ?? selected);
 }
 
 export function useAgentModelCatalog({
@@ -218,40 +223,39 @@ export function useAgentModelCatalog({
   const models = current?.catalog?.models ?? [];
   const currentModel = value || current?.catalog?.defaultModel || observedModel;
   const selected = models.find((model) => model.id === currentModel);
-  const deepseekModel =
-    provider === 'deepseek' && selected?.deepseekReasoning === undefined ? selected?.id : undefined;
+  const reasoningKey =
+    selected &&
+    ((provider === 'deepseek' && selected.deepseekReasoning === undefined) ||
+      (provider === 'antigravity' && selected.efforts === undefined))
+      ? provider + ':' + selected.id
+      : undefined;
   const reasoningRequest = useSyncExternalStore(
     subscribeToCatalogs,
-    () => (available && deepseekModel ? deepseekReasoningRequests.get(deepseekModel) : undefined),
+    () => (available && reasoningKey ? modelReasoningRequests.get(reasoningKey) : undefined),
     () => undefined,
   );
   useEffect(() => {
-    if (available && deepseekModel && !reasoningRequest) loadDeepSeekReasoning(deepseekModel);
-  }, [available, deepseekModel, reasoningRequest]);
+    if (available && reasoningKey && selected && !reasoningRequest)
+      loadModelReasoning(provider, selected.id);
+  }, [available, reasoningKey, reasoningRequest, provider, selected]);
   return {
     models,
     currentModel,
-    selected:
-      selected && reasoningRequest?.reasoning !== undefined
-        ? { ...selected, deepseekReasoning: reasoningRequest.reasoning }
-        : selected,
-    deepseekReasoningLoading: Boolean(
-      available &&
-      deepseekModel &&
-      reasoningRequest?.reasoning === undefined &&
-      !reasoningRequest?.error,
+    selected: reasoningRequest?.model ?? selected,
+    reasoningLoading: Boolean(
+      available && reasoningKey && !reasoningRequest?.model && !reasoningRequest?.error,
     ),
-    deepseekReasoningError: reasoningRequest?.error,
-    retryDeepSeekReasoning() {
+    reasoningError: reasoningRequest?.error,
+    retryReasoning() {
       if (
         !available ||
-        !deepseekModel ||
+        !reasoningKey ||
         !reasoningRequest?.error ||
-        deepseekReasoningRequests.get(deepseekModel) !== reasoningRequest
+        modelReasoningRequests.get(reasoningKey) !== reasoningRequest
       )
         return;
-      deepseekReasoningRequests.delete(deepseekModel);
-      loadDeepSeekReasoning(deepseekModel);
+      modelReasoningRequests.delete(reasoningKey);
+      loadModelReasoning(provider, currentModel);
     },
     loading,
     error: current?.error,

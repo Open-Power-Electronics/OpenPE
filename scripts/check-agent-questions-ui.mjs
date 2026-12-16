@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
-import { assertIconAction, assertTextAction } from './footer-test-helpers.mjs';
+import { assertTextAction } from './footer-test-helpers.mjs';
 
 const bundle = await build({
   stdin: {
@@ -73,7 +73,21 @@ try {
     await form.getByRole('button', { name: 'Continue', exact: true }).isDisabled(),
     true,
   );
+  assert.deepEqual(await form.locator('.agent-question-hint').allTextContents(), [
+    'Choose one or write your own answer.',
+    'Select any and add your own answer if needed.',
+  ]);
   const unanswered = form.getByRole('textbox', { name: 'Your answer: Voltage', exact: true });
+  const locateQuestion = form.getByRole('button', {
+    name: 'Go to first unanswered question',
+    exact: true,
+  });
+  assert.equal(await locateQuestion.getAttribute('aria-description'), 'Question 1 of 2');
+  await unanswered.focus();
+  await unanswered.dispatchEvent('compositionstart');
+  await locateQuestion.click();
+  assert.equal(await unanswered.evaluate((element) => element === document.activeElement), true);
+  await unanswered.dispatchEvent('compositionend');
   await unanswered.press('Control+Enter');
   assert.equal(await unanswered.inputValue(), '');
   assert.equal(await page.evaluate(() => window.attempts), 0);
@@ -82,8 +96,19 @@ try {
   assert.equal(await form.getByRole('radio', { name: '24 V' }).isChecked(), true);
   await form.getByRole('radio', { name: '24 V' }).press('ArrowUp');
   assert.equal(await form.getByRole('radio', { name: '12 V' }).isChecked(), true);
+  assert.equal(await locateQuestion.getAttribute('aria-description'), 'Question 2 of 2');
+  await locateQuestion.press('Enter');
+  assert.equal(
+    await form
+      .locator('fieldset')
+      .nth(1)
+      .evaluate((element) => element === document.activeElement),
+    true,
+  );
+  assert.equal(await form.locator('input:checked').count(), 1);
   assert.equal(await page.evaluate(() => window.attempts), 0);
   await form.getByRole('checkbox', { name: 'Filter', exact: true }).check();
+  assert.equal(await locateQuestion.count(), 0);
   await form.getByRole('checkbox', { name: 'Protection', exact: true }).check();
   await mkdir('test-results/agent-interaction', { recursive: true });
   const answerDraft = form.getByRole('textbox', { name: 'Your answer: Voltage', exact: true });
@@ -246,7 +271,7 @@ try {
     'A late IME Space confirmation cannot activate Continue after compositionend.',
   );
   assert.equal(await continueAnswer.getAttribute('aria-keyshortcuts'), 'Control+Enter Meta+Enter');
-  await assertTextAction(continueAnswer, 'Continue', { title: 'Continue (Ctrl+Enter / ⌘Enter)' });
+  await assertTextAction(continueAnswer, 'Continue');
   await custom.press('Control+Enter');
   await page.getByRole('alert').waitFor();
   assert.equal(await custom.inputValue(), '15 V');
@@ -292,7 +317,7 @@ try {
   );
   await receipt.locator('summary').press('Enter');
   await receipt.getByText('15 V', { exact: true }).waitFor();
-  await receipt.getByText('Filter, Protection', { exact: true }).waitFor();
+  assert.deepEqual(await receipt.locator('dd').allTextContents(), ['15 V', 'Filter', 'Protection']);
   await receipt.locator('summary').click();
   assert.deepEqual(await page.evaluate(() => window.answers), [
     { voltage: ['15 V'], features: ['Filter', 'Protection'] },
@@ -371,16 +396,17 @@ try {
   );
   await page.screenshot({ path: 'test-results/agent-interaction/review.png', fullPage: true });
   const applyReview = page.getByRole('button', { name: 'Apply part.properties', exact: true });
-  await assertIconAction(
+  await assertTextAction(
     page.getByRole('button', { name: 'Reject part.properties', exact: true }),
     'Reject part.properties',
+    { text: 'Reject', title: '' },
   );
-  await assertTextAction(applyReview, 'Apply part.properties', { text: 'Apply' });
+  await assertTextAction(applyReview, 'Apply part.properties', { text: 'Apply', title: '' });
   await applyReview.click();
   await page.locator('[data-tool-status="applying"]').waitFor();
   assert.equal(await applyReview.getAttribute('aria-disabled'), 'true');
   assert.equal(await applyReview.getAttribute('aria-busy'), 'true');
-  await assertTextAction(applyReview, 'Apply part.properties', { text: 'Applying…', title: 'Applying…' });
+  await assertTextAction(applyReview, 'Apply part.properties', { text: 'Applying…', title: '' });
   await page.getByRole('status', { name: 'Applying…', exact: true }).waitFor();
   assert.equal(
     await applyReview.evaluate((element) => document.activeElement === element),
@@ -589,6 +615,7 @@ try {
     window.attempts = 1;
   });
   const longAnswer = 'Preserve Ω, µH and **literal answer text**.\n'.repeat(100);
+  await form.getByRole('textbox', { name: 'Your answer: Features' }).fill('RC, 10 Ω\n22 µF');
   await form.getByRole('textbox', { name: 'Your answer: Voltage', exact: true }).fill(longAnswer);
   await form.getByRole('checkbox', { name: 'Filter', exact: true }).check();
   await form.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -596,6 +623,11 @@ try {
   await receipt.locator('summary').press('Enter');
   const submittedAnswers = receipt.getByRole('region', { name: 'Submitted answers', exact: true });
   assert.equal(await submittedAnswers.locator('dd').first().textContent(), longAnswer.trim());
+  assert.deepEqual(await submittedAnswers.locator('dd').allTextContents(), [
+    longAnswer.trim(),
+    'Filter',
+    'RC, 10 Ω\n22 µF',
+  ]);
   assert.equal(await submittedAnswers.locator('strong').count(), 0);
   const receiptBounds = await submittedAnswers.evaluate((element) => ({
     height: element.clientHeight,

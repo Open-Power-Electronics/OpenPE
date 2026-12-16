@@ -171,7 +171,16 @@ try {
   assert.equal(await count(), 3, 'A changed source mark gets its own measured bounds.');
   assert.equal(await preview.locator('[data-source-mark="voltage"]').count(), 1);
   await exactFit();
-  await page.evaluate(() => window.updatePreview({ unit: 2 }));
+  const unitCommit = await page.evaluate(() => {
+    const before = [window.previewStyleReads, window.previewMeasures];
+    window.updatePreview({ unit: 2 });
+    return { before, after: [window.previewStyleReads, window.previewMeasures] };
+  });
+  assert.deepEqual(
+    unitCommit.after,
+    unitCommit.before,
+    'Inspector selection must not synchronously measure a new symbol during the React commit.',
+  );
   await settled();
   assert.equal(await count(), 4, 'A changed symbol unit gets its own measured bounds.');
   await exactFit();

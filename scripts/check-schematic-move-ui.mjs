@@ -26,10 +26,18 @@ seed.parts.push(createPart(seed, 'R', 76.2, 25.4));
 const [leftPin, rightPin] = seed.parts.map(
   (part) => pinPositions(part, seed.libraries[part.libId])[1],
 );
+// Coincident component pins are an intentional native join. Exercise a
+// forbidden contact with a separate wire that has no pin at either end.
+const otherEndpoint = { x: 91.44, y: 22.86 };
+const blockedPosition = {
+  x: otherEndpoint.x - (leftPin.x - seed.parts[0].x),
+  y: otherEndpoint.y - (leftPin.y - seed.parts[0].y),
+};
 seed.wires = [
   { id: uid(), a: leftPin, b: { x: leftPin.x, y: 45.72 } },
   { id: uid(), a: { x: leftPin.x, y: 45.72 }, b: { x: rightPin.x, y: 45.72 } },
   { id: uid(), a: { x: rightPin.x, y: 45.72 }, b: rightPin },
+  { id: uid(), a: otherEndpoint, b: { x: 96.52, y: otherEndpoint.y } },
 ];
 seed.labels = [
   { id: uid(), x: 50.8, y: 45.72, text: 'SIGNAL' },
@@ -112,7 +120,7 @@ const bundle = await build({
           kind="R" annotations={[]} annotationSessionId="move" onAnnotationsChange={()=>{}}
           probing={probing}
           onProbe={target=>window.probes.push(target)}
-          onNotify={message=>window.moveNotices.push(message)}
+          onError={message=>window.moveNotices.push(message)}
           onCommit={commit} onDelete={ids=>commit(removeSelection(project.schematic,ids))}
           fitKey={0} onPosition={()=>{}} grid={false} gridSpacing={1.27} layers={layers}/>}
       createRoot(document.getElementById('root')).render(window.fixture.strict?<React.StrictMode><Fixture/></React.StrictMode>:<Fixture/>);`,
@@ -277,19 +285,24 @@ try {
     const menu = t.page.getByRole('menu', { name: 'Canvas actions', exact: true });
     await t.canvas.press('ContextMenu');
     await menu.waitFor();
-    for (const name of ['Fit to canvas', 'Zoom in', 'Zoom out', 'Export image', 'Select all'])
+    for (const name of [
+      'Drag with connections',
+      'Simplify wires',
+      'Fit to canvas',
+      'Zoom in',
+      'Zoom out',
+      'Export image',
+      'Select all',
+    ])
       assert.equal(await menu.getByRole('menuitem', { name, exact: true }).isEnabled(), true);
-    assert.equal(
-      await menu
-        .getByRole('menuitem', { name: /^(Move$|Drag with connections$|Clear selection$)/ })
-        .count(),
-      0,
-    );
+    assert.equal(await menu.getByRole('menuitem', { name: /^(Move|Clear selection)$/ }).count(), 0);
     await menu.getByRole('menuitem', { name: 'Select all', exact: true }).click();
     await t.canvas.press('ContextMenu');
     await menu.waitFor();
     assert.equal(
-      await menu.getByRole('menuitem', { name: /^(Fit |Zoom |Export image$|Select all$)/ }).count(),
+      await menu
+        .getByRole('menuitem', { name: /^(Fit |Zoom |Export image$|Select all$|Simplify wires$)/ })
+        .count(),
       0,
     );
     assert.equal(
@@ -486,12 +499,7 @@ try {
       await t.move(first);
       await t.page.mouse.down();
       await t.move({ x: first.x + 5.08, y: first.y + 2.54 });
-      const connectedPin = pinPositions(first, doc.libraries[first.libId])[1];
-      const foreignPin = pinPositions(second, doc.libraries[second.libId])[0];
-      await t.move({
-        x: foreignPin.x - (connectedPin.x - first.x),
-        y: foreignPin.y - (connectedPin.y - first.y),
-      });
+      await t.move(blockedPosition);
       closeTo(await t.bodyPosition(first.ref), first, 'Blocked drag restores canonical drawing');
       assert.ok((await t.state()).notices.some((message) => /another net/i.test(message)));
       await t.canvas.press('ArrowRight');
@@ -506,12 +514,7 @@ try {
   await run('a blocked pointer drag can resume at a valid position before release', async (t) => {
     await t.move(first);
     await t.page.mouse.down();
-    const connectedPin = pinPositions(first, doc.libraries[first.libId])[1];
-    const foreignPin = pinPositions(second, doc.libraries[second.libId])[0];
-    await t.move({
-      x: foreignPin.x - (connectedPin.x - first.x),
-      y: foreignPin.y - (connectedPin.y - first.y),
-    });
+    await t.move(blockedPosition);
     assert.ok((await t.state()).notices.some((message) => /another net/i.test(message)));
     const target = { x: first.x + 5.08, y: first.y + 2.54 };
     await t.move(target);
@@ -593,14 +596,7 @@ try {
       await t.move({ x: 30.48, y: 27.94 });
       await t.expectPreview('drag');
       await t.expectNoEdit();
-      const connectedPin = pinPositions(first, doc.libraries[first.libId])[1];
-      const foreignPin = pinPositions(second, doc.libraries[second.libId])[0];
-      const rejected = {
-        x: foreignPin.x - (connectedPin.x - first.x),
-        y: foreignPin.y - (connectedPin.y - first.y),
-      };
-      // The two bottom pins already share SIGNAL. Target the foreign top pin
-      // instead, so accepting this pose would join two originally distinct nets.
+      const rejected = blockedPosition;
       await t.move(rejected);
       const rejectedPreview = await t.bodyPosition(first.ref);
       assert.ok(
@@ -608,7 +604,9 @@ try {
         'The conflicting pose is not shown as accepted.',
       );
       assert.ok(
-        (await t.state()).notices.some((message) => /another net.*move.*farther/i.test(message)),
+        (await t.state()).notices.some((message) =>
+          /move would join another net.*farther away/i.test(message),
+        ),
         'Rejected connected movement reports why it failed and how to retry.',
       );
       await t.canvas.press('Enter');

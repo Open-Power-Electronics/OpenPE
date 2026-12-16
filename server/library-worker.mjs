@@ -4,6 +4,7 @@ import path from 'node:path';
 import { exampleFootprintDetail, exampleFootprintSearchCatalog } from './example-footprints.mjs';
 import { appendEmcFootprintModels } from './emc-flyback-assets.mjs';
 import { LibraryAssetUnavailable } from './library-asset-error.mjs';
+import { catalogPdfUrl } from './catalog-pdf-url.mjs';
 import {
   parseLibrary,
   propertyValue,
@@ -24,9 +25,24 @@ import {
   searchLibrary,
 } from './library-format.mjs';
 
+function hasDatasheet(symbol) {
+  const value = propertyValue(symbol, 'Datasheet').trim();
+  return Boolean(catalogPdfUrl({ value }, 'kicad'));
+}
+
 const root = workerData.root;
 const catalogs = { symbols: [], footprints: [] };
 const files = new Map();
+const resolvedFiles = new Map();
+// A single Assembly lookup can be the first catalog operation. Retain the
+// validated relative names and resolve only the requested entries.
+function catalogFile(key) {
+  const file = files.get(key);
+  if (file === undefined) return;
+  // Many symbol IDs share one file or directory.
+  if (!resolvedFiles.has(file)) resolvedFiles.set(file, path.join(root, file));
+  return resolvedFiles.get(file);
+}
 const cache = new Map();
 // Catalogs are immutable after indexing. Keep only the last ranked result per
 // kind so scrolling pages does not rescan and sort the whole catalog.
@@ -78,7 +94,7 @@ async function nativeFootprint(file) {
 
 async function readFootprintFacts(id) {
   if (footprintFacts.has(id)) return footprintFacts.get(id);
-  const file = files.get(`footprints:${id}`);
+  const file = catalogFile(`footprints:${id}`);
   let detail = await exampleFootprintDetail(id);
   if (!detail && file) {
     try {
@@ -105,7 +121,7 @@ async function loadSymbolFacts(entries, signal, onProgress) {
   const groups = new Map();
   for (const entry of entries) {
     if (symbolFacts.has(entry.id)) continue;
-    const file = files.get(`symbols:${entry.id}`);
+    const file = catalogFile(`symbols:${entry.id}`);
     if (!file) continue;
     const group = groups.get(file);
     if (group) group.push(entry);
@@ -123,6 +139,7 @@ async function loadSymbolFacts(entries, signal, onProgress) {
         facts = {
           count: symbolPinCount(symbol),
           footprint: propertyValue(symbol, 'Footprint').trim(),
+          hasDatasheet: hasDatasheet(symbol),
         };
       } catch {
         // A definition that cannot be resolved has no verified count.
@@ -134,13 +151,56 @@ async function loadSymbolFacts(entries, signal, onProgress) {
   }
 }
 
+async function checkedFootprint(id) {
+  try {
+    const facts = await readFootprintFacts(id);
+    if (facts) return facts.hasModel ? '2d-and-3d' : '2d';
+    if (files.has(`footprints:${id}`)) return 'unavailable';
+  } catch {
+    // An unreadable file stays unknown and can be retried on the next search.
+  }
+}
+
+// Only small facts cross the worker boundary, even for large shared packages.
+async function checkedSymbols(page, signal, report) {
+  let completed = 0;
+  const progress = () => report?.({ completed, total: page.length });
+  if (page.length) progress();
+  await loadSymbolFacts(page, signal, () => {});
+  const packages = new Map();
+  return Promise.all(
+    page.map(async (entry) => {
+      signal.throwIfAborted();
+      const facts = symbolFacts.get(entry.id);
+      const footprint = facts?.footprint ?? entry.footprint?.trim();
+      if (footprint && !packages.has(footprint)) packages.set(footprint, checkedFootprint(footprint));
+      const footprintPreview = footprint ? await packages.get(footprint) : 'unavailable';
+      signal.throwIfAborted();
+      if (footprintPreview) {
+        completed++;
+        progress();
+      }
+      return {
+        ...entry,
+        footprint,
+        ...(footprintPreview && { footprintPreview }),
+        hasDatasheet: facts?.hasDatasheet ?? null,
+        inStock: null,
+      };
+    }),
+  );
+}
+
 async function filterLocalSearch(search, kind, filter, signal, report) {
-  const { terminalCount, matchFootprintPads, requireModel } = filter;
+  const { terminalCount, matchFootprintPads, requireFootprint, requireModel, requireDatasheet } =
+    filter;
   const previous = search.filtered;
   if (
     previous &&
     previous.terminalCount === terminalCount &&
     previous.matchFootprintPads === matchFootprintPads &&
+    previous.requireFootprint === requireFootprint &&
+    previous.requireDatasheet === requireDatasheet &&
     previous.requireModel === requireModel
   )
     return previous.matches;
@@ -158,26 +218,39 @@ async function filterLocalSearch(search, kind, filter, signal, report) {
   let matches;
   progress(0);
   if (kind === 'symbols') {
-    await loadSymbolFacts(ranked, signal, matchFootprintPads ? () => {} : progress);
+    const checkPackage = matchFootprintPads || requireFootprint || requireModel;
+    await loadSymbolFacts(
+      ranked,
+      signal,
+      checkPackage ? (completed) => progress(Math.floor(completed / 2)) : progress,
+    );
     matches = ranked.filter(({ id }) => {
       const facts = symbolFacts.get(id);
-      return facts && matchedCount(facts.count);
+      return facts && matchedCount(facts.count) && (!requireDatasheet || facts.hasDatasheet);
     });
-    if (matchFootprintPads) {
-      const equalCounts = [];
+    if (checkPackage) {
+      const linkedMatches = [];
       for (let offset = 0; offset < matches.length; offset += nativeReadBatch) {
         signal.throwIfAborted();
         const batch = matches.slice(offset, offset + nativeReadBatch);
+        const packages = new Map();
         const accepted = await Promise.all(
           batch.map(async ({ id }) => {
             const { footprint, count } = symbolFacts.get(id);
-            return !!footprint && (await readFootprintFacts(footprint))?.count === count;
+            if (!footprint) return false;
+            if (!packages.has(footprint)) packages.set(footprint, readFootprintFacts(footprint));
+            const linked = await packages.get(footprint);
+            return (
+              linked &&
+              (!matchFootprintPads || linked.count === count) &&
+              (!requireModel || linked.hasModel)
+            );
           }),
         );
-        equalCounts.push(...batch.filter((_, index) => accepted[index]));
-        progress(total - matches.length + offset + batch.length);
+        linkedMatches.push(...batch.filter((_, index) => accepted[index]));
+        progress(total - Math.ceil((matches.length - offset - batch.length) / 2));
       }
-      matches = equalCounts;
+      matches = linkedMatches;
     }
   } else {
     matches = [];
@@ -228,7 +301,7 @@ async function index() {
         file.split(/[\\/]/).includes('..')
       )
         throw new Error('Invalid index path.');
-      files.set(id, path.join(root, file));
+      files.set(id, file);
     }
     return;
   } catch (e) {
@@ -241,7 +314,8 @@ async function index() {
     )
       continue;
     const library = entry.name.replace(/\.kicad_sym(?:dir)?$/, '');
-    const file = path.join(root, 'symbols', entry.name);
+    const relative = path.join('symbols', entry.name);
+    const file = path.join(root, relative);
     const all = await symbols(file);
     const byName = new Map(all.map((s) => [val(s), s]));
     const field = (s, key, seen = new Set()) => {
@@ -254,7 +328,7 @@ async function index() {
     for (const s of all) {
       const name = val(s),
         id = `${library}:${name}`;
-      files.set(`symbols:${id}`, file);
+      files.set(`symbols:${id}`, relative);
       catalogs.symbols.push({
         id,
         name,
@@ -274,8 +348,9 @@ async function index() {
       if (!f.isFile() || !f.name.endsWith('.kicad_mod')) continue;
       const name = f.name.slice(0, -10),
         id = `${library}:${name}`;
-      const file = path.join(root, 'footprints', entry.name, f.name);
-      files.set(`footprints:${id}`, file);
+      const relative = path.join('footprints', entry.name, f.name);
+      const file = path.join(root, relative);
+      files.set(`footprints:${id}`, relative);
       const source = await readSafe(file, 8_000_000);
       const field = (key) => {
         const match = source.match(new RegExp(`\\(${key}\\s+("(?:\\\\.|[^"\\\\])*")`));
@@ -302,8 +377,11 @@ parentPort.on(
     library = '',
     id,
     offset = 0,
+    includeAssetStatus = false,
     terminalCount,
     matchFootprintPads = false,
+    requireFootprint = false,
+    requireDatasheet = false,
     requireModel = false,
   }) => {
     if (action === 'cancel') {
@@ -312,8 +390,12 @@ parentPort.on(
     }
     const filtered =
       action === 'search' &&
-      (terminalCount !== undefined || matchFootprintPads || requireModel);
-    const control = filtered ? new AbortController() : undefined;
+      (terminalCount !== undefined ||
+        matchFootprintPads ||
+        requireFootprint ||
+        requireModel ||
+        requireDatasheet);
+    const control = filtered || includeAssetStatus ? new AbortController() : undefined;
     if (control) activeScans.set(requestId, control);
     try {
       indexed ??= index();
@@ -323,7 +405,7 @@ parentPort.on(
         result = {
           version: 1,
           catalogs,
-          files: [...files].map(([id, file]) => [id, path.relative(root, file)]),
+          files: [...files.keys()].map((id) => [id, path.relative(root, catalogFile(id))]),
         };
       else if (action === 'status')
         result = {
@@ -342,7 +424,7 @@ parentPort.on(
           const packageQuery = libraryPackageQuery(query);
           const matches =
             packageQuery === undefined
-              ? searchLibrary(entries, query, library)
+              ? searchLibrary(entries, query, library, kind)
               : searchLibrary(
                   entries.filter((entry) =>
                     matchesNativeFootprintPackage(
@@ -352,17 +434,18 @@ parentPort.on(
                   ),
                   '',
                   library,
+                  kind,
                 );
           search = { query, library, matches };
           searches.set(kind, search);
         }
         let { matches } = search;
-        if (control) {
+        if (filtered) {
           const scan = scanQueue.then(() =>
             filterLocalSearch(
               search,
               kind,
-              { terminalCount, matchFootprintPads, requireModel },
+              { terminalCount, matchFootprintPads, requireFootprint, requireModel, requireDatasheet },
               control.signal,
               (progress) => parentPort.postMessage({ requestId, progress }),
             ),
@@ -374,13 +457,20 @@ parentPort.on(
           const names = [...new Set(entries.map((entry) => entry.library))];
           libraryNames.set(kind, names.sort((a, b) => a.localeCompare(b)));
         }
+        const page = matches.slice(offset, offset + (includeAssetStatus ? 16 : 100));
         result = {
-          entries: matches.slice(offset, offset + 100),
+          entries: includeAssetStatus
+            ? await checkedSymbols(
+                page,
+                control.signal,
+                filtered ? undefined : (progress) => parentPort.postMessage({ requestId, progress }),
+              )
+            : page,
           total: matches.length,
           libraries: libraryNames.get(kind),
         };
       } else if (action === 'detail') {
-        const file = files.get(`${kind}:${id}`);
+        const file = catalogFile(`${kind}:${id}`);
         if (!file)
           throw Object.assign(
             new Error(`Unknown library entry ${JSON.stringify(id)} in ${kind}. Search the same kind and use an exact ID from the results.`),
@@ -389,7 +479,13 @@ parentPort.on(
         const entry = catalogs[kind].find((e) => e.id === id);
         if (kind === 'symbols') {
           const symbol = resolveSymbol(await symbols(file), entry.name, entry.library);
-          result = { ...entry, symbol, units: symbolUnits(symbol) };
+          result = {
+            ...entry,
+            symbol,
+            units: symbolUnits(symbol),
+            footprint: propertyValue(symbol, 'Footprint').trim(),
+            hasDatasheet: hasDatasheet(symbol),
+          };
           try {
             const project = createProject();
             project.schematic.libraries = { [id]: symbol };

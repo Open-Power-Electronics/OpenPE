@@ -20,11 +20,12 @@ const bundle = await build({
         id:'NextPCB:'+id,name:'Online amplifier '+(index+1),library:'NextPCB',
         description:'Online fixture amplifier '+(index+1),keywords:'amplifier',footprint:index===0?'NextPCB:1001':'',
         footprintPreview:index===0?'2d-and-3d':'unavailable',
+        hasDatasheet:true,inStock:index!==0,hasPrice:index===0?null:true,
         manufacturer:'Fixture Semiconductor',package:'SOIC-8',category:'1737',
       }));
-      const resistor = {id:'NextPCB:1003',name:'Online resistor',library:'NextPCB',description:'Online resistor',keywords:'resistor',manufacturer:'Fixture Passives',package:'0603',category:'201'};
+      const resistor = {id:'NextPCB:1003',name:'Online resistor',library:'NextPCB',description:'Online resistor',keywords:'resistor',manufacturer:'Fixture Passives',package:'0603',category:'201',hasDatasheet:true,inStock:true,hasPrice:true};
       const regulator = {...resistor,id:'NextPCB:1004',name:'Online regulator',keywords:'regulator',category:'302'};
-      const jlc = {id:'JLCPCB:C7593',name:'NE555DR',library:'JLCPCB',description:'Timer',keywords:'timer',package:'SOIC-8',footprintPreview:'2d-and-3d'};
+      const jlc = {id:'JLCPCB:C7593',name:'NE555DR',library:'JLCPCB',description:'Timer',keywords:'timer',package:'SOIC-8',footprintPreview:'2d-and-3d',hasDatasheet:true,inStock:true,hasPrice:true};
       const jlcRows = [jlc,...Array.from({length:124},(_,index)=>({
         ...jlc,id:'JLCPCB:C'+(9000+index),name:'Timer '+(index+1),footprintPreview:'2d',
       }))];
@@ -40,8 +41,14 @@ const bundle = await build({
         ...online[0],id:'NextPCB:'+(4000+index),name:'Overlap amplifier '+String(index+1).padStart(3,'0'),
         description:'Overlapping-page fixture amplifier',
       }));
-      const searchable = [local,ground,...online,resistor,regulator,...paged];
-      const entries = [...searchable,...overlapping,...jlcAllRows,...kicadRows.slice(1)];
+      const amplifier = {...local, id:'Amplifier_Operational:LM358',name:'LM358',library:'Amplifier_Operational',description:'Dual op amp',keywords:'amplifier'};
+      const searchable = [local,ground,amplifier,...online,resistor,regulator,...paged];
+      const streamed = ['LM358DR','LM358P','LM358DT','LM358N','LM358A','LM358ADR'].map((name,i)=>({
+        ...online[0], id:'NextPCB:'+(6000+i), name, package:i===1||i===3?'DIP-8':'SOIC-8',
+        footprintPreview:i===2?'2d':'2d-and-3d', hasDatasheet:i===3?null:i!==2, inStock:i===5?null:i!==2,
+        hasPrice:i===5?null:true, ...(i===5 && {supplyCheckedAt:1760000000000}),
+      }));
+      const entries = [...searchable,...overlapping,...jlcAllRows,...kicadRows.slice(1),...streamed];
       const fixture = window.fixture = {
         requests:[], chosen:[], closed:0, failNextSearch:false, failNextAppend:false, failNextCategories:true,
         blockedCad:false,
@@ -90,6 +97,28 @@ const bundle = await build({
             if (input.query === 'SOIC-8' && !input.category)
               return {entries:[jlc],total:1,nextOffset:null,libraries:['JLCPCB']};
             if (input.query === 'blocked') return {entries:[jlc],total:1,nextOffset:null,libraries:['JLCPCB']};
+            if (input.query === 'live-page') {
+              if (input.offset === 0) {
+                for (const entry of jlcRows.slice(0,12))
+                  onProgress({type:'entry', entry:{...entry, footprintPreview:undefined}});
+                onProgress({type:'catalog', ids:jlcRows.slice(0,12).map(row=>row.id), nextOffset:16});
+                await new Promise(resolve => {fixture.resumeCad=resolve;});
+                onProgress({type:'entry',entry:jlcRows[1]});
+                return {entries:jlcRows.slice(0,12),total:36,nextOffset:16,libraries:['JLCPCB']};
+              }
+              if (input.offset !== 16) throw new Error('Wrong online cursor');
+              return {entries:jlcRows.slice(11,31),total:36,nextOffset:null,libraries:['JLCPCB']};
+            }
+            if (input.query === 'partial') {
+              const next = {...jlcRows[1],footprintPreview:undefined};
+              onProgress({type:'entry',entry:jlc});
+              onProgress({type:'entry',entry:next});
+              if (!fixture.partialFailed) {
+                fixture.partialFailed = true;
+                throw new Error('Temporary CAD outage.');
+              }
+              return {entries:jlcRows.slice(0,2),total:2,nextOffset:null,libraries:['JLCPCB']};
+            }
             if (input.query === 'sparse') {
               if (input.offset === 0) return {entries:[],total:13,nextOffset:12,libraries:['JLCPCB']};
               return {entries:[jlc],total:13,nextOffset:null,libraries:['JLCPCB']};
@@ -101,6 +130,9 @@ const bundle = await build({
             }
             if (fixture.holdJlcPage && !input.category && !input.query && input.offset === 12) {
               onProgress?.({completed:5,total:12});
+              fixture.streamJlcRow = () => onProgress?.({
+                type:'entry',entry:{...matches[input.offset],footprintPreview:undefined},
+              });
               await new Promise(resolve => {fixture.releaseJlcPage=resolve;});
             }
             const end = input.offset + (input.includeAssetStatus ? 12 : 100);
@@ -120,6 +152,18 @@ const bundle = await build({
           if (input.library === 'NextPCB' && fixture.failNextSearch) {
             fixture.failNextSearch = false;
             throw new Error('NextPCB fixture is temporarily unavailable.');
+          }
+          if (input.library === 'NextPCB' && input.query === 'LM358') {
+            for (const [i,entry] of streamed.entries()) onProgress({type:'entry',entry:{
+              ...entry,
+              ...([1,3,5].includes(i) && {footprintPreview:undefined}),
+              ...(i===3 && {hasDatasheet:undefined}),
+              ...([1,4].includes(i) && {inStock:null,hasPrice:null}),
+            }});
+            onProgress({completed:3,total:6});
+            await new Promise(resolve => { fixture.finishPage = resolve; });
+            onProgress({type:'entry',entry:streamed[1]});
+            return {entries:streamed,total:6,nextOffset:null,libraries:['NextPCB']};
           }
           if (fixture.holdSearch) {
             if (input.includeAssetStatus) onProgress?.({completed:7,total:16});
@@ -165,6 +209,7 @@ const bundle = await build({
           return {
             ...entry,symbol,units:1,
             ...(entry.id==='NextPCB:1001'?{footprintPreview:'2d-and-3d'}:{}),
+            ...(entry.id==='NextPCB:6002'?{footprintPreview:'2d-and-3d'}:{}),
             ...([jlc.id,'JLCPCB:C9000'].includes(entry.id)?{footprint:entry.id,footprintPreview:'2d-and-3d'}:{}),
           };
         }
@@ -200,7 +245,13 @@ try {
   const page = await browser.newPage({ viewport: { width: 1120, height: 760 } });
   const errors = [];
   const priceRequests = [];
-  let priceReply;
+  const checkedAt = 1_760_000_000_000;
+  const htmlReply = Promise.withResolvers();
+  let priceReply = htmlReply.promise;
+  const delayedQuote = Promise.withResolvers();
+  const delayedQuoteStarted = Promise.withResolvers();
+  const requestedSources = (id) =>
+    priceRequests.filter((input) => input.id === id).map((input) => input.source).sort();
   const datasheetRequests = [];
   const pdfToolRequests = [];
   let retryThumbnail = true;
@@ -213,8 +264,24 @@ try {
     if (request.url() === 'http://localhost/api/browser-preview/session')
       return route.fulfill({ json: { token: 'a'.repeat(64) } });
     if (request.url() === 'http://localhost/api/browser-preview/price') {
-      priceRequests.push(request.postDataJSON());
-      return route.fulfill(await priceReply);
+      const input = request.postDataJSON();
+      priceRequests.push(input);
+      const { id, source } = input;
+      if (id === 'NextPCB:1001' && source === 'huaqiu') return route.fulfill(await priceReply);
+      if (id === 'NextPCB:1002' && source === 'huaqiu') {
+        delayedQuoteStarted.resolve();
+        return route.fulfill(await delayedQuote.promise);
+      }
+      const sku = source === 'jlcpcb' && id === 'JLCPCB:C7593' && 'C7593';
+      return route.fulfill({
+        json: {
+          source,
+          checkedAt,
+          currency: 'USD',
+          inStock: true,
+          offers: sku ? [{ sku, manufacturer: null, tiers: [{ quantity: 1, unitPrice: 0.08 }] }] : [],
+        },
+      });
     }
     if (request.url() === 'http://localhost/api/browser-preview/datasheet') {
       const input = request.postDataJSON();
@@ -251,7 +318,7 @@ try {
         await (typeof datasheetReply === 'function' ? datasheetReply(input) : datasheetReply),
       );
     }
-    const loadingAsset = /^http:\/\/localhost\/(brand\/(?:openpe-mark|openpe-loading-body|openpe-signal|site-circuit)\.svg)$/.exec(request.url());
+    const loadingAsset = /^http:\/\/localhost\/(brand\/(?:openpe-mark-mono|openpe-loading-body|openpe-signal|site-circuit)\.svg)$/.exec(request.url());
     if (loadingAsset)
       return route.fulfill({
         contentType: 'image/svg+xml',
@@ -272,7 +339,7 @@ try {
   const pdfInline = chooser.locator('.library-pdf-inline');
   const rows = page.locator('.library-results button[data-index]');
   const place = page.getByRole('button', { name: 'Place', exact: true });
-  const search = page.getByRole('textbox', { name: 'Search components', exact: true });
+  const search = page.getByLabel('Search components', { exact: true });
   const submit = page.getByRole('button', { name: 'Search', exact: true });
   const source = page.getByRole('combobox', { name: 'Library source', exact: true });
   const categoryLevel = (level) =>
@@ -315,7 +382,8 @@ try {
 
   async function chooseSource(name) {
     await source.click();
-    await option('Library source', name).click();
+    const labels = { NextPCB: 'HQ Online · NextPCB', JLCPCB: 'JLCPCB · EasyEDA' };
+    await option('Library source', labels[name] ?? name).click();
   }
   async function chooseCategory(labels) {
     for (const [index, label] of [
@@ -328,6 +396,12 @@ try {
   }
 
   await waitForDetail('Device:R');
+  const noQuote = 'HQ Online has no verified USD price for this part.';
+  assert.equal(await chooser.locator('.library-pricing').count(), 0);
+  assert.deepEqual(requestedSources('Device:R'), []);
+  assert.doesNotMatch(await rows.first().getAttribute('aria-label'), /Price & stock|USD quote/);
+  assert.equal(await rows.first().locator('.library-result-asset').count(), 3);
+  assert.equal(await chooser.getByRole('button', { name: 'Sort by Price & stock' }).count(), 0);
   assert.equal(await pdfTab.isDisabled(), true);
   assert.ok(await pdfTab.evaluate((button) => Number(getComputedStyle(button).opacity) < 1));
   await pdfTab.evaluate((button) => {
@@ -337,10 +411,10 @@ try {
   assert.equal(await pdfTab.evaluate((button) => document.activeElement === button), false);
   assert.equal(await pdfInline.count(), 0);
   assert.equal(datasheetRequests.length, 0);
-  assert.equal(
-    await chooser.getByRole('combobox', { name: 'Price source' }).innerText(),
-    'HQ Online',
-  );
+  const suppliers = chooser.getByRole('group', { name: 'Price source' });
+  const priceSource = chooser.locator('.library-price-single > .library-supplier-name');
+  const hqSource = suppliers.getByRole('button', { name: /HQ Online/ });
+  assert.equal(await suppliers.count(), 0);
   assert.equal(await categoryLevel(2).isDisabled(), true);
   assert.equal(
     await page.getByRole('button', { name: 'Footprint', exact: true }).isDisabled(),
@@ -351,6 +425,59 @@ try {
     true,
   );
   const initialBrowse = await browseState();
+  const commonParts = listbox('Common KiCad part numbers');
+  const originalList = await chooser.locator('.library-results').boundingBox();
+  await search.fill('lm');
+  await commonParts.waitFor();
+  assert.deepEqual((await commonParts.getByRole('option').allTextContents()).slice(0, 3), [
+    'LM358',
+    'LM324',
+    'LM393',
+  ]);
+  const searchFrame = await chooser.locator('.library-search').boundingBox();
+  const popup = await commonParts.boundingBox();
+  assert.ok(Math.abs(searchFrame.x - popup.x) < 1 && Math.abs(searchFrame.width - popup.width) < 1);
+  assert.ok(
+    popup.y > searchFrame.y + searchFrame.height &&
+      popup.y <= searchFrame.y + searchFrame.height + 6,
+  );
+  assert.deepEqual(await chooser.locator('.library-results').boundingBox(), originalList);
+  await search.press('ArrowDown');
+  assert.equal(await commonParts.locator('[aria-selected="true"]').innerText(), 'LM358');
+  assert.equal(await search.inputValue(), 'lm');
+  await search.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await search.dispatchEvent('keydown', { key: 'Enter', repeat: true });
+  await search.press('Escape');
+  assert.equal(await commonParts.count(), 0);
+  assert.equal(await search.inputValue(), 'lm');
+  assert.deepEqual(await browseState(), initialBrowse);
+  const chooserHeight = await chooser.evaluate((dialog) => {
+    const height = dialog.style.height;
+    dialog.style.height = '280px';
+    return height;
+  });
+  try {
+    await search.press('ArrowDown');
+    await commonParts.waitFor();
+    const visibleOutside = await commonParts.evaluate((menu) => {
+      const bounds = menu.getBoundingClientRect();
+      const content = menu.closest('.dialog-content').getBoundingClientRect();
+      const y = bounds.bottom - 18;
+      return (
+        menu.matches(':popover-open') &&
+        y > content.bottom &&
+        menu.contains(document.elementFromPoint(bounds.left + 18, y))
+      );
+    });
+    assert.ok(visibleOutside, 'A short chooser does not clip the final visible suggestion.');
+    assert.equal(await search.evaluate((field) => field === document.activeElement), true);
+    await search.press('Escape');
+  } finally {
+    await chooser.evaluate((dialog, height) => {
+      dialog.style.height = height;
+    }, chooserHeight);
+  }
   await search.fill('draft local');
   await search.fill('');
   await search.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
@@ -361,6 +488,21 @@ try {
     'Local drafts and clearing retain the accepted browse state.',
   );
   assert.equal(await resultCount.textContent(), '22,712 results');
+  await search.fill('lm3');
+  await search.press('ArrowDown');
+  await search.press('Enter');
+  await waitForDetail('Amplifier_Operational:LM358');
+  assert.equal(await search.inputValue(), 'LM358');
+  assert.equal(await commonParts.count(), 0);
+  assert.equal(await search.evaluate((field) => field === document.activeElement), true);
+  await search.fill('lm');
+  await option('Common KiCad part numbers', 'LM358').click();
+  await waitForDetail('Amplifier_Operational:LM358');
+  assert.equal(await search.inputValue(), 'LM358');
+  assert.equal(await search.evaluate((field) => field === document.activeElement), true);
+  await search.fill('');
+  await search.press('Enter');
+  await waitForDetail('Device:R');
   assert.equal(
     await page.evaluate(
       () =>
@@ -374,8 +516,8 @@ try {
   await source.click();
   assert.deepEqual(await listbox('Library source').getByRole('option').allTextContents(), [
     'KiCad',
-    'NextPCB',
-    'JLCPCB',
+    'HQ Online · NextPCB',
+    'JLCPCB · EasyEDA',
   ]);
   assert.equal(
     await listbox('Library source')
@@ -431,32 +573,48 @@ try {
   await assertLoadingScan(libraryLoading);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await libraryLoading.locator('.loading-signal').waitFor({ state: 'hidden' });
-  await libraryLoading.locator('.loading-mark img').waitFor({ state: 'visible' });
+  await libraryLoading.locator('.loading-mark .openpe-logo-signal').waitFor();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const libraryCaption = libraryLoading.locator('.loading-caption');
   assert.deepEqual(await libraryCaption.allInnerTexts(), ['Loading library', '7 / 16']);
   assert.equal(await libraryLoading.getAttribute('aria-description'), '7 / 16');
-  assert.ok(await page.locator('.loading-mark img').count());
+  assert.ok(await page.locator('.loading-mark .openpe-logo-body').count());
   assert.equal(await page.locator('.loading-mark').count(), 1);
   await mkdir('test-results/library-chooser-ui', { recursive: true });
   await page.screenshot({ path: 'test-results/library-chooser-ui/loading.png' });
   await page.evaluate(() => fixture.releaseSearch());
   await libraryLoading.waitFor({ state: 'hidden' });
   await waitForDetail('NextPCB:1001');
-  assert.equal(await resultCount.textContent(), '16 results loaded');
+  const waitForLoaded = (count) =>
+    page.waitForFunction(
+      (n) => document.querySelector('.library-result-status').textContent === n + ' results loaded',
+      count,
+    );
+  const approachEnd = async () => {
+    const remaining = await chooser.locator('.library-results').evaluate((node) => {
+      node.scrollTop = node.scrollHeight - node.clientHeight - 200;
+      return node.scrollHeight - node.clientHeight - node.scrollTop;
+    });
+    assert.ok(remaining >= 199, 'Prefetch starts before reaching the bottom.');
+    assert.equal(await chooser.getByRole('button', { name: 'Load more' }).count(), 0);
+  };
+  await waitForLoaded(32);
   const pricing = chooser.getByRole('region', { name: 'Price', exact: true });
-  assert.equal(
-    await pricing.evaluate((section) => section.parentElement.lastElementChild === section),
-    true,
-  );
-  const checkPrice = pricing.getByRole('button', { name: 'Check price', exact: true });
-  const retryPrice = pricing.getByRole('button', { name: 'Retry price check', exact: true });
-  const refreshPrice = pricing.getByRole('button', { name: 'Refresh price', exact: true });
+  assert.equal(await pricing.evaluate((section) => section === section.parentElement.lastElementChild), true);
+  assert.equal(await pricing.getByRole('button').count(), 1, 'Only HQ Online is shown.');
   const quoteStatus = pricing.getByRole('status');
-  const checkedAt = 1_760_000_000_000;
+  const firstResult = chooser.locator('button[data-index="0"]');
+  assert.match(await firstResult.getAttribute('aria-label'), /Datasheet: Available, Price & stock: Unavailable/);
+  const sortByStock = chooser.getByRole('button', { name: 'Sort by Price & stock' });
+  await sortByStock.press('Enter');
+  assert.match(await firstResult.getAttribute('aria-label'), /In stock: Available/);
+  await sortByStock.press('Space');
+  await sortByStock.press('Space');
+  assert.equal(await firstResult.getAttribute('aria-pressed'), 'true');
   const quote = {
     source: 'huaqiu',
     currency: 'USD',
+    inStock: true,
     checkedAt,
     offers: [
       {
@@ -473,10 +631,7 @@ try {
       },
     ],
   };
-  assert.equal(priceRequests.length, 0);
-  const htmlReply = Promise.withResolvers();
-  priceReply = htmlReply.promise;
-  const composingPriceKeyBlocked = await checkPrice.evaluate((button) => {
+  const composingPriceKeyBlocked = await hqSource.evaluate((button) => {
     const event = new KeyboardEvent('keydown', {
       key: 'Enter',
       keyCode: 229,
@@ -487,21 +642,27 @@ try {
     return event.defaultPrevented;
   });
   assert.equal(composingPriceKeyBlocked, true);
-  await checkPrice.press('Enter');
   await quoteStatus.getByText('Checking HQ Online…', { exact: true }).waitFor();
   await assertLoadingScan(quoteStatus);
-  assert.equal(await checkPrice.locator('.loading-signal').count(), 0);
-  assert.equal(await checkPrice.isDisabled(), true);
-  await checkPrice.press('Enter');
+  await hqSource.press('Enter');
   htmlReply.resolve({ contentType: 'text/html', body: '<!DOCTYPE html><title>OpenPE</title>' });
   await quoteStatus.getByText(/Price service unavailable/).waitFor();
-  assert.equal(await retryPrice.evaluate((button) => button === document.activeElement), true);
-  assert.deepEqual(priceRequests, [{ id: 'NextPCB:1001', kind: 'symbols', source: 'huaqiu' }]);
+  assert.match(await firstResult.getAttribute('aria-label'), /USD quote: Unknown/);
+  assert.equal(await hqSource.evaluate((button) => button === document.activeElement), true);
+  assert.equal(await hqSource.innerText(), 'Retry');
+  assert.equal(await pricing.getByRole('button').count(), 1);
+  assert.deepEqual(requestedSources('NextPCB:1001'), ['huaqiu']);
+  assert.deepEqual(requestedSources('NextPCB:1002'), []);
 
+  priceReply = { json: { ...quote, checkedAt: Number.MAX_SAFE_INTEGER } };
+  await hqSource.press('Space');
+  await quoteStatus.getByText('Could not check prices. Try again.', { exact: true }).waitFor();
+  assert.equal(await pricing.locator('time').count(), 0);
   priceReply = { json: quote };
-  await retryPrice.press('Space');
+  await hqSource.press('Space');
   await pricing.getByRole('cell', { name: '$0.08', exact: true }).waitFor();
   const priceTables = pricing.getByRole('table');
+  assert.match(await firstResult.getAttribute('aria-label'), /In stock: Available/);
   assert.equal(await priceTables.first().locator('caption').textContent(), 'Fixture Semiconductor');
   assert.equal(await priceTables.last().locator('caption').count(), 0);
   assert.equal(await pricing.getByText(/FIXTURE-123|FIXTURE-456/).count(), 0);
@@ -525,69 +686,48 @@ try {
   );
   const checkedDate = new Date(checkedAt).toISOString();
   assert.equal(await lastPriceFooter.locator('time').getAttribute('datetime'), checkedDate);
-  priceReply = { json: { ...quote, checkedAt: Number.MAX_SAFE_INTEGER } };
-  await refreshPrice.click();
-  await quoteStatus.getByText('Could not check prices. Try again.', { exact: true }).waitFor();
-  assert.equal(await pricing.getByRole('cell', { name: '$0.08', exact: true }).isVisible(), true);
-  assert.match(await pricing.locator('.library-price-checked').textContent(), /^Last checked /);
-  assert.equal(await pricing.locator('time').getAttribute('datetime'), checkedDate);
+  assert.equal(await pricing.getByRole('button').count(), 1);
   assert.equal(await place.isEnabled(), true);
-  await pricing.screenshot({ path: 'test-results/library-chooser-ui/price-retry.png' });
-  const priceSource = pricing.getByRole('combobox', { name: 'Price source' });
-  async function assertPriceSourceFits(name) {
-    const label = priceSource.locator('.select-value');
-    const viewport = page.viewportSize();
-    for (const width of [viewport.width, 360]) {
-      await page.setViewportSize({ ...viewport, width });
-      assert.equal(await label.textContent(), name);
-      assert.ok(
-        await label.evaluate((element) => element.scrollWidth <= element.clientWidth),
-        `The selected price source ${name} should fit at ${width}px.`,
-      );
-    }
-    await page.setViewportSize(viewport);
-    // Let the browser finish the resize before opening a select that dismisses on resize.
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  await pricing.screenshot({ path: 'test-results/library-chooser-ui/price-sources.png' });
+  const viewport = page.viewportSize();
+  for (const width of [viewport.width, 360]) {
+    await page.setViewportSize({ ...viewport, width });
+    assert.equal(await suppliers.getByRole('button').count(), 1);
+    assert.ok(
+      await suppliers.evaluate((group) =>
+        [group, ...group.querySelectorAll('button')].every(
+          (el) => el.scrollWidth <= el.clientWidth,
+        ),
+      ),
+      `The price source should fit at ${width}px.`,
     );
   }
-  await assertPriceSourceFits('HQ Online');
-  await priceSource.press('Enter');
-  assert.deepEqual(await listbox('Price source').getByRole('option').allTextContents(), [
-    'LCSC Electronics',
-    'HQ Online',
-  ]);
-  await page.getByRole('option', { name: 'LCSC Electronics', exact: true }).click();
-  await assertPriceSourceFits('LCSC Electronics');
-  assert.equal(await pricing.getByRole('table').count(), 0);
-  assert.equal(priceRequests.length, 3);
-  priceReply = { json: { ...quote, source: 'lcsc', offers: [] } };
-  await checkPrice.press('Enter');
-  await quoteStatus
-    .getByText('No USD quote from LCSC Electronics for this component.', { exact: true })
-    .waitFor();
-  assert.deepEqual(priceRequests.at(-1), { id: 'NextPCB:1001', kind: 'symbols', source: 'lcsc' });
-  await priceSource.press('Enter');
-  await page.getByRole('option', { name: 'HQ Online', exact: true }).click();
-  await pricing.getByRole('cell', { name: '$0.08', exact: true }).waitFor();
+  await page.setViewportSize(viewport);
+  assert.equal(await hqSource.getAttribute('aria-label'), 'Refresh HQ Online price');
+  assert.equal(await pricing.getByText('$0.08', { exact: true }).count(), 1);
+  assert.equal(await pricing.getByRole('cell', { name: '10+', exact: true }).count(), 1);
+  assert.match(await firstResult.getAttribute('aria-label'), /USD quote: Available \(HQ Online\)/);
+  assert.deepEqual(requestedSources('NextPCB:1001'), ['huaqiu', 'huaqiu', 'huaqiu']);
+  priceReply = { json: { ...quote, offers: [quote.offers[1]] } };
+  await hqSource.press('Enter');
+  await pricing.getByRole('cell', { name: '$0.07', exact: true }).waitFor();
+  await pricing.getByRole('cell', { name: '$0.08', exact: true }).waitFor({ state: 'detached' });
+  assert.equal(requestedSources('NextPCB:1001').length, 4);
   priceReply = { json: { ...quote, offers: [] } };
-  await refreshPrice.click();
-  await quoteStatus
-    .getByText('No USD quote from HQ Online for this component.', { exact: true })
-    .waitFor();
-  assert.equal(await pricing.getByRole('table').count(), 0);
-  await priceSource.press('Enter');
-  await option('Price source', 'LCSC Electronics').click();
-  assert.equal(await priceSource.innerText(), 'LCSC Electronics');
   await rows.nth(1).click();
   await waitForDetail('NextPCB:1002');
-  assert.equal(await priceSource.innerText(), 'HQ Online');
-  assert.equal(await checkPrice.isEnabled(), true);
-  assert.equal(await pricing.locator('time').count(), 0);
+  await quoteStatus.getByText('Checking HQ Online…', { exact: true }).waitFor();
+  await delayedQuoteStarted.promise;
+  assert.deepEqual(requestedSources('NextPCB:1002'), ['huaqiu']);
   await rows.first().click();
   await waitForDetail('NextPCB:1001');
-  assert.equal(await checkPrice.isEnabled(), true);
-  assert.equal(priceRequests.length, 5);
+  delayedQuote.resolve({ json: quote });
+  await quoteStatus.getByText(noQuote, { exact: true }).waitFor();
+  assert.equal(await priceSource.innerText(), 'HQ Online');
+  assert.equal(await pricing.getByRole('table').count(), 0);
+  assert.match(await firstResult.getAttribute('aria-label'), /USD quote: Unavailable/);
+  assert.match(await firstResult.getAttribute('aria-label'), /Price & stock: Unavailable.*In stock: Available/);
+  assert.equal(requestedSources('NextPCB:1001').length, 5);
 
   const expandedPdf = chooser.locator('.library-pdf-expanded');
   const expandPdf = pdfInline.getByRole('button', { name: 'Open PDF in window' });
@@ -1018,7 +1158,7 @@ try {
   await toggleSidebar.click();
   assert.equal(await sidebarWidth(), 0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  assert.equal(await resultCount.textContent(), '16 results loaded');
+  await waitForLoaded(32);
   await rows.nth(1).click();
   await waitForDetail('NextPCB:1002');
   datasheetReply = { body: 'null', contentType: 'application/json' };
@@ -1052,7 +1192,7 @@ try {
         .map(({ input }) => input),
     );
   const initialCatalogSearches = await catalogSearches();
-  assert.equal(initialCatalogSearches.length, 1);
+  assert.deepEqual(initialCatalogSearches.map(({ offset }) => offset), [0, 16]);
   assert.equal(initialCatalogSearches[0].query, '');
   assert.equal(initialCatalogSearches[0].category, undefined);
   assert.equal(await rows.locator('[title="Online resistor"]').count(), 1);
@@ -1092,7 +1232,7 @@ try {
   await retryCategories.waitFor({ state: 'detached' });
   assert.equal(await categoryRequestCount(), beforeCategoryRetry + 1);
   assert.deepEqual(await catalogSearches(), initialCatalogSearches);
-  assert.equal(await rows.count(), 16);
+  assert.equal(await rows.count(), 32);
   await page.evaluate(() => {
     fixture.holdCategories = false;
     fixture.releaseCategories();
@@ -1106,7 +1246,7 @@ try {
     'A repeated category failure remains retryable.',
   );
   await retryCategories.click();
-  assert.equal(await source.textContent(), 'NextPCB');
+  assert.equal(await source.textContent(), 'HQ Online · NextPCB');
   assert.equal(await categoryLevel(1).textContent(), 'All categories');
   await page
     .getByText('NextPCB categories are temporarily unavailable.', { exact: true })
@@ -1124,7 +1264,7 @@ try {
   assert.equal(await place.isDisabled(), true);
   await chooser.getByRole('button', { name: 'Retry loading results' }).click();
   await waitForDetail('NextPCB:1001');
-  assert.equal(await resultCount.textContent(), '16 results loaded');
+  await waitForLoaded(32);
 
   assert.equal(await chooser.getByText(/^Browse suggestions ·/).count(), 0);
   await rows.nth(1).click();
@@ -1150,9 +1290,10 @@ try {
   assert.equal(await rows.count(), 1);
   await chooseSource('NextPCB');
   await waitForDetail('NextPCB:1001');
-  assert.equal(await resultCount.textContent(), '16 results loaded');
+  await waitForLoaded(32);
 
   // Online edits do not search until Search or non-composing input Enter.
+  await quoteStatus.getByText(noQuote, { exact: true }).waitFor();
   const onlineBrowse = await browseState();
   await search.fill('Online');
   const beforeSubmit = await searchCount();
@@ -1257,14 +1398,61 @@ try {
     },
   );
 
+  await search.fill('LM358');
+  await submit.click();
+  await page.waitForFunction(() => Boolean(fixture.finishPage));
+  await waitForDetail('NextPCB:6000');
+  assert.equal(await rows.count(), 6);
+  assert.equal(await place.isEnabled(), true, 'A verified detail is usable before the page finishes.');
+  const checking = chooser.getByRole('status', { name: 'Checking details' });
+  assert.equal(await checking.getAttribute('aria-description'), '3 / 6');
+  const statuses = (index) => rows.nth(index).locator('.library-result-asset').evaluateAll(
+    (cells) => cells.map((cell) => cell.dataset.status),
+  );
+  assert.deepEqual(await statuses(1), ['checking', 'checking', 'yes', 'unknown']);
+  assert.deepEqual(await statuses(2), ['yes', 'no', 'no', 'no']);
+  assert.deepEqual(await statuses(3), ['checking', 'checking', 'checking', 'yes']);
+  assert.deepEqual(await statuses(4), ['yes', 'yes', 'yes', 'unknown']);
+  assert.deepEqual(await statuses(5), ['checking', 'checking', 'yes', 'unknown']);
+  assert.match(await rows.nth(1).getAttribute('aria-label'), /Price & stock: Unknown/);
+  const dots = rows.nth(1).getByTitle('Model: Checking…');
+  assert.equal(await dots.locator('circle').count(), 3);
+  const animatedDots = () => dots.evaluate((node) => node.getAnimations({ subtree: true }).length);
+  assert.equal(await animatedDots(), 3);
+  await page.screenshot({ path: 'test-results/library-chooser-ui/checking-details.png' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await animatedDots(), 0);
+  assert.ok(await dots.isVisible());
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await search.press('ArrowDown');
+  await waitForDetail('NextPCB:6001');
+  assert.deepEqual(await statuses(1), ['checking', 'checking', 'yes', 'unknown']);
+  await page.evaluate(() => fixture.finishPage());
+  await page.waitForFunction(
+    () => document.querySelector('.library-result-status').textContent === '6 results loaded',
+  );
+  await waitForDetail('NextPCB:6001');
+  assert.equal(await rows.count(), 6);
+  assert.equal(await rows.locator('[data-status="checking"]').count(), 0);
+  assert.match(await rows.nth(1).getAttribute('aria-label'), /In stock: Available/);
+  assert.deepEqual(await statuses(3), ['yes', 'yes', 'unknown', 'yes']);
+  assert.match(await rows.last().getAttribute('aria-label'), /In stock: Unknown/);
+  await rows.nth(2).click();
+  await waitForDetail('NextPCB:6002');
+  assert.deepEqual((await statuses(2)).slice(0, 2), ['yes', 'no']);
+  assert.equal(await chooser.getByRole('button', { name: 'Model', exact: true }).isDisabled(), true);
+  await rows.nth(1).click();
+  await waitForDetail('NextPCB:6001');
+
   // Clearing retains accepted results until an explicit submit.
+  await quoteStatus.getByText(noQuote, { exact: true }).waitFor();
   const beforeClear = await browseState();
   await search.fill('');
   await page.waitForTimeout(200);
   assert.deepEqual(await browseState(), beforeClear);
   await submit.click();
   await waitForDetail('NextPCB:1001');
-  assert.equal(await resultCount.textContent(), '16 results loaded');
+  await waitForLoaded(32);
   const defaultSearch = await page.evaluate(
     () =>
       window.fixture.requests.filter((request) => request.action === 'library.search').at(-1).input,
@@ -1337,6 +1525,7 @@ try {
   await page.waitForFunction(() => window.fixture.pendingDetails.has('NextPCB:1002'));
   await page.getByRole('status', { name: 'Loading preview', exact: true }).waitFor();
   assert.equal(await previewTabs.count(), 0, 'Preview tabs wait for the component detail.');
+  assert.equal(await pricing.count(), 0, 'The price card must not appear over the preview loader.');
   await rows.first().click();
   await page.waitForFunction(() => window.fixture.pendingDetails.has('NextPCB:1001'));
   await page.evaluate(() => window.fixture.releaseDetail('NextPCB:1002'));
@@ -1350,6 +1539,10 @@ try {
   );
   assert.equal(await place.isDisabled(), true);
   assert.equal(await page.locator('.library-detail-id').textContent(), 'NextPCB:1001');
+  // The quote can finish before the drawing, even when switching rows quickly.
+  await firstResult.getByTitle(/USD quote: Unavailable/).waitFor();
+  assert.equal(await pricing.count(), 0, 'A completed quote waits for the detail pane.');
+  await page.screenshot({ path: 'test-results/library-chooser-ui/preview-loading.png' });
   assert.equal(
     await page.getByRole('status', { name: 'Loading preview', exact: true }).isVisible(),
     true,
@@ -1359,6 +1552,7 @@ try {
   await page.evaluate(() => window.fixture.releaseDetail('NextPCB:1001'));
   await waitForDetail('NextPCB:1001');
   assert.deepEqual(await previewTabs.allTextContents(), symbolPreviewLabels);
+  assert.equal(await quoteStatus.innerText(), noQuote);
 
   // Composition lifecycle and native key metadata both protect confirmation.
   const beforeComposition = await searchCount();
@@ -1421,13 +1615,14 @@ try {
   await waitForDetail('NextPCB:1002');
   assert.equal(await rows.count(), 1);
   assert.equal(await search.inputValue(), 'amplifier 2');
-  assert.equal(await source.textContent(), 'NextPCB');
+  assert.equal(await source.textContent(), 'HQ Online · NextPCB');
   assert.equal(await page.evaluate(() => window.fixture.chosen.length), 1);
 
   // A new category resets pagination and removes the old loaded preview immediately.
   await search.fill('Paged');
   await submit.click();
   await waitForDetail('NextPCB:2000');
+  await waitForLoaded(32);
   await page.evaluate(() => {
     window.fixture.failNextAppend = true;
   });
@@ -1439,19 +1634,18 @@ try {
     .getByRole('alert')
     .filter({ hasText: 'NextPCB fixture page is temporarily unavailable.' })
     .waitFor();
-  assert.equal(await rows.count(), 16);
-  assert.equal(await resultCount.textContent(), '16 results loaded');
+  assert.equal(await rows.count(), 32);
+  assert.equal(await resultCount.textContent(), '32 results loaded');
   assert.equal(await page.locator('.library-detail-id').textContent(), 'NextPCB:2000');
   assert.equal(await place.isDisabled(), false);
   await page.getByRole('button', { name: 'Retry loading results', exact: true }).click();
   await page.waitForFunction(() =>
     window.fixture.requests.some(
-      (request) => request.action === 'library.search' && request.input.offset === 16,
+      (request) => request.action === 'library.search' && request.input.offset === 32,
     ),
   );
-  await page.waitForFunction(
-    () => document.querySelectorAll('.library-results button[data-index]').length === 32,
-  );
+  await waitForLoaded(48);
+  await quoteStatus.getByText(noQuote, { exact: true }).waitFor();
   const pagedBrowse = await browseState();
   await search.fill('unsent pagination draft');
   await search.fill('');
@@ -1487,8 +1681,7 @@ try {
   await page.evaluate(() => window.fixture.releaseSearch());
   await search.fill('package:0603');
   await search.press('Enter');
-  await chooser.getByText('No matching symbols in this batch.', { exact: true }).waitFor();
-  await chooser.getByRole('button', { name: 'Load more', exact: true }).press('Enter');
+  // Package searches advance through empty raw pages without a click.
   await waitForDetail('NextPCB:1003');
   assert.equal(await rows.count(), 1);
   await search.fill('Online');
@@ -1511,21 +1704,16 @@ try {
   await search.fill('Overlap');
   await submit.click();
   await waitForDetail('NextPCB:4000');
-  assert.equal(await rows.count(), 16);
+  await waitForLoaded(16);
+  await page.setViewportSize({ width: 1120, height: 800 });
+  await waitForLoaded(44);
   await search.fill('Unsubmitted page draft');
-  assert.equal(await resultCount.textContent(), '16 results loaded');
-  await page.locator('.library-results').evaluate((node) => {
-    node.scrollTop = node.scrollHeight;
-    node.dispatchEvent(new Event('scroll'));
-  });
-  await page.waitForFunction(
-    () => document.querySelectorAll('.library-results button[data-index]').length === 32,
-  );
+  assert.equal(await resultCount.textContent(), '44 results loaded');
   const uniqueIds = async () =>
     new Set(
       await rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-description'))),
     ).size;
-  assert.equal(await uniqueIds(), 32);
+  assert.equal(await uniqueIds(), 44);
   assert.equal(
     await rows
       .filter({ has: page.locator('strong', { hasText: 'Overlap amplifier 001' }) })
@@ -1534,14 +1722,14 @@ try {
   );
   assert.equal(await page.locator('.library-detail-id').textContent(), 'NextPCB:4000');
 
-  // Source restoration retains the raw cursor and the visible batch limit.
+  // Source restoration retains the raw cursor and every unique match.
   const beforeOverlapRestore = await searchCount();
   await chooseSource('KiCad');
   await waitForDetail('Device:R');
   await chooseSource('NextPCB');
   await waitForDetail('NextPCB:4000');
   assert.equal(await search.inputValue(), 'Unsubmitted page draft');
-  assert.equal(await rows.count(), 32);
+  assert.equal(await rows.count(), 44);
   assert.equal(await searchCount(), beforeOverlapRestore);
   await page.evaluate(() => {
     window.fixture.failNextAppend = true;
@@ -1559,9 +1747,9 @@ try {
   assert.equal(await page.locator('.library-detail-id').textContent(), 'NextPCB:4000');
   await page.getByRole('button', { name: 'Retry loading results', exact: true }).click();
   await page.waitForFunction(
-    () => document.querySelectorAll('.library-results button[data-index]').length === 48,
+    () => document.querySelectorAll('.library-results button[data-index]').length === 52,
   );
-  assert.equal(await uniqueIds(), 48);
+  assert.equal(await uniqueIds(), 52);
   assert.equal(await page.locator('.library-detail-id').textContent(), 'NextPCB:4000');
   assert.deepEqual(
     await page.evaluate(() =>
@@ -1574,8 +1762,7 @@ try {
     [0, 16, 32, 48, 48],
   );
   const consumedOverlap = await searchCount();
-  await chooser.getByRole('button', { name: 'Load more', exact: true }).press('Enter');
-  assert.equal(await uniqueIds(), 52);
+  assert.equal(await chooser.getByRole('button', { name: 'Load more', exact: true }).count(), 0);
   await page.locator('.library-results').evaluate((node) => {
     node.scrollTop = node.scrollHeight;
     node.dispatchEvent(new Event('scroll'));
@@ -1683,7 +1870,7 @@ try {
   await chooseSource('JLCPCB');
   await page.waitForFunction(() => Boolean(fixture.releaseJlcPage));
   await waitForDetail('JLCPCB:C8000');
-  assert.equal(await priceSource.innerText(), 'LCSC Electronics');
+  assert.equal(await priceSource.innerText(), 'JLCPCB assembly');
   assert.equal(await categoryLevel(1).textContent(), 'All categories');
   assert.equal(await search.inputValue(), '');
   assert.equal(await rows.count(), 12, 'The first page is visible and usable during the append.');
@@ -1702,16 +1889,22 @@ try {
     return centers.length === 3 && Math.max(...centers) - Math.min(...centers) <= 1;
   }), 'The scan, loading status and count share one line.');
   assert.equal(await chooser.getByRole('button', { name: 'Load more', exact: true }).count(), 0);
+  await page.evaluate(() => fixture.streamJlcRow());
+  await checking.waitFor();
+  assert.equal(await rows.count(), 13);
+  assert.equal(await rows.first().locator('[data-status="checking"]').count(), 0);
+  assert.deepEqual(await statuses(12), ['checking', 'checking', 'yes', 'yes']);
+  assert.equal(await rows.locator('[data-status="checking"]').count(), 2);
   await page.evaluate(() => {
     fixture.holdJlcPage = false;
     fixture.releaseJlcPage();
   });
-  await page.waitForFunction(
-    () => document.querySelector('.library-result-status').textContent === '16 results loaded',
-  );
+  await waitForLoaded(36);
   await appendLoading.waitFor({ state: 'hidden' });
-  assert.equal(await rows.count(), 16);
+  assert.equal(await rows.count(), 36);
+  assert.equal(await rows.locator('[data-status="checking"]').count(), 0);
   assert.equal(await page.locator('.library-results [data-status="unknown"]').count(), 0);
+  assert.match(await rows.nth(1).getAttribute('aria-label'), /Datasheet: Available, Price & stock: Available · JLCPCB/);
   const missingModel = rows.nth(2).getByTitle('Model: Unavailable');
   assert.equal(await missingModel.getAttribute('data-status'), 'no');
   assert.match(await missingModel.locator('svg').getAttribute('class'), /\blucide-square\b(?!-)/);
@@ -1754,14 +1947,9 @@ try {
   await waitForDetail('JLCPCB:C8000');
   await sortBy('Name').click();
   assert.equal(await rows.first().getAttribute('aria-description'), 'JLCPCB:C7593');
-  await page.locator('.library-results').evaluate((node) => {
-    node.scrollTop = node.scrollHeight;
-    node.dispatchEvent(new Event('scroll'));
-  });
-  await page.waitForFunction(
-    () => document.querySelectorAll('.library-results button[data-index]').length === 32,
-  );
-  assert.equal(await uniqueIds(), 32);
+  await approachEnd();
+  await waitForLoaded(48);
+  assert.equal(await uniqueIds(), 48);
   assert.equal(
     await chooser.locator('.library-results button[aria-description="JLCPCB:C9029"]').count(),
     1,
@@ -1773,9 +1961,7 @@ try {
   await categoryLevel(1).click();
   await option('Category level 1', 'Clock/Timing').click();
   await waitForDetail('JLCPCB:C7593');
-  await page.waitForFunction(
-    () => document.querySelector('.library-result-status').textContent === '16 results loaded',
-  );
+  await waitForLoaded(36);
   const knownModel = rows.first().getByTitle('Model: Available');
   assert.equal(await knownModel.getAttribute('data-status'), 'yes');
   assert.match(await knownModel.locator('svg').getAttribute('class'), /\blucide-square-check\b/);
@@ -1783,18 +1969,11 @@ try {
   await option('Category level 2', '555 Timers / Counters').click();
   await waitForDetail('JLCPCB:C7593');
   assert.equal(await categoryPath(), 'Clock/Timing / 555 Timers / Counters');
-  await page.waitForFunction(
-    () => document.querySelector('.library-result-status').textContent === '16 results loaded',
-  );
-  assert.equal(await rows.count(), 16);
-  await page.locator('.library-results').evaluate((node) => {
-    node.scrollTop = node.scrollHeight;
-    node.dispatchEvent(new Event('scroll'));
-  });
-  await page.waitForFunction(
-    () => document.querySelectorAll('.library-results button[data-index]').length === 32,
-  );
-  assert.equal(await uniqueIds(), 32);
+  await waitForLoaded(36);
+  assert.equal(await rows.count(), 36);
+  await approachEnd();
+  await waitForLoaded(48);
+  assert.equal(await uniqueIds(), 48);
   assert.deepEqual(
     await page.evaluate(() =>
       fixture.requests
@@ -1804,7 +1983,7 @@ try {
         .map((request) => [request.input.category, request.input.query, request.input.offset]),
     ),
     [undefined, '20', '228'].flatMap((category) =>
-      (category === '20' ? [0, 12] : [0, 12, 24]).map((offset) => [category, '', offset]),
+      (category === '20' ? [0, 12, 24] : [0, 12, 24, 36]).map((offset) => [category, '', offset]),
     ),
   );
   await chooseSource('KiCad');
@@ -1812,29 +1991,30 @@ try {
   await chooseSource('JLCPCB');
   await waitForDetail('JLCPCB:C7593');
   assert.equal(await categoryPath(), 'Clock/Timing / 555 Timers / Counters');
-  assert.equal(await rows.count(), 32);
+  assert.equal(await rows.count(), 48);
   await categoryLevel(1).click();
   await option('Category level 1', 'All categories').click();
   await waitForDetail('JLCPCB:C8000');
   await search.fill('LM2596');
   await submit.click();
-  await page.waitForFunction(
-    () => document.querySelector('.library-result-status').textContent === '16 results loaded',
-  );
-  assert.equal(
-    await uniqueIds(),
-    16,
-    'Keyword results fill 16 visible rows despite filtering and overlap.',
-  );
-  const beforeBufferedResults = await searchCount();
-  await chooser.getByRole('button', { name: 'Load more', exact: true }).press('Enter');
-  assert.equal(await uniqueIds(), 20);
-  assert.equal(
-    await searchCount(),
-    beforeBufferedResults,
-    'Buffered results are not fetched twice.',
-  );
+  await waitForLoaded(20);
+  assert.equal(await uniqueIds(), 20, 'Show all returned matches, including those past row 16.');
+  assert.equal(await chooser.getByRole('button', { name: 'Load more', exact: true }).count(), 0);
 
+  // An optional drawing may be blocked while a user scrolls past it.
+  await search.fill('live-page');
+  await submit.click();
+  await waitForLoaded(31);
+  assert.equal(await uniqueIds(), 31);
+  assert.deepEqual((await statuses(1)).slice(0, 2), ['checking', 'checking']);
+  await rows.nth(13).click();
+  await waitForDetail('JLCPCB:C9012');
+  await page.evaluate(() => fixture.resumeCad());
+  await rows.nth(1).getByTitle('Footprint: Available').waitFor();
+  assert.equal(await rows.nth(13).getAttribute('aria-pressed'), 'true');
+  assert.equal(await rows.count(), 31);
+  assert.equal(await rows.locator('[data-status="checking"]').count(), 0);
+  assert.deepEqual((await statuses(2)).slice(0, 2), ['unknown', 'unknown']);
   await search.fill('sparse');
   await submit.click();
   await waitForDetail('JLCPCB:C7593');
@@ -1843,6 +2023,19 @@ try {
   assert.equal(await chooser.getByRole('button', { name: 'Load more', exact: true }).count(), 0);
 
   const footer = chooser.locator('.dialog-footer');
+  await search.fill('partial');
+  await submit.click();
+  await footer.getByText('Temporary CAD outage.', { exact: true }).waitFor();
+  assert.equal(await rows.count(), 2);
+  assert.equal(await rows.locator('[data-status="checking"]').count(), 0);
+  assert.deepEqual((await statuses(1)).slice(0, 2), ['unknown', 'unknown']);
+  await rows.nth(1).click();
+  await waitForDetail('JLCPCB:C9000');
+  await footer.getByRole('button', { name: 'Retry loading results' }).click();
+  await waitForLoaded(2);
+  assert.deepEqual((await statuses(1)).slice(0, 2), ['yes', 'no']);
+  assert.equal(await uniqueIds(), 2);
+  assert.equal(await rows.nth(1).getAttribute('aria-pressed'), 'true');
   await page.evaluate(() => (window.fixture.blockedCad = true));
   const detailRequests = () =>
     page.evaluate(
@@ -1873,6 +2066,9 @@ try {
     'Retry appears next to the request error.',
   );
   assert.equal(await chooser.evaluate((node) => getComputedStyle(node).boxShadow), 'none');
+  const jlcTier = pricing.getByRole('cell', { name: '$0.08', exact: true });
+  await jlcTier.waitFor();
+  const beforeRetryQuotes = requestedSources('JLCPCB:C7593').length;
   const beforeRetrySearches = await searchCount();
   await page.evaluate(() => {
     fixture.blockedCad = false;
@@ -1883,10 +2079,13 @@ try {
   await page.waitForFunction(() => fixture.pendingDetails.has('JLCPCB:C7593'));
   await retryPreview.waitFor({ state: 'detached' });
   assert.equal(await previewTabs.count(), 0);
+  assert.equal(await pricing.count(), 0, 'Retrying a preview hides its existing price card.');
   assert.equal(await rows.first().getAttribute('aria-pressed'), 'true');
   assert.equal(await searchCount(), beforeRetrySearches);
   await page.evaluate(() => fixture.releaseDetail('JLCPCB:C7593'));
   await waitForDetail('JLCPCB:C7593');
+  assert.equal(await jlcTier.isVisible(), true);
+  assert.equal(requestedSources('JLCPCB:C7593').length, beforeRetryQuotes);
   await footer.getByRole('alert').waitFor({ state: 'detached' });
   await rows.first().getByTitle('Footprint: Available').waitFor();
 
@@ -1921,20 +2120,25 @@ try {
         list.querySelectorAll('button[data-index]').length === expected
       );
     }, count);
-  await waitForBrowseRows(16);
-  await waitForDetail('Device:R');
-  await chooser.getByRole('button', { name: 'Load more', exact: true }).press('Enter');
-  await waitForBrowseRows(32);
-  await chooseSource('NextPCB');
-  await waitForBrowseRows(16);
-  await waitForDetail('NextPCB:1001');
-  await chooser.locator('.library-results').evaluate((node) => {
-    node.scrollTop = node.scrollHeight;
-    node.dispatchEvent(new Event('scroll'));
-  });
-  await waitForBrowseRows(32);
-  await chooser.getByRole('button', { name: 'Load more', exact: true }).press('Enter');
   await waitForBrowseRows(48);
+  await waitForDetail('Device:R');
+  await approachEnd();
+  await waitForBrowseRows(72);
+  const list = chooser.locator('.library-results');
+  const columns = list.locator('.library-result-columns');
+  assert.ok(await list.evaluate((element) => element.scrollTop > 0));
+  assert.ok(Math.abs((await list.boundingBox()).y - (await columns.boundingBox()).y) < 1);
+  await search.press('ArrowUp');
+  const pinned = await columns.boundingBox();
+  assert.ok((await rows.first().boundingBox()).y >= pinned.y + pinned.height - 1);
+  await chooseSource('NextPCB');
+  await waitForBrowseRows(36);
+  await waitForDetail('NextPCB:1001');
+  for (const count of [48, 60, 72, 84, 96, 108, 120, 122]) {
+    await approachEnd();
+    await waitForBrowseRows(count);
+    assert.equal(await uniqueIds(), count);
+  }
   assert.deepEqual(
     await page.evaluate(() =>
       fixture.requests
@@ -1944,10 +2148,8 @@ try {
     [
       ['', 0],
       ['', 24],
-      ['NextPCB', 0],
-      ['NextPCB', 12],
-      ['NextPCB', 24],
-      ['NextPCB', 36],
+      ['', 48],
+      ...[0, 12, 24, 36, 48, 60, 72, 84, 96, 108, 120].map((offset) => ['NextPCB', offset]),
     ],
   );
   assert.equal(await categoryPath(), '');
@@ -1963,14 +2165,14 @@ try {
   await waitForBrowseRows(1);
   await waitForDetail('JLCPCB:C7593');
   assert.equal(await rows.first().locator('.library-result-package').textContent(), 'SOIC-8');
-  assert.equal(await priceSource.innerText(), 'LCSC Electronics');
-  assert.equal(priceRequests.length, 5, 'Catalog and part selection leave quotes on demand.');
-  priceReply = {
-    json: { ...quote, source: 'lcsc', offers: [{ ...quote.offers[0], sku: 'C7593' }] },
-  };
-  await checkPrice.press('Enter');
+  assert.equal(await priceSource.innerText(), 'JLCPCB assembly');
   await pricing.getByRole('cell', { name: '$0.08', exact: true }).waitFor();
-  assert.deepEqual(priceRequests.at(-1), { id: 'JLCPCB:C7593', kind: 'symbols', source: 'lcsc' });
+  assert.ok(requestedSources('JLCPCB:C7593').includes('jlcpcb'));
+  assert.equal(await hqSource.count(), 0);
+  assert.ok(priceRequests.every(({ id, source }) =>
+    id.startsWith('JLCPCB:') ? source === 'jlcpcb' : id.startsWith('NextPCB:') && source === 'huaqiu',
+  ));
+  assert.match(await rows.first().getAttribute('aria-label'), /USD quote: Available \(JLCPCB assembly\)/);
   datasheetReply = ({ page }) => rasterPage(page, 10_000);
   await pdfTab.click();
   await pdfInline.getByRole('img', { name: 'NE555DR, page 1' }).waitFor();

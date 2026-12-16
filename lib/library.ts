@@ -1,6 +1,7 @@
 import { child, children, num, val, quote, parseSExpr, type SExpr } from './sexpr';
 import { type Circuit, type Part, snap, uid } from './circuit';
 import { isOwnedProjectNode } from './immutable-project';
+import { commonSymbolMatches } from './common-symbols';
 import {
   defaultSimulationParticipation,
   participatesInSimulation,
@@ -10,6 +11,26 @@ export { createProject, validateProject } from './project';
 
 export const librarySources = ['KiCad', 'NextPCB', 'JLCPCB'] as const;
 export type LibrarySource = (typeof librarySources)[number];
+
+export const libraryRequirements = [
+  'requireFootprint',
+  'requireModel',
+  'requireDatasheet',
+  'requirePrice',
+  'requireStock',
+] as const;
+export type LibraryRequirement = (typeof libraryRequirements)[number];
+export type LibraryRequirements = Partial<Record<LibraryRequirement, boolean>>;
+
+export function supportsLibraryRequirement(
+  key: LibraryRequirement,
+  kind: 'symbols' | 'footprints',
+  library: string,
+) {
+  if (key === 'requirePrice' || key === 'requireStock') return isOnlineLibrary(library);
+  if (kind === 'symbols') return true;
+  return key === 'requireModel' || (key !== 'requireFootprint' && isOnlineLibrary(library));
+}
 
 export function isOnlineLibrary(source: string): source is 'NextPCB' | 'JLCPCB' {
   return source === 'NextPCB' || source === 'JLCPCB';
@@ -47,8 +68,38 @@ export type LibraryEntry = {
   manufacturer?: string;
   package?: string;
   footprintPreview?: 'unavailable' | '2d' | '2d-and-3d';
+  hasDatasheet?: boolean | null;
+  inStock?: boolean | null;
+  hasPrice?: boolean | null;
+  supplyCheckedAt?: number;
   attribution?: { source: string; homepages: string[]; notice: string };
 };
+
+export const onlineSearchTarget = 32;
+
+export function matchesSupply(
+  entry: Pick<LibraryEntry, 'inStock' | 'hasPrice'>,
+  filters: LibraryRequirements,
+) {
+  return (
+    (!filters.requirePrice || entry.hasPrice === true) &&
+    (!filters.requireStock || entry.inStock === true)
+  );
+}
+
+// A streamed row may still lack optional checks. Require positive evidence for
+// every active filter before exposing it, just as for a completed page.
+export function matchesSymbolRequirements(entry: LibraryEntry, filters: LibraryRequirements) {
+  return (
+    matchesSupply(entry, filters) &&
+    (!filters.requireDatasheet || entry.hasDatasheet === true) &&
+    (!filters.requireFootprint ||
+      entry.footprintPreview === '2d' ||
+      entry.footprintPreview === '2d-and-3d') &&
+    (!filters.requireModel || entry.footprintPreview === '2d-and-3d')
+  );
+}
+
 export type SymbolDetail = LibraryEntry & {
   symbol: SExpr;
   units: number;
@@ -56,24 +107,38 @@ export type SymbolDetail = LibraryEntry & {
   warning?: string;
 };
 
-export const libraryPriceSources = ['lcsc', 'huaqiu'] as const;
+export const libraryPriceSources = ['jlcpcb', 'huaqiu', 'lcsc'] as const;
 export type LibraryPriceSource = (typeof libraryPriceSources)[number];
 
-export function isLibraryPriceSource(value: unknown): value is LibraryPriceSource {
-  return libraryPriceSources.some((source) => source === value);
+export function catalogPriceSource(id: string) {
+  const library = onlineFootprintLibrary(id);
+  return library === 'NextPCB' ? 'huaqiu' : library === 'JLCPCB' ? 'jlcpcb' : undefined;
 }
 
-export const libraryDatasheetSources = ['huaqiu', 'jlcpcb'] as const;
+export function isLibraryPriceSource(id: string, value: unknown): value is LibraryPriceSource {
+  const source = catalogPriceSource(id);
+  // The explicit LCSC distributor query is scoped to an exact JLCPCB code.
+  return !!source && (value === source || (source === 'jlcpcb' && value === 'lcsc'));
+}
+
+export const libraryDatasheetSources = ['kicad', 'huaqiu', 'jlcpcb'] as const;
 export type LibraryDatasheetSource = (typeof libraryDatasheetSources)[number];
 
-export function isLibraryDatasheetSource(value: unknown): value is LibraryDatasheetSource {
-  return libraryDatasheetSources.some((source) => source === value);
+export function isLibraryDatasheetSource(
+  id: string,
+  kind: string,
+  value: unknown,
+): value is LibraryDatasheetSource {
+  return value === 'kicad'
+    ? kind === 'symbols' && !onlineFootprintLibrary(id)
+    : libraryDatasheetSources.some((source) => source === value);
 }
 
 export type LibraryPrice = {
   source: LibraryPriceSource;
   currency: 'USD';
   checkedAt: number;
+  inStock?: boolean | null;
   offers: {
     sku: string;
     manufacturer: string | null;
@@ -133,7 +198,12 @@ export function matchesNativeFootprintPackage(id: string | undefined, query: str
 }
 
 /** Rank the complete catalog before pagination; never change the stored catalog order. */
-export function searchLibrary(entries: LibraryEntry[], query: string, library = '') {
+export function searchLibrary(
+  entries: LibraryEntry[],
+  query: string,
+  library = '',
+  kind: 'symbols' | 'footprints' = 'symbols',
+) {
   const phrase = query.trim().toLowerCase().replace(/\s+/g, ' ');
   // Opening an unfiltered chooser needs only alphabetical order, not token sets
   // and relevance scores for every entry in the bundled catalog.
@@ -142,6 +212,8 @@ export function searchLibrary(entries: LibraryEntry[], query: string, library = 
       .filter((entry) => !library || entry.library === library)
       .sort((a, b) => a.id.localeCompare(b.id));
   const terms = [...new Set(phrase.split(' ').filter(Boolean))];
+  const common = kind === 'symbols' ? commonSymbolMatches(phrase, library) : null;
+  const compact = common?.names.length && common.prefix !== phrase ? common.prefix : '';
   const words = (text: string) => new Set(text.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
   const matches = [];
   for (const entry of entries) {
@@ -153,7 +225,8 @@ export function searchLibrary(entries: LibraryEntry[], query: string, library = 
     const description = entry.description.toLowerCase();
     const libraryName = entry.library.toLowerCase();
     const searchable = `${id} ${name} ${description} ${keywords}`;
-    if (!terms.every((term) => searchable.includes(term))) continue;
+    const modelPrefix = compact && name.startsWith(compact);
+    if (!modelPrefix && !terms.every((term) => searchable.includes(term))) continue;
     const nameWords = words(name),
       keywordWords = words(keywords),
       descriptionWords = words(description);
@@ -161,7 +234,7 @@ export function searchLibrary(entries: LibraryEntry[], query: string, library = 
     const rank =
       id === phrase || name === phrase
         ? 0
-        : name.startsWith(phrase) || (phrase.includes(':') && id.startsWith(phrase))
+        : modelPrefix || name.startsWith(phrase) || (phrase.includes(':') && id.startsWith(phrase))
           ? 1
           : terms.every((term) => name.includes(term))
             ? 2
@@ -207,7 +280,31 @@ export function searchLibrary(entries: LibraryEntry[], query: string, library = 
       (a.rank < 3 ? a.entry.name.length - b.entry.name.length : 0) ||
       a.entry.id.localeCompare(b.entry.id),
   );
-  return matches.map(({ entry }) => entry);
+  if (!common?.names.length) return matches.map(({ entry }) => entry);
+
+  // Keep exact identities first. Surface one real result per family ahead of
+  // additional package variants without collapsing or synthesizing any rows.
+  const first = new Set<LibraryEntry>();
+  const candidates: LibraryEntry[] = [];
+  const familyRank = common.numeric ? 2 : 1;
+  for (const { entry, rank } of matches) {
+    if (rank > familyRank) break;
+    if (rank < familyRank) first.add(entry);
+    else candidates.push(entry);
+  }
+  for (const family of common.names) {
+    const key = family.toLowerCase();
+    const match =
+      candidates.find((entry) => entry.name.toLowerCase() === key) ??
+      candidates.find(
+        (entry) =>
+          entry.name.toLowerCase().startsWith(key) && !/\d/.test(entry.name.charAt(key.length)),
+      );
+    if (match) first.add(match);
+  }
+  const ranked = [...first];
+  for (const { entry } of matches) if (!first.has(entry)) ranked.push(entry);
+  return ranked;
 }
 
 export const propertyValue = (node: SExpr, name: string) =>
@@ -249,6 +346,11 @@ export function symbolPinCount(symbol: SExpr, unit?: number): number {
     graphics.flatMap((node) => children(node, 'pin').map((pin) => val(child(pin, 'number'))))
       .filter(Boolean),
   ).size;
+}
+
+export function componentPinCount(circuit?: Circuit, part?: Part) {
+  const symbol = part && circuit?.libraries[part.libId];
+  return symbol && symbolPinCount(symbol);
 }
 
 export function footprintPadCount(footprint: SExpr): number {

@@ -1,3 +1,4 @@
+import { PCBPathQueue } from './pcb-path-queue';
 import type { Point } from './circuit';
 import type { Footprint, Pad, PCB } from './pcb';
 import {
@@ -369,37 +370,6 @@ function prepareGraph(board: PCB, net: NetInput, spend: Spend): NetGraph {
 }
 
 type Arrival = { node: number; source: string; length: number };
-class Arrivals {
-  private readonly entries: Arrival[] = [];
-
-  add(value: Arrival) {
-    let i = this.entries.push(value) - 1;
-    while (i > 0) {
-      const parent = Math.floor((i - 1) / 2);
-      if (this.entries[parent].length <= value.length) break;
-      this.entries[i] = this.entries[parent];
-      i = parent;
-    }
-    this.entries[i] = value;
-  }
-
-  take(): Arrival | undefined {
-    const first = this.entries[0];
-    const last = this.entries.pop();
-    if (!last || !this.entries.length) return first;
-    let i = 0;
-    while (2 * i + 1 < this.entries.length) {
-      let child = 2 * i + 1;
-      if (this.entries[child + 1]?.length < this.entries[child].length) child++;
-      if (last.length <= this.entries[child].length) break;
-      this.entries[i] = this.entries[child];
-      i = child;
-    }
-    this.entries[i] = last;
-    return first;
-  }
-}
-
 function shortestDistance(
   graph: NetGraph,
   start: string[],
@@ -408,7 +378,7 @@ function shortestDistance(
   spend: Spend,
 ): number {
   const targets = new Map(end.map((id) => [graph.terminals.get(id)!, id]));
-  const queue = new Arrivals();
+  const queue = new PCBPathQueue<Arrival>();
   for (const source of start) queue.add({ node: graph.terminals.get(source)!, source, length: 0 });
   const visited = new Map<number, string[]>();
   for (let arrival = queue.take(); arrival && arrival.length < shortest; arrival = queue.take()) {

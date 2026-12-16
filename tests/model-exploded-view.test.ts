@@ -162,15 +162,18 @@ test('late instances share one footprint geometry vote and never accumulate expl
   try {
     explosion.apply(settings);
     assert.equal(first.group.position.z, 8.8);
+    assert.equal(explosion.componentOffsets.get(f.board.footprints[0].id)?.z, 8);
     const second = f.addInstance(-5);
     for (let i = 0; i < 3; i++) {
       explosion.apply(settings);
       assert.equal(first.group.position.z, -7.2);
       assert.equal(second.group.position.z, -7.2);
+      assert.equal(explosion.componentOffsets.get(f.board.footprints[0].id)?.z, -8);
     }
     explosion.apply(defaultModelExplodedView);
     assert.equal(first.group.position.z, 0.8);
     assert.equal(second.group.position.z, 0.8);
+    assert.equal(explosion.componentOffsets.size, 0);
   } finally {
     f.dispose();
   }

@@ -612,6 +612,32 @@ test('caption projection retains footprint, reference, electrical geometry and l
   );
 });
 
+test('a repeated physical comparison keeps missing package resolution retryable', async () => {
+  const project = ownProject(fixture(true));
+  const sync = new PCBProjectSync(project);
+  const changed = structuredClone(project);
+  const replacement = structuredClone(detail);
+  replacement.id = 'Test:Pending';
+  replacement.footprint[1] = 'Pending';
+  changed.schematic.parts[0].fields!.Footprint = replacement.id;
+  const pending = ownProject(changed, project);
+  const signal = new AbortController().signal;
+  assert.equal(sync.prepare(pending, project), null);
+  assert.equal(sync.prepare(pending), null);
+  await assert.rejects(sync.resolve(pending, async () => {
+    throw new Error('Pending library');
+  }, signal), /Pending library/);
+  assert.equal(sync.prepare(pending), null);
+  const result = await sync.resolve(pending, async (id) => {
+    assert.equal(id, replacement.id);
+    return replacement;
+  }, signal);
+  assert.equal(result.project.pcb!.footprints[0].libraryId, replacement.id);
+  assert.equal(sync.prepare(pending), result);
+  assert.equal(sync.prepare(project)!.project, project);
+  assert.equal(project.pcb!.footprints[0].libraryId, detail.id);
+});
+
 test('replacement notices survive the normalized follow-up snapshot', () => {
   const project = ownProject(fixture(true));
   const sync = new PCBProjectSync(project);

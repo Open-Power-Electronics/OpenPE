@@ -51,6 +51,28 @@ try {
   const second = page.locator('[data-project-id="b"] .project-folder button');
   const menu = page.getByRole('menu', { name: 'Project file actions', exact: true });
   const rings = await page.locator('.project-session').count();
+  const rail = page.locator('.nav-rail');
+  await first.waitFor();
+  await rail.evaluate((node) => (node.style.height = '150px'));
+  const list = rail.locator('.project-navigation');
+  assert.ok(await list.evaluate((node) => node.scrollHeight > node.clientHeight));
+  const railBounds = await rail.boundingBox();
+  for (const item of [first, rail.locator('.project-session-dot').first(), second]) {
+    const box = await item.boundingBox();
+    assert.equal(box.x + box.width / 2, railBounds.x + railBounds.width / 2);
+  }
+  await rail.evaluate((node) => node.style.removeProperty('height'));
+  const popup = page.getByRole('tooltip');
+  await page.locator('[data-session-id="session-a"]').focus();
+  await popup.getByText('Project A', { exact: true }).waitFor();
+  await popup.getByText('Existing conversation', { exact: true }).waitFor();
+  await page.locator('[data-session-id="session-b"]').focus();
+  await popup.getByText('Project B', { exact: true }).waitFor();
+  await popup.getByText('Other project conversation', { exact: true }).waitFor();
+  await first.focus();
+  await popup.getByText('Project A', { exact: true }).waitFor();
+  assert.equal(await popup.locator('.dock-name-project').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.menuEvents), []);
   await first.click();
   await first.click();
   await second.click();

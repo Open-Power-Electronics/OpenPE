@@ -58,8 +58,11 @@ const compiled = await build({
     contents: `import * as React from 'react';import {useMemo} from 'react';
       import useRetainedElements from './components/useRetainedElements';
       import useRetainedElementBatches from './components/useRetainedElementBatches';
+      import {createLayoutCameraTrackTargets} from './components/layoutCameraTargets';
+      const cameraTrackTargets=createLayoutCameraTrackTargets();
       type BoardLayer=string;type ReactNode=unknown;
       const LayoutZoneFillDrawing='zone-fill',LayoutZoneOutlineDrawing='zone-outline',LayoutTrackDrawing='track';
+      const DrawingPlane='drawing-plane';
       export default function draw(input){
         const {copperLayers,layers,copperZones,copperPaths,fillPreview,fillPreviewZones,boardSurface,pattern,zoneOwners,zoneOutlinePaths,selectionPaint,highlightNets,placed,netNames}=input;
         const motionBoard=placed;
@@ -167,9 +170,17 @@ test('track coordinate previews retain ordered zone preparations and update trac
   const preview = render(next);
   assert.equal(preview.fills, first.fills);
   assert.equal(preview.outlines, first.outlines);
-  assert.equal(preview.copper.get('F.Cu')!.props.children[0], first.fills.get('F.Cu'));
-  assert.equal(preview.copper.get('F.Cu')!.props.children[1], first.outlines.get('F.Cu'));
-  const track = preview.copper.get('F.Cu')!.props.children[2][0].props.children[0];
+  const [fills, outlines, tracks] = preview.copper.get('F.Cu')!.props.children;
+  assert.equal(fills.type, 'drawing-plane');
+  assert.equal(fills.props.name, 'fill-F.Cu');
+  assert.equal(fills.props.children, first.fills.get('F.Cu'));
+  assert.equal(tracks.type, 'drawing-plane');
+  assert.equal(tracks.props.name, 'F.Cu');
+  assert.equal(outlines.type, 'drawing-plane');
+  assert.equal(outlines.props.name, 'outlines-F.Cu');
+  assert.equal(outlines.props.zoomOnly, true);
+  assert.equal(outlines.props.children, first.outlines.get('F.Cu'));
+  const track = tracks.props.children[0][0].props.children[0];
   assert.equal(track.props.track, next.placed.tracks[0]);
   assert.deepEqual(track.props.track.start, { x: 7, y: -3 });
   assert.deepEqual(
@@ -233,8 +244,11 @@ test('layer visibility, fill toggles and zone ordering retain the original fill-
   );
   const hidden = render({ ...basis, layers: { ...basis.layers, 'B.Cu': false, copper: false } });
   assert.equal(hidden.copper.has('B.Cu'), false);
-  assert.equal(hidden.copper.get('F.Cu')!.props.children[0], undefined);
-  assert.equal(hidden.copper.get('F.Cu')!.props.children[1], hidden.outlines.get('F.Cu'));
+  assert.equal(hidden.copper.get('F.Cu')!.props.children[0].props.children, undefined);
+  assert.equal(
+    hidden.copper.get('F.Cu')!.props.children[1].props.children,
+    hidden.outlines.get('F.Cu'),
+  );
   const selection = {};
   const selected = render({ ...basis, selectionPaint: selection });
   assert.equal(selected.fills.get('F.Cu')![0].props.selection, selection);
@@ -300,12 +314,22 @@ test('worker fill frames and preview masks replace affected zones while retainin
   assert.equal(masked.fills.get('F.Cu')![1], filled.fills.get('F.Cu')![1]);
   assert.equal(masked.fills.get('B.Cu')![0], filled.fills.get('B.Cu')![0]);
   assert.equal(masked.outlines, first.outlines);
-  assert.equal(masked.copper.get('F.Cu')!.props.children[0], masked.fills.get('F.Cu'));
+  const tracks = first.copper.get('F.Cu')!.props.children[2];
+  assert.equal(filled.copper.get('F.Cu')!.props.children[2], tracks);
+  assert.equal(masked.copper.get('F.Cu')!.props.children[2], tracks);
+  assert.equal(
+    masked.copper.get('F.Cu')!.props.children[0].props.children,
+    masked.fills.get('F.Cu'),
+  );
 
   const settled = render(frame);
   assert.equal(settled.fills.get('F.Cu')![0].props.preview, undefined);
   assert.equal(settled.fills.get('F.Cu')![0].props.path, 'worker-fill-A');
   assert.equal(settled.fills.get('F.Cu')![1], masked.fills.get('F.Cu')![1]);
   assert.equal(settled.fills.get('B.Cu')![0], masked.fills.get('B.Cu')![0]);
-  assert.equal(settled.copper.get('F.Cu')!.props.children[0], settled.fills.get('F.Cu'));
+  assert.equal(settled.copper.get('F.Cu')!.props.children[2], tracks);
+  assert.equal(
+    settled.copper.get('F.Cu')!.props.children[0].props.children,
+    settled.fills.get('F.Cu'),
+  );
 });

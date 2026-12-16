@@ -7,7 +7,7 @@ import { previewAssignedModel } from '@/lib/pcb-preview-cache';
 import { prepareFootprintModelSelection } from '@/lib/model-resource-preparation';
 import { footprintSearchTerm, onlineFootprintLibrary } from '@/lib/library';
 import type { CapabilityHost } from '@/api/capabilities';
-import { TextField, NumberField, PropertyGrid, PropertyToggle } from './LayoutPropertyFields';
+import { type LayoutCommit, TextField, NumberField, PropertyGrid, PropertyToggle } from './LayoutPropertyFields';
 import Dialog from './Dialog';
 import FooterAction from './FooterAction';
 import { ModelIcon } from './EditorIcons';
@@ -32,7 +32,7 @@ export default function FootprintModels({
   projectSource?: string;
   getRevision?: () => number;
   capabilityHost?: CapabilityHost;
-  onChange: (models: FootprintModel[]) => boolean;
+  onChange: (models: FootprintModel[]) => LayoutCommit;
 }) {
   const [opened, setOpened] = useState(false);
   const [previewIndex, setPreviewIndex] = useState(0);
@@ -86,12 +86,15 @@ export default function FootprintModels({
   );
   function change(index: number, path: string) {
     if (!active) return false;
-    const accepted = onChange(prepareFootprintModelSelection(footprint, index, path));
-    if (accepted) {
-      setError('');
-      setPreviewIndex(index);
-    }
-    return accepted;
+    const select = (accepted: boolean) => {
+      if (accepted) {
+        setError('');
+        setPreviewIndex(index);
+      }
+      return accepted;
+    };
+    const changed = onChange(prepareFootprintModelSelection(footprint, index, path));
+    return changed instanceof Promise ? changed.then(select) : select(changed);
   }
   async function chooseFile(index: number) {
     const native = window.openpe;
@@ -111,7 +114,7 @@ export default function FootprintModels({
       ) {
         throw new Error('The project changed. Select the STEP file again.');
       }
-      if (!change(index, selected.path))
+      if (!(await change(index, selected.path)))
         throw new Error('The model assignment could not be applied.');
     } catch (error) {
       if (token === request.current && latest.current.footprint === basis)
@@ -146,7 +149,7 @@ export default function FootprintModels({
         revision !== getRevision?.()
       )
         throw new Error('The project changed. Confirm the model again.');
-      if (!selected || !change(index, selected.path))
+      if (!selected || !(await change(index, selected.path)))
         throw new Error('The model assignment could not be applied.');
       closeChooser();
     } finally {
@@ -263,8 +266,8 @@ export default function FootprintModels({
                         className="icon-button"
                         disabled={!active || busy}
                         aria-label={`Remove model ${index + 1}`}
-                        onClick={() => {
-                          if (onChange(models.filter((_, i) => i !== index))) setPreviewIndex(0);
+                        onClick={async () => {
+                          if (await onChange(models.filter((_, i) => i !== index))) setPreviewIndex(0);
                         }}
                       >
                         <Trash2 size={14} />

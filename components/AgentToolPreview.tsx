@@ -1,5 +1,6 @@
 'use client';
 import type { ToolPreview } from '@/lib/agent-tool-activity';
+import { Info } from 'lucide-react';
 
 type JsonValue = null | boolean | number | string | JsonObject | JsonValue[];
 type JsonObject = { [name: string]: JsonValue };
@@ -57,7 +58,12 @@ export default function AgentToolPreview({
     <section className="tool-preview" role="group" aria-label={`${label} details`}>
       <div className="tool-preview-title">
         <span>{heading}</span>
-        {heading === 'Arguments' && preview.truncated && <span>Preview truncated</span>}
+        {preview.truncated && (
+          <span className="tool-preview-limit">
+            <Info size={13} aria-hidden="true" />
+            Preview truncated
+          </span>
+        )}
       </div>
       {value === undefined ? (
         <pre className="tool-preview-reader" tabIndex={0} aria-label={label}>

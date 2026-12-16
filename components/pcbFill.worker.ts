@@ -1,5 +1,6 @@
 import {
   createPCBFillWorkerProcessor,
+  previewFrame,
   type PCBFillWorkerRequest,
   type PCBFillWorkerResponse,
 } from './pcbFillWorkerProtocol';
@@ -11,5 +12,5 @@ const scope = self as unknown as {
 const processRequest = createPCBFillWorkerProcessor();
 scope.onmessage = ({ data }) => {
   const response = processRequest(data);
-  if (response) scope.postMessage(response);
+  if (response) scope.postMessage(previewFrame(response));
 };

@@ -1,7 +1,19 @@
 import { type Circuit, type Point, type Wire, pinPositions, uid } from './circuit';
 import { child, quote } from './sexpr';
 import { schematicInterfaceAnchors } from './schematic-hierarchy';
-export const samePoint = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 0.0001;
+export function samePoint(a: Point, b: Point) {
+  const dx = a.x - b.x,
+    dy = a.y - b.y;
+  // Most grid contacts are exactly aligned or clearly separate. Keep the
+  // Euclidean boundary for near-diagonal endpoints, including off-grid pins.
+  return (
+    dx > -0.0001 &&
+    dx < 0.0001 &&
+    dy > -0.0001 &&
+    dy < 0.0001 &&
+    (dx === 0 || dy === 0 || Math.hypot(dx, dy) < 0.0001)
+  );
+}
 export function onWire(p: Point, w: Wire) {
   const dx = w.b.x - w.a.x,
     dy = w.b.y - w.a.y;

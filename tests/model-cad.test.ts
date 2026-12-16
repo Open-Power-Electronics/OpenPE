@@ -4,12 +4,14 @@ import { readFileSync } from 'node:fs';
 import { createCapabilityHost } from '../api/capabilities';
 import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
-import { uid } from '../lib/circuit';
+import { emptyCircuit, uid } from '../lib/circuit';
+import { createEmptyPCB } from '../lib/pcb-layout';
 import { copyExampleSource } from '../lib/example-copy';
 import {
   MODEL_CAD_EXTENSION,
   MODEL_CAD_NATIVE_VARIABLE,
   modelCadFromProject,
+  modelCadFootprints,
   modelCadColor,
   modelCadMaterialColors,
   modelCadGeometryKey,
@@ -28,11 +30,123 @@ import {
   type ModelCadObject,
 } from '../lib/model-cad';
 import { projectFromNativeFiles, projectNativeFiles } from '../lib/kicad-project';
-import { parseProject, serializeProject, validateProject } from '../lib/project';
+import { createProject, parseProject, serializeProject, validateProject } from '../lib/project';
 
 const source = readFileSync('lib/emc-flyback-example.json', 'utf8');
 const fixture = () => withModelCad(parseProject(source), null);
 const model = (object: ModelCadObject): ModelCAD => ({ version: 1, objects: [object] });
+
+test('CAD footprint links use native UUIDs, validate targets and share GUI/Agent undo', async () => {
+  const project = createProject(emptyCircuit());
+  const pcb = createEmptyPCB();
+  const boardId = pcb.id;
+  const footprintId = uid();
+  pcb.footprints.push({
+    id: footprintId,
+    symbolId: null,
+    libraryId: 'Test:Mechanical',
+    reference: 'MH1',
+    value: 'Mount',
+    side: 'front',
+    x: 10,
+    y: 10,
+    rotation: 0,
+    pads: [],
+    graphics: [],
+    models: [],
+  });
+  project.pcb = pcb;
+  const box = newModelCadObject(pcb, 'box');
+  const linked = { ...box, footprintId };
+  assert.equal(modelCadGeometryKey(linked), modelCadGeometryKey(box));
+  assert.equal(
+    newModelCadBooleanObject(linked, newModelCadObject(pcb, 'box'), 'union').footprintId,
+    footprintId,
+  );
+  const core = new ProjectCore(withModelCad(project, model(box)));
+  const host = createCapabilityHost();
+  const dispose = registerProjectCapabilities(host, core);
+  const before = core.getNativeFiles();
+  const bodies = () => modelCadFromProject(core.getSnapshot().project!)!.objects;
+  try {
+    for (const id of ['MH1', box.id, boardId, uid(), null]) {
+      await assert.rejects(
+        host.execute(
+          'modelCad.update',
+          {
+            boardId,
+            object: { ...box, footprintId: id },
+          },
+          { actor: 'agent' },
+        ),
+        /Invalid|footprint/i,
+      );
+    }
+    assert.equal(core.getSnapshot().undoDepth, 0);
+    await host.execute('modelCad.update', { boardId, object: linked }, { actor: 'human' });
+    const assigned = core.getNativeFiles();
+    assert.equal(core.getSnapshot().undoDepth, 1);
+    assert.deepEqual(
+      assigned.files.filter((f) => !f.name.endsWith('.kicad_pro')),
+      before.files.filter((f) => !f.name.endsWith('.kicad_pro')),
+    );
+    const loaded = projectFromNativeFiles(assigned);
+    assert.deepEqual(modelCadFootprints(modelCadFromProject(loaded)), new Set([footprintId]));
+    const copy = copyExampleSource(serializeProject(loaded));
+    assert.notEqual(copy.pcb!.footprints[0].id, footprintId);
+    assert.equal(modelCadFromProject(copy)!.objects[0].footprintId, copy.pcb!.footprints[0].id);
+    const bad = structuredClone(assigned);
+    const settings = bad.files.find((f) => f.name.endsWith('.kicad_pro'))!;
+    settings.source = settings.source.replace(footprintId, uid());
+    assert.throws(() => projectFromNativeFiles(bad), /missing PCB footprint/);
+    core.undo();
+    assert.deepEqual(core.getNativeFiles(), before);
+    await host.execute('modelCad.update', { boardId, object: linked }, { actor: 'agent' });
+    assert.deepEqual(core.getNativeFiles(), assigned);
+    core.execute('modelCad.duplicate', { boardId, ids: [box.id], offset: { x: 5, y: 0, z: 0 } });
+    assert.equal(bodies()[1].footprintId, undefined);
+    core.undo();
+    core.execute('layout.delete', { boardId, selection: [{ kind: 'footprint', id: footprintId }] });
+    assert.deepEqual(bodies(), [box]);
+    assert.equal(core.getSnapshot().undoDepth, 2);
+    core.undo();
+    assert.deepEqual(core.getNativeFiles(), assigned);
+    core.execute('modelCad.update', { boardId, object: box });
+    assert.deepEqual(core.getNativeFiles(), before);
+  } finally {
+    dispose();
+  }
+});
+
+test('cylinder taper is bounded, analytical and covered by the prepared shape key', () => {
+  const project = fixture();
+  const body = newModelCadObject(project.pcb!, 'cylinder');
+  const taper = validateModelCadObject({ ...body, topDiameterMm: 3 });
+  assert.equal(modelCadRequiresPreparation(taper), true);
+  assert.deepEqual(modelCadSelectableEdges(taper), []);
+  assert.notEqual(modelCadGeometryKey(taper), modelCadGeometryKey(body));
+  assert.notEqual(modelCadGeometryKey(taper), modelCadGeometryKey({ ...taper, topDiameterMm: 4 }));
+  for (const topDiameterMm of [0, 0.49, 6, 6.1, NaN, Infinity])
+    assert.throws(() => validateModelCadObject({ ...body, topDiameterMm }), /diameter|Invalid/);
+  assert.throws(() => validateModelCadObject({ ...taper, kind: 'box' }), /taper/);
+  assert.throws(
+    () =>
+      validateModelCadObject({
+        ...taper,
+        edgeTreatment: { kind: 'fillet', distanceMm: 0.2, edges: ['profile:top:0'] },
+      }),
+    /unavailable/,
+  );
+  const core = new ProjectCore(project);
+  const boardId = project.pcb!.id;
+  assert.throws(() => core.execute('modelCad.add', { boardId, object: taper }), /Prepare CAD/);
+  core.acceptPreparedModelCadGeometry(taper, modelCadGeometryKey(taper));
+  core.execute('modelCad.add', { boardId, object: taper });
+  assert.deepEqual(
+    modelCadFromProject(projectFromNativeFiles(core.getNativeFiles())),
+    model(taper),
+  );
+});
 
 test('explicit CAD colors validate independently of material and never change geometry keys', () => {
   const box = newModelCadObject(fixture().pcb!, 'box');
@@ -646,6 +760,8 @@ test('Model CAD capabilities enforce PCB, revision, pending Source and close bar
       .map((c) => [c.id, c.owner, c.level]),
     [
       ['modelCad.get', 'core', undefined],
+      ['modelCad.machining', 'core', undefined],
+      ['modelCad.machine', 'core', 'operation'],
       ['modelCad.sketch.extrude', 'core', 'operation'],
       ['modelCad.add', 'core', 'object'],
       ['modelCad.update', 'core', 'object'],

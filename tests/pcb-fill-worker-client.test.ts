@@ -10,6 +10,8 @@ import type {
   PCBFillWorkerResponse,
 } from '../components/pcbFillWorkerProtocol';
 import { uid } from '../lib/circuit';
+import { ownProjectData } from '../lib/immutable-project';
+import { preparePCBTrackPresentation } from '../components/pcbPresentationAnalysis';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import type { PCB } from '../lib/pcb';
 
@@ -31,11 +33,11 @@ class WorkerPort implements PCBFillWorkerPort {
   emit(message: PCBFillWorkerResponse) {
     this.onmessage?.({ data: message } as MessageEvent<PCBFillWorkerResponse>);
   }
-  complete(message = this.fills().at(-1)!) {
+  complete(message: Pick<Fill, 'generation' | 'requestId'> = this.fills().at(-1)!) {
     this.emit({
       generation: message.generation,
       requestId: message.requestId,
-      board: message.board,
+      filledZones: ['zone'],
       paths: [['zone', `pose ${message.requestId}`]],
     });
   }
@@ -103,6 +105,67 @@ test('one active worker fill coalesces pending poses and advances continuously d
   );
   assert.ok(results.every((result) => result.basis === basis));
   assert.equal(worker.messages.filter((message) => message.type === 'basis').length, 1);
+  client.dispose();
+});
+
+test('returning to an in-flight snapped track pose skips only the exact duplicate solve', () => {
+  const input = createEmptyPCB();
+  input.tracks = [
+    { id: 'a', layer: 'F.Cu', netId: 'n', width: 0.4, start: { x: 0, y: 1 }, end: { x: 2, y: 1 } },
+  ];
+  input.zones = [
+    {
+      id: 'zone',
+      layer: 'F.Cu',
+      netId: 'g',
+      outline: [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 10, y: 10 },
+      ],
+      clearance: 0.2,
+      thermalGap: 0.2,
+      thermalBridge: 0.2,
+      minThickness: 0.2,
+      filledPolygons: [],
+    },
+  ];
+  const basis = ownProjectData(input);
+  const candidate = (width = 0.6) =>
+    preparePCBTrackPresentation(basis, {
+      board: { ...basis, tracks: [{ ...basis.tracks[0], width }] },
+      changedIds: ['a'],
+      error: '',
+    }).board;
+  const first = candidate();
+  const returned = candidate();
+  assert.notEqual(first, returned);
+  const worker = new WorkerPort();
+  const results: PCBFillWorkerResult[] = [];
+  const client = createPCBFillWorkerClient(worker, (result) => results.push(result));
+  client.submit(basis, first);
+  client.submit(basis, candidate(0.7));
+  client.submit(basis, returned);
+  const request = worker.messages[1];
+  assert.equal(request.type, 'tracks');
+  worker.complete(request);
+  assert.equal(worker.messages.length, 2);
+  assert.equal(results[0].candidate, returned);
+  assert.equal(results[0].requestId, request.requestId);
+  for (const other of [candidate(0.6001), Object.freeze({ ...returned })]) {
+    client.submit(basis, first);
+    const active = worker.messages.at(-1)!;
+    assert.equal(active.type, 'tracks');
+    client.submit(basis, other);
+    worker.complete(active);
+    assert.equal(results.at(-1)!.candidate, first);
+    const next = worker.messages.at(-1)!;
+    assert.notEqual(next, active);
+    assert.notEqual(next.type, 'basis');
+    if (next.type === 'basis') assert.fail('Expected a pending calculation');
+    worker.complete(next);
+    assert.equal(results.at(-1)!.candidate, other);
+  }
   client.dispose();
 });
 
@@ -174,7 +237,7 @@ test('calculation errors deliver the right pose and permit retry while fatal wor
   });
   assert.equal(results[0].candidate, first);
   assert.equal(results[0].error, 'Invalid outline.');
-  assert.equal(results[0].board, undefined);
+  assert.equal('board' in results[0], false);
   assert.equal(results[0].fatal, undefined);
   assert.equal(worker.fills().length, 2);
   worker.complete();
@@ -231,6 +294,7 @@ test('candidate messages omit board and footprint fills without reading any save
   ];
   const candidate = pose(basis, 1);
   assert.equal(client.submit(basis, candidate), true);
+  assert.equal(worker.messages[0].type, 'basis');
   assert.equal(worker.messages[0].board, basis, 'The complete basis is sent only once.');
   const sent = worker.fills()[0].board;
   assert.equal(Object.hasOwn(sent.zones[0], 'filledPolygons'), false);

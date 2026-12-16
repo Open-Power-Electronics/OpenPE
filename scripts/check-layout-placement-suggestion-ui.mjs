@@ -232,19 +232,22 @@ try {
   await settingsTab('Workspace').click();
   assert.deepEqual(
     await page
-      .getByRole('tab', { name: /^(Appearance|Workspace|Limits|Agents)$/ })
+      .getByRole('tab', { name: /^(Appearance|Workspace|Render|Limits|Agents)$/ })
       .allTextContents(),
-    ['Appearance', 'Workspace', 'Agents'],
+    ['Appearance', 'Workspace', 'Render', 'Agents'],
   );
   await settingsTab('Workspace').press('End');
   assert.equal(await settingsTab('Agents').getAttribute('aria-selected'), 'true');
   await settingsTab('Agents').press('ArrowUp');
+  assert.equal(await settingsTab('Render').getAttribute('aria-selected'), 'true');
+  await settingsTab('Render').press('ArrowUp');
   assert.equal(await settingsTab('Workspace').getAttribute('aria-selected'), 'true');
   const harness = workspace.getByRole('switch', { name: 'OpenPE harness', exact: true });
   assert.deepEqual(await workspace.getByRole('heading', { level: 4 }).allTextContents(), [
     'Agent workflow',
     'Layout',
     'Assembly preview',
+    'Highlight transparency',
   ]);
   const workflow = workspace.getByRole('region', { name: 'Agent workflow' });
   const followUps = workflow.getByRole('combobox', { name: 'Messages sent while running' });
@@ -259,6 +262,20 @@ try {
   );
   const modelPreview = workspace.getByRole('region', { name: 'Assembly preview' });
   assert.equal(await modelPreview.getByRole('spinbutton').count(), 3);
+  const transparency = workspace.getByRole('group', { name: 'Highlight transparency' });
+  assert.equal(await transparency.getByRole('slider').count(), 3);
+  const copper = transparency.getByRole('slider', { name: 'Copper layers transparency' });
+  assert.equal(await copper.inputValue(), '40');
+  await copper.press('ArrowRight');
+  assert.deepEqual(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('openpe.model-transparency'))),
+    { highlighted: 64, other: 88, copper: 41 },
+  );
+  await settingsTab('Appearance').click();
+  await settingsTab('Workspace').click();
+  assert.equal(await copper.inputValue(), '41');
+  await transparency.getByRole('button', { name: 'Reset highlight transparency' }).click();
+  assert.equal(await copper.inputValue(), '40');
   const appearance = settings.getByRole('tabpanel', { name: 'Appearance' });
   const checkFontMenu = async (label, names) => {
     const trigger = appearance.getByRole('combobox', { name: label, exact: true });
@@ -286,6 +303,10 @@ try {
   const interfaceFonts = ['System', 'Bahnschrift', 'Arial', 'Georgia'];
   for (const width of [1100, 620]) {
     await page.setViewportSize({ width, height: 760 });
+    await copper.scrollIntoViewIfNeeded();
+    assert.ok(await transparency.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await settings.screenshot({ path: 'test-results/workspace-transparency-' + width + '.png' });
+    await followUps.scrollIntoViewIfNeeded();
     const trigger = await followUps.boundingBox();
     assert.ok(trigger && trigger.width === 128);
     for (const input of await modelPreview.getByRole('spinbutton').all()) {
@@ -296,8 +317,17 @@ try {
     await followUps.press('ArrowDown');
     const popup = page.getByRole('listbox', { name: 'Messages sent while running' });
     await popup.waitFor();
-    assert.equal((await popup.boundingBox())?.width, trigger.width);
-    assert.deepEqual(await popup.getByRole('option').allTextContents(), ['Queue', 'Steer']);
+    const bounds = await popup.boundingBox();
+    assert.ok(bounds.width > trigger.width && bounds.x >= 0 && bounds.x + bounds.width <= width);
+    assert.deepEqual(await popup.locator('[role="option"] strong').allTextContents(), [
+      'Queue',
+      'Steer',
+    ]);
+    assert.match(
+      await popup.locator('small').first().innerText(),
+      /after the current task succeeds/,
+    );
+    assert.match(await popup.locator('small').last().innerText(), /active Codex turn/);
     await followUps.press('Escape');
     await popup.waitFor({ state: 'hidden' });
     await settingsTab('Appearance').click();
@@ -306,7 +336,7 @@ try {
     const appearanceFields = appearance
       .getByRole('combobox')
       .or(appearance.getByRole('spinbutton'))
-      .or(appearance.locator('input[type="text"]'));
+      .or(appearance.locator('.color-field-value'));
     for (const field of await appearanceFields.all()) {
       const bounds = await field.boundingBox();
       assert.deepEqual(
@@ -317,6 +347,17 @@ try {
       if (width === 1100) assert.ok(Math.abs(bounds.x - trigger.x) < 1);
     }
     await checkFontMenu('Interface font', interfaceFonts);
+    await settingsTab('Render').click();
+    const renderPanel = settings.getByRole('tabpanel', { name: 'Render' });
+    const renderFields = renderPanel
+      .getByRole('combobox')
+      .or(renderPanel.locator('.color-field-value'));
+    for (const field of await renderFields.all()) {
+      const bounds = await field.boundingBox();
+      assert.deepEqual(bounds && [bounds.width, bounds.height], [trigger.width, trigger.height]);
+      if (width === 1100) assert.ok(Math.abs(bounds.x - trigger.x) < 1);
+    }
+    assert.ok(await renderPanel.evaluate((node) => node.scrollWidth === node.clientWidth));
     await settingsTab('Workspace').click();
   }
   await page.setViewportSize({ width: 1100, height: 760 });

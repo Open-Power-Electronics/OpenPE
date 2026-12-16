@@ -76,11 +76,12 @@ export default function ProjectNavigation({
   const popup = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const [namePopup, setNamePopup] = useState<DockNameTarget | null>(null);
-  function showName(title: string, element: HTMLElement) {
+  function showName(title: string, element: HTMLElement, projectTitle?: string) {
     if (!active || menu) return;
     const bounds = element.getBoundingClientRect();
     setNamePopup({
       title,
+      projectTitle: projects.length > 1 ? projectTitle : undefined,
       x: bounds.right + 10,
       y: Math.max(32, Math.min(window.innerHeight - 32, bounds.top + bounds.height / 2)),
     });
@@ -285,12 +286,16 @@ export default function ProjectNavigation({
                         aria-description={session.pinned ? 'Pinned conversation.' : undefined}
                         aria-haspopup="menu"
                         aria-expanded={menu?.sessionId === session.id}
-                        onPointerEnter={(event) => showName(session.title, event.currentTarget)}
+                        onPointerEnter={(event) =>
+                          showName(session.title, event.currentTarget, project.title)
+                        }
                         onPointerLeave={(event) => {
                           if (!event.currentTarget.contains(document.activeElement))
                             setNamePopup(null);
                         }}
-                        onFocus={(event) => showName(session.title, event.currentTarget)}
+                        onFocus={(event) =>
+                          showName(session.title, event.currentTarget, project.title)
+                        }
                         onBlur={() => setNamePopup(null)}
                         aria-current={
                           project.id === activeId && session.id === activeSessionId

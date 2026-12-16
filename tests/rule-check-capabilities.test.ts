@@ -8,11 +8,18 @@ import type { ComponentRule, ComponentRuleState } from '../lib/component-rules';
 import type { PadPlacementRule, PadPlacementRuleState } from '../lib/pad-placement-rules';
 import { createProject } from '../lib/project';
 import { projectFromNativeFiles } from '../lib/kicad-project';
+import {
+  pcbDRCRuleContext,
+  pcbFillRuleContext,
+  readPCBDesignRuleSources,
+} from '../lib/pcb-clearance-sources';
 import { createEmptyPCB } from '../lib/pcb-layout';
-import type {
-  PCBDesignRuleConfig,
-  RuleCheckResult,
-  RuleSeveritySettings,
+import { checkPCBGeometry } from '../lib/pcb-rule-check';
+import {
+  defaultPCBDesignRules,
+  type PCBDesignRuleConfig,
+  type RuleCheckResult,
+  type RuleSeveritySettings,
 } from '../lib/design-rule-checks';
 import {
   registerModelCheckCapabilities,
@@ -998,4 +1005,81 @@ test('async engine loading rejects superseded revisions and cancellation without
   controller.abort();
   await assert.rejects(cancelled, { name: 'AbortError' });
   assert.equal(core.getSnapshot(), before);
+});
+
+test('DRC workers keep the implicit Default class without changing fill invalidation', () => {
+  const { pcb } = fixture().getSnapshot().project!;
+  const standalone = { pcb, nativeFiles: undefined };
+  const settings = { name: 'Board.kicad_pro', source: '{"meta":{"filename":"Board.kicad_pro"}}' };
+  const project = { pcb, nativeFiles: { entry: settings.name, files: [settings] } };
+  assert.deepEqual(pcbFillRuleContext(project), pcbFillRuleContext(standalone));
+  assert.equal(pcbDRCRuleContext(project).projectSource, '{}');
+  assert.equal(pcbDRCRuleContext(standalone).projectSource, undefined);
+  for (const source of [standalone, project]) {
+    const result = checkPCBGeometry(
+      structuredClone({
+        board: pcb!,
+        settings: defaultPCBDesignRules,
+        schematic: { parts: [] },
+        clearance: pcbDRCRuleContext(source),
+      }),
+    );
+    assert.deepEqual(result.clearanceSources?.netClasses, [
+      ...readPCBDesignRuleSources(source).classes.values(),
+    ]);
+  }
+});
+
+test('isolated DRC receives plain rule inputs and rejects stale or cancelled replies', async () => {
+  const direct = fixture();
+  const project = direct.getSnapshot().project!;
+  const args = { boardId: project.pcb!.id };
+  let release!: () => void;
+  let observed!: AbortSignal;
+  let calls = 0;
+  let delay = false;
+  const core = new ProjectCore(project, {
+    checkPCB: async (input, signal) => {
+      observed = signal;
+      calls++;
+      const copy = structuredClone(input);
+      assert.deepEqual(Object.keys(copy.schematic), ['parts']);
+      assert.ok(!('nativeFiles' in copy));
+      if (delay)
+        await new Promise<void>((ready) => {
+          release = ready;
+        });
+      return checkPCBGeometry(copy);
+    },
+  });
+  const snapshot = core.getSnapshot();
+  assert.equal(calls, 0);
+  assert.deepEqual(await core.query('layout.drc', args), await direct.query('layout.drc', args));
+  assert.equal(calls, 1);
+  assert.equal(core.getSnapshot(), snapshot);
+
+  delay = true;
+  for (const reason of ['source', 'close', 'cancel']) {
+    const controller = new AbortController();
+    const pending = core.query('layout.drc', args, {
+      signal: controller.signal,
+    }) as Promise<unknown>;
+    assert.ok(!observed.aborted);
+    if (reason === 'source') {
+      core.updateSource('{draft');
+      core.discardSource();
+    } else if (reason === 'close') {
+      core.setEditingBlocked('Closing');
+      core.setEditingBlocked(null);
+    } else controller.abort();
+    assert.ok(observed.aborted);
+    const before = core.getSnapshot();
+    release();
+    await assert.rejects(pending, /changed during rule checks|abort/i);
+    assert.equal(core.getSnapshot(), before);
+  }
+  delay = false;
+  const final = (await core.query('layout.drc', args)) as RuleCheckResult & { revision: string };
+  assert.equal(final.revision, String(core.getSnapshot().revision));
+  assert.equal(core.getSnapshot().undoDepth, 0);
 });

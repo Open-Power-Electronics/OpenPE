@@ -2,6 +2,7 @@ import { useId, useRef, type ReactNode } from 'react';
 import { Eye, EyeOff, Redo2, Undo2, type LucideIcon } from 'lucide-react';
 import EditorDisplayDrawer from './EditorDisplayDrawer';
 import EditorStatusBar from './EditorStatusBar';
+import { bindToolbarWheel } from './toolbar-scroll';
 import InspectorResize, { editorDockResizeBounds, type InspectorSizing } from './InspectorResize';
 import PropertiesEmptyState from './PropertiesEmptyState';
 import useCanvasBrightness from './useCanvasBrightness';
@@ -63,7 +64,7 @@ export function DrawingWorkspace({
       <div className={`editor-drawing-region ${styles.drawingRegion}`}>
         <div className={`editor-toolbar ${styles.toolbarRegion}`} data-drawing-toolbar>
           {toolbarNotice && <div className={styles.toolbarNotice}>{toolbarNotice}</div>}
-          <div className={styles.toolbarScroll}>
+          <div ref={bindToolbarWheel} className="editor-tool-scroll">
             <div className={styles.toolbar}>{toolbar}</div>
           </div>
         </div>

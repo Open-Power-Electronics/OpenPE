@@ -133,10 +133,10 @@ export async function startBrowserPreviewServer({
   // so a component cannot lose its preview while two CAD solids are preparing.
   let parsing = Promise.resolve();
   const sharedParsers = {
-    run(bytes, signal) {
+    run(bytes, signal, usePrepared = false) {
       const result = parsing.then(() => {
         signal?.throwIfAborted();
-        return parsers.run(bytes, signal);
+        return parsers.run(bytes, signal, usePrepared);
       });
       parsing = result.then(
         () => {},

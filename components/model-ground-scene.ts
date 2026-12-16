@@ -31,7 +31,7 @@ export function createModelReferencePlane(root: THREE.Group) {
         material,
       ),
   );
-  // Flat strips give the axes real width on WebGL, where line widths are fixed.
+  // Flat strips keep the axes legible at different camera scales.
   const axes = [0, 1].map((index) => {
     const axis = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),

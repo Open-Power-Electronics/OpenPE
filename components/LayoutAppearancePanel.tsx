@@ -1,13 +1,16 @@
 'use client';
 
-import { useId, useLayoutEffect, useMemo, useRef, type Ref } from 'react';
-import { Eraser, Eye, EyeOff, X } from 'lucide-react';
+import { TagVisualization, VisualizationTabs } from './TagVisualization';
+import type { PCBTagPaths } from '@/lib/pcb-tag-paths';
+import { useLayoutEffect, useMemo, useRef, type Ref } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import type { PCB, BoardLayer } from '@/lib/pcb';
 import { copperFillOpacity, pcbLayerColor, type PCBDisplay } from '@/lib/pcb-display';
 import type { PCBSelectionFilters } from '@/lib/pcb-selection';
 import EditorDisplayDrawer from './EditorDisplayDrawer';
+import NetVisibilityPanel from './NetVisibilityPanel';
 
-export type LayoutAppearanceTab = 'layers' | 'objects' | 'nets';
+export type LayoutAppearanceTab = 'layers' | 'objects' | 'nets' | 'tags';
 
 const selectionCategories = [
   ['footprint', 'Footprints'],
@@ -51,6 +54,7 @@ export default function LayoutAppearancePanel({
   onNetSearchChange,
   netEdges,
   connectivityError,
+  tagPaths,
 }: {
   panelRef?: Ref<HTMLElement>;
   board: Pick<PCB, 'layers' | 'nets'>;
@@ -75,9 +79,8 @@ export default function LayoutAppearancePanel({
   onNetSearchChange: (value: string) => void;
   netEdges: readonly { netId: string }[];
   connectivityError?: string;
+  tagPaths?: PCBTagPaths;
 }) {
-  const id = useId();
-  const netSearchInput = useRef<HTMLInputElement>(null);
   const currentActions = {
     onLayersChange,
     onPriorityLayerChange,
@@ -120,12 +123,8 @@ export default function LayoutAppearancePanel({
     ['layers', 'Layers'],
     ['objects', 'Objects'],
     ['nets', 'Nets'],
+    ['tags', 'Tags'],
   ] as const;
-  const netCounts = new Map<string, number>();
-  for (const edge of netEdges) netCounts.set(edge.netId, (netCounts.get(edge.netId) ?? 0) + 1);
-  const matchingNets = board.nets.filter((net) =>
-    net.name.toLowerCase().includes(netSearch.toLowerCase()),
-  );
   const categoryChecked = (key: keyof PCBSelectionFilters) =>
     key === 'pad' || key === 'point'
       ? Boolean(filters[key])
@@ -164,47 +163,16 @@ export default function LayoutAppearancePanel({
           open={visualizationExpanded}
           onOpenChange={actions.onVisualizationExpandedChange}
         >
-          <div
-            className="editor-dock-tabs editor-visualization-tabs"
-            role="tablist"
-            aria-label="Appearance"
+          <VisualizationTabs
+            label="Appearance"
+            tabs={tabs}
+            active={tab}
+            onChange={actions.onTabChange}
+            contentClass="layout-appearance-content"
           >
-            {tabs.map(([key, label], index) => (
-              <button
-                key={key}
-                type="button"
-                className="editor-dock-tab"
-                role="tab"
-                id={`${id}-${key}-tab`}
-                aria-selected={tab === key}
-                aria-controls={`${id}-${key}-panel`}
-                tabIndex={tab === key ? 0 : -1}
-                onClick={() => actions.onTabChange(key)}
-                onKeyDown={(event) => {
-                  let next = index;
-                  if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
-                  else if (event.key === 'ArrowLeft')
-                    next = (index + tabs.length - 1) % tabs.length;
-                  else if (event.key === 'Home') next = 0;
-                  else if (event.key === 'End') next = tabs.length - 1;
-                  else return;
-                  event.preventDefault();
-                  actions.onTabChange(tabs[next][0]);
-                  event.currentTarget.parentElement
-                    ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-                    [next]?.focus();
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div
-            className="layout-appearance-content"
-            role="tabpanel"
-            id={`${id}-${tab}-panel`}
-            aria-labelledby={`${id}-${tab}-tab`}
-          >
+            {tab === 'tags' && (
+              <TagVisualization paths={tagPaths} />
+            )}
             {tab === 'layers' && (
               <div role="group" aria-label="Visible layers">
                 {displayLayers.map((name) => (
@@ -295,108 +263,22 @@ export default function LayoutAppearancePanel({
               </div>
             )}
             {tab === 'nets' && (
-              <div className="layout-net-panel" role="group" aria-label="Net visibility">
-                <div className="layout-net-controls">
-                  <div className="layout-net-search-row">
-                    <div className="layout-net-search-field">
-                      <input
-                        ref={netSearchInput}
-                        className="layout-net-search"
-                        aria-label="Search nets"
-                        placeholder="Search nets"
-                        value={netSearch}
-                        onChange={(event) => actions.onNetSearchChange(event.target.value)}
-                      />
-                      {netSearch && (
-                        <button
-                          type="button"
-                          className="layout-net-clear-search"
-                          aria-label="Clear net search"
-                          title="Clear net search"
-                          onClick={() => {
-                            actions.onNetSearchChange('');
-                            netSearchInput.current?.focus({ preventScroll: true });
-                          }}
-                        >
-                          <X size={14} aria-hidden />
-                        </button>
-                      )}
-                    </div>
-                    {highlightNets.size > 0 && (
-                      <button
-                        type="button"
-                        className="layout-net-clear-highlight"
-                        aria-label="Clear net highlight"
-                        title="Clear net highlight"
-                        onClick={(event) => {
-                          const returnFocus =
-                            event.detail === 0 && document.activeElement === event.currentTarget;
-                          actions.onHighlightNetsChange(new Set());
-                          if (returnFocus) netSearchInput.current?.focus({ preventScroll: true });
-                        }}
-                      >
-                        <Eraser size={17} aria-hidden />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {matchingNets.map((net) => (
-                  <div
-                    className="layout-net-row editor-visibility-row"
-                    key={net.id}
-                    data-active={highlightNets.has(net.id)}
-                  >
-                    <button
-                      type="button"
-                      className="layout-net-name editor-visibility-name"
-                      aria-label={`Highlight ${net.name}`}
-                      aria-pressed={highlightNets.has(net.id)}
-                      onClick={() =>
-                        actions.onHighlightNetsChange(
-                          new Set(highlightNets.has(net.id) ? [] : [net.id]),
-                        )
-                      }
-                    >
-                      <span>{net.name}</span>
-                      {!!netCounts.get(net.id) && (
-                        <small className="layout-net-count">{netCounts.get(net.id)}</small>
-                      )}
-                    </button>
-                    <label
-                      className="editor-visibility-toggle"
-                      aria-description={
-                        hiddenNets.has(net.id) ? `Show ${net.name}` : `Hide ${net.name}`
-                      }
-                    >
-                      {hiddenNets.has(net.id) ? (
-                        <EyeOff size={15} aria-hidden />
-                      ) : (
-                        <Eye size={15} aria-hidden />
-                      )}
-                      <input
-                        type="checkbox"
-                        aria-label={`Show airwires for ${net.name}`}
-                        checked={!hiddenNets.has(net.id)}
-                        onChange={(event) => {
-                          const next = new Set(hiddenNets);
-                          if (event.target.checked) next.delete(net.id);
-                          else next.add(net.id);
-                          actions.onHiddenNetsChange(next);
-                        }}
-                      />
-                    </label>
-                  </div>
-                ))}
-                {!board.nets.length && (
-                  <p className="layout-sidebar-empty">No nets in this board.</p>
-                )}
-                {!!board.nets.length && !matchingNets.length && (
-                  <p className="layout-sidebar-empty">No matching nets.</p>
-                )}
-                {connectivityError && <p role="alert">{connectivityError}</p>}
-              </div>
+              <NetVisibilityPanel
+                side="pcb"
+                nets={board.nets}
+                netEdges={netEdges}
+                netSearch={netSearch}
+                onNetSearchChange={actions.onNetSearchChange}
+                hiddenNets={hiddenNets}
+                onHiddenNetsChange={actions.onHiddenNetsChange}
+                highlightNets={highlightNets}
+                onSelectNet={(id) =>
+                  actions.onHighlightNetsChange(new Set(id === undefined ? [] : [id]))
+                }
+                connectivityError={connectivityError}
+              />
             )}
-          </div>
+          </VisualizationTabs>
         </EditorDisplayDrawer>
         <EditorDisplayDrawer
           label="Selection"
@@ -446,7 +328,6 @@ export default function LayoutAppearancePanel({
       </div>
     ),
     [
-      id,
       board,
       displayLayers,
       layers,
@@ -460,6 +341,7 @@ export default function LayoutAppearancePanel({
       netSearch,
       netEdges,
       tab === 'nets' ? connectivityError : undefined,
+      tab === 'tags' ? tagPaths : undefined,
       actions,
     ],
   );

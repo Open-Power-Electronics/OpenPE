@@ -2,28 +2,17 @@
 // Uses an isolated data directory. Does not replace the layout acceptance plan.
 // node scripts/benchmark-footprint-drag-frames.mjs
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
-import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
+import { measureWindowInputs } from './desktop-window-input.mjs';
+import { prepareRendererArtifact, verifyRendererArtifact } from './editor-experience-artifact.mjs';
+import { acquireBenchmarkLock, closeOwnedApplication } from './editor-experience-safety.mjs';
+import { readNativeFiles } from './source-editor-test-helpers.mjs';
+import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
 
-function ownedProcesses() {
-  try {
-    return execFileSync('pgrep', ['-fl', 'OpenPE'], { encoding: 'utf8' }).trim();
-  } catch (error) {
-    if (error.status === 1) return '';
-    throw error;
-  }
-}
-
-const owner = ownedProcesses()
-  .split('\n')
-  .filter((line) => /Electron|OpenPE\.app/.test(line) && !line.includes('Cursor Helper'))
-  .join('\n');
-if (owner) console.log(`Leaving existing OpenPE processes alone:\n${owner}`);
+const moveFirst = process.argv.includes('--move-first');
+assert.deepEqual(process.argv.slice(2), moveFirst ? ['--move-first'] : []);
 
 const boards = [
   ['emc-flyback', 'Open EMC Flyback example'],
@@ -55,84 +44,71 @@ async function settle(page) {
 async function openBoard(page, label) {
   const home = page.getByRole('button', { name: 'Home', exact: true });
   if (await home.count()) await home.click();
-  await page.getByRole('button', { name: label, exact: true }).click();
+  await page.getByRole('button', { name: label, exact: true }).click({ timeout: 30000 });
+  await page.getByTestId('schematic-canvas').waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  const original = await readNativeFiles(page);
   await page.getByRole('button', { name: 'Layout', exact: true }).click();
   await page.locator('[data-layout-editor]').waitFor();
   await page.locator('[data-testid="layout-canvas"]').waitFor();
   await settle(page);
   await page.keyboard.press('Escape');
-  await runCanvasAction(page, 'Fit board to canvas');
+  await page.getByTestId('layout-canvas').press('Home');
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-testid="layout-canvas"]')?.dataset.drawingBackend === 'webgpu',
+  );
   await page.keyboard.press('Escape');
   await settle(page);
-  await page.locator('[role="menu"], dialog[open]').waitFor({ state: 'hidden', timeout: 2_000 }).catch(() => {});
-  await page.locator('[data-footprint-body]').first().waitFor();
-  return page.locator('[data-testid="layout-canvas"]');
+  await page
+    .locator('[role="menu"], dialog[open]')
+    .waitFor({ state: 'hidden', timeout: 2_000 })
+    .catch(() => {});
+  return { canvas: page.getByTestId('layout-canvas'), original };
 }
 
 async function grabFootprint(page, canvas, preferredId) {
-  const points = await canvas.evaluate((svg, preferredId) => {
-    const canvasRect = svg.getBoundingClientRect();
-    const found = [];
-    for (const node of svg.querySelectorAll('[data-footprint-body]')) {
-      const rect = node.getBoundingClientRect();
-      const id = node.getAttribute('data-footprint-body');
-      if (rect.width < 8 || rect.height < 8) continue;
-      let chosen = null;
-      for (let row = 1; row <= 3 && !chosen; row += 1)
-        for (let column = 1; column <= 3; column += 1) {
-          const clientX = rect.left + (rect.width * column) / 4;
-          const clientY = rect.top + (rect.height * row) / 4;
-          if (
-            clientX < canvasRect.left + 4 ||
-            clientY < canvasRect.top + 4 ||
-            clientX > canvasRect.right - 4 ||
-            clientY > canvasRect.bottom - 4
-          )
-            continue;
-          const hit = document.elementFromPoint(clientX, clientY);
-          if (hit?.closest('[data-pad-id], [data-layout-track-target], [data-via-type]')) continue;
-          if (hit?.closest('[data-footprint-body]')?.getAttribute('data-footprint-body') !== id)
-            continue;
-          chosen = {
-            id,
-            x: clientX - canvasRect.left,
-            y: clientY - canvasRect.top,
-            clientX,
-            clientY,
-            area: rect.width * rect.height,
-          };
-          break;
-        }
-      if (chosen) found.push(chosen);
-    }
-    if (preferredId && !found.some((item) => item.id === preferredId)) {
-      const node = svg.querySelector(`[data-footprint-body="${preferredId}"]`);
-      const rect = node?.getBoundingClientRect();
-      if (rect && rect.width >= 8 && rect.height >= 8) {
-        const clientX = rect.left + rect.width / 2;
-        const clientY = rect.top + rect.height / 2;
-        if (
-          clientX > canvasRect.left + 4 &&
-          clientY > canvasRect.top + 4 &&
-          clientX < canvasRect.right - 4 &&
-          clientY < canvasRect.bottom - 4
-        )
-          found.unshift({
-            id: preferredId,
-            x: clientX - canvasRect.left,
-            y: clientY - canvasRect.top,
-            clientX,
-            clientY,
-            area: rect.width * rect.height,
-          });
+  const body = canvas.locator('[data-footprint-body="' + preferredId + '"]');
+  // WebGPU keeps the transparent target pickable without painting it.
+  await body.waitFor({ state: 'attached' });
+  // Always select the named package, including small lands at HiDPI Fit.
+  for (let i = 0; i < 16; i++) {
+    if (await canvas.evaluate((svg) => svg.getScreenCTM().a >= 14)) break;
+    const before = await canvas.getAttribute('viewBox');
+    const box = await body.boundingBox();
+    assert.ok(box && box.width > 0 && box.height > 0, 'Expected a non-empty footprint target.');
+    await page.mouse.move(Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
+    await page.mouse.wheel(0, -120);
+    await page.waitForFunction((previous) => {
+      const svg = document.querySelector('[data-testid="layout-canvas"]');
+      return (
+        svg &&
+        !svg.hasAttribute('data-layout-camera-view') &&
+        svg.getAttribute('viewBox') !== previous
+      );
+    }, before);
+  }
+  const points = await body.evaluate((node, id) => {
+    const canvas = node.ownerSVGElement.getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    if (!(rect.width > 0 && rect.height > 0)) throw new Error('Empty footprint target ' + id);
+    const points = [];
+    for (const row of [2, 1, 3])
+      for (const column of [2, 1, 3]) {
+        const clientX = Math.round(rect.left + (rect.width * column) / 4);
+        const clientY = Math.round(rect.top + (rect.height * row) / 4);
+        points.push({
+          id,
+          x: clientX - canvas.left,
+          y: clientY - canvas.top,
+          clientX,
+          clientY,
+          dx: clientX + 175 < canvas.right ? 1 : -1,
+          dy: clientY + 90 < canvas.bottom ? 1 : -1,
+        });
       }
-    }
-    found.sort((left, right) => left.area - right.area);
-    const preferred = found.find((item) => item.id === preferredId);
-    const rest = found.filter((item) => item.id !== preferredId).slice(0, 8);
-    return preferred ? [preferred, ...rest] : rest.slice(0, 8);
+    return points;
   }, preferredId);
-  assert.ok(points.length, 'Fit board shows a footprint body.');
   for (const point of points) {
     await canvas.click({ position: { x: point.x, y: point.y } });
     await settle(page);
@@ -147,11 +123,12 @@ async function grabFootprint(page, canvas, preferredId) {
       await settle(page);
     }
     const selected = await page.evaluate(
-      (id) => document.querySelector(`.layout-footprint.selected[data-selection-id="${id}"]`) !== null,
+      (id) =>
+        document.querySelector(`.layout-footprint.selected[data-selection-id="${id}"]`) !== null,
       point.id,
     );
     if (!selected) continue;
-    return { id: point.id, x: point.clientX, y: point.clientY };
+    return { id: point.id, x: point.clientX, y: point.clientY, dx: point.dx, dy: point.dy };
   }
   throw new Error('No rendered footprint could be selected.');
 }
@@ -179,7 +156,11 @@ async function installFrameProbes(page, canvas) {
       }).observe({ type: 'longtask', buffered: true });
       new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
-          if (entry.name !== 'pointermove' && entry.name !== 'pointerup' && entry.name !== 'pointerdown')
+          if (
+            entry.name !== 'pointermove' &&
+            entry.name !== 'pointerup' &&
+            entry.name !== 'pointerdown'
+          )
             continue;
           window.__openpeInput.push({
             name: entry.name,
@@ -193,7 +174,11 @@ async function installFrameProbes(page, canvas) {
   });
   await canvas.evaluate((svg) => {
     if (window.__openpePaintListener)
-      window.__openpePaintCanvas?.removeEventListener('pointermove', window.__openpePaintListener, true);
+      window.__openpePaintCanvas?.removeEventListener(
+        'pointermove',
+        window.__openpePaintListener,
+        true,
+      );
     window.__openpePaintListener = () => {
       if (!window.__openpeGesture) return;
       const at = performance.now();
@@ -204,7 +189,64 @@ async function installFrameProbes(page, canvas) {
   });
 }
 
-async function gesture(page, canvas, target, steps, stepX, stepY) {
+async function gesture(page, canvas, target, steps, stepX, stepY, key = 'd') {
+  const shape = '.layout-footprint[data-selection-id="' + target.id + '"]';
+  const position = (node) => {
+    const body = node.firstElementChild;
+    const shift = node.closest('[data-footprint-motion]') ? node.parentElement : null;
+    // The preview has two translations and the committed footprint has one.
+    // Read the original millimetres without rounding either translation.
+    const translation = (group) => {
+      if (!group) return [0, 0];
+      const transform = group.getAttribute('transform');
+      const match = /^translate\((\S+) (\S+)\)(?: rotate\((\S+)\))?$/.exec(transform);
+      if (!match || (match[3] !== undefined) !== (group === body))
+        throw Error('Expected footprint translation and body rotation.');
+      const values = match.slice(1, group === body ? 4 : 3).map(Number);
+      if (!values.every(Number.isFinite)) throw Error('Invalid footprint transform.');
+      return values;
+    };
+    const [x, y] = translation(body);
+    const [dx, dy] = translation(shift);
+    const mm = [x + dx, y + dy];
+    const root = node.ownerSVGElement.getCTM();
+    const matrix = body.getCTM();
+    const screen = [matrix.e, matrix.f];
+    // At fractional display scales Chromium rounds a translated, rotated
+    // group differently from its individual SVGTransform entries. Project
+    // only the authored transforms outside the application hierarchy so
+    // an extra transform on a drawing layer still fails the check.
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.style.cssText =
+      'position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;width:1px;height:1px';
+    const offset = document.createElementNS(svg.namespaceURI, 'g');
+    const reference = document.createElementNS(svg.namespaceURI, 'g');
+    if (shift) offset.setAttribute('transform', shift.getAttribute('transform'));
+    reference.setAttribute('transform', body.getAttribute('transform'));
+    offset.append(reference);
+    svg.append(offset);
+    document.body.append(svg);
+    try {
+      const local = reference.getCTM();
+      const projected = new DOMPoint(local.e, local.f).matrixTransform(root);
+      const expected = [projected.x, projected.y];
+      if (!screen.every((value, i) => Math.abs(value - expected[i]) < 0.0001))
+        throw Error(JSON.stringify({ screen, expected, mm }));
+    } finally {
+      svg.remove();
+    }
+    return { mm, screen, camera: [root.a, root.b, root.c, root.d, root.e, root.f] };
+  };
+  const before = await canvas.locator(shape).first().evaluate(position);
+  const tracks = () =>
+    canvas.evaluate((svg) =>
+      Array.from(svg.querySelectorAll('[data-layout-track-target]'), (node) =>
+        ['x1', 'y1', 'x2', 'y2'].map((k) => node.getAttribute(k)),
+      ),
+    );
+  const initialTracks = await tracks();
+  stepX *= target.dx;
+  stepY *= target.dy;
   await page.evaluate(() => {
     window.__openpeLayoutCommits = [];
     window.__openpePaint = [];
@@ -219,21 +261,107 @@ async function gesture(page, canvas, target, steps, stepX, stepY) {
     window.__openpeGesture = true;
     return performance.now();
   });
-  await canvas.press('d');
-  for (let step = 1; step <= steps; step += 1) {
-    await page.mouse.move(target.x + step * stepX, target.y + step * stepY);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-  }
-  const preview = page.locator('[data-footprint-drag-preview]');
-  let attached = true;
+  await canvas.focus();
+  const drawing = await canvas.elementHandle();
+  const plan = [
+    { type: 'keydown', key, input: { type: 'keyDown', keyCode: key.toUpperCase() } },
+    { type: 'keyup', key, input: { type: 'keyUp', keyCode: key.toUpperCase() } },
+    ...Array.from({ length: steps }, (_, i) => ({
+      type: 'pointermove',
+      input: {
+        type: 'mouseMove',
+        x: Math.round(target.x + (i + 1) * stepX),
+        y: Math.round(target.y + (i + 1) * stepY),
+      },
+    })),
+  ];
+  let direct;
   try {
-    await preview.waitFor({ state: 'attached', timeout: 4_000 });
-  } catch {
-    attached = false;
+    direct = await measureWindowInputs(
+      application,
+      page,
+      'footprint-' + key + '-' + steps,
+      plan,
+      drawing,
+      null,
+      'y1',
+      16,
+    );
+    assert.ok(direct.events.every((event) => event.type !== 'pointermove' || event.onDrawing));
+  } finally {
+    await drawing.dispose();
   }
+
+  const preview = canvas.locator('[data-footprint-drag-preview]');
+  const attached = key === 'd';
+  if (attached) await preview.waitFor({ state: 'attached' });
+  else assert.equal(await preview.count(), 0);
+  const overlay = canvas.locator('[data-footprint-motion] ' + shape).first();
+  const moving = await overlay.count();
+  if (attached) assert.ok(moving, 'Connected drag must show the exact selected footprint.');
+  const pose = await (moving ? overlay : canvas.locator(shape).first()).evaluate(position);
+  assert.notDeepEqual(pose.mm, before.mm);
   const blocked = attached ? await preview.getAttribute('data-track-drag-blocked') : null;
   const constrained = attached ? await preview.getAttribute('data-track-drag-constrained') : null;
-  await page.mouse.click(target.x + steps * stepX, target.y + steps * stepY);
+  assert.ok(!attached || (blocked === 'false' && constrained === 'false'));
+  if (!attached) assert.deepEqual(await tracks(), initialTracks);
+  const { x, y } = plan.at(-1).input;
+  const capture = await page.evaluateHandle(() => {
+    const result = {};
+    const observer = new MutationObserver(() => {
+      if (result.start === undefined) return;
+      const elapsed = performance.now() - result.start;
+      if (document.querySelector('[data-motion-pending]')) result.pendingMs ??= elapsed;
+      if (document.querySelector('.dirty-dot')) result.dirtyMs ??= elapsed;
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'data-motion-pending'],
+    });
+    const down = (e) => {
+      if (e.isTrusted) result.start = e.timeStamp;
+    };
+    window.addEventListener('pointerdown', down, { capture: true, once: true });
+    return {
+      stop() {
+        observer.disconnect();
+        window.removeEventListener('pointerdown', down, true);
+        return result;
+      },
+    };
+  });
+  const button = 'left';
+  const placement = await measureWindowInputs(
+    application,
+    page,
+    'place-' + key + '-' + steps,
+    [
+      { type: 'pointerdown', input: { type: 'mouseDown', x, y, button, clickCount: 1 } },
+      { type: 'pointerup', input: { type: 'mouseUp', x, y, button, clickCount: 1 } },
+    ],
+    null,
+    null,
+    'y1',
+    16,
+  );
+  await preview.waitFor({ state: 'detached' });
+  await page.locator('.dirty-dot').first().waitFor({ state: 'attached' });
+  const publication = await capture.evaluate((v) => v.stop());
+  await capture.dispose();
+  assert.ok(
+    publication.pendingMs >= 0 && publication.pendingMs < publication.dirtyMs,
+    JSON.stringify(publication),
+  );
+  assert.equal(await canvas.getAttribute('data-motion-pending'), null);
+  const placed = await canvas.locator(shape).first().evaluate(position);
+  assert.deepEqual(placed.camera, pose.camera);
+  assert.ok(
+    placed.mm.every((v, i) => Math.abs(v - pose.mm[i]) < 1e-9),
+    JSON.stringify({ placed, pose }),
+  );
+  if (!attached) assert.deepEqual(await tracks(), initialTracks);
   await settle(page);
   const finished = await page.evaluate(() => performance.now());
   const sample = await page.evaluate(
@@ -264,13 +392,17 @@ async function gesture(page, canvas, target, steps, stepX, stepY) {
         paint: [...(window.__openpePaint ?? [])],
         longTasks: tasks.map((entry) => entry.duration),
         releaseMs: window.__openpeFootprintCommitMs ?? null,
-        markDelta:
-          release && committed ? committed.startTime - release.startTime : null,
+        markDelta: release && committed ? committed.startTime - release.startTime : null,
       };
     },
     { startAt, finished },
   );
-  return { attached, blocked, constrained, sample };
+  return {
+    attached,
+    blocked,
+    constrained,
+    sample: { ...sample, direct, placement, publication, displayed: pose.screen, pose, placed },
+  };
 }
 
 function reportGesture(sample, attached, blocked, constrained) {
@@ -279,6 +411,12 @@ function reportGesture(sample, attached, blocked, constrained) {
     attached,
     blocked: blocked === 'true',
     constrained: constrained === 'true',
+    direct: sample.direct,
+    placement: sample.placement,
+    publication: sample.publication,
+    displayed: sample.displayed,
+    pose: sample.pose,
+    placed: sample.placed,
     frames: summarize(sample.frames),
     droppedFrames: sample.frames.filter((frame) => frame > 33.3).length,
     inputToPaint: summarize(moves.map((entry) => entry.duration)),
@@ -299,6 +437,7 @@ async function undoDrag(page) {
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   if (await undo.isEnabled()) {
     await undo.click();
+    await page.waitForFunction(() => !document.querySelector('.dirty-dot'));
     await settle(page);
   }
 }
@@ -308,7 +447,7 @@ async function measureBoard(page, label, key) {
     window.__openpeMeasureDrag = true;
     window.__openpeLayoutCommits = [];
   });
-  const canvas = await openBoard(page, key);
+  const { canvas, original } = await openBoard(page, key);
   const preferred = {
     'emc-flyback': 'b76c59b2-998d-4334-a859-2056b50232ca',
     lmr12010: '4f756ebc-02a2-48a3-a033-740355f5eeab',
@@ -318,7 +457,14 @@ async function measureBoard(page, label, key) {
   let warmup;
   let free;
   let push;
+  const move = async () => {
+    const result = await gesture(page, canvas, target, 10, 5, 3, 'm');
+    await undoDrag(page);
+    return result;
+  };
+  let moved;
   try {
+    if (moveFirst) moved = await move();
     warmup = await gesture(page, canvas, target, 8, 6, 3);
     assert.equal(warmup.attached, true, `${label} warmup drag attached to ${target.id}.`);
     assert.equal(warmup.blocked, 'false', `${label} warmup drag stayed attached.`);
@@ -334,101 +480,72 @@ async function measureBoard(page, label, key) {
     assert.equal(push.attached, true, `${label} push drag attached to ${target.id}.`);
     assert.equal(push.blocked, 'false', `${label} push drag stayed attached.`);
     await undoDrag(page);
+    if (!moveFirst) moved = await move();
   } finally {
     await undoDrag(page);
     await page.evaluate(() => {
       if (window.__openpeFrame) cancelAnimationFrame(window.__openpeFrame);
     });
   }
+  assert.equal(await canvas.getAttribute('data-drawing-backend'), 'webgpu');
+  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  assert.deepEqual(await readNativeFiles(page), original);
   return {
     label,
+    files: original.files.length,
     footprintId: target.id,
     warmup: reportGesture(warmup.sample, warmup.attached, warmup.blocked, warmup.constrained),
     free: reportGesture(free.sample, free.attached, free.blocked, free.constrained),
     push: reportGesture(push.sample, push.attached, push.blocked, push.constrained),
+    move: reportGesture(moved.sample, moved.attached, moved.blocked, moved.constrained),
   };
 }
 
-const profile = await mkdtemp(path.join(tmpdir(), 'openpe-footprint-drag-'));
-const launched = await electron.launch({
-  args: ['.'],
-  cwd: process.cwd(),
-  env: {
-    ...process.env,
-    OPENPE_TEST: '1',
-    OPENPE_DEV_URL: '',
-    OPENPE_DATA_DIR: profile,
-  },
-  timeout: 60_000,
-});
-const owned = launched.process()?.pid;
-const reports = [];
+await mkdir('test-results', { recursive: true });
+const profile = await mkdtemp(path.resolve('test-results/desktop-footprint-drag-'));
+const release = await acquireBenchmarkLock(path.resolve('test-results/editor-experience.lock'));
+const report = { moveFirst, reports: [] };
+let application;
+console.log(profile);
 try {
-  const page = await launched.firstWindow();
-  await launched.evaluate(({ BrowserWindow }) => {
+  const renderer = await prepareRendererArtifact({
+    workspaceRoot: process.cwd(),
+    profile,
+    rendererSnapshot: process.env.OPENPE_EXPERIENCE_RENDERER_SNAPSHOT,
+  });
+  application = await electron.launch({
+    args: [renderer.launchPath],
+    cwd: process.cwd(),
+    env: { ...process.env, OPENPE_DATA_DIR: profile, OPENPE_TEST: '1', OPENPE_DEV_URL: '' },
+    timeout: 30000,
+  });
+  const page = await application.firstWindow();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.evaluate(observeGraphicsContexts);
+  await application.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0];
-    window.setBounds({ width: 1440, height: 900 });
+    window.setBounds({ width: 1380, height: 890 });
     window.show();
   });
-  page.setDefaultTimeout(60_000);
-  await page.getByRole('button', { name: 'New project', exact: true }).waitFor();
-  await page.addInitScript(() => {
-    window.__openpeMeasureDrag = true;
-    window.__openpeLayoutCommits = [];
-  });
-  await page.evaluate(async () => {
-    const { base, token } = await window.openpe.connection();
-    const headers = { 'X-OpenPE-Token': token, 'Content-Type': 'application/json' };
-    const current = await (await fetch(`${base}/api/appearance`, { headers })).json();
-    current.leftButtonDrag = 'drag-selected';
-    const saved = await fetch(`${base}/api/appearance`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(current),
-    });
-    if (!saved.ok) throw new Error(await saved.text());
-  });
-  await page.reload();
-  await page.getByRole('button', { name: 'New project', exact: true }).waitFor();
-  const dragMode = await page.evaluate(async () => {
-    const { base, token } = await window.openpe.connection();
-    const current = await (
-      await fetch(`${base}/api/appearance`, { headers: { 'X-OpenPE-Token': token } })
-    ).json();
-    return current.leftButtonDrag;
-  });
-  assert.equal(dragMode, 'drag-selected', 'Isolated appearance uses the default drag mode.');
-  await page.evaluate(() => {
-    window.__openpeMeasureDrag = true;
-    window.__openpeLayoutCommits = [];
-  });
-  for (const [label, key] of boards) reports.push(await measureBoard(page, label, key));
-  const report = { profile, reports };
-  writeFileSync('/tmp/openpe-footprint-drag-frames.json', JSON.stringify(report, null, 2));
-  console.log(JSON.stringify(report, null, 2));
+  await page.bringToFront();
+  for (const [label, key] of boards) report.reports.push(await measureBoard(page, label, key));
+  assert.deepEqual(errors, []);
+  report.graphics = await verifyGraphicsContexts(page);
+  report.verified = await verifyRendererArtifact(renderer);
+  console.log('Footprint drag verified', profile);
+} catch (error) {
+  report.failure = String(error);
+  throw error;
 } finally {
-  if (owned) {
-    console.log(`Stopping owned Electron pid ${owned}.`);
-    let closed = false;
-    let failure = null;
-    const pending = launched.close().then(
-      () => {
-        closed = true;
-      },
-      (error) => {
-        closed = true;
-        failure = error;
-      },
-    );
-    await Promise.race([pending, new Promise((resolve) => setTimeout(resolve, 8_000))]);
-    if (!closed) {
-      try {
-        process.kill(owned, 'SIGKILL');
-      } catch (error) {
-        if (error?.code !== 'ESRCH') throw error;
-      }
-      await pending;
-    } else if (failure) throw failure;
+  try {
+    await closeOwnedApplication(application, application?.process());
+  } finally {
+    try {
+      await writeFile(path.join(profile, 'drag.json'), JSON.stringify(report, null, 2));
+    } finally {
+      await release();
+    }
   }
-  await rm(profile, { recursive: true, force: true });
 }

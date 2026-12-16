@@ -13,13 +13,10 @@ accepted sheet tree with the [shared hierarchy connectivity](LAYOUT.md#project-i
 Voltage and current targets retain their native object IDs. Existing model,
 profile, timing and saved-destination requirements still apply.
 
-Real / Virtual / All in the Schematic footer are
-[native section views](../DESIGN.md#real-and-virtual-sections), not solver
-participation controls. Run continues to use the complete accepted circuit and
-its explicit `exclude_from_sim` settings. A component can belong to Real
-and participate in SPICE; belonging to Virtual because of a missing Footprint
-or Simulation-only board inclusion does not grant model support. Viewing retains
-existing example source flags.
+Run uses the complete accepted circuit and its explicit `exclude_from_sim`
+settings. [Board inclusion](../DESIGN.md#real-and-virtual-sections) and
+Footprint assignment do not determine SPICE participation or model support.
+Viewing retains existing example source flags.
 
 **SPICE Simulation** (`spice-simulation@openpe`) is preinstalled/enabled.
 Disable/uninstall cancels owned work, removes resident controls/probes and gates

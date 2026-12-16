@@ -1,13 +1,11 @@
 'use client';
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { CornerDownRight, ListEnd, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { CornerUpRight, ListStart, MoreHorizontal, Paperclip, Pencil, Trash2 } from 'lucide-react';
 import Select from './Select';
+import type { AgentFile } from '@/lib/agent-files';
 import type { AgentAnnotation } from '@/lib/agent-annotations';
 import AgentQueuedMessagePreview from './AgentQueuedMessagePreview';
-
-function guardComposition(event: KeyboardEvent<HTMLButtonElement>) {
-  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) event.preventDefault();
-}
+import { guardButtonActivation } from './button-activation';
 
 export default function AgentMessageQueue({
   items,
@@ -28,6 +26,7 @@ export default function AgentMessageQueue({
     id: string;
     text: string;
     annotations: readonly AgentAnnotation[];
+    files?: readonly AgentFile[];
     sameAgent: boolean;
   }[];
   active: boolean;
@@ -50,6 +49,7 @@ export default function AgentMessageQueue({
     id: string;
     text: string;
     annotations: AgentAnnotation[];
+    files: AgentFile[];
   } | null>(null);
   const restorePreviewFocus = useRef(false);
   useLayoutEffect(() => {
@@ -92,98 +92,115 @@ export default function AgentMessageQueue({
             <div className="agent-queue-heading">
               <span>Queue paused</span>
               {!busy && (
-                <button type="button" onKeyDown={guardComposition} onClick={onResume}>
+                <button
+                  type="button"
+                  onKeyDown={guardButtonActivation}
+                  onKeyUp={guardButtonActivation}
+                  onClick={onResume}
+                >
                   Resume queue
                 </button>
               )}
             </div>
           )}
           <ol ref={list}>
-            {items.map((item, index) => (
-              <li key={item.id}>
-                <ListEnd size={16} className="muted" aria-hidden="true" />
-                <button
-                  type="button"
-                  className="agent-queued-text"
-                  aria-label="Preview queued message"
-                  title="Preview queued message"
-                  aria-description={item.text}
-                  onKeyDown={guardComposition}
-                  onClick={() => {
-                    if (active)
-                      setPreview({
-                        id: item.id,
-                        text: item.text,
-                        annotations: structuredClone([...item.annotations]),
-                      });
-                  }}
-                >
-                  {item.text || 'Design annotations'}
-                  {item.annotations.length > 0 && (
-                    <small>{item.annotations.length} attachments</small>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className="agent-queue-steer"
-                  disabled={
-                    !busy ||
-                    !canSteer ||
-                    !item.sameAgent ||
-                    submitting ||
-                    item.annotations.length > 0
-                  }
-                  onKeyDown={guardComposition}
-                  onClick={() => onSteer(item.id)}
-                >
-                  <CornerDownRight size={15} />
-                  Steer
-                </button>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="Remove queued message"
-                  ref={(button) => {
-                    if (button) removeButtons.current.set(item.id, button);
-                    else removeButtons.current.delete(item.id);
-                  }}
-                  title="Remove queued message"
-                  disabled={submitting}
-                  onKeyDown={guardComposition}
-                  onClick={(event) => {
-                    if (event.currentTarget === document.activeElement)
-                      focusAfterRemove.current = { id: item.id, index };
-                    onRemove(item.id);
-                  }}
-                >
-                  <Trash2 size={15} />
-                </button>
-                <Select
-                  label="Queued message actions"
-                  icon={<MoreHorizontal size={16} />}
-                  iconOnly
-                  showChevron={false}
-                  value=""
-                  disabled={submitting}
-                  popupPlacement="bottom"
-                  options={[
-                    {
-                      value: 'edit',
-                      label: 'Edit message',
-                      icon: <Pencil size={15} />,
-                      disabled: !canEdit,
-                    },
-                    {
-                      value: 'first',
-                      label: 'Send next',
-                      icon: <ListEnd size={15} />,
-                      disabled: index === 0,
-                    },
-                  ]}
-                  onChange={(value) => (value === 'edit' ? onEdit(item.id) : onFirst(item.id))}
-                />
-              </li>
-            ))}
+            {items.map((item, index) => {
+              const attachmentCount = item.annotations.length + (item.files?.length ?? 0);
+              return (
+                <li key={item.id}>
+                  <span className="agent-queue-position" aria-hidden="true">
+                    {index + 1}
+                  </span>
+                  <button
+                    type="button"
+                    className="agent-queued-text"
+                    aria-label="Preview queued message"
+                    title="Preview queued message"
+                    aria-description={
+                      attachmentCount
+                        ? `${attachmentCount} ${attachmentCount === 1 ? 'attachment' : 'attachments'}. ${item.text}`.trim()
+                        : item.text
+                    }
+                    onKeyDown={guardButtonActivation}
+                    onKeyUp={guardButtonActivation}
+                    onClick={() => {
+                      if (active)
+                        setPreview({
+                          id: item.id,
+                          text: item.text,
+                          annotations: structuredClone([...item.annotations]),
+                          files: structuredClone([...(item.files ?? [])]),
+                        });
+                    }}
+                  >
+                    <span>{item.text || item.files?.[0]?.name || 'Design annotations'}</span>
+                    {attachmentCount > 0 && (
+                      <small aria-hidden="true">
+                        <Paperclip size={13} />
+                        {attachmentCount}
+                      </small>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="agent-queue-steer"
+                    disabled={
+                      !busy || !canSteer || !item.sameAgent || submitting || attachmentCount > 0
+                    }
+                    onKeyDown={guardButtonActivation}
+                    onKeyUp={guardButtonActivation}
+                    onClick={() => onSteer(item.id)}
+                  >
+                    <CornerUpRight size={15} aria-hidden="true" />
+                    Steer
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="Remove queued message"
+                    ref={(button) => {
+                      if (button) removeButtons.current.set(item.id, button);
+                      else removeButtons.current.delete(item.id);
+                    }}
+                    title="Remove queued message"
+                    disabled={submitting}
+                    onKeyDown={guardButtonActivation}
+                    onKeyUp={guardButtonActivation}
+                    onClick={(event) => {
+                      if (event.currentTarget === document.activeElement)
+                        focusAfterRemove.current = { id: item.id, index };
+                      onRemove(item.id);
+                    }}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                  <Select
+                    label="Queued message actions"
+                    icon={<MoreHorizontal size={16} />}
+                    iconOnly
+                    showChevron={false}
+                    value=""
+                    disabled={submitting}
+                    popupPlacement="bottom"
+                    options={[
+                      {
+                        value: 'edit',
+                        label: 'Edit message',
+                        icon: <Pencil size={15} />,
+                        disabled: !canEdit,
+                      },
+                      {
+                        value: 'first',
+                        label: 'Send next',
+                        icon: <ListStart size={15} />,
+                        disabled: index === 0,
+                      },
+                    ]}
+                    onChange={(value) => (value === 'edit' ? onEdit(item.id) : onFirst(item.id))}
+                  />
+                </li>
+              );
+            })}
           </ol>
         </section>
       )}
@@ -191,6 +208,7 @@ export default function AgentMessageQueue({
         <AgentQueuedMessagePreview
           text={preview.text}
           annotations={preview.annotations}
+          files={preview.files}
           queued={items.some((item) => item.id === preview.id)}
           onClose={() => {
             restorePreviewFocus.current = !items.some((item) => item.id === preview.id);

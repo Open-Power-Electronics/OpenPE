@@ -38,8 +38,7 @@ function preview(text: string, other: string) {
       return {
         number: line++,
         text: value,
-        changed:
-          text !== other && offset > first && (first === end ? position <= end : position < end),
+        changed: first < end && offset > first && position < end,
       };
     }),
   };
@@ -61,6 +60,8 @@ export default function ProjectFileComparison({
     }),
     [change],
   );
+  const differentEncodings =
+    change.before && change.after && change.before.encoding !== change.after.encoding;
   return (
     <section className="history-file-comparison" aria-label="File comparison">
       <header className="history-file-heading">
@@ -76,14 +77,23 @@ export default function ProjectFileComparison({
       >
         {(['before', 'after'] as const).map((side) => {
           const file = change[side];
+          const revision = side === 'before' ? beforeLabel : afterLabel;
+          const { lines, truncated } = content[side];
           const binary = file && /[\u0000-\u0008\u000e-\u001f]/.test(file.source.slice(0, 4096));
           return (
             <section
               className="history-file-pane"
               aria-label={side === 'before' ? 'Before file' : 'After file'}
-              aria-description={side === 'before' ? beforeLabel : afterLabel}
+              aria-description={revision}
               key={side}
             >
+              <header className="history-file-revision">
+                <strong>{side === 'before' ? 'Before' : 'After'}</strong>
+                <span>{revision}</span>
+                {differentEncodings && (
+                  <strong>{file?.encoding === 'latin1' ? 'ISO-8859-1' : 'UTF-8'}</strong>
+                )}
+              </header>
               {!file ? (
                 <div className="history-file-message">File not present in this version.</div>
               ) : binary ? (
@@ -98,7 +108,7 @@ export default function ProjectFileComparison({
               ) : (
                 <div className="history-file-code">
                   <pre>
-                    {content[side].lines.map((line) => (
+                    {lines.map((line) => (
                       <span
                         className="history-diff-line"
                         data-change={
@@ -108,17 +118,21 @@ export default function ProjectFileComparison({
                       >
                         <span className="history-line-number" aria-hidden="true">
                           {line.number}
+                          <span>{line.changed ? (side === 'before' ? '−' : '+') : ''}</span>
                         </span>
                         <code>{line.text || ' '}</code>
                       </span>
                     ))}
                   </pre>
-                  {content[side].truncated && (
-                    <p className="history-preview-notice">
-                      Preview excerpt · complete file retained in the version.
-                    </p>
-                  )}
                 </div>
+              )}
+              {file && !binary && truncated && (
+                <p className="history-preview-notice">
+                  File excerpt ·{' '}
+                  {lines.length === 1
+                    ? `Line ${lines[0].number}`
+                    : `Lines ${lines[0].number}–${lines.at(-1)!.number}`}
+                </p>
               )}
             </section>
           );

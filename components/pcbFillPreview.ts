@@ -30,11 +30,27 @@ export type PCBFillPreview = {
     netId: string | null;
     outline: string;
     needsMask: boolean;
-    blockers: { path: string; strokeWidth: number }[];
+    blockers: { path: string; strokeWidth: number; segment?: [number, number, number, number] }[];
   }[];
 };
 
 const samePoint = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
+function changedItems<T extends { id: string }>(
+  before: T[],
+  after: T[],
+  same: (a: T | undefined, b: T) => boolean,
+) {
+  if (before === after) return [];
+  let byId: Map<string, T> | undefined;
+  return after.filter((item, index) => {
+    const old = before[index];
+    if (item.id === old?.id) return !same(old, item);
+    // Rerouting can remove, replace or split spans. Most motion preserves
+    // order, so only build a lookup if an index actually changes identity.
+    byId ??= new Map(before.map((value) => [value.id, value]));
+    return !same(byId.get(item.id), item);
+  });
+}
 const sameTrack = (a: PCB['tracks'][number] | undefined, b: PCB['tracks'][number]) =>
   a !== undefined &&
   (a === b ||
@@ -82,7 +98,7 @@ const samePad = (a: Pad | undefined, b: Pad) =>
   a !== undefined && (a === b || JSON.stringify(padGeometry(a)) === JSON.stringify(padGeometry(b)));
 const circlePath = (point: Point, radius: number) =>
   `M ${point.x - radius} ${point.y} A ${radius} ${radius} 0 1 0 ${point.x + radius} ${point.y} A ${radius} ${radius} 0 1 0 ${point.x - radius} ${point.y} Z`;
-// These keys are private stripped/transformed outlines, never caller zones.
+// Keys are private stripped/transformed outlines or exact Core-owned zones.
 const outlinePaths = new WeakMap<BoardZone, string>();
 const outlineBounds = new WeakMap<BoardZone, Bounds>();
 function outlinePath(zone: BoardZone) {
@@ -92,6 +108,11 @@ function outlinePath(zone: BoardZone) {
     outlinePaths.set(zone, path);
   }
   return path;
+}
+/** A mask must match the accepted outline, independent of the preview.
+ * Recompute for caller data and freshly transformed footprint zones. */
+export function acceptedZoneOutlinePath(zone: BoardZone) {
+  return isOwnedProjectNode(zone) ? outlinePath(zone) : pcbZoneOutlineDisplayPath(zone);
 }
 function zoneBounds(zone: BoardZone) {
   let bounds = outlineBounds.get(zone);
@@ -192,44 +213,49 @@ export function preparePCBFillPreview(
   basis: PCB,
   candidate: PCB,
   rules?: PCBFillRuleContext,
+  filledZones?: readonly string[],
 ): PCBFillPreview {
   if (basis === candidate || basis.id !== candidate.id) return { changed: false, zones: [] };
   const saved = new Set(
-    localZones(basis)
-      .filter((zone) => zone.filledPolygons !== undefined)
-      .map((zone) => zone.id),
+    filledZones ??
+      localZones(basis)
+        .filter((zone) => zone.filledPolygons !== undefined)
+        .map((zone) => zone.id),
   );
   if (!saved.size) return { changed: false, zones: [] };
   assertImportedPCBCopperUnchanged(basis, candidate);
   const ruleLimits = preparePCBFillRules(candidate, rules);
-  const oldTracks = new Map(basis.tracks.map((track) => [track.id, track]));
-  const tracks = candidate.tracks.filter((track) => !sameTrack(oldTracks.get(track.id), track));
-  const oldVias = new Map(basis.vias.map((via) => [via.id, via]));
-  const vias = candidate.vias.filter((via) => !sameVia(oldVias.get(via.id), via));
-  const oldFootprints = new Map(basis.footprints.map((footprint) => [footprint.id, footprint]));
+  const tracks = changedItems(basis.tracks, candidate.tracks, sameTrack);
+  const vias = changedItems(basis.vias, candidate.vias, sameVia);
   const pads: { footprint: Footprint; pad: Pad }[] = [];
   let packagesChanged = basis.footprints.length !== candidate.footprints.length;
-  for (const footprint of candidate.footprints) {
-    const old = oldFootprints.get(footprint.id);
-    if (old === footprint) continue;
-    const posed = old && samePose(old, footprint);
-    const oldPads = new Map(old?.pads.map((pad) => [pad.id, pad]) ?? []);
-    if (!posed || old?.pads.length !== footprint.pads.length) packagesChanged = true;
-    for (const pad of footprint.pads)
-      if (!posed || !samePad(oldPads.get(pad.id), pad)) {
-        pads.push({ footprint, pad });
-        packagesChanged = true;
-      }
+  if (basis.footprints !== candidate.footprints) {
+    const oldFootprints = new Map(basis.footprints.map((footprint) => [footprint.id, footprint]));
+    for (const footprint of candidate.footprints) {
+      const old = oldFootprints.get(footprint.id);
+      if (old === footprint) continue;
+      const posed = old && samePose(old, footprint);
+      const oldPads = new Map(old?.pads.map((pad) => [pad.id, pad]) ?? []);
+      if (!posed || old?.pads.length !== footprint.pads.length) packagesChanged = true;
+      for (const pad of footprint.pads)
+        if (!posed || !samePad(oldPads.get(pad.id), pad)) {
+          pads.push({ footprint, pad });
+          packagesChanged = true;
+        }
+    }
   }
   const previous = outlineZones(basis);
   const current = outlineZones(candidate);
   const previousZones = previous.zones,
     previousById = previous.byId,
     zones = current.zones;
-  const changedZones = zones.filter((zone) => {
-    const old = previousById.get(zone.id);
-    return !old || previous.keys.get(old) !== current.keys.get(zone);
-  });
+  const changedZones =
+    previous === current
+      ? []
+      : zones.filter((zone) => {
+          const old = previousById.get(zone.id);
+          return !old || previous.keys.get(old) !== current.keys.get(zone);
+        });
   const keepouts = changedZones.filter((zone) => zone.keepout?.copperpour);
   const boundaryChanged =
     (basis.graphics !== candidate.graphics || basis.footprints !== candidate.footprints) &&
@@ -283,6 +309,7 @@ export function preparePCBFillPreview(
             blockers.push({
               path: `M ${track.start.x} ${track.start.y} L ${track.end.x} ${track.end.y}`,
               strokeWidth: track.width + 2 * gap,
+              segment: [track.start.x, track.start.y, track.end.x, track.end.y],
             });
         }
         for (const via of vias) {

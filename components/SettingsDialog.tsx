@@ -1,13 +1,6 @@
 'use client';
 import { useId, useRef, useState } from 'react';
-import {
-  Bot,
-  CheckCircle2,
-  RotateCw,
-  Sun,
-  Unplug,
-  PanelsTopLeft,
-} from 'lucide-react';
+import { Bot, CheckCircle2, Lightbulb, RotateCw, Sun, Unplug, PanelsTopLeft } from 'lucide-react';
 import type { Agent } from './Chat';
 import AppearanceSettings, {
   ToggleSetting,
@@ -15,6 +8,7 @@ import AppearanceSettings, {
   type useAppearance,
 } from './AppearanceSettings';
 import AgentLogo from './AgentLogo';
+import { agentVersion } from './agent-version';
 import Dialog from './Dialog';
 import FooterAction from './FooterAction';
 import LoadingSignal from './LoadingSignal';
@@ -23,7 +17,8 @@ import { defaultAppearance } from '@/lib/appearance';
 import { useAgentSettings } from './AgentSettings';
 import Select from './Select';
 import type { FollowUpMode } from '@/lib/agent-settings';
-import ModelPreviewSettings from './ModelPreviewSettings';
+import ModelPreviewSettings, { ModelTransparencySettings } from './ModelPreviewSettings';
+import ModelRenderSettings, { type RenderSettingsHandle } from './ModelRenderSettings';
 
 export default function SettingsDialog({
   appearance,
@@ -42,11 +37,12 @@ export default function SettingsDialog({
   onDetect: () => Promise<void>;
   onEnterRawMode?: () => Promise<void>;
   onClose: () => void;
-  initialSection?: 'appearance' | 'workspace' | 'agents';
+  initialSection?: 'appearance' | 'workspace' | 'render' | 'agents';
 }) {
   const [section, setSection] = useState<string>(initialSection);
   const [appearanceResetCount, setAppearanceResetCount] = useState(0);
   const appearancePanel = useRef<AppearanceSettingsHandle>(null);
+  const renderPanel = useRef<RenderSettingsHandle>(null);
   const [switchingMode, setSwitchingMode] = useState(false);
   const [modeError, setModeError] = useState('');
   const agentSettings = useAgentSettings();
@@ -55,6 +51,7 @@ export default function SettingsDialog({
   const sections = [
     { id: 'appearance', label: 'Appearance', icon: Sun },
     { id: 'workspace', label: 'Workspace', icon: PanelsTopLeft },
+    { id: 'render', label: 'Render', icon: Lightbulb },
     { id: 'agents', label: 'Agents', icon: Bot },
   ];
   function resetAppearance() {
@@ -70,12 +67,18 @@ export default function SettingsDialog({
     });
     setAppearanceResetCount((count) => count + 1);
   }
-  function finishSettings() {
-    if (appearancePanel.current?.applyPalette() === false) {
+  function saveSettings(action: 'apply' | 'done') {
+    const applyPalette = appearancePanel.current?.preparePalette();
+    if (!applyPalette) {
       setSection('appearance');
       return;
     }
-    onClose();
+    if (!renderPanel.current?.save()) {
+      setSection('render');
+      return;
+    }
+    applyPalette();
+    if (action === 'done') onClose();
   }
   return (
     <Dialog
@@ -92,7 +95,15 @@ export default function SettingsDialog({
               onClick={resetAppearance}
             />
           )}
-          <FooterAction label="Done" onClick={finishSettings} />
+          {section === 'render' && (
+            <FooterAction
+              label="Reset"
+              variant="secondary"
+              onClick={() => renderPanel.current?.reset()}
+            />
+          )}
+          <FooterAction label="Apply" variant="secondary" onClick={() => saveSettings('apply')} />
+          <FooterAction label="Done" onClick={() => saveSettings('done')} />
         </>
       }
     >
@@ -174,12 +185,23 @@ export default function SettingsDialog({
                       label="Messages sent while running"
                       value={agentSettings.settings.followUpMode}
                       disabled={!agentSettings.ready}
+                      popupMatchWidth="content"
+                      popupClassName="follow-up-mode-menu"
                       onChange={(value) =>
                         agentSettings.update({ followUpMode: value as FollowUpMode })
                       }
                       options={[
-                        { value: 'queue', label: 'Queue' },
-                        { value: 'steer', label: 'Steer' },
+                        {
+                          value: 'queue',
+                          label: 'Queue',
+                          description: 'Send messages in order after the current task succeeds.',
+                        },
+                        {
+                          value: 'steer',
+                          label: 'Steer',
+                          description:
+                            'Send text to the active Codex turn. Attachments and other Agents use the queue.',
+                        },
                       ]}
                     />
                   </div>
@@ -234,8 +256,19 @@ export default function SettingsDialog({
                 </div>
               </section>
               <ModelPreviewSettings />
+              <ModelTransparencySettings />
             </div>
           </div>
+        </div>
+        <div
+          className="settings-pane"
+          role="tabpanel"
+          id={id + '-render'}
+          aria-labelledby={id + '-render-tab'}
+          hidden={section !== 'render'}
+          tabIndex={0}
+        >
+          <ModelRenderSettings ref={renderPanel} />
         </div>
         <div
           className="settings-pane"
@@ -249,14 +282,14 @@ export default function SettingsDialog({
             <div className="settings-section-header">
               <h3 className="settings-section-heading">Agents</h3>
               <button
-                className="icon-button"
+                className="icon-button settings-detect-agents"
                 aria-label="Detect agents"
-                title="Detect agents"
+                title={detecting ? 'Detecting…' : 'Detect agents'}
                 aria-busy={detecting}
                 onClick={() => void onDetect()}
                 disabled={detecting}
               >
-                <RotateCw size={17} aria-hidden="true" />
+                <RotateCw size={16} aria-hidden="true" />
               </button>
             </div>
             {error && (
@@ -267,7 +300,14 @@ export default function SettingsDialog({
             <div className="agent-connections">
               {agentProviders.map(({ id, settingsName }) => {
                 const a = agents.find((a) => a.id === id);
-                const installed = a?.installed;
+                const version = agentVersion(a?.version);
+                const status = detecting
+                  ? 'Detecting…'
+                  : a?.available
+                    ? 'CLI detected · Sign-in not verified'
+                    : a?.installed
+                      ? 'CLI detected · unavailable'
+                      : 'Not detected';
                 return (
                   <div className="connection-item" key={id}>
                     <div className={`connection-icon ${id}`}>
@@ -275,31 +315,22 @@ export default function SettingsDialog({
                     </div>
                     <div>
                       <strong>{settingsName}</strong>
-                      <span>
-                        {detecting
-                          ? 'Detecting…'
-                          : a?.available
-                            ? a.version || 'CLI detected'
-                            : installed
-                              ? 'CLI detected · unavailable'
-                              : 'Not detected'}
-                      </span>
+                      {version && <span>{version}</span>}
                     </div>
-                    {detecting ? (
-                      <LoadingSignal size={18} />
-                    ) : a?.available ? (
-                      <span role="img" aria-label="CLI detected; sign-in not verified">
+                    <span
+                      role="img"
+                      title={status}
+                      aria-label={status}
+                      aria-description={!detecting && !a?.available ? a?.error : undefined}
+                    >
+                      {detecting ? (
+                        <LoadingSignal size={18} />
+                      ) : a?.available ? (
                         <CheckCircle2 size={19} className="green" />
-                      </span>
-                    ) : (
-                      <span
-                        role="img"
-                        aria-description={a?.error}
-                        aria-label={installed ? 'CLI unavailable' : 'Not detected'}
-                      >
+                      ) : (
                         <Unplug size={19} className="muted" />
-                      </span>
-                    )}
+                      )}
+                    </span>
                   </div>
                 );
               })}

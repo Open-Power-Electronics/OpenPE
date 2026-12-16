@@ -165,7 +165,7 @@ test('zoom and grid changes retain exact symmetric floor edges and the PCB-cente
           assert.deepEqual(position(axis), position(surface));
           assert.ok(
             axis.material instanceof THREE.MeshBasicMaterial,
-            'Colored strips have real WebGL width.',
+            'Colored strips have physical width.',
           );
         }
       }

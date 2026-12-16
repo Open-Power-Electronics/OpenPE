@@ -19,10 +19,10 @@ export async function listAgentModels(provider, cwd, signal, options = {}) {
   if (!isAgentProvider(provider)) throw new Error('Unknown agent.');
   if (
     options.model !== undefined &&
-    (provider !== 'deepseek' || !validAgentModelId(provider, options.model))
+    (!['deepseek', 'antigravity'].includes(provider) || !validAgentModelId(provider, options.model))
   )
     throw new Error('Invalid model discovery request.');
-  if (provider === 'deepseek') {
+  if (provider === 'deepseek' || provider === 'antigravity') {
     const launch = await (options.resolve || resolveAgent)(provider);
     if (signal.aborted) throw new Error('Model loading cancelled.');
     const { listACPModels } = await import('./agent-acp.mjs');
@@ -153,8 +153,7 @@ export async function listAgentModels(provider, cwd, signal, options = {}) {
           const model = {
             id,
             label: id,
-            description:
-              typeof item.description === 'string' ? item.description.slice(0, 300) : id,
+            description: typeof item.description === 'string' ? item.description.slice(0, 300) : id,
             ...(item.supportsEffort === false
               ? { efforts: [] }
               : Array.isArray(item.supportedEffortLevels)

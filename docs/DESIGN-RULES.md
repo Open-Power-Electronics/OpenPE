@@ -4,6 +4,14 @@ OpenPE provides read-only schematic ERC, Layout DRC and Assembly Rule Check (ARC
 
 ## Running and locating
 
+The desktop renderer runs Layout DRC in a dedicated Worker. It receives
+board geometry, schematic parts, applied settings, placement rules and the
+native texts needed to resolve clearance. For KiCad clearance checks, a
+project file without an explicit Default class supplies a 0.2 mm Default
+clearance. A standalone board has no implicit project class. The Worker
+has no project grant. Cancelling the query terminates that Worker. Core
+rechecks the revision and editing gates before returning its result.
+
 Open **Rule** from the Error/Warning summary at the left edge of the editor footer. It opens a compact, non-modal **Rule** popup in the lower-left of the editor. Schematic and Source show **ERC**, Layout shows **DRC**, and Assembly shows **ARC**. Opening ERC or DRC immediately displays any retained report and queues one idle refresh. SPICE Simulation and Layout Thermal appear in their respective editors’ left-aligned Plugins group after the editing tools. ERC targets the project schematic. DRC targets the linked board. Pending Source and a project-close barrier disable Rule; Layout and Assembly require a PCB to open Rule. Synchronizing or failed board data blocks DRC. Pointer and keyboard activation respect IME composition.
 
 The footer summary uses the same Error and Warning counters in every view. Core coverage notes remain separate from issues. Only a current report supplies numbers. A complete current report with zero errors shows the check icon beside the zero count; positive errors retain the red error icon. The warning triangle is amber for positive counts and gray for zero or unknown counts. Zero errors in a partial report and unknown error counts use neutral circles. Counts awaiting a refreshed report show em dashes without a status label. First checks and manual checks show their normal Not checked or Checking… states when applicable. Failed checks show Check failed, with known Assembly preview errors retained as described below. Counts and report state stay within their originating project.
@@ -14,11 +22,21 @@ Clicking the count control opens the current view’s Rule popup. Activating Run
 
 The panel shows a check in the Accent color and a no-violations message for a complete current report with zero findings. Other reports show compact issue rows with rule IDs and notices for partial reports or truncated findings. The editor footer displays the Error and Warning counters. Each category shows an icon for its highest severity. The findings below use bullets. Accessible row descriptions include severity. Each locatable row is one native button, activated by pointer or Enter/Space. [Design](../DESIGN.md#rule-and-version-history) owns issue row layout and scrolling. Assistive technology receives the complete message. Unavailable targets remain disabled, and IME composition cannot activate a row. Checked-rule lists and explanatory coverage-note paragraphs are omitted from the panel; Core query results retain `checkedRules` and `notes`, with coverage documented below. Locate keeps Rule open, reveals Schematic for ERC or Layout for DRC through the existing navigation guards, selects supported visible objects and positions a temporary marker beside the panel without editing design data. Locating from Source carries the current ERC report into Schematic. Reopening retains the report and allows locating from current results until the refresh starts. Locating is disabled during the check. The footer toggle, Close Rule and Escape from the docked Rule popup or its trigger remain available during ERC/DRC checks and cancel the active query; a missing or stale current-view footer check can then resume when eligible. A changed document, active schematic or applied rule setting makes the retained report stale and disables locating until a fresh check completes. Ordinary view, Home and project switches hide the panel and marker and cancel obsolete requests. Opening another dialog or confirmation collapses Rule and cancels its active check. The panel loads when opened. Automatic and manual checks run only while eligible.
 
-Reports, rechecks and locating are read-only and use the applied rules. Edit project rules through **Rules** in the top-right editor toolbar. **Schematic** contains ERC severities. **Layout** contains DRC severities, all board thresholds and the minimum clearance between components. **Assembly** contains ARC severity settings. Component and pad **Rule** tabs edit their local placement rules. Reports and severity overrides belong to the mounted project session. Applied DRC threshold edits update the native project file in one undo transaction and participate in dirty state, recovery, Save and Save as. All tabs share one project draft. Reset to default asks for confirmation before staging the Workbench thresholds and default rule severities. Done commits the validated settings. An unapplied Rules draft remains available while checks use the applied settings. GUI and Agent checks share these applied severities. Agent severity changes update the same session settings after any open dialog or retained Rules draft is resolved. ERC and DRC revalidate cancellation, revision and applied severities before returning. [API](API.md#rule-check-queries)
+Reports, rechecks and locating are read-only and use the applied rules. Edit project rules through **Rules** in the top-right editor toolbar. **Schematic** contains ERC severities. **Layout** contains DRC severities, all board thresholds and the minimum clearance between components. **Assembly** contains ARC severity settings. Use **Setup** on a component or **Rule** on a pad to edit local placement rules. Component tags affect highlighting only. Reports and severity overrides belong to the mounted project session. Applied DRC threshold edits update the native project file in one undo transaction and participate in dirty state, recovery, Save and Save as. All tabs share one project draft. Reset to default asks for confirmation before staging the Workbench thresholds and default rule severities. Done commits the validated settings. An unapplied Rules draft remains available while checks use the applied settings. GUI and Agent checks share these applied severities. Agent severity changes update the same session settings after any open dialog or retained Rules draft is resolved. ERC and DRC revalidate cancellation, revision and applied severities before returning. [API](API.md#rule-check-queries)
 
 ## Assembly checks
 
-ARC reports model assignment and preview diagnostics for the exact current board and its linked schematic symbols. **Rules → Assembly** sets the severity for **No model assigned**, including mounting holes. The default is Warning. Error changes the report severity. Off hides those findings and leaves the report partial. Workspace-specific model availability and renderer limitations retain fixed severities. Unavailable model resources and omitted visual details are Warnings. Model loading or parsing failures, copper rendering exceptions, fatal board-preview failures and CAD geometry failures are Errors.
+ARC reports model assignment and preview diagnostics for the current board,
+linked schematic symbols and committed Model CAD. **No model assigned** applies
+to a footprint, including a mounting hole, when it has neither a
+[linked CAD solid](LAYOUT.md#model-resolution-and-alignment) nor an assigned
+model after footprint resolution. ARC waits for linked solid previews.
+A failed CAD import retains its geometry error. Removing the last link
+restores the footprint's model checks. **Rules → Assembly** defaults this
+rule to Warning. Error raises the severity. Off hides those findings and
+leaves the report partial.
+
+Workspace-specific model availability and renderer limitations retain fixed severities. Unavailable model resources and omitted visual details are Warnings. Model loading or parsing failures, copper rendering exceptions, fatal board-preview failures and CAD geometry failures are Errors.
 
 Normal Assembly loading gathers the observations. ARC shows Checking during loading and Check failed if the preview fails. The footer displays unknown counts while loading and retains the known count on failure. Recheck ARC reloads the current Assembly preview through its existing retry path. Recheck is available once the preview settles or fails and while Assembly is active with no conflicting draft, tool, measurement, annotation or pending Source. Opening the report uses the current preview observations.
 
@@ -97,7 +115,7 @@ The project's **Rules → Layout → Numerical limits** section lists the comple
 
 The table lists defaults for thresholds absent from the native project. Enabled unfilled zones still warn. They are not fabrication requirements. Each threshold accepts a finite value from 0 to 1,000 mm. Zero removes that minimum; it does not permit different-net shorts or copper outside the board. Distances use the editor's bounded curve/pad approximation, with exact centered circular pad/via contact and annular-ring calculations. Pour keepouts reject filled-area overlap using the shared bounded polygon geometry. Their boundary allows one 0.0001 mm clipping-grid cell of tolerance so rounding shared sloped edges does not create false violations; copper farther inside remains an error regardless of its area. This tolerance applies only to saved pours, without changing stored geometry or other copper checks.
 
-The Workbench starts with all implemented checks enabled. Off omits a rule's findings and checked rule ID. A disabled check or a query with a subset of groups yields a partial report. [Rules dialog design](../DESIGN.md#rule-and-version-history)
+The Workbench starts with all implemented checks enabled. Off omits a rule's findings and checked rule ID. A disabled check or a query with a subset of groups yields a partial report. [Rules dialog](../DESIGN.md#rule-and-version-history)
 
 An admitted board returns a DRC report even when it has design violations or
 uses geometry that some checks cannot measure. A `pcb.coverage` finding explains
@@ -195,7 +213,7 @@ while DRC reports violations.
 ### Pad placement rules
 
 Select a PCB pad and open **Properties → Rule** to add a target pad or
-component. In a component's Rule tab, choose a native PCB pad on another
+component. In a component's Setup tab, choose a native PCB pad on another
 footprint, including before placing the owning component. An empty pad distance
 preserves a qualitative placement preference for the Agent. DRC checks explicit
 pad distances. The project component clearance applies to Euclidean gaps

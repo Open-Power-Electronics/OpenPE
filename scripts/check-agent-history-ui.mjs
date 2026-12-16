@@ -117,7 +117,9 @@ try {
   await structuredResult.getByText('<img src=literal>', { exact: true }).waitFor();
   assert.equal(await structuredResult.locator('img').count(), 0);
   const resultHeading = structuredResult.locator('..').locator('.tool-preview-title');
-  assert.equal(await resultHeading.textContent(), 'Results');
+  assert.equal(await resultHeading.locator('span').first().textContent(), 'Results');
+  assert.equal(await resultHeading.getByText('Preview truncated', { exact: true }).count(), 1);
+  assert.equal(await structuredArgs.locator('..').getByText('Preview truncated').count(), 0);
   assert.equal(await list.locator('.tool-preview :is(button, summary)').count(), 0);
   await firstTool.press('Enter');
   const assertFullHistory = async (count, rowsContainer = list) => {

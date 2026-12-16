@@ -1,3 +1,4 @@
+import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -9,7 +10,7 @@ import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 
-// Real Next/Turbopack and WebGL lifecycle coverage. Every editable source is a
+// Real Next/Turbopack and WebGPU lifecycle coverage. Every editable source is a
 // private copy. Never connect to, reload, or edit the user's development app.
 // Two fixture samples shorten this lifecycle check; this is not quality evidence.
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -149,18 +150,14 @@ async function stopOwned(child) {
 }
 
 await mkdir(fixtureRoot, { recursive: true });
-for (const directory of ['components', 'lib', 'api', 'core']) await snapshot(directory);
-await snapshot('domain', true);
+for (const directory of ['components', 'lib', 'api', 'core', 'plugins']) await snapshot(directory);
 await snapshot('resources/example-catalog', false, true);
-for (const name of [
-  'emc-flyback-models-lock.json',
-  'reference-models-lock.json',
-])
+for (const name of ['emc-flyback-models-lock.json', 'reference-models-lock.json'])
   await snapshot(`resources/${name}`);
 await snapshot('resources/example-catalog/manifest.json', true);
 for (const name of ['globals.css', 'workspace.css', 'layout-editor.css'])
   await snapshot(`app/${name}`);
-await snapshot('public/brand/openpe-mark.svg', true);
+await snapshot('public/brand');
 await snapshot('public/cursors');
 
 const pcbFile = 'components/PCBModelPreview.tsx';
@@ -195,20 +192,20 @@ pcb = replaceOnce(
 );
 pcb = replaceOnce(
   pcb,
-  'renderer = new THREE.WebGLRenderer(',
-  'window.__hmrStats.renderersCreated++;\n      renderer = new THREE.WebGLRenderer(',
+  'renderer = viewport;',
+  'window.__hmrStats.renderersCreated++;\n      renderer = viewport;',
 );
 pcb = replaceOnce(
   pcb,
-  '          setRenderProgress({ samples: 0, target: MODEL_RENDER_SAMPLES });',
-  `          window.__hmrStats.studiosCreated++;
+  '          studio = createModelStudioRenderer(renderer, scene, group, [groundGroup], studioSettings);',
+  `          studio = createModelStudioRenderer(renderer, scene, group, [groundGroup], studioSettings);
+          window.__hmrStats.studiosCreated++;
           const ownedStudio = studio, originalDispose = studio.dispose;
           let releasedStudio = false;
           studio.dispose = () => {
             if (!releasedStudio) { releasedStudio = true; window.__hmrStats.studiosDisposed++; }
             originalDispose.call(ownedStudio);
-          };
-          setRenderProgress({ samples: 0, target: MODEL_RENDER_SAMPLES });`,
+          };`,
 );
 pcb = replaceOnce(
   pcb,
@@ -227,14 +224,16 @@ await save(pcbFile, pcb);
 let studio = await readFile(fixturePath(studioFile), 'utf8');
 studio = replaceOnce(
   studio,
-  'export const MODEL_RENDER_SAMPLES = 64;',
-  'if (typeof window !== "undefined") window.__hmrStudioRevision = 0;\nexport const MODEL_RENDER_SAMPLES = 2;',
+  "import * as THREE from 'three';",
+  "import * as THREE from 'three';\nif (typeof window !== 'undefined') window.__hmrStudioRevision = 0;",
 );
+studio = replaceOnce(studio, 'const target = settings.samples;', 'const target = 2;');
 studio = replaceOnce(
   studio,
-  '  const startCompile = () => {',
-  `  const startCompile = () => {
-    if (window.__hmrHoldPreparing) { window.__hmrPreparingGeneration = window.__hmrStats.generation; return; }`,
+  '      if (tracer.samples < target) tracer.renderSample();',
+  `          if (window.__hmrHoldPreparing) {
+            window.__hmrPreparingGeneration = window.__hmrStats.generation;
+          } else if (tracer.samples < target) tracer.renderSample();`,
 );
 await save(studioFile, studio);
 
@@ -324,13 +323,14 @@ await save(
 );
 let harness = `'use client';
 import {useRef,useState} from 'react';import Preview from '../components/PCBModelPreview';import fixture from '../fixture.json';
+import {createCapabilityHost} from '../api/capabilities';
 if(typeof window!=='undefined')window.__hmrPageModuleRevision = 0;
 function Footer({center}){return <footer className="status-bar"><div className="status-center">{center}</div></footer>;}
 export default function Harness(){
  if(typeof window!=='undefined')window.__hmrPageRevision = 0;
  const [draft,setDraft]=useState(''),[active,setActive]=useState(true),[mounted,setMounted]=useState(true);
  const [board]=useState(()=>fixture.board),view=useRef(fixture.view);
- const [host]=useState(()=>({catalog:()=>[],execute:async()=>{window.__hmrCommits++;throw Error('This HMR fixture is read-only.');}}));
+ const [host]=useState(()=>({...createCapabilityHost(),execute:async()=>{window.__hmrCommits++;throw Error('This HMR fixture is read-only.');}}));
  if(typeof window!=='undefined'){
    window.__hmrStats??={effectsCreated:0,effectsDisposed:0,renderersCreated:0,renderersDisposed:0,studiosCreated:0,studiosDisposed:0,generation:0};
    window.__hmrControls={setActive,setMounted};
@@ -557,6 +557,7 @@ try {
       .finally(() => graphReads.delete(reading));
     graphReads.add(reading);
   });
+  await page.addInitScript(observeGraphicsContexts);
   await page.addInitScript(() => {
     window.__hmrNavigation = crypto.randomUUID();
     window.__hmrCommits = 0;
@@ -769,6 +770,8 @@ try {
   await page.evaluate(() => window.__hmrControls.setActive(true));
   await complete();
   await preserved('rapid toggles and hidden resume');
+  assert.equal(await host.getAttribute('data-presentation-backend'), 'webgpu');
+  console.log('Graphics', await verifyGraphicsContexts(page));
   await page.screenshot({ path: path.join(output, 'after-hmr.png') });
   await page.evaluate(() => window.__hmrControls.setMounted(false));
   await host.waitFor({ state: 'detached' });

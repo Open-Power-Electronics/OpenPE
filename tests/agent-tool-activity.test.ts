@@ -30,6 +30,9 @@ test('review descriptions stay visible as plain text while arguments remain coll
       }),
     );
     assert.match(html, /tool-review-description/);
+    assert.match(html, />Reject<\/button>/);
+    assert.ok(html.includes(status === 'review' ? '>Apply</button>' : '>Applying…</button>'));
+    assert.equal((html.match(/aria-disabled="true"/g) ?? []).length, status === 'review' ? 0 : 2);
     assert.match(html, /Edit a component value\. &lt;b&gt;/);
     assert.doesNotMatch(html, /<b>|open=""/);
     assert.ok(html.indexOf('</details>') < html.indexOf('tool-review-description'));

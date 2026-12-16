@@ -109,7 +109,7 @@ uses a native picker, never a renderer-supplied path/source or Agent tool.
 | [SPICE Simulation](SIMULATION.md)                | `spice-simulation@openpe`  | Schematic Plugins toolbar group and component SPICE Properties | Transient waveforms and probe readouts                                             |
 | [Layout Thermal](THERMAL.md)                     | `pcb-thermal@openpe`       | Layout Plugins toolbar group                                   | Board temperature map, probes and image export                                     |
 | [PE Layout Skill](#pe-layout-skill)              | `ai-pcb-layout@openpe`     | Plugin details and scoped Agent guidance                       | Verified bundled workflow and references                                           |
-| [Layout Parasitics](LAYOUT.md#layout-parasitics) | `layout-parasitics@openpe` | Layout Plugins toolbar group                                   | Copper R/L extraction, two-terminal measurement and native schematic import |
+| [Layout Parasitics](LAYOUT.md#layout-parasitics) | `layout-parasitics@openpe` | Layout Plugins toolbar group                                   | Copper R/L extraction, terminal and [tag measurements](LAYOUT.md#measuring-tagged-routes) and native schematic import |
 | [EMC Analysis](EMC.md) | `emc-analysis@openpe` | Layout Plugins toolbar group | Explicit intent, geometric findings, locating, manual review/exceptions and HTML/JSON reports |
 | [Power Integrity](LAYOUT.md#power-integrity) | `power-integrity@openpe` | Layout Plugins toolbar group | DC load voltage and drop, copper loss shares and per-layer voltage and current density maps |
 
@@ -244,7 +244,7 @@ service-owned lifecycle state; stale responses cannot restore disabled UI.
 SPICE and Layout Thermal cancellation remain independent. Their run/restore and panel
 retention rules belong in [Simulation](SIMULATION.md) and [Layout Thermal](THERMAL.md).
 Disabling or uninstalling Layout Parasitics removes its Layout action, closes
-its dock and cancels scoped extraction. [Copper R/L networks](LAYOUT.md#copper-rl-networks)
+its dock and cancels scoped extraction, including pending tag measurements. [Copper R/L networks](LAYOUT.md#copper-rl-networks)
 
 Disabling or uninstalling EMC Analysis closes its dock and cancels its scoped
 queries. It has no project files or solver resources to remove.
@@ -284,7 +284,9 @@ evidence.
 
 ## Provider discovery and management
 
-OpenPE detects externally supplied Codex, Claude Code, DeepSeek Harness and Pi runtimes. **Detect agents** refreshes their status in Agent connections.
+OpenPE detects externally supplied Codex, Claude Code, DeepSeek Harness, Pi and Antigravity CLI runtimes. **Detect agents** refreshes their status in Agent connections.
+
+Antigravity is available in Agents only. OpenPE does not inventory or manage Antigravity plugins.
 
 Provider plugin actions follow discovered CLI support:
 
@@ -374,7 +376,7 @@ inventories are limited to 2,000 displayed entries per provider.
 | `tests/pcb-design-plugin.test.ts`                                                                                      | Bundled hashes, trusted instructions, incomplete catalogs and turn cancellation                                                  |
 | `tests/plugins.test.ts`                                                                                                | Installed lists, receipts, provider/scope/policy isolation, bounds and concurrency                                               |
 | `tests/browser-previews.test.ts`, `tests/browser-previews-bridge.test.ts`                                              | Browser authentication, fixed plugin endpoints and desktop-only project grants                                                   |
-| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock`                                                        | Net-only picking, pad connectivity, native file preservation and dock switching in the Workbench with mocked host services |
+| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock`                                                        | Net, Terminal and Output tag picking, pad connectivity, native file preservation and dock switching in the Workbench with mocked host services |
 | `node scripts/check-layout-parasitics-panel-ui.mjs`                                                                    | Net and Terminal tabs, pad connectivity, geometry validation, request cancellation, SPICE copy, retryable measurement and import, and IME guards |
 | `tests/chat.test.ts`, `tests/agent-acp.test.ts`, `tests/agent-provider-runtime.test.ts` | Model discovery, native protocol transport, streaming and cancellation |
 | `tests/capabilities.test.ts`, `tests/agent-capabilities.test.ts`                                                       | Schemas, review/revisions, cancellation and synthetic scoped transports                                                          |

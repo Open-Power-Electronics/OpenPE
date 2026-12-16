@@ -3,6 +3,7 @@ import CanvasContextMenu, { type CanvasMenuAction } from './CanvasContextMenu';
 import type { ModelComponentFocus } from './component-highlight';
 import { useModelPanelFind, modelFindChangedEvent, type ModelFindTarget } from './model-panel-find';
 import { createPortal } from 'react-dom';
+import CanvasModeSwitch, { type CanvasModes } from './CanvasModeSwitch';
 import ComponentProperties, { type ComponentPropertiesProps } from './ComponentProperties';
 import type {
   ComponentRuleTargetPicker,
@@ -10,12 +11,15 @@ import type {
 } from './component-rule-target';
 import { previewAssignedModel } from '@/lib/pcb-preview-cache';
 import { useModelPreviewBudget } from './useModelPreviewBudget';
-import PropertiesEmptyState from './PropertiesEmptyState';
+import { useModelTransparency } from './useModelTransparency';
+import PropertiesEmptyState, { propertyHints } from './PropertiesEmptyState';
 import { AssemblyIcon } from './EditorIcons';
+import { bindToolbarWheel } from './toolbar-scroll';
 import FooterAction from './FooterAction';
 import WorkspaceLoading from './WorkspaceLoading';
 import PropertyDeleteButton from './PropertyDeleteButton';
 import { PropertyActionRow } from './PropertyTabs';
+import { AssemblyProperties } from './ModelCadPanel';
 import { NumberField } from './LayoutPropertyFields';
 import SolderMaskColorField from './SolderMaskColorField';
 import { modelReferenceKey } from '@/lib/example-model-paths';
@@ -30,6 +34,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type RefObject,
   type ReactElement,
   type ReactNode,
@@ -37,8 +42,6 @@ import {
 import {
   Maximize,
   ImageDown,
-  MousePointer2,
-  MessageSquareText,
   Box,
   Minus,
   Plus,
@@ -48,10 +51,9 @@ import {
 } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { hasNativePCBPadMachining, hasPCBGraphicMask, hasPCBTrackMask, type PCB } from '@/lib/pcb';
-import { pcbViaCopperLayers, pcbViaHasTreatment } from '@/lib/pcb-native-via';
-import { pcbPadOnLayer, pcbViaDiameter } from '@/lib/pcb-padstack';
-import { pcbTextLineAdvance } from '@/lib/pcb-text';
+import type { PCB } from '@/lib/pcb';
+import { prepareBoardSurfaces } from './model-board-preparation';
+import { attachBoardSurfaces } from './model-board-meshes';
 import type { Circuit } from '@/lib/circuit';
 import type { CapabilityHost } from '@/api/capabilities';
 import InspectorResize, {
@@ -61,6 +63,7 @@ import InspectorResize, {
 } from './InspectorResize';
 import {
   modelCadColor,
+  modelCadFootprints,
   modelCadMaterialColors,
   modelCadSelectableEdges,
   type ModelCAD,
@@ -71,10 +74,8 @@ import {
   componentModelEstimateColor,
   modelEdgeColors,
   createModelBoardDisplayGroups,
-  createModelSolderMaskSurface,
   defaultModelBoardDisplay,
   defaultModelSolderMaskColor,
-  modelBoardDisplayColors,
   type ModelBoardDisplay,
 } from '@/lib/model-board-display';
 import { createModelCadScene } from './model-cad-scene';
@@ -101,30 +102,24 @@ import ModelSpatialScale, { modelScaleAxes } from './ModelSpatialScale';
 import type { ModelCadSketch, ModelCadSketchPlane } from './ModelCadSketchPanel';
 import { useModelCadTools, type CadHit } from './useModelCadTools';
 import { pcbSilkscreen } from '@/lib/pcb-silkscreen';
-import { pcbStrokeText } from '@/lib/pcb-stroke-text';
-import { solderMaskOpenings } from '@/lib/pcb-solder-mask';
 import { saveDrawingPNG } from '@/lib/drawing-export';
 import { useDrawingImageExport } from './useDrawingImageExport';
 import { previewFootprint, previewModel, type PreviewFootprint } from '@/lib/pcb-preview-cache';
 import { modelPlacement, resolveFootprintModels } from '@/lib/pcb-models';
 import { pcbBounds, footprintPoint, createEmptyPCB } from '@/lib/pcb-layout';
 import { padHasElectricalPin } from '@/lib/pcb-pad-role';
-import { copperFillOpacity, pcbPadDisplayLayers } from '@/lib/pcb-display';
-import {
-  modelBoardPolygons,
-  circlePolygon,
-  padDrillPolygon,
-  filledCopperPolygons,
-  graphicPolygons,
-  displayPadPolygons,
-  strokePolygon,
-  subtractPolygons,
-  intersectPolygons,
-  type Polygon,
-} from '@/lib/pcb-polygons';
 import { cloneModelInstance, disposeModelGroup, modelMeshGroupAsync } from '@/lib/model-mesh';
-import { createModelSelection } from '@/lib/model-selection';
-import { modelPickResult, type ModelPickOptions, type ModelPickResult } from '@/lib/model-picking';
+import { useAssemblyRoutes } from './useAssemblyRoutes';
+import { TagLayerProvider } from './TagRouteKey';
+import ModelTagDrawing, { type TagProjection } from './ModelTagDrawing';
+import { createModelSelection, highlightOpacity } from '@/lib/model-selection';
+import { inactiveNetOpacity } from './PCBSelectionPaint';
+import {
+  modelPickResult,
+  pickModelRay,
+  type ModelPickOptions,
+  type ModelPickResult,
+} from '@/lib/model-picking';
 import { modelVisibleBounds } from '@/lib/model-visible-bounds';
 import {
   createModelExplodedView,
@@ -132,7 +127,6 @@ import {
   type ModelExplodedView,
 } from '@/lib/model-exploded-view';
 import { modelCameraClipping, modelCameraMinimumNear } from '@/lib/model-camera-clipping';
-import { prepareModelShaders } from '@/lib/model-shader-warmup';
 import { applySelection, selectionMode } from '@/lib/schematic-selection';
 import useCanvasBrightness from './useCanvasBrightness';
 import { openpeGreen } from '@/lib/openpe-palette';
@@ -146,51 +140,22 @@ import PCB3DAnnotations, {
   type ObjectAnnotationProps,
   type ObjectAnnotationView,
 } from './PCB3DAnnotations';
-import { createModelAnnotationOutline } from './model-annotation-outline';
-import { createModelStudioRenderer, MODEL_RENDER_SAMPLES } from './model-studio-renderer';
+import { createModelStudioRenderer } from './model-studio-renderer';
+import { defaultRenderSettings } from '@/lib/model-render-settings';
+import { useModelRenderSettings } from './useModelRenderSettings';
+import type { ModelGPUViewport } from './model-gpu-viewport';
+import { createModelViewportSession, modelViewportError } from './model-viewport';
 import EditorDisplayDrawer from './EditorDisplayDrawer';
 import ModelDisplayPanel, { type ModelView } from './ModelDisplayPanel';
-import { ModelMeasurementDrawing } from './CanvasMeasurement';
-import {
-  createCanvasMeasurement,
-  type CanvasMeasurement,
-  type MeasurementPoint,
-} from '@/lib/canvas-measurement';
+import { MeasurementReadout, ModelMeasurementDrawing } from './CanvasMeasurement';
+import { createCanvasMeasurement, type MeasurementPoint } from '@/lib/canvas-measurement';
 import { modelMeasurementPoint } from '@/lib/model-measurement';
 import type { ModelSketchPointer } from './ModelSketchCoordinates';
 import type { ModelCheckIssue, ModelCheckReport, ModelCheckFocus } from './model-checks';
 import { isCommandModifier } from '@/lib/command-modifier';
 
-const modelSilkscreenGeometryLimit = 8192;
-
-const verticesInPolygon = (polygon: Polygon) =>
-  polygon.outer.length + polygon.holes.reduce((total, hole) => total + hole.length, 0);
-const polygonVertices = (polygons: Polygon[]) =>
-  polygons.reduce((count, polygon) => count + verticesInPolygon(polygon), 0);
-
-function* previewTrackPolygons(board: PCB, layer: PCB['layers'][number]) {
-  for (const track of board.tracks)
-    if (track.layer === layer) yield* strokePolygon([track.start, track.end], track.width);
-  for (const track of board.arcTracks ?? [])
-    if (track.layer === layer) yield* graphicPolygons({ ...track, kind: 'arc' });
-}
-
-function* previewPadPolygons(board: PCB, layer: PCB['layers'][number]) {
-  for (const footprint of board.footprints)
-    for (const pad of footprint.pads)
-      if (pcbPadDisplayLayers(board, footprint, pad).includes(layer))
-        yield* displayPadPolygons(footprint, pcbPadOnLayer(pad, layer));
-}
-
 class ModelPreviewBudgetReached extends Error {}
 
-function shape(p: Polygon) {
-  const outline = new THREE.Shape(p.outer.map((v) => new THREE.Vector2(v.x, -v.y)));
-  outline.holes = p.holes.map(
-    (hole) => new THREE.Path(hole.map((v) => new THREE.Vector2(v.x, -v.y))),
-  );
-  return outline;
-}
 const modelKey = modelReferenceKey;
 const pixelsPerMM = 96 / 25.4;
 const componentLoadingStatus = 'Loading component models…';
@@ -267,6 +232,7 @@ function PCBModelPreview({
   schematic: latestSchematic,
   active = true,
   visible = true,
+  canvasModes,
   readOnly = false,
   grid = true,
   gridSpacing = 5,
@@ -289,7 +255,6 @@ function PCBModelPreview({
   onModeChange,
   onSketchPointerChange,
   onEditingDraftChange,
-  distanceMeasurement,
   capabilityHost,
   revision = '',
   sourcePending = false,
@@ -299,7 +264,7 @@ function PCBModelPreview({
   sidebarVisible = true,
   sidebarSizing,
   onShowSidebar,
-  onToggleSidebar,
+  onRenderSettings,
   onModelChecksChange,
   modelCheckFocus,
   modelCheckRecheck,
@@ -322,7 +287,6 @@ function PCBModelPreview({
   onModeChange?: (mode: string) => void;
   onSketchPointerChange?: (pointer: ModelSketchPointer | null) => void;
   onEditingDraftChange?: (blocked: boolean) => void;
-  distanceMeasurement?: CanvasMeasurement;
   schematic?: Circuit;
   viewState?: RefObject<PCB3DViewState | null>;
   active?: boolean;
@@ -332,6 +296,7 @@ function PCBModelPreview({
   gridSpacing?: number;
   /** Visibility is independent of temporary modal/interaction suspension. */
   visible?: boolean;
+  canvasModes?: CanvasModes;
   annotationProps?: ObjectAnnotationProps;
   errorTarget: HTMLElement | null;
   statusBar?: ReactElement<{ center?: ReactNode }> | null;
@@ -345,7 +310,7 @@ function PCBModelPreview({
   sidebarVisible?: boolean;
   sidebarSizing?: InspectorSizing;
   onShowSidebar?: () => void;
-  onToggleSidebar?: () => void;
+  onRenderSettings?: () => void;
   onModelChecksChange?: (report: ModelCheckReport) => void;
   modelCheckFocus?: ModelCheckFocus | null;
   modelCheckRecheck?: RefObject<(() => boolean) | null>;
@@ -432,8 +397,14 @@ function PCBModelPreview({
   useEffect(() => setComponentDeleteError(''), [selection]);
   const [boardSelected, setBoardSelected] = useState(false);
   useEffect(() => setBoardSelected(false), [board.id]);
-  const selectionRef = useRef({ ids: selection, dark: darkCanvas });
-  selectionRef.current = { ids: selection, dark: darkCanvas };
+  const [renderEnabled, setRenderEnabled] = useState(false);
+  const inspectTags = visible && !readOnly && !renderEnabled;
+  const routes = useAssemblyRoutes(board, inspectTags, readOnly);
+  const footprintFocus = inspectTags ? routes.footprintFocus : undefined;
+  const transparency = useModelTransparency();
+  const componentTransparency = footprintFocus?.size ? transparency : undefined;
+  const selectionRef = useRef({ ids: selection, dark: darkCanvas, footprintFocus, transparency });
+  selectionRef.current = { ids: selection, dark: darkCanvas, footprintFocus, transparency };
   const highlightModels = useRef(() => {});
   const selectionPointer = useRef<{
     id: number;
@@ -470,26 +441,26 @@ function PCBModelPreview({
   const loadingProgress = useRef<ModelLoadingProgress>({ completed: 0, total: 0, reference: '' });
   const updateLoadingProgress = useRef<(value: ModelLoadingProgress) => void>(() => {});
   const [cadGeometryErrors, setCadGeometryErrors] = useState({ document: '', preview: '' });
+  const [linkedCadPending, setLinkedCadPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [warnings, setWarnings] = useState<ModelCheckIssue[]>([]);
   const completedCheckBasis = useRef<{ board: PCB; schematic?: Circuit } | null>(null);
   const [retry, setRetry] = useState(0);
   const modelCheckIssues = useMemo(() => {
-    const issues = [...warnings];
+    const represented = modelCadFootprints(modelCad);
+    const issues = warnings.filter(
+      (issue) => !issue.footprintId || !represented.has(issue.footprintId),
+    );
     if (failed) issues.push({ code: 'board-preview', message: status, severity: 'error' });
     for (const message of [cadGeometryErrors.document, cadGeometryErrors.preview])
       if (message) issues.push({ code: 'cad-geometry', message, severity: 'error' });
     return issues;
-  }, [warnings, failed, status, cadGeometryErrors.document, cadGeometryErrors.preview]);
+  }, [warnings, modelCad, failed, status, cadGeometryErrors.document, cadGeometryErrors.preview]);
   const modelErrorCount = modelCheckIssues.filter((issue) => issue.severity === 'error').length;
   const modelWarningCount = modelCheckIssues.filter((issue) => issue.severity === 'warning').length;
   const [modelsVisible, setModelsVisible] = useState(viewState?.current?.modelsVisible ?? true);
-  const [exploded, setExploded] = useState<ModelExplodedView>(() => ({
-    ...defaultModelExplodedView,
-  }));
-  const explosionActive = exploded.distance > 0;
-  const explodedRef = useRef(exploded);
-  explodedRef.current = exploded;
+  const [explosionActive, setExplosionActive] = useState(false);
+  const explodedRef = useRef<ModelExplodedView>(defaultModelExplodedView);
   const applyExploded = useRef(() => {});
   const modelsSelectable = !readOnly && selectionFilters.bodies;
   const modelsSelectableRef = useRef(modelsSelectable);
@@ -520,7 +491,7 @@ function PCBModelPreview({
   const orthographicRef = useRef(orthographic);
   orthographicRef.current = orthographic;
   const applyProjection = useRef(() => {});
-  const [renderEnabled, setRenderEnabled] = useState(false);
+  const tagProjection = useRef<TagProjection>({});
   const [renderLoading, setRenderLoading] = useState(false);
   const [renderImportStatus, setRenderImportStatus] = useState<
     '' | 'components' | 'cad' | 'component-error' | 'cad-error'
@@ -529,17 +500,23 @@ function PCBModelPreview({
   const [renderProgress, setRenderProgress] = useState({ samples: 0, target: 0 });
   const renderEnabledRef = useRef(renderEnabled);
   renderEnabledRef.current = renderEnabled;
+  const renderSettings = useModelRenderSettings() ?? defaultRenderSettings;
+  const renderSettingsRef = useRef(renderSettings);
   const applyRenderMode = useRef(() => {});
-  const [annotating, setAnnotating] = useState(false);
+  const annotationDisabled =
+    !ready || failed || !schematic || !annotationProps || annotationProps.disabled;
+  function setAnnotating(next: boolean) {
+    if (visible && active && !readOnly) canvasModes?.setAnnotating(next);
+  }
   const [annotationsOpened, setAnnotationsOpened] = useState(false);
-  const annotatingRef = useRef(false);
-  annotatingRef.current = annotating;
   const [annotationView, setAnnotationView] = useState<ObjectAnnotationView>({
     basis: '0:0:0',
     ratio: 1,
     elements: [],
   });
   const updateAnnotationView = useRef(() => {});
+  const orbitAnnotation = useRef((_dx: number, _dy: number) => {});
+  const zoomAnnotation = useRef((_event: WheelEvent) => {});
   const pickAnnotation = useRef<(point: { x: number; y: number }) => string | null>(() => null);
   const captureAnnotation = useRef<typeof captureAnnotationImage>(async () => {
     throw new Error('The 3D preview is not ready.');
@@ -567,18 +544,17 @@ function PCBModelPreview({
   const models = useRef(new THREE.Group());
   const orient = useRef((_: ModelView) => {});
   const alignSketchView = useRef(
-    (_plane: ModelCadSketchPlane, _origin: ModelCadSketch['origin']) => {},
+    (_plane: ModelCadSketchPlane, _origin: ModelCadSketch['origin'], _span?:number) => {},
   );
   const leaveSketchView = useRef(() => {});
   const onAlignSketchView = useCallback(
-    (plane: ModelCadSketchPlane, origin: ModelCadSketch['origin']) =>
-      alignSketchView.current(plane, origin),
+    (plane: ModelCadSketchPlane, origin: ModelCadSketch['origin'], span?:number) =>
+      alignSketchView.current(plane, origin,span),
     [],
   );
   const onLeaveSketchView = useCallback(() => leaveSketchView.current(), []);
   const [cadVisible, setCadVisible] = useState(viewState?.current?.cadVisible ?? true);
-  const [ownMeasurement] = useState(createCanvasMeasurement);
-  const measurement = readOnly ? ownMeasurement : (distanceMeasurement ?? ownMeasurement);
+  const [measurement] = useState(createCanvasMeasurement);
   const [measuring, setMeasuring] = useState(false);
   const measuringRef = useRef(measuring);
   measuringRef.current = measuring;
@@ -622,19 +598,21 @@ function PCBModelPreview({
   const cadSelectable = !readOnly && modelCadSelectionModeAvailable('auto', selectionFilters);
   const cad = useModelCadTools({
     board: latestBoard,
+    schematic: latestSchematic,
     modelCad: latestModelCad,
     selectionFilters,
     host: readOnly ? undefined : capabilityHost,
     revision,
     active: active && !readOnly,
     disabled: sourcePending || !ready || failed,
-    annotating,
+    annotating: !!canvasModes?.annotating && !readOnly && !annotationDisabled,
     undoDepth,
     redoDepth,
     revertAction,
     sidebarVisible,
     onShowSidebar: showProperties,
-    onToggleSidebar,
+    onLocateSolid: (id) => locateSolid.current(id),
+    onRequestSave,
     onReturnCanvasFocus: () => {
       if (activeRef.current && !hasOpenOverlay()) host.current?.focus({ preventScroll: true });
     },
@@ -656,6 +634,12 @@ function PCBModelPreview({
     onMeasure: toggleMeasurement,
     viewOnly: readOnly || explosionActive,
   });
+  const { annotating } = cad;
+  const annotatingRef = useRef(annotating);
+  annotatingRef.current = annotating;
+  useEffect(() => {
+    if (annotating) setAnnotationsOpened(true);
+  }, [annotating]);
   const editingDraftBlocked = Boolean(cad.tool) || cad.selectionBlocked;
   useLayoutEffect(() => {
     onEditingDraftChange?.(editingDraftBlocked);
@@ -681,7 +665,6 @@ function PCBModelPreview({
     if (!readOnly) return;
     setSelection([]);
     setBoardSelected(false);
-    setAnnotating(false);
     setAnnotationsOpened(false);
     setMeasuring(false);
     selectionPointer.current = null;
@@ -708,6 +691,7 @@ function PCBModelPreview({
           ? {
               box: 'Place box',
               cylinder: 'Place cylinder',
+              machine: 'Machine solid',
               move: 'Move selection',
               sketch:
                 cad.sketchPhase === 'plane'
@@ -778,6 +762,12 @@ function PCBModelPreview({
   };
   const annotationSelection = useRef<string[]>([]);
   const selectAnnotation = useCallback((ids: string[]) => {
+    // Orbit updates the projected annotation bounds each frame. Clearing an
+    // already empty highlight must not invalidate the physical scene.
+    if (!ids.length && !annotationSelection.current.length) {
+      setSelection((current) => (current.length ? [] : current));
+      return;
+    }
     annotationSelection.current = ids;
     setSelection(
       ids.filter((id) => !cadState.current.modelCad?.objects.some((body) => body.id === id)),
@@ -817,10 +807,16 @@ function PCBModelPreview({
     (_: { x: number; y: number }) => { id: string; edgeId: string } | null
   >(() => null);
   const clippingBoundsDirty = useRef(true);
-  useLayoutEffect(() => {
+  function changeExplosion(next: ModelExplodedView) {
+    // Keep continuous slider changes local to the controls and the scene.
+    // Only crossing zero changes the editor tools and the pin overlay.
+    const wasExploded = explodedRef.current.distance > 0;
+    const isExploded = next.distance > 0;
+    if (isExploded !== wasExploded) setExplosionActive(isExploded);
+    explodedRef.current = next;
     measurement.clear();
     applyExploded.current();
-  }, [exploded, measurement]);
+  }
   const pickInteraction = useRef<(_: { x: number; y: number }) => ModelPickResult>(() => ({
     cad: null,
     footprint: null,
@@ -880,7 +876,13 @@ function PCBModelPreview({
   }, [cad.sketchPhase]);
   useLayoutEffect(() => {
     highlightModels.current();
-  }, [selection, darkCanvas]);
+  }, [
+    selection,
+    darkCanvas,
+    footprintFocus,
+    componentTransparency?.highlighted,
+    componentTransparency?.other,
+  ]);
   useEffect(() => {
     selectionPointer.current = null;
     pressedPointers.current.clear();
@@ -897,7 +899,7 @@ function PCBModelPreview({
   useEffect(() => {
     clippingBoundsDirty.current = true;
     models.current.visible = modelsVisible;
-    redraw.current();
+    highlightModels.current();
   }, [modelsVisible]);
   useEffect(() => {
     applyDisplay.current();
@@ -912,6 +914,11 @@ function PCBModelPreview({
   useEffect(() => {
     applyRenderMode.current();
   }, [renderEnabled, active]);
+  useLayoutEffect(() => {
+    if (renderSettingsRef.current === renderSettings) return;
+    renderSettingsRef.current = renderSettings;
+    if (renderEnabledRef.current) applyRenderMode.current();
+  }, [renderSettings]);
   useEffect(() => {
     updateActivity.current();
     if (annotating) updateAnnotationView.current();
@@ -922,17 +929,25 @@ function PCBModelPreview({
   useEffect(() => {
     const control = new AbortController(),
       group = new THREE.Group();
-    let renderer: THREE.WebGLRenderer | undefined,
+    let renderer: ModelGPUViewport | undefined,
       orbit: OrbitControls | undefined,
       observer: ResizeObserver | undefined;
+    let gpuFailure: unknown;
     let rendererDisposed = false;
-    const annotationOutline = createModelAnnotationOutline();
+    const viewportSession = createModelViewportSession(control.signal, (reason) => {
+      if (control.signal.aborted || rendererDisposed || gpuFailure) return;
+      gpuFailure = reason;
+      redraw.current();
+    });
     let studio: ReturnType<typeof createModelStudioRenderer> | undefined;
+    let studioSettings = renderSettingsRef.current;
     let studioPreparing = false;
     let studioComplete = false;
     let renderEpoch = 0;
     let componentsSettled = false;
     let componentImportFailed = false;
+    let represented = modelCadFootprints(modelCad);
+    let refreshPackages = () => {};
     let cadImportError = '';
     let updatingCad = false;
     let modelImportUpdate = false;
@@ -953,8 +968,29 @@ function PCBModelPreview({
       rendererDisposed = true;
       studio?.dispose();
       studio = undefined;
-      annotationOutline.dispose();
       renderer.dispose();
+    };
+    const previewFailed = (error: unknown) => {
+      if (control.signal.aborted) return;
+      disposeRenderer();
+      control.abort();
+      observer?.disconnect();
+      if (orbit) orbit.enabled = false;
+      setReady(false);
+      setStatus(error instanceof Error ? error.message : String(error));
+      setFailed(true);
+      setRenderLoading(false);
+      setRenderImportStatus('');
+      if (host.current) {
+        const { dataset } = host.current;
+        dataset.modelImport = 'error';
+        delete dataset.viewportBackend;
+        delete dataset.presentationBackend;
+        delete dataset.renderBackend;
+        delete dataset.renderPreviewBackend;
+        delete dataset.renderSamples;
+        delete dataset.renderMode;
+      }
     };
     const cache = new Map<string, Promise<THREE.Group>>();
     const templates = new Set<THREE.Group>();
@@ -1017,7 +1053,9 @@ function PCBModelPreview({
             const materials = Array.isArray(node.material) ? node.material : [node.material];
             for (const material of materials)
               if (material instanceof THREE.LineBasicMaterial)
-                material.color.set(cadState.current.darkCanvas ? modelEdgeColors.dark : modelEdgeColors.light);
+                material.color.set(
+                  cadState.current.darkCanvas ? modelEdgeColors.dark : modelEdgeColors.light,
+                );
           }
         });
         edgeGroup.add(outline, createModelCadEdgeHighlight(displayed, selection.ids));
@@ -1055,6 +1093,17 @@ function PCBModelPreview({
       );
     };
     setCadGeometryErrors({ document: '', preview: '' });
+    const syncLinkedCad = () => {
+      const objects = cadState.current.modelCad?.objects;
+      setLinkedCadPending(
+        !cadImportError &&
+          cadGroup.children.some(
+            (mesh) =>
+              mesh.userData.modelCadPending &&
+              objects?.some((body) => body.footprintId && body.id === mesh.userData.modelCadId),
+          ),
+      );
+    };
     const cadScene = createModelCadScene(cadGroup, () => cadPaint.dispose(), false, {
       active: () => activeRef.current,
       onChange: () =>
@@ -1063,6 +1112,7 @@ function PCBModelPreview({
           explodedScene.apply(explodedRef.current);
           orderAssembly(cadGroup);
           updatePreviewVisibility();
+          syncLinkedCad();
           syncRenderImports();
           paintCad.current();
           if (host.current) host.current.dataset.cadObjects = String(cadGroup.children.length);
@@ -1072,6 +1122,7 @@ function PCBModelPreview({
         }),
       onError: (message) => {
         cadImportError = message;
+        syncLinkedCad();
         setCadGeometryErrors((previous) => ({ ...previous, document: message }));
         syncRenderImports();
       },
@@ -1089,6 +1140,7 @@ function PCBModelPreview({
       setCadGeometryErrors({ document: '', preview: '' });
       cadScene.retry();
       previewScene.retry();
+      syncLinkedCad();
       syncRenderImports();
     };
     paintCad.current = () => {
@@ -1096,12 +1148,18 @@ function PCBModelPreview({
       redraw.current();
     };
     updateCad.current = () => {
+      const links = modelCadFootprints(cadState.current.modelCad);
+      if (links.size !== represented.size || [...links].some((id) => !represented.has(id))) {
+        represented = links;
+        refreshPackages();
+      }
       updatingCad = true;
       try {
         cadScene.update(cadState.current.modelCad?.objects ?? []);
       } finally {
         updatingCad = false;
       }
+      syncLinkedCad();
       syncRenderImports();
       explodedScene.apply(explodedRef.current);
       orderAssembly(cadGroup);
@@ -1128,6 +1186,21 @@ function PCBModelPreview({
     completedCheckBasis.current = null;
     setFailed(false);
     setReady(false);
+    // The host survives a board replacement. Invalidate the previous frame
+    // before yielding, including while the new renderer links its shaders.
+    if (host.current) {
+      const { dataset } = host.current;
+      dataset.modelImport = 'components';
+      delete dataset.modelInstances;
+      delete dataset.modelsVisible;
+      delete dataset.boardDisplay;
+      delete dataset.viewportBackend;
+      delete dataset.presentationBackend;
+      delete dataset.renderPreviewBackend;
+      delete dataset.renderMode;
+      delete dataset.renderBackend;
+      delete dataset.renderSamples;
+    }
     loadingProgress.current = { completed: 0, total: board.footprints.length, reference: '' };
     updateLoadingProgress.current(loadingProgress.current);
     setRenderProgress((previous) => ({ ...previous, samples: 0 }));
@@ -1154,23 +1227,31 @@ function PCBModelPreview({
     };
     void (async () => {
       await yieldBuild();
-      const issues: ModelCheckIssue[] = [];
-      const omittedLayers = new Set<string>();
-      const omitSurface = (layer: string) => {
-        if (omittedLayers.has(layer)) return;
-        omittedLayers.add(layer);
-        issues.push({
-          code: 'surface-preview-budget',
-          message: `${layer}: some surface detail exceeds the Assembly preview budget.`,
-          subject: layer,
-          severity: 'warning',
-        });
-      };
-      const boundary = modelBoardPolygons(board);
-      const boardFrame = new THREE.Box2();
-      for (const polygon of boundary)
-        for (const point of polygon.outer)
-          boardFrame.expandByPoint(new THREE.Vector2(point.x, point.y));
+      // Board surfaces and device negotiation are independent. Delay both
+      // until the active project owns this build and attach only its result.
+      const [viewport, surfaces] = await Promise.all([
+        viewportSession.open().catch((error) => {
+          throw new Error(modelViewportError(error));
+        }),
+        prepareBoardSurfaces(
+          {
+            board,
+            silkGraphics: pcbSilkscreen(board, schematicRef.current),
+            surfaceVertices: previewBudget.surfaceVertices,
+          },
+          control.signal,
+          waitForActive,
+          yieldBuild,
+        ),
+      ]);
+      renderer = viewport;
+      await yieldBuild();
+      if (!host.current) throw new Error('Assembly viewport is unavailable.');
+      const { issues, frame: outline } = surfaces;
+      const boardFrame = new THREE.Box2(
+        new THREE.Vector2(outline.minX, outline.minY),
+        new THREE.Vector2(outline.maxX, outline.maxY),
+      );
       const boardCenter = boardFrame.isEmpty()
         ? new THREE.Vector2()
         : boardFrame.getCenter(new THREE.Vector2());
@@ -1180,395 +1261,20 @@ function PCBModelPreview({
             new THREE.Vector3(boardFrame.min.x, -boardFrame.max.y, 0),
             new THREE.Vector3(boardFrame.max.x, -boardFrame.min.y, 0),
           );
-      const boardVertices = polygonVertices(boundary);
-      let drillVertices = boardVertices;
-      const padHoles: Polygon[] = [];
-      drillPreparation: for (const footprint of board.footprints) {
-        for (const pad of footprint.pads) {
-          if (!pad.drill) continue;
-          const outer = padDrillPolygon(footprint, pad);
-          drillVertices += outer.length;
-          if (drillVertices > previewBudget.surfaceVertices) break drillPreparation;
-          padHoles.push({ outer, holes: [] });
-        }
-      }
-      const viaGeometry: { via: PCB['vias'][number]; layers: readonly string[]; hole: Polygon }[] =
-        [];
-      for (const via of board.vias) {
-        if (drillVertices > previewBudget.surfaceVertices) break;
-        const outer = circlePolygon(via, via.drill / 2);
-        drillVertices += outer.length;
-        if (drillVertices > previewBudget.surfaceVertices) break;
-        viaGeometry.push({
-          via,
-          layers: pcbViaCopperLayers(board.layers, via),
-          hole: { outer, holes: [] },
-        });
-      }
-      const throughHoles = padHoles.concat(
-        viaGeometry
-          .filter(({ layers }) => layers.length === board.layers.length)
-          .map(({ hole }) => hole),
-      );
-      const drilled =
-        drillVertices <= previewBudget.surfaceVertices
-          ? subtractPolygons(boundary, throughHoles)
-          : null;
-      const showHoles =
-        drilled !== null && polygonVertices(drilled) <= previewBudget.surfaceVertices;
-      if (!showHoles)
-        issues.push({
-          code: 'drill-preview-budget',
-          message: 'Drill holes and board surface detail exceed the Assembly preview budget.',
-          severity: 'warning',
-        });
-      const layerHoles = new Map<string, Polygon[]>(
-        (showHoles ? board.layers : []).map((layer) => [
-          layer,
-          padHoles.concat(
-            viaGeometry.filter(({ layers }) => layers.includes(layer)).map(({ hole }) => hole),
-          ),
-        ]),
-      );
-      const body = showHoles ? drilled : boundary;
-      await yieldBuild();
-      if (body.length) {
-        const laminate = new THREE.Mesh(
-          new THREE.ExtrudeGeometry(body.map(shape), {
-            depth: board.thickness,
-            bevelEnabled: false,
-          }),
-          new THREE.MeshStandardMaterial({
-            color: modelBoardDisplayColors.substrate,
-            roughness: 0.8,
-          }),
-        );
-        laminate.position.z = -board.thickness / 2;
-        laminate.userData.modelBoard = true;
-        boardGroups.substrate.add(laminate);
-      }
-      await yieldBuild();
-      const surface = async (
-        target: THREE.Group,
-        polygons: Iterable<Polygon>,
-        z: number,
-        color: number,
-        physicalLayer: string,
-        pour = false,
-      ) => {
-        const physicalHoles =
-          layerHoles.get(physicalLayer) ??
-          layerHoles.get(physicalLayer.startsWith('B.') ? 'B.Cu' : 'F.Cu') ??
-          throughHoles;
-        const holes = polygonVertices(physicalHoles);
-        const bounded: Polygon[] = [];
-        let vertices = boardVertices + holes;
-        for (const polygon of polygons) {
-          vertices += verticesInPolygon(polygon);
-          if (vertices > previewBudget.surfaceVertices) {
-            omitSurface(physicalLayer);
-            return;
-          }
-          bounded.push(polygon);
-        }
-        if (!bounded.length) return;
-        await yieldBuild();
-        const inside = intersectPolygons(bounded, boundary);
-        if (polygonVertices(inside) + holes > previewBudget.surfaceVertices) {
-          omitSurface(physicalLayer);
-          return;
-        }
-        await yieldBuild();
-        const clipped = subtractPolygons(inside, physicalHoles);
-        if (polygonVertices(clipped) > previewBudget.surfaceVertices) {
-          omitSurface(physicalLayer);
-          return;
-        }
-        await yieldBuild();
-        const mesh = new THREE.Mesh(
-          new THREE.ShapeGeometry(clipped.map(shape)),
-          new THREE.MeshStandardMaterial({
-            color,
-            side: THREE.DoubleSide,
-            roughness: 0.45,
-            metalness: 0.35,
-            ...(pour ? { transparent: true, opacity: copperFillOpacity, depthWrite: false } : {}),
-          }),
-        );
-        mesh.position.z = z;
-        mesh.userData.modelBoard = true;
-        mesh.userData.modelExplosionLayer = physicalLayer;
-        target.add(mesh);
-        await yieldBuild();
-      };
-      if (hasPCBTrackMask(board))
-        issues.push({
-          code: 'track-mask',
-          message:
-            'Assembly omits native track mask openings. Layout shows openings from explicit margins.',
-          severity: 'warning',
-        });
-      if (hasPCBGraphicMask(board))
-        issues.push({
-          code: 'graphic-mask',
-          message:
-            'Assembly omits native copper graphic mask openings. Source retains these openings.',
-          severity: 'warning',
-        });
-      if (hasNativePCBPadMachining(board))
-        issues.push({
-          code: 'pad-machining',
-          message:
-            'Assembly shows the primary drill geometry for pads with machining or press-fit settings. Open the native board in KiCad for depth cuts.',
-          severity: 'warning',
-        });
-      if (board.vias.some((via) => via.span || via.backdrills || pcbViaHasTreatment(via.treatment)))
-        issues.push({
-          code: 'via-treatment',
-          message:
-            'Assembly shows via rings on their native copper layers. It omits partial-depth bores and via treatments from the substrate.',
-          severity: 'warning',
-        });
-      if (board.vias.some((via) => via.removeUnusedLayers))
-        issues.push({
-          code: 'via-rings',
-          message:
-            'Assembly shows retained end and saved zone rings on vias with unused-layer removal. Verify additional connected rings in KiCad.',
-          severity: 'warning',
-        });
-      let fills = new Map<string, Polygon[]>();
-      try {
-        if (showHoles) fills = filledCopperPolygons(board);
-      } catch (e) {
-        issues.push({ code: 'copper-preview', message: (e as Error).message, severity: 'error' });
-      }
-      await yieldBuild();
-      const silkGraphics = pcbSilkscreen(board, schematicRef.current);
-      for (const [layerIndex, layer] of board.layers.entries()) {
-        if (!boundary.length || !showHoles) break;
-        const side = layer === 'F.Cu' ? 'front' : layer === 'B.Cu' ? 'back' : null;
-        const z = side
-          ? (side === 'front' ? 1 : -1) * (board.thickness / 2 + 0.015)
-          : board.thickness / 2 - (board.thickness * layerIndex) / (board.layers.length - 1);
-        await surface(
-          boardGroups.copper,
-          previewTrackPolygons(board, layer),
-          z,
-          modelBoardDisplayColors.copper,
-          layer,
-        );
-        await surface(
-          boardGroups.copper,
-          viaGeometry.flatMap(({ via, layers }) => {
-            const diameter = pcbViaDiameter(via, layer);
-            return diameter > 0 && layers.includes(layer)
-              ? [{ outer: circlePolygon(via, diameter / 2), holes: [] }]
-              : [];
-          }),
-          z,
-          modelBoardDisplayColors.copper,
-          layer,
-        );
-        await surface(
-          boardGroups.copper,
-          previewPadPolygons(board, layer),
-          z,
-          modelBoardDisplayColors.copper,
-          layer,
-        );
-        const zones = [...board.zones, ...board.footprints.flatMap((f) => f.zones ?? [])]
-          .filter((zone) => zone.layer === layer)
-          .flatMap((zone) => fills.get(zone.id) ?? []);
-        await surface(
-          boardGroups.copper,
-          zones,
-          side ? (side === 'front' ? 1 : -1) * (board.thickness / 2 + 0.01) : z,
-          modelBoardDisplayColors.copper,
-          layer,
-          true,
-        );
-        if (!side) continue;
-        const maskLayer = side === 'front' ? 'F.Mask' : 'B.Mask';
-        let mask: ReturnType<typeof solderMaskOpenings> | undefined;
-        try {
-          mask = solderMaskOpenings(board, side);
-        } catch (error) {
-          issues.push({
-            code: 'mask-preview',
-            message: `${maskLayer}: ${(error as Error).message}`,
-            subject: maskLayer,
-            severity: 'warning',
-          });
-        }
-        if (mask?.omittedText)
-          issues.push({
-            code: 'solder-mask-artwork',
-            message: `${side === 'front' ? 'Front' : 'Back'} solder mask text and dimensions are not shown in 3D. Check the native export in KiCad.`,
-            subject: maskLayer,
-            severity: 'warning',
-          });
-        if (
-          mask &&
-          polygonVertices(body) + polygonVertices(mask.openings) <= previewBudget.surfaceVertices
-        ) {
-          const maskShape = subtractPolygons(body, mask.openings);
-          await yieldBuild();
-          if (polygonVertices(maskShape) <= previewBudget.surfaceVertices) {
-            const coating = createModelSolderMaskSurface(
-              new THREE.ShapeGeometry(maskShape.map(shape)),
-            );
-            // Apply the tinted lacquer after translucent pours while leaving pad
-            // apertures, drills and higher silkscreen/component surfaces untouched.
-            coating.position.z = (side === 'front' ? 1 : -1) * (board.thickness / 2 + 0.02);
-            coating.renderOrder = 1;
-            coating.userData.modelBoard = true;
-            coating.userData.modelExplosionLayer = maskLayer;
-            boardGroups.mask.add(coating);
-          } else omitSurface(maskLayer);
-        } else if (mask) omitSurface(maskLayer);
-        await yieldBuild();
-        const silk = silkGraphics.filter(
-          (g) => g.layer === (side === 'front' ? 'F.SilkS' : 'B.SilkS'),
-        );
-        await surface(
-          boardGroups.silkscreen,
-          silk.filter((g) => !g.text && !g.dimension).flatMap(graphicPolygons),
-          (side === 'front' ? 1 : -1) * (board.thickness / 2 + 0.025),
-          modelBoardDisplayColors.silkscreen,
-          side === 'front' ? 'F.SilkS' : 'B.SilkS',
-        );
-        const inkPolygons: Polygon[] = [];
-        const texts: typeof silk = [];
-        let remainingCharacters = modelSilkscreenGeometryLimit;
-        let remainingSegments = modelSilkscreenGeometryLimit;
-        for (const graphic of silk) {
-          const text = graphic.text;
-          if (!text || text.hidden) continue;
-          if (
-            !graphic.textBox &&
-            remainingSegments > 0 &&
-            text.value.length <= remainingCharacters
-          ) {
-            remainingCharacters -= text.value.length;
-            const ink = pcbStrokeText(text, graphic.start);
-            if ('paths' in ink) {
-              const segments = ink.paths.reduce((total, path) => total + path.length - 1, 0);
-              if (segments <= remainingSegments) {
-                remainingSegments -= segments;
-                for (const path of ink.paths) inkPolygons.push(...strokePolygon(path, ink.width));
-                continue;
-              }
-            }
-          }
-          texts.push(graphic);
-        }
-        await surface(
-          boardGroups.silkscreen,
-          inkPolygons,
-          (side === 'front' ? 1 : -1) * (board.thickness / 2 + 0.03),
-          modelBoardDisplayColors.silkscreen,
-          side === 'front' ? 'F.SilkS' : 'B.SilkS',
-        );
-        if (texts.length) {
-          const points = boundary.flatMap((p) => p.outer);
-          const minX = Math.min(...points.map((p) => p.x)),
-            maxX = Math.max(...points.map((p) => p.x));
-          const minY = Math.min(...points.map((p) => p.y)),
-            maxY = Math.max(...points.map((p) => p.y));
-          const w = maxX - minX,
-            h = maxY - minY,
-            scale = Math.min(24, 4096 / Math.max(w, h));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.ceil(w * scale));
-          canvas.height = Math.max(1, Math.ceil(h * scale));
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          if (ctx) {
-            const fontFamily = host.current
-              ? getComputedStyle(host.current).fontFamily
-              : '"Segoe UI", "Helvetica Neue", Arial, sans-serif';
-            ctx.setTransform(
-              canvas.width / w,
-              0,
-              0,
-              canvas.height / h,
-              (-minX * canvas.width) / w,
-              (-minY * canvas.height) / h,
-            );
-            ctx.beginPath();
-            for (const polygon of body)
-              for (const ring of [polygon.outer, ...polygon.holes]) {
-                ctx.moveTo(ring[0].x, ring[0].y);
-                for (const point of ring.slice(1)) ctx.lineTo(point.x, point.y);
-                ctx.closePath();
-              }
-            ctx.clip('evenodd');
-            ctx.fillStyle = `#${modelBoardDisplayColors.silkscreen.toString(16).padStart(6, '0')}`;
-            for (const g of texts) {
-              const text = g.text!;
-              ctx.save();
-              ctx.translate(g.start.x, g.start.y);
-              ctx.rotate((-text.rotation * Math.PI) / 180);
-              ctx.scale(
-                ((text.justify?.includes('mirror') ? -1 : 1) * text.size.x) / text.size.y,
-                1,
-              );
-              ctx.font = `${text.italic ? 'italic ' : ''}${text.bold ? 'bold ' : ''}${text.size.y}px ${fontFamily}`;
-              ctx.textAlign = text.justify?.includes('left')
-                ? 'left'
-                : text.justify?.includes('right')
-                  ? 'right'
-                  : 'center';
-              ctx.textBaseline = text.justify?.includes('top')
-                ? 'top'
-                : text.justify?.includes('bottom')
-                  ? 'alphabetic'
-                  : 'middle';
-              text.value
-                .split('\n')
-                .forEach((line, i) => ctx.fillText(line, 0, i * pcbTextLineAdvance(text)));
-              ctx.restore();
-            }
-            const texture = new THREE.CanvasTexture(canvas);
-            texture.colorSpace = THREE.SRGBColorSpace;
-            textures.push(texture);
-            const mesh = new THREE.Mesh(
-              new THREE.PlaneGeometry(w, h),
-              new THREE.MeshBasicMaterial({
-                map: texture,
-                transparent: true,
-                side: THREE.DoubleSide,
-                depthWrite: false,
-              }),
-            );
-            mesh.userData.modelMeasurementVisibleAtUV = (uv?: THREE.Vector2) => {
-              if (!uv || !Number.isFinite(uv.x) || !Number.isFinite(uv.y)) return false;
-              const x = Math.max(0, Math.min(canvas.width - 1, Math.floor(uv.x * canvas.width)));
-              const y = Math.max(
-                0,
-                Math.min(canvas.height - 1, Math.floor((1 - uv.y) * canvas.height)),
-              );
-              return ctx.getImageData(x, y, 1, 1).data[3] > 0;
-            };
-            mesh.position.set(
-              (minX + maxX) / 2,
-              -(minY + maxY) / 2,
-              (side === 'front' ? 1 : -1) * (board.thickness / 2 + 0.035),
-            );
-            boardGroups.silkscreen.add(mesh);
-            mesh.userData.modelExplosionLayer = side === 'front' ? 'F.SilkS' : 'B.SilkS';
-          }
-        }
-        await yieldBuild();
-      }
+      attachBoardSurfaces(surfaces, boardGroups, textures, host.current);
+      // Include the backing behind each exploded mask, leaving its adjustable
+      // coating alone. All of these surfaces stay mounted during explosion.
+      const netContext = [
+        boardGroups.substrate,
+        boardGroups.copper,
+        boardGroups.silkscreen,
+        ...boardGroups.mask.children,
+      ];
       const estimates = new Map<string, THREE.Mesh>();
+      const detailed = new Set<string>();
       clippingBoundsDirty.current = true;
-      let estimateTask = performance.now();
-      for (const footprint of board.footprints) {
-        if (performance.now() - estimateTask >= 8) {
-          await yieldBuild();
-          estimateTask = performance.now();
-        }
-        if (!footprint.pads.some(padHasElectricalPin)) continue;
+      const addEstimate = (footprint: PCB['footprints'][number]) => {
+        if (represented.has(footprint.id) || !footprint.pads.some(padHasElectricalPin)) return;
         const drawings = footprint.graphics.filter(
           (g) => !g.text && (g.layer.endsWith('.Fab') || g.layer.endsWith('.CrtYd')),
         );
@@ -1605,19 +1311,29 @@ function PCBModelPreview({
         mesh.rotation.z = location.rotation;
         mesh.userData.estimated = true;
         mesh.userData.footprintId = footprint.id;
-        mesh.visible = !footprint.models?.length || footprint.models.some((m) => !m.hidden);
+        if (footprint.models?.length && footprint.models.every((m) => m.hidden))
+          detailed.add(footprint.id);
+        mesh.visible = !detailed.has(footprint.id);
         estimates.set(footprint.id, mesh);
         components.add(mesh);
+      };
+      let estimateTask = performance.now();
+      for (const footprint of board.footprints) {
+        if (performance.now() - estimateTask >= 8) {
+          await yieldBuild();
+          estimateTask = performance.now();
+        }
+        addEstimate(footprint);
       }
       await yieldBuild();
-      if (!host.current || control.signal.aborted) return;
       explodedScene.apply(explodedRef.current);
-      renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        preserveDrawingBuffer: false,
-      });
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      await waitForActive();
+      if (!host.current || control.signal.aborted) {
+        renderer?.dispose();
+        return;
+      }
+      let pixelRatio = Math.min(devicePixelRatio, 2);
+      renderer.setPixelRatio(pixelRatio);
       host.current.appendChild(renderer.domElement);
       await yieldBuild();
       const scene = new THREE.Scene();
@@ -1673,6 +1389,31 @@ function PCBModelPreview({
         }
       };
       let shadersReady = false;
+      const restoreViewport = async () => {
+        if (!renderer || !gpuFailure) return;
+        const reason = gpuFailure;
+        gpuFailure = undefined;
+        renderEpoch++;
+        studio?.dispose();
+        studio = undefined;
+        studioPreparing = studioComplete = false;
+        if (host.current) {
+          const { dataset } = host.current;
+          delete dataset.renderBackend;
+          delete dataset.renderPreviewBackend;
+          delete dataset.presentationBackend;
+          delete dataset.viewportBackend;
+          dataset.renderMode = 'preparing';
+          dataset.renderSamples = '0';
+        }
+        const next = await viewportSession.recover(renderer, reason);
+        if (control.signal.aborted || rendererDisposed) return;
+        renderer = next;
+        renderer.setPixelRatio(pixelRatio);
+        resize();
+        await viewportSession.compile(next, scene);
+        if (gpuFailure) throw gpuFailure;
+      };
       const clippingSphere = new THREE.Sphere();
       const clippingBounds = new THREE.Box3();
       const canAnnotateCad = () => cadGroup.visible && modelsSelectableRef.current;
@@ -1692,12 +1433,68 @@ function PCBModelPreview({
           ...annotationSolids().filter((object) => selected.has(object.userData.modelCadId)),
         ];
       };
+      const viewportSize = new THREE.Vector2();
+      const drawEditor = (view: THREE.Camera, selected: THREE.Object3D[]) => {
+        if (!renderer) return;
+        // A reopened profile is drawn in its local XY frame. Isolate that
+        // workplane for this draw only and restore the assembly before picking.
+        const sketch=cadState.current.sketch;
+        if(sketch?.local && sketch.phase==='sketch'){
+          const hidden=group.children.filter(child=>child!==sketchGroup && child.visible);
+          for(const child of hidden)child.visible=false;
+          try {renderer.render(scene,view,[])}
+          finally {for(const child of hidden)child.visible=true}
+          tagProjection.current.scene=undefined;
+          tagProjection.current.redraw?.();
+          return;
+        }
+        renderer.render(scene, view, selected);
+        tagProjection.current.scene = {
+          view,
+          size: renderer.getSize(viewportSize),
+          moving: motionTimer !== undefined && inspecting(),
+          copper: boardGroups.copper,
+          components,
+          componentOffsets: explodedScene.componentOffsets,
+        };
+        tagProjection.current.redraw?.();
+        if (host.current) {
+          host.current.dataset.viewportBackend = renderer.kind;
+          host.current.dataset.presentationBackend = renderer.kind;
+        }
+      };
+      // Transparent meshes can cover the same pixel many times. During a
+      // highlighted gesture keep four samples per CSS pixel, leaving SVG
+      // copper, pin guides and labels at the display's native resolution.
+      let motionTimer: number | undefined;
+      function inspecting() {
+        return !!selectionRef.current.footprintFocus?.size && !renderEnabledRef.current;
+      }
+      function inspectionMotion() {
+        if (!inspecting() || !activeRef.current) return;
+        window.clearTimeout(motionTimer);
+        motionTimer = window.setTimeout(() => {
+          motionTimer = undefined;
+          if (!renderEnabledRef.current && tagProjection.current.scene?.moving) renderView();
+        }, 150);
+      }
+      control.signal.addEventListener('abort', () => window.clearTimeout(motionTimer), {
+        once: true,
+      });
       const drawScene = (
         selected: THREE.Object3D[] = [],
         moving = false,
         capture = false,
         continuation = false,
       ) => {
+        const interactive = !capture && motionTimer !== undefined && inspecting();
+        const ratio = Math.min(devicePixelRatio, interactive ? 1 : 2);
+        if (pixelRatio !== ratio) {
+          pixelRatio = ratio;
+          renderer!.getSize(viewportSize);
+          renderer!.setPixelRatio(ratio);
+          renderer!.setSize(viewportSize.x, viewportSize.y, false);
+        }
         const view = displayCamera();
         if (capture && renderEnabledRef.current && !studio)
           throw new Error(
@@ -1716,6 +1513,21 @@ function PCBModelPreview({
             ),
           );
           studioComplete = progress.complete;
+          if (capture && !progress.complete)
+            throw new Error(
+              'The render changed or was stopped. Try exporting the current view again.',
+            );
+          if (progress.preparing) {
+            // The ordinary scene remains navigable until the private shaders
+            // have linked. Do not mark the first studio frame until it exists.
+            if (!continuation || moving) drawEditor(view, selected);
+            if (host.current) {
+              host.current.dataset.renderMode = 'preparing';
+              delete host.current.dataset.renderBackend;
+              host.current.dataset.renderSamples = '0';
+            }
+            return;
+          }
           const samples = Math.floor(progress.samples);
           setRenderProgress((previous) =>
             samples !== previous.samples &&
@@ -1729,11 +1541,20 @@ function PCBModelPreview({
           }
           if (host.current) {
             host.current.dataset.renderMode = 'studio';
+            host.current.dataset.renderBackend = studio.backend ?? 'live';
+            if (progress.samples === 0) host.current.dataset.renderPreviewBackend = renderer!.kind;
+            host.current.dataset.viewportBackend = renderer!.kind;
+            host.current.dataset.presentationBackend = renderer!.kind;
             host.current.dataset.renderSamples = String(progress.samples);
           }
         } else {
-          annotationOutline.render(renderer!, scene, view, selected);
-          if (host.current) host.current.dataset.renderMode = 'standard';
+          drawEditor(view, selected);
+          if (host.current) {
+            host.current.dataset.renderMode = 'standard';
+            delete host.current.dataset.renderPreviewBackend;
+            delete host.current.dataset.renderBackend;
+            delete host.current.dataset.renderSamples;
+          }
         }
       };
       const renderFailure = (error: unknown) => {
@@ -1746,7 +1567,7 @@ function PCBModelPreview({
         setRenderLoading(false);
         setRenderImportStatus('');
         setRenderError(
-          `Render failed: ${error instanceof Error ? error.message : String(error)}. Turn Render on to retry.`,
+          `Render failed. ${(error instanceof Error ? error.message : String(error)).replace(/\.$/, '')}. Turn Render on to retry.`,
         );
       };
       const pendingRenderImport = () => {
@@ -1758,7 +1579,16 @@ function PCBModelPreview({
         return '';
       };
       applyRenderMode.current = () => {
-        if (control.signal.aborted || rendererDisposed || !renderer) return;
+        if (control.signal.aborted || rendererDisposed || gpuFailure || !renderer || !shadersReady)
+          return;
+        if (studioSettings !== renderSettingsRef.current) {
+          studioSettings = renderSettingsRef.current;
+          renderEpoch++;
+          studio?.dispose();
+          studio = undefined;
+          studioPreparing = studioComplete = false;
+          if (host.current) host.current.dataset.renderSamples = '0';
+        }
         if (!renderEnabledRef.current) {
           studio?.dispose();
           studio = undefined;
@@ -1779,20 +1609,32 @@ function PCBModelPreview({
           studio = undefined;
           studioPreparing = false;
           studioComplete = false;
-          setRenderProgress({ samples: 0, target: MODEL_RENDER_SAMPLES });
+          setRenderProgress({ samples: 0, target: studioSettings.samples });
           setRenderLoading(pending === 'components' || pending === 'cad');
           redraw.current();
           updateAnnotationView.current();
           return;
         }
-        if (!activeRef.current || studio) return;
+        if (!activeRef.current) {
+          studio?.pause();
+          return;
+        }
+        if (studio) return;
         studioPreparing = true;
         setRenderLoading(true);
         setRenderError('');
         try {
-          studio = createModelStudioRenderer(renderer, scene, group, [groundGroup]);
-          setRenderProgress({ samples: 0, target: MODEL_RENDER_SAMPLES });
-          redraw.current();
+          studio = createModelStudioRenderer(renderer, scene, group, [groundGroup], studioSettings);
+          setRenderProgress({ samples: 0, target: studioSettings.samples });
+          // Toggling Render on a settled view leaves the composited editing
+          // image intact. Import publication and camera changes still draw
+          // their new view immediately while the private scene is prepared.
+          if (modelImportUpdate || clippingBoundsDirty.current) redraw.current();
+          else {
+            renderEpoch++;
+            setExportStatus('');
+            scheduleRender();
+          }
           updateAnnotationView.current();
         } catch (error: unknown) {
           renderFailure(error);
@@ -1813,7 +1655,9 @@ function PCBModelPreview({
             referencePlaneVisibleRef.current &&
             !['plane', 'sketch'].includes(cadState.current.sketch?.phase ?? ''),
         });
-      let viewDirty = true;
+      let viewDirty = true,
+        orbitPending = false,
+        settleUntil = 0;
       const scheduleRender = () => {
         if (
           !renderer ||
@@ -1827,9 +1671,35 @@ function PCBModelPreview({
         frame = requestAnimationFrame(() => {
           frame = 0;
           if (control.signal.aborted || !activeRef.current) return;
+          if (gpuFailure) {
+            shadersReady = false;
+            void restoreViewport().then(
+              () => {
+                if (control.signal.aborted) return;
+                shadersReady = true;
+                viewDirty = true;
+                applyRenderMode.current();
+                scheduleRender();
+              },
+              (error) => previewFailed(modelViewportError(error)),
+            );
+            return;
+          }
           const updateView = viewDirty;
           viewDirty = false;
-          const changing = updateView && !annotatingRef.current && orbit?.update();
+          // OrbitControls converts the position to spherical coordinates and back
+          // even when idle. Only advance a gesture or a projection change. A
+          // synchronous change event requests the next damping step if needed.
+          const advanceOrbit = updateView && orbitPending && !annotatingRef.current;
+          if (advanceOrbit) orbitPending = false;
+          const changing = advanceOrbit && orbit?.update();
+          // A wheel gesture can end and restart between adjacent events.
+          // Paint the changed view immediately and defer stationary sampling.
+          const settling = !!studio && performance.now() < settleUntil;
+          if (settling && !updateView) {
+            scheduleRender();
+            return;
+          }
           if (updateView) {
             if (clippingBoundsDirty.current) {
               // Cache physical extents until geometry/visibility changes. The
@@ -1907,14 +1777,23 @@ function PCBModelPreview({
           try {
             drawScene(
               annotatingRef.current ? annotationMeshes(annotationSelection.current) : [],
-              Boolean(changing || pressedPointers.current.size),
+              Boolean(changing || pressedPointers.current.size || settling),
               false,
               !updateView,
             );
           } catch (error) {
-            if (!studio) throw error;
+            if (gpuFailure) {
+              scheduleRender();
+              return;
+            }
+            if (!studio) {
+              previewFailed(modelViewportError(error));
+              return;
+            }
             renderFailure(error);
-            drawScene();
+            // The editing scene remains available after studio-only limits.
+            renderView();
+            return;
           }
           if (annotatingRef.current) updateAnnotationView.current();
           if (host.current)
@@ -1922,13 +1801,14 @@ function PCBModelPreview({
               Number(host.current.dataset.renderCount ?? 0) + 1,
             );
           if (host.current) {
+            host.current.dataset.modelImport = pendingRenderImport() || 'ready';
             host.current.dataset.modelsVisible = String(components.visible);
             host.current.dataset.boardDisplay = JSON.stringify(displayRef.current);
             host.current.dataset.modelInstances = String(
               components.children.filter((object) => object.visible).length,
             );
           }
-          if (changing) render();
+          if (changing) renderView();
           else if (
             studio &&
             renderEnabledRef.current &&
@@ -1938,16 +1818,28 @@ function PCBModelPreview({
             scheduleRender();
         });
       };
-      const render = () => {
+      // Camera motion and damping change only the rays. Do not compare or
+      // rebuild the physical assembly while orbiting a stationary design.
+      const renderView = () => {
         viewDirty = true;
         if (!modelImportUpdate) renderEpoch++;
         if (renderEnabledRef.current) setExportStatus('');
-        studio?.invalidate();
+        studio?.pause();
         studioComplete = false;
         scheduleRender();
       };
+      const render = () => {
+        studio?.invalidate();
+        renderView();
+      };
       const requireCaptureView = () => {
-        if (control.signal.aborted || rendererDisposed || !activeRef.current)
+        if (
+          control.signal.aborted ||
+          rendererDisposed ||
+          gpuFailure ||
+          !shadersReady ||
+          !activeRef.current
+        )
           throw new Error(
             'The render changed or was stopped. Try exporting the current view again.',
           );
@@ -1994,17 +1886,30 @@ function PCBModelPreview({
         }
       };
       applyExploded.current = () => {
+        inspectionMotion();
         explodedScene.apply(explodedRef.current);
         clippingBoundsDirty.current = true;
-        updateCadEdges.current();
-        updateAnnotationView.current();
+        // CAD solids stay in place. The frame redraw updates annotations
+        // with the new clipping bounds and the same displayed offsets.
         render();
       };
       redraw.current = render;
       applyRenderMode.current();
-      highlightModels.current = () => {
+      const paintModels = (instances?: readonly THREE.Object3D[]) => {
         const selected = selectionRef.current;
-        selectionPaint.update(new Set(selected.ids), selected.dark);
+        selectionPaint.update(
+          new Set(selected.ids),
+          selected.dark,
+          selected.footprintFocus,
+          instances,
+          selected.transparency,
+        );
+      };
+      highlightModels.current = () => {
+        const focus = selectionRef.current.footprintFocus;
+        const netActive = focus instanceof Set && focus.size > 0;
+        selectionPaint.setContextOpacity(netContext, netActive ? inactiveNetOpacity : 1);
+        paintModels();
         render();
       };
       highlightModels.current();
@@ -2021,10 +1926,49 @@ function PCBModelPreview({
         }
         camera.updateProjectionMatrix();
         orbit!.update();
-        render();
+        renderView();
       };
-      orbit.addEventListener('change', render);
-      orbit.addEventListener('end', render);
+      orbit.addEventListener('change', () => {
+        inspectionMotion();
+        orbitPending = orbit!.enableDamping;
+        if (studio) settleUntil = performance.now() + 150;
+        renderView();
+      });
+      orbit.addEventListener('end', renderView);
+      zoomAnnotation.current = (event) => {
+        if (!orbit || !renderer || !activeRef.current || !annotatingRef.current || hasOpenOverlay())
+          return;
+        // The overlay owns pointer gestures. Route only this wheel input through
+        // the same OrbitControls listener as Interaction, including trackpad pinch.
+        const enabled = orbit.enabled;
+        orbit.enabled = true;
+        try {
+          const { deltaMode, deltaY, ctrlKey, clientX, clientY } = event;
+          renderer.domElement.dispatchEvent(
+            new WheelEvent('wheel', { deltaMode, deltaY, ctrlKey, clientX, clientY }),
+          );
+        } finally {
+          orbit.enabled = enabled;
+        }
+      };
+      const orbitOffset = new THREE.Vector3();
+      const orbitRight = new THREE.Vector3();
+      orbitAnnotation.current = (dx, dy) => {
+        const height = host.current?.clientHeight;
+        if (!height || !orbit || !activeRef.current || !annotatingRef.current) return;
+        // OrbitControls initializes its polar axis with Z up. Top and bottom
+        // presets use Y up, so rotate about the current camera axes instead.
+        const radians = (2 * Math.PI * orbit.rotateSpeed) / height;
+        orbitOffset.subVectors(camera.position, orbit.target);
+        orbitRight.crossVectors(camera.up, orbitOffset).normalize();
+        const polar = orbitOffset.angleTo(camera.up);
+        const pitch = THREE.MathUtils.clamp(polar - dy * radians, 1e-6, Math.PI - 1e-6);
+        orbitOffset
+          .applyAxisAngle(orbitRight, pitch - polar)
+          .applyAxisAngle(camera.up, -dx * radians);
+        camera.position.copy(orbit.target).add(orbitOffset);
+        orbit.update();
+      };
       const resize = () => {
         if (!host.current || !renderer || !activeRef.current) return;
         const { clientWidth: w, clientHeight: h } = host.current;
@@ -2038,7 +1982,7 @@ function PCBModelPreview({
         } else camera.aspect = w / h;
         limitDistance();
         camera.updateProjectionMatrix();
-        render();
+        renderView();
       };
       applyProjection.current = () => {
         const next = orthographicRef.current ? orthographicCamera : perspectiveCamera;
@@ -2053,6 +1997,7 @@ function PCBModelPreview({
             : (2 * camera.position.distanceTo(orbit!.target) * tanHalfFov) / height;
         camera = next;
         orbit!.object = camera;
+        orbitPending = true;
         resize();
       };
       updateActivity.current = () => {
@@ -2104,7 +2049,7 @@ function PCBModelPreview({
         orbit!.update();
         orbit!.enableDamping = damping;
         camera.updateMatrixWorld(true);
-        render();
+        renderView();
       };
       fit.current = () => {
         const b = new THREE.Box3();
@@ -2162,12 +2107,13 @@ function PCBModelPreview({
               }
             }
         // Mounting holes can have neither a STEP model nor a package estimate.
-        for (const footprint of footprints) if (!framed.has(footprint.id)) {
-          const box = pcbBounds({ ...createEmptyPCB(), footprints: [footprint] });
-          const { z } = modelPlacement(footprint, board.thickness);
-          bounds.expandByPoint(new THREE.Vector3(box.minX, -box.maxY, z));
-          bounds.expandByPoint(new THREE.Vector3(box.maxX, -box.minY, z));
-        }
+        for (const footprint of footprints)
+          if (!framed.has(footprint.id)) {
+            const box = pcbBounds({ ...createEmptyPCB(), footprints: [footprint] });
+            const { z } = modelPlacement(footprint, board.thickness);
+            bounds.expandByPoint(new THREE.Vector3(box.minX, -box.maxY, z));
+            bounds.expandByPoint(new THREE.Vector3(box.maxX, -box.minY, z));
+          }
         focusBounds(bounds);
       };
       searchableSolids.current = () =>
@@ -2214,7 +2160,7 @@ function PCBModelPreview({
         extent: number;
         orthographic: boolean;
       } | null = null;
-      alignSketchView.current = (plane, origin) => {
+      alignSketchView.current = (plane, origin,span) => {
         if (!activeRef.current || !Object.values(origin).every(Number.isFinite)) return;
         sketchCamera ??= {
           position: camera.position.clone(),
@@ -2225,7 +2171,7 @@ function PCBModelPreview({
           extent,
           orthographic: camera instanceof THREE.OrthographicCamera,
         };
-        const height = visibleHeight();
+        const height = span ? 1.8*span*Math.max(1,(host.current?.clientHeight||1)/(host.current?.clientWidth||1)):visibleHeight();
         const distance = Math.max(5, camera.position.distanceTo(orbit!.target));
         const damping = orbit!.enableDamping;
         orbit!.enableDamping = false;
@@ -2259,7 +2205,9 @@ function PCBModelPreview({
         camera.zoom = saved.zoom;
         orbit!.target.copy(saved.target);
         orbit!.update();
+        camera.position.copy(saved.position);
         camera.quaternion.copy(saved.quaternion);
+        orbitPending = false;
         orbit!.enableDamping = damping;
         orthographicRef.current = saved.orthographic;
         setOrthographic(saved.orthographic);
@@ -2287,6 +2235,12 @@ function PCBModelPreview({
         orbit.target.fromArray(saved.target);
         resize();
         orbit.update();
+        // Sync the controls first, then retain the exact pose. Repeated
+        // Cartesian/spherical round trips drift near the top and bottom poles.
+        camera.position.fromArray(saved.position);
+        camera.lookAt(orbit.target);
+        camera.updateMatrixWorld(true);
+        orbitPending = false;
       }
       saveView = () => {
         if (viewState)
@@ -2388,7 +2342,7 @@ function PCBModelPreview({
         if (!options.cad && !options.components && !options.board)
           return modelPickResult([], options);
         pointRay(point);
-        return modelPickResult(raycaster.intersectObject(group, true), options);
+        return pickModelRay(group, raycaster, options);
       };
       const cadPickEnabled = () =>
         cadState.current.cadSelectable &&
@@ -2520,10 +2474,12 @@ function PCBModelPreview({
             }
           }
         const basis = pcbObjectViewFingerprint({
-          position: camera.position.toArray(),
+          // OrbitControls can shift the eye by a fraction of a nanometre near
+          // a pole during zoom. Round only the comparison, never the camera.
+          position: camera.position.toArray().map((mm) => Math.round(mm * 1e6) / 1e6),
           target: orbit!.target.toArray(),
           up: camera.up.toArray(),
-          zoom: camera.zoom,
+          zoom: Number(camera.zoom.toPrecision(12)),
           extent,
           orthographic: camera instanceof THREE.OrthographicCamera,
           ratio,
@@ -2536,6 +2492,7 @@ function PCBModelPreview({
             : { maskColor: maskColorRef.current }),
           referencePlaneVisible: referencePlaneVisibleRef.current,
           renderEnabled: renderEnabledRef.current,
+          renderSettings: renderEnabledRef.current ? renderSettingsRef.current : undefined,
           darkCanvas: cadState.current.darkCanvas,
           grid: gridOptions.current,
           modelCad: cadState.current.modelCad,
@@ -2600,7 +2557,7 @@ function PCBModelPreview({
       applyMaskColor.current();
       exportPNG.current = async (check) => {
         if (!renderer) throw new Error('The 3D preview is not ready.');
-        if (!annotatingRef.current && !renderEnabledRef.current) orbit?.update();
+        if (orbitPending && !annotatingRef.current && !renderEnabledRef.current) orbit?.update();
         await waitForRender(check);
         check();
         requireCaptureView();
@@ -2649,23 +2606,35 @@ function PCBModelPreview({
         if (name && !control.signal.aborted) setExportStatus(`Exported ${name}`);
         return name;
       };
-      await prepareModelShaders({
-        compile: () => renderer!.compileAsync(scene, camera),
-        dispose: disposeRenderer,
-        signal: control.signal,
-      });
+      try {
+        await viewportSession.compile(renderer, scene);
+        if (gpuFailure) throw gpuFailure;
+      } catch (error) {
+        if (!gpuFailure) throw new Error(modelViewportError(error));
+        await restoreViewport();
+      }
       await yieldBuild();
       shadersReady = true;
       render();
       setReady(true);
-      const footprints = board.footprints;
-      const reportProgress = (completed: number, reference = '') => {
-        if (control.signal.aborted) return;
-        loadingProgress.current = { completed, total: footprints.length, reference };
-        updateLoadingProgress.current(loadingProgress.current);
-      };
-      reportProgress(0);
-      setStatus(componentLoadingStatus);
+      if (typeof window.requestIdleCallback === 'function') {
+        const viewport = renderer;
+        const cancel = () => window.cancelIdleCallback(idle);
+        const idle = window.requestIdleCallback(() => {
+          control.signal.removeEventListener('abort', cancel);
+          if (
+            control.signal.aborted ||
+            renderer !== viewport ||
+            rendererDisposed ||
+            !activeRef.current
+          )
+            return;
+          // A failed speculative link is evicted. Actual Render retries the
+          // needed variants under its own timeout and device-loss handling.
+          void viewport.prepareStudio().catch(() => {});
+        });
+        control.signal.addEventListener('abort', cancel, { once: true });
+      }
       let instanceCount = 0;
       const buildTemplate = async (data: Awaited<ReturnType<typeof previewModel>>) => {
         if (control.signal.aborted) throw new Error('Preview cancelled.');
@@ -2688,147 +2657,182 @@ function PCBModelPreview({
         return cache.get(key)!;
       };
       const details = new Map<string, Promise<PreviewFootprint>>();
-      let placementTask = performance.now();
-      for (const [completed, f] of footprints.entries()) {
-        if (performance.now() - placementTask > 8) {
-          await yieldBuild();
-          placementTask = performance.now();
-        }
-        await waitForActive();
-        if (control.signal.aborted) return;
-        const name = f.reference || f.libraryId;
-        reportProgress(completed, name);
-        try {
-          if (!details.has(f.libraryId))
-            details.set(f.libraryId, previewFootprint(f.libraryId, control.signal));
-          let detail: PreviewFootprint | undefined;
+      // Keep the board, camera and already loaded packages on CAD edits. A
+      // previously covered package only needs importing on its last unlink.
+      const deferred = new Set(board.footprints);
+      const loadPackages = async (footprints: PCB['footprints']) => {
+        componentsSettled = false;
+        completedCheckBasis.current = null;
+        const reportProgress = (completed: number, reference = '') => {
+          if (control.signal.aborted) return;
+          loadingProgress.current = { completed, total: footprints.length, reference };
+          updateLoadingProgress.current(loadingProgress.current);
+        };
+        reportProgress(0);
+        setStatus(componentLoadingStatus);
+        let placementTask = performance.now();
+        for (const [completed, f] of footprints.entries()) {
+          if (performance.now() - placementTask > 8) {
+            await yieldBuild();
+            placementTask = performance.now();
+          }
+          await waitForActive();
+          if (control.signal.aborted) return;
+          const name = f.reference || f.libraryId;
+          reportProgress(completed, name);
           try {
-            detail = await details.get(f.libraryId)!;
-          } catch (error) {
-            if (f.models === undefined) throw error;
-          }
-          const official = detail?.models ?? [];
-          const assigned = f.models ?? resolveFootprintModels(f, detail!.footprint);
-          if (assigned.length && assigned.every((model) => model.hidden)) {
-            measurement.clear();
-            clippingBoundsDirty.current = true;
-            const estimate = estimates.get(f.id);
-            if (estimate) estimate.visible = false;
-            publishModelImport(() => {
-              highlightModels.current();
-              render();
-            });
-          }
-          if (!assigned.length) {
-            const [label, severity] = assemblyRuleDefinitions['model-unassigned'];
-            issues.push({
-              code: 'model-unassigned',
-              message: `${name}: ${label}`,
-              subject: name,
-              footprintId: f.id,
-              severity,
-            });
-            continue;
-          }
-          for (const model of assigned) {
-            if (model.hidden) continue;
-            await waitForActive();
-            if (control.signal.aborted) return;
-            const index = official.findIndex((m) => modelKey(m.path) === modelKey(model.path));
-            if (index < 0 && !projectSource) {
-              componentImportFailed = true;
+            // Linked solids already represent the package. Its native models
+            // remain available to PCB tools and to a standalone KiCad board.
+            if (represented.has(f.id)) continue;
+            deferred.delete(f);
+            if (!estimates.has(f.id)) addEstimate(f);
+            if (!details.has(f.libraryId))
+              details.set(f.libraryId, previewFootprint(f.libraryId, control.signal));
+            let detail: PreviewFootprint | undefined;
+            try {
+              detail = await details.get(f.libraryId)!;
+            } catch (error) {
+              if (f.models === undefined) throw error;
+            }
+            const official = detail?.models ?? [];
+            const assigned = f.models ?? resolveFootprintModels(f, detail!.footprint);
+            if (assigned.length && assigned.every((model) => model.hidden)) {
+              detailed.add(f.id);
+              measurement.clear();
+              clippingBoundsDirty.current = true;
+              const estimate = estimates.get(f.id);
+              if (estimate) {
+                estimate.visible = false;
+                paintModels([estimate]);
+              }
+              publishModelImport(render);
+            }
+            if (!assigned.length) {
+              const [label, severity] = assemblyRuleDefinitions['model-unassigned'];
               issues.push({
-                code: 'model-unavailable',
-                message: `${name}: 3D model unavailable`,
+                code: 'model-unassigned',
+                message: `${name}: ${label}`,
                 subject: name,
                 footprintId: f.id,
-                severity: 'warning',
+                severity,
               });
               continue;
             }
-            if (instanceCount >= previewBudget.componentInstances)
-              throw new ModelPreviewBudgetReached();
-            const template =
-              index >= 0
-                ? await loadModel(f.libraryId, index)
-                : await buildTemplate(
-                    await previewAssignedModel(
-                      projectSource!,
-                      fileId,
-                      f.id,
-                      assigned.indexOf(model),
-                      control.signal,
-                    ),
-                  );
-            instanceCount++;
-            if (control.signal.aborted) return;
-            const placed = new THREE.Group(),
-              transformed = cloneModelInstance(template, model.opacity),
-              location = modelPlacement(f, board.thickness);
-            transformed.scale.set(model.scale.x, model.scale.y, model.scale.z);
-            transformed.rotation.set(
-              -THREE.MathUtils.degToRad(model.rotation.x),
-              -THREE.MathUtils.degToRad(model.rotation.y),
-              -THREE.MathUtils.degToRad(model.rotation.z),
-              'ZYX',
-            );
-            transformed.position.set(model.offset.x, model.offset.y, model.offset.z);
-            placed.add(transformed);
-            orderAssembly(placed);
-            placed.userData.footprintId = f.id;
-            placed.position.set(location.x, location.y, location.z);
-            placed.rotation.set(location.flipped ? Math.PI : 0, 0, location.rotation, 'ZYX');
-            components.add(placed);
-            explodedScene.apply(explodedRef.current);
-            measurement.clear();
-            clippingBoundsDirty.current = true;
-            const estimate = estimates.get(f.id);
-            if (estimate) {
-              estimate.visible = false;
+            for (const model of assigned) {
+              if (model.hidden) continue;
+              await waitForActive();
+              if (control.signal.aborted) return;
+              const index = official.findIndex((m) => modelKey(m.path) === modelKey(model.path));
+              if (index < 0 && !projectSource) {
+                issues.push({
+                  code: 'model-unavailable',
+                  message: `${name}: 3D model unavailable`,
+                  subject: name,
+                  footprintId: f.id,
+                  severity: 'warning',
+                });
+                continue;
+              }
+              if (instanceCount >= previewBudget.componentInstances)
+                throw new ModelPreviewBudgetReached();
+              const template =
+                index >= 0
+                  ? await loadModel(f.libraryId, index)
+                  : await buildTemplate(
+                      await previewAssignedModel(
+                        projectSource!,
+                        fileId,
+                        f.id,
+                        assigned.indexOf(model),
+                        control.signal,
+                      ),
+                    );
+              instanceCount++;
+              if (control.signal.aborted) return;
+              const placed = new THREE.Group(),
+                transformed = cloneModelInstance(template, model.opacity),
+                location = modelPlacement(f, board.thickness);
+              transformed.scale.set(model.scale.x, model.scale.y, model.scale.z);
+              transformed.rotation.set(
+                -THREE.MathUtils.degToRad(model.rotation.x),
+                -THREE.MathUtils.degToRad(model.rotation.y),
+                -THREE.MathUtils.degToRad(model.rotation.z),
+                'ZYX',
+              );
+              transformed.position.set(model.offset.x, model.offset.y, model.offset.z);
+              placed.add(transformed);
+              orderAssembly(placed);
+              placed.userData.footprintId = f.id;
+              placed.position.set(location.x, location.y, location.z);
+              placed.rotation.set(location.flipped ? Math.PI : 0, 0, location.rotation, 'ZYX');
+              detailed.add(f.id);
+              placed.visible = !represented.has(f.id);
+              components.add(placed);
+              explodedScene.apply(explodedRef.current);
+              measurement.clear();
+              clippingBoundsDirty.current = true;
+              const estimate = estimates.get(f.id);
+              if (estimate) {
+                estimate.visible = false;
+              }
+              const selected = selectionRef.current;
+              // A late model can be either highlighted or dimmed. Only repaint
+              // its new instance and the estimate it replaces.
+              if (selected.footprintFocus?.size || selected.ids.includes(f.id))
+                paintModels(estimate ? [estimate, placed] : [placed]);
+              publishModelImport(render);
             }
-            publishModelImport(render);
+          } catch (e) {
+            if (e instanceof ModelPreviewBudgetReached) {
+              deferred.clear();
+              issues.push({
+                code: 'component-preview-budget',
+                message:
+                  'The detailed component budget was reached. Remaining components use estimated bodies.',
+                severity: 'warning',
+              });
+              break;
+            }
+            if (!control.signal.aborted) {
+              issues.push({
+                code: 'model-load',
+                message: `${name}: ${(e as Error).message}`,
+                subject: name,
+                footprintId: f.id,
+                severity: 'error',
+              });
+            }
+          } finally {
+            reportProgress(completed + 1);
           }
-        } catch (e) {
-          if (e instanceof ModelPreviewBudgetReached) {
-            issues.push({
-              code: 'component-preview-budget',
-              message:
-                'The detailed component budget was reached. Remaining components use estimated bodies.',
-              severity: 'warning',
-            });
-            break;
-          }
-          if (!control.signal.aborted) {
-            componentImportFailed = true;
-            issues.push({
-              code: 'model-load',
-              message: `${name}: ${(e as Error).message}`,
-              subject: name,
-              footprintId: f.id,
-              severity: 'error',
-            });
-          }
-        } finally {
-          reportProgress(completed + 1);
         }
-      }
-      if (!control.signal.aborted) {
+        if (control.signal.aborted) return;
         componentsSettled = true;
-        completedCheckBasis.current = { board, schematic };
-        setWarnings(issues);
+        completedCheckBasis.current = { board, schematic: schematicRef.current };
+        setWarnings([...issues]);
         setStatus('');
+        refreshPackages();
         syncRenderImports();
         publishModelImport(render);
-      }
-    })().catch((e) => {
-      if (!control.signal.aborted) {
-        componentsSettled = true;
-        componentImportFailed = true;
-        setStatus((e as Error).message);
-        setFailed(true);
-        syncRenderImports();
-      }
-    });
+      };
+      refreshPackages = () => {
+        if (control.signal.aborted) return;
+        for (const mesh of components.children) {
+          const id = mesh.userData.footprintId;
+          mesh.visible = !represented.has(id) && !(mesh.userData.estimated && detailed.has(id));
+        }
+        componentImportFailed = issues.some(
+          (issue) =>
+            (issue.code === 'model-load' || issue.code === 'model-unavailable') &&
+            !!issue.footprintId &&
+            !represented.has(issue.footprintId),
+        );
+        if (!componentsSettled || !deferred.size) return;
+        const missing = [...deferred].filter((f) => !represented.has(f.id));
+        if (missing.length) void loadPackages(missing).catch(previewFailed);
+      };
+      await loadPackages(board.footprints);
+    })().catch(previewFailed);
     return () => {
       restoreSketchCamera();
       saveView();
@@ -2836,7 +2840,6 @@ function PCBModelPreview({
       observer?.disconnect();
       cancelAnimationFrame(frame);
       orbit?.dispose();
-      renderer?.setAnimationLoop(null);
       selectionPaint.dispose();
       cadScene.dispose();
       previewScene.dispose();
@@ -2874,6 +2877,7 @@ function PCBModelPreview({
       pickInteraction.current = () => ({ cad: null, footprint: null, board: false });
       measurePoint.current = () => null;
       projectMeasurement.current = () => null;
+      delete tagProjection.current.scene;
       measurementScale.current = () => 1;
       readScale.current = () => ({
         spacing: 1,
@@ -2892,6 +2896,8 @@ function PCBModelPreview({
       updateActivity.current = () => {};
       exportPNG.current = null;
       updateAnnotationView.current = () => {};
+      orbitAnnotation.current = () => {};
+      zoomAnnotation.current = () => {};
       pickAnnotation.current = () => null;
       captureAnnotation.current = async () => {
         throw new Error('The 3D preview is not ready.');
@@ -3123,7 +3129,9 @@ function PCBModelPreview({
       return;
     }
     const assigned = new Set(board.footprints.map(({ id }) => id));
-    const ids = (componentFocus.footprintIds ?? [componentFocus.footprintId]).filter((id) => assigned.has(id));
+    const ids = (componentFocus.footprintIds ?? [componentFocus.footprintId]).filter((id) =>
+      assigned.has(id),
+    );
     if (!ids.length) return;
     cad.select(null);
     setBoardSelected(false);
@@ -3157,7 +3165,7 @@ function PCBModelPreview({
     !cad.tool &&
     !measuring &&
     !annotating &&
-    (failed || !!(ready && !status));
+    (failed || !!(ready && !status && !linkedCadPending));
   useImperativeHandle(
     modelCheckRecheck,
     () => () => {
@@ -3174,10 +3182,12 @@ function PCBModelPreview({
     const complete =
       completedCheckBasis.current?.board === board &&
       completedCheckBasis.current?.schematic === schematic &&
+      !linkedCadPending &&
       !status;
     onModelChecksChange?.({
       board,
       schematic,
+      modelCad,
       issues: modelCheckIssues,
       state: failed ? 'error' : complete ? 'ready' : 'loading',
       complete: !failed && complete,
@@ -3188,6 +3198,8 @@ function PCBModelPreview({
     onModelChecksChange,
     board,
     schematic,
+    modelCad,
+    linkedCadPending,
     modelCheckIssues,
     failed,
     status,
@@ -3210,20 +3222,17 @@ function PCBModelPreview({
     if (locateModelCheckIssue(modelCheckFocus.footprintId))
       lastCheckFocus.current = modelCheckFocus;
   }, [modelCheckFocus, board, active, status, issueNavigationBlocked]);
-  const annotationDisabled =
-    !ready || failed || !schematic || !annotationProps || annotationProps.disabled;
   function activateInteraction() {
     cad.clear();
     setAnnotating(false);
     closeMeasurement();
   }
   function activateAnnotation() {
-    setAnnotationsOpened(true);
     setAnnotating(true);
     closeMeasurement();
   }
   const drawingSketch = cad.tool === 'sketch' && cad.sketchPhase === 'sketch';
-  const pointerTool = Boolean(cad.tool && (cad.tool !== 'sketch' || drawingSketch));
+  const pointerTool = Boolean(cad.tool && cad.tool !== 'machine' && (cad.tool !== 'sketch' || drawingSketch));
   const errorFeedback = (
     <>
       {failed && (
@@ -3346,7 +3355,7 @@ function PCBModelPreview({
         closeMeasurement();
       },
     });
-  return (
+  const preview = (
     <section
       ref={surface}
       className="pcb-model-preview"
@@ -3364,45 +3373,30 @@ function PCBModelPreview({
         <div className="model-drawing-region editor-drawing-region">
           {!readOnly && (
             <div
+              ref={bindToolbarWheel}
               className="editor-toolbar pcb-object-toolbar"
               role="group"
               aria-label="Assembly tools"
             >
-              <div className="editor-tool-group" role="group" aria-label="Canvas modes">
-                <button
-                  className={`tool-button${interacting ? ' active' : ''}`}
-                  aria-label="Interaction mode"
-                  title="Interaction mode"
-                  aria-pressed={interacting}
-                  disabled={interactionDisabled}
-                  onClick={activateInteraction}
-                >
-                  <MousePointer2 size={17} />
-                </button>
-                <button
-                  className={`tool-button${annotating ? ' active' : ''}`}
-                  aria-label="Annotation mode"
-                  title="Annotation mode"
-                  aria-pressed={annotating}
-                  disabled={annotationDisabled}
-                  onClick={activateAnnotation}
-                >
-                  <MessageSquareText size={17} />
-                </button>
-              </div>
               {cad.toolbar}
             </div>
           )}
-          <div className="pcb-object-stage">
+          <div
+            className="pcb-object-stage"
+            style={
+              { '--model-copper-opacity': highlightOpacity(transparency.copper) } as CSSProperties
+            }
+          >
             {!ready && !failed && (
               <div className="model-loading-overlay">
                 <WorkspaceLoading panel detail={projectTitle} label="Preparing 3D board geometry" />
               </div>
             )}
-            {!readOnly && cad.placementPanel}
+            {!readOnly && cad.toolProperties}
             {!readOnly && cad.error}
             <div
               className="pcb-model-canvas"
+              data-render-target={renderEnabled ? renderSettings.samples : undefined}
               ref={host}
               aria-label="Interactive 3D board"
               tabIndex={0}
@@ -3755,8 +3749,23 @@ function PCBModelPreview({
                 }
               }}
             />
+            {inspectTags && ready && !failed && footprintFocus && (
+              <ModelTagDrawing
+                board={board}
+                parts={schematic?.parts}
+                paths={routes.paths}
+                whole={routes.whole}
+                hiddenNets={routes.hiddenNets}
+                members={footprintFocus}
+                projection={tagProjection}
+                exploded={explosionActive}
+                copperVisible={boardDisplay.copper}
+                modelsVisible={modelsVisible}
+              />
+            )}
             {!readOnly && measuring && (
               <>
+                <MeasurementReadout measurement={measurement} spatial />
                 <ModelMeasurementDrawing
                   measurement={measurement}
                   project={projectMeasurement}
@@ -3774,6 +3783,8 @@ function PCBModelPreview({
                 view={annotationView}
                 {...annotationProps}
                 pick={(point) => pickAnnotation.current(point)}
+                onOrbit={(dx, dy) => orbitAnnotation.current(dx, dy)}
+                onZoom={(event) => zoomAnnotation.current(event)}
                 captureImage={(...args) => captureAnnotation.current(...args)}
                 onExit={() => setAnnotating(false)}
                 onSelection={selectAnnotation}
@@ -3923,6 +3934,16 @@ function PCBModelPreview({
                 </details>
               </div>
             )}
+            {!readOnly && visible && canvasModes && (
+              <CanvasModeSwitch
+                interacting={interacting}
+                annotating={annotating}
+                interactionDisabled={interactionDisabled}
+                annotationDisabled={annotationDisabled || cad.selectionBlocked}
+                onInteraction={activateInteraction}
+                onAnnotation={activateAnnotation}
+              />
+            )}
             {(readOnly || !statusBar) && statusFeedback}
             {errorTarget ? (
               createPortal(errorFeedback, errorTarget)
@@ -3969,13 +3990,14 @@ function PCBModelPreview({
                 aria-label="Board properties"
                 hidden={!boardSelected || cad.inspecting}
               >
-                <div className="model-properties-body">
+                <AssemblyProperties>
                   <NumberField
                     label="Board thickness (mm)"
                     value={board.thickness}
                     min={0.1}
                     max={20}
                     active={boardPropertiesActive}
+                    onRequestSave={onRequestSave}
                     disabled={!onBoardThicknessChange}
                     onCommit={(thickness) => onBoardThicknessChange?.(board, thickness) ?? false}
                   />
@@ -3985,7 +4007,7 @@ function PCBModelPreview({
                     disabled={!boardPropertiesActive}
                     onChange={setMaskColor}
                   />
-                </div>
+                </AssemblyProperties>
               </section>
               {!cad.inspecting && !boardSelected && (
                 <section
@@ -4028,7 +4050,7 @@ function PCBModelPreview({
                       )
                     ) : (
                       <PropertiesEmptyState icon={AssemblyIcon}>
-                        Select an element to view its properties.
+                        {propertyHints.assembly}
                       </PropertiesEmptyState>
                     )}
                     {componentDeleteError && (
@@ -4041,8 +4063,10 @@ function PCBModelPreview({
               )}
             </EditorDisplayDrawer>
             <ModelDisplayPanel
-              exploded={exploded}
-              onExplodedChange={setExploded}
+              board={board}
+              routes={routes}
+              initialExplosion={explodedRef.current}
+              onExplodedChange={changeExplosion}
               explodedDisabled={cad.selectionBlocked || Boolean(cad.tool)}
               ready={ready && !failed}
               orthographic={orthographic}
@@ -4050,6 +4074,7 @@ function PCBModelPreview({
               renderEnabled={renderEnabled}
               renderLoading={renderLoading}
               renderDisabled={Boolean(cad.tool || cad.preview || cad.selectionBlocked)}
+              onRenderSettings={onRenderSettings}
               onRenderChange={(enabled) => {
                 setRenderError('');
                 setExportStatus('');
@@ -4079,6 +4104,7 @@ function PCBModelPreview({
       </div>
     </section>
   );
+  return <TagLayerProvider>{preview}</TagLayerProvider>;
 }
 
 export default memo(PCBModelPreview, (previous, next) => {

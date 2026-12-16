@@ -1,5 +1,6 @@
 import { compileCapabilitySchema } from '../api/capability-schema';
 import { uid } from './circuit';
+import { isOwnedProjectNode } from './immutable-project';
 import type { PCB } from './pcb';
 import { pcbGraphicPoints } from './pcb-geometry';
 import type { Project } from './project';
@@ -32,12 +33,16 @@ type ModelCadBoolean = {
 export type ModelCadShape = {
   kind: 'box' | 'cylinder' | 'extrusion' | 'boolean';
   size: ModelCadVector;
+  /** Smaller top diameter for a tapered cylinder. X/Y retain the base diameter. */
+  topDiameterMm?: number;
   profile?: ModelCadProfile;
   edgeTreatment?: ModelCadEdgeTreatment;
   boolean?: ModelCadBoolean;
 };
 export type ModelCadObject = {
   id: string;
+  /** This solid represents the identified PCB footprint in Assembly. */
+  footprintId?: string;
   name: string;
   kind: ModelCadShape['kind'];
   /** Native PCB axes; Z is centred on the PCB thickness. */
@@ -50,6 +55,7 @@ export type ModelCadObject = {
   opacity: number;
   /** Optional RGB appearance override; absence uses the selected material color. */
   color?: string;
+  topDiameterMm?: number;
   profile?: ModelCadProfile;
   edgeTreatment?: ModelCadEdgeTreatment;
   boolean?: ModelCadBoolean;
@@ -115,7 +121,10 @@ function shapeSchema(depth: number): Record<string, unknown> {
     edgeTreatment: modelCadEdgeTreatmentSchema,
   };
   const alternatives: Record<string, unknown>[] = [
-    object({ kind: { enum: ['box', 'cylinder'] }, ...common }, ['edgeTreatment']),
+    object({ kind: { enum: ['box', 'cylinder'] }, ...common, topDiameterMm: number(0.5, 1000) }, [
+      'edgeTreatment',
+      'topDiameterMm',
+    ]),
     object({ kind: { const: 'extrusion' }, ...common, profile: modelCadProfileSchema }, [
       'edgeTreatment',
     ]),
@@ -149,11 +158,13 @@ const modelCadShapeSchema = shapeSchema(0);
 export const modelCadObjectSchema = object(
   {
     id: identity,
+    footprintId: identity,
     name: { type: 'string', minLength: 1, maxLength: 80, pattern: '^[^\\x00-\\x1f\\x7f]+$' },
     kind: { enum: ['box', 'cylinder', 'extrusion', 'boolean'] },
     position: vector(-100000, 100000),
     rotation: vector(-360, 360),
     size: vector(0.5, 1000),
+    topDiameterMm: number(0.5, 1000),
     material: { enum: ['aluminium', 'pmma', 'plastic'] },
     opacity: number(0.05, 1),
     color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', minLength: 7, maxLength: 7 },
@@ -167,7 +178,7 @@ export const modelCadObjectSchema = object(
       additionalProperties: false,
     },
   },
-  ['profile', 'edgeTreatment', 'boolean', 'color'],
+  ['profile', 'edgeTreatment', 'boolean', 'color', 'topDiameterMm', 'footprintId'],
 );
 const modelCadSchema = object({
   version: { const: 1 },
@@ -256,7 +267,7 @@ export function validateModelCadProfile(input: unknown, size: ProfileSize): Mode
 }
 
 function selectableEdges(shape: ModelCadShape): ModelCadSelectableEdge[] {
-  if (shape.kind === 'boolean') return [];
+  if (shape.kind === 'boolean' || shape.topDiameterMm !== undefined) return [];
   const edges: ModelCadSelectableEdge[] = [];
   const profile =
     shape.kind === 'extrusion'
@@ -320,6 +331,11 @@ export function validateModelCadShape(input: unknown): ModelCadShape {
   if (!result.valid) return fail(`Invalid shape: ${result.error}.`);
   let operations = 0;
   const visit = (shape: ModelCadShape, depth: number) => {
+    if (
+      shape.topDiameterMm !== undefined &&
+      (shape.kind !== 'cylinder' || shape.topDiameterMm >= shape.size.x - epsilon)
+    )
+      return fail('A taper requires a cylinder with a smaller top diameter.');
     if (shape.kind === 'cylinder' && shape.size.x !== shape.size.y)
       return fail('A cylinder must have equal X and Y diameters.');
     if (shape.kind === 'extrusion') validateModelCadProfile(shape.profile, shape.size);
@@ -363,6 +379,7 @@ export function modelCadShape(body: ModelCadObject | ModelCadShape): ModelCadSha
     kind: body.kind,
     size: { x: body.size.x, y: body.size.y, z: body.size.z },
   };
+  if (body.topDiameterMm !== undefined) shape.topDiameterMm = body.topDiameterMm;
   if (body.profile)
     shape.profile =
       body.profile.kind === 'polygon'
@@ -389,7 +406,12 @@ export function modelCadGeometryKey(body: ModelCadObject | ModelCadShape): strin
   return JSON.stringify(modelCadShape(body));
 }
 export function modelCadRequiresPreparation(body: ModelCadObject | ModelCadShape): boolean {
-  return body.kind === 'extrusion' || body.kind === 'boolean' || body.edgeTreatment !== undefined;
+  return (
+    body.kind === 'extrusion' ||
+    body.kind === 'boolean' ||
+    body.edgeTreatment !== undefined ||
+    body.topDiameterMm !== undefined
+  );
 }
 
 export function modelCadOperandBounds(operand: ModelCadOperand): ModelCadBounds {
@@ -436,20 +458,16 @@ function booleanBounds(operation: ModelCadBoolean): ModelCadBounds {
   return { min, max };
 }
 
-export function newModelCadBooleanObject(
-  target: ModelCadObject,
-  tool: ModelCadObject,
+/** Compose two placed shapes in a new local frame, keeping the input poses intact. */
+export function modelCadBooleanOperand(
+  target: ModelCadOperand,
+  tool: ModelCadOperand,
   operation: ModelCadBooleanOperation,
-  resultId = uid(),
-): ModelCadObject {
-  validateModelCadObject(target);
-  validateModelCadObject(tool);
-  if (target.id === tool.id) return fail('Choose two different bodies for a Boolean operation.');
-  const operands: [ModelCadOperand, ModelCadOperand] = [target, tool].map((body) => ({
-    shape: modelCadShape(body),
-    position: { ...body.position },
-    rotation: { ...body.rotation },
-  })) as [ModelCadOperand, ModelCadOperand];
+): ModelCadOperand {
+  const operands: [ModelCadOperand, ModelCadOperand] = [
+    { ...target, position: { ...target.position } },
+    { ...tool, position: { ...tool.position } },
+  ];
   const bounds = booleanBounds({ operation, operands });
   const position = {
     x: (bounds.min.x + bounds.max.x) / 2,
@@ -463,17 +481,38 @@ export function newModelCadBooleanObject(
   };
   for (const operand of operands)
     for (const axis of ['x', 'y', 'z'] as const) operand.position[axis] -= position[axis];
+  return {
+    shape: { kind: 'boolean', size, boolean: { operation, operands } },
+    position,
+    rotation: { x: 0, y: 0, z: 0 },
+  };
+}
+
+export function newModelCadBooleanObject(
+  target: ModelCadObject,
+  tool: ModelCadObject,
+  operation: ModelCadBooleanOperation,
+  resultId = uid(),
+): ModelCadObject {
+  validateModelCadObject(target);
+  validateModelCadObject(tool);
+  if (target.id === tool.id) return fail('Choose two different bodies for a Boolean operation.');
+  const operand = (body: ModelCadObject) => ({
+    shape: modelCadShape(body),
+    position: { ...body.position },
+    rotation: { ...body.rotation },
+  });
+  const result = modelCadBooleanOperand(operand(target), operand(tool), operation);
   return validateModelCadObject({
     id: resultId,
     name: `${target.name.slice(0, 65)} ${operation}`,
-    kind: 'boolean',
-    position,
-    rotation: { x: 0, y: 0, z: 0 },
-    size,
+    ...result.shape,
+    position: result.position,
+    rotation: result.rotation,
     material: target.material,
     opacity: target.opacity,
+    ...(target.footprintId && { footprintId: target.footprintId }),
     ...(target.color === undefined ? {} : { color: target.color }),
-    boolean: { operation, operands },
   });
 }
 
@@ -486,10 +525,15 @@ export function validateModelCadObject(input: unknown): ModelCadObject {
   return body;
 }
 
+// A placement retains the exact detached extension. Project-wide IDs and
+// footprint links still depend on the receiving board and are checked there.
+const validatedModels = new WeakSet<ModelCAD>();
+
 export function validateModelCad(input: unknown): ModelCAD {
+  const model = input as ModelCAD;
+  if (validatedModels.has(model)) return model;
   const result = checkModel(input);
   if (!result.valid) return fail(`Invalid model: ${result.error}.`);
-  const model = input as ModelCAD;
   if (JSON.stringify(model).length > 256000)
     return fail('Model parameters exceed the supported 256,000-character native limit.');
   const identities = new Set<string>();
@@ -498,12 +542,38 @@ export function validateModelCad(input: unknown): ModelCAD {
     if (identities.has(body.id.toLowerCase())) return fail('Object identities must be unique.');
     identities.add(body.id.toLowerCase());
   }
+  if (isOwnedProjectNode(model)) validatedModels.add(model);
   return model;
 }
 
 export function modelCadFromProject(project: Project): ModelCAD | null {
   const input = project.extensions[MODEL_CAD_EXTENSION];
   return input === undefined ? null : validateModelCad(input);
+}
+
+/** Multiple independent bodies may jointly represent the same footprint. */
+export function modelCadFootprints(model: ModelCAD | null) {
+  const ids = new Set<string>();
+  for (const body of model?.objects ?? []) if (body.footprintId) ids.add(body.footprintId);
+  return ids;
+}
+
+/** Only ordinary board editing/sync may unlink removed packages. Native input must validate. */
+export function withModelCadBoard(project: Project, board: PCB): Project {
+  const next = { ...project, pcb: board };
+  if (board.footprints === project.pcb?.footprints) return next;
+  const model = modelCadFromProject(project);
+  if (!model) return next;
+  const removed = modelCadFootprints(model);
+  if (!removed.size) return next;
+  for (const fp of board.footprints) removed.delete(fp.id);
+  if (!removed.size) return next;
+  const objects = model.objects.map((body) => {
+    if (!body.footprintId || !removed.has(body.footprintId)) return body;
+    const { footprintId, ...independent } = body;
+    return independent;
+  });
+  return withModelCad(next, { ...model, objects });
 }
 
 export function modelCadBoardBounds(board: PCB) {

@@ -25,6 +25,9 @@ class Element {
   getAttribute(name: string) {
     return this.attributes.get(name) ?? null;
   }
+  hasAttribute(name: string) {
+    return this.attributes.has(name);
+  }
   setAttribute(name: string, value: string) {
     this.writes++;
     this.attributes.set(name, value);

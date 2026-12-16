@@ -1,13 +1,8 @@
 import { uid, type Point } from './circuit';
 import type { PCB } from './pcb';
 import { routePoints, type PCBSelection } from './pcb-layout';
-import {
-  pointSegmentDistance,
-  segmentDistance,
-  squaredDistance,
-  trackTouchesPolygon,
-} from './pcb-collision';
-import { preparePCBTrackAnchors } from './pcb-track-anchors';
+import { pointSegmentDistance, segmentDistance, squaredDistance } from './pcb-collision';
+import { preparePCBDragAnchors, trackTouchesAnchor } from './pcb-track-anchors';
 import { preparePCBArtworkObstacles } from './pcb-routing-artwork';
 import { createPCBRouter } from './pcb-routing';
 import type { PCBTrackDragPreview } from './pcb-track-drag';
@@ -67,13 +62,13 @@ export function createPCBTrackChainDrag(
     )
       return;
     let work = 0;
-    const spend = () => {
-      if (++work > 2_000_000) throw new Error(limitMessage);
+    const spend = (units = 1) => {
+      work += units;
+      if (work > 2_000_000) throw new Error(limitMessage);
     };
-    const anchors = preparePCBTrackAnchors(board, {
+    const anchors = preparePCBDragAnchors(board, {
       netId: leader.netId,
       layer: leader.layer,
-      centers: true,
       limitMessage,
     });
     const copper = board.tracks.filter((t) => t.netId === leader.netId && t.layer === leader.layer);
@@ -86,11 +81,7 @@ export function createPCBTrackChainDrag(
         const endpoint = before ? points[0] : points.at(-1)!;
         const current = before ? parts[0].track : parts.at(-1)!.track;
         const cap = { ...current, start: endpoint, end: endpoint };
-        if (
-          anchors.some(
-            (a) => same(a.center, endpoint) || trackTouchesPolygon(cap, a.polygon, spend),
-          )
-        )
+        if (anchors.some((a) => same(a.center, endpoint) || trackTouchesAnchor(cap, a, spend)))
           break;
         const incident = copper.filter((t) => {
           spend();
@@ -129,12 +120,12 @@ export function createPCBTrackChainDrag(
       const track = part.track;
       for (const anchor of anchors) {
         spend();
-        if (!trackTouchesPolygon(track, anchor.polygon, spend)) continue;
+        if (!trackTouchesAnchor(track, anchor, spend)) continue;
         if (
           !same(anchor.center, first) &&
           !same(anchor.center, last) &&
-          !trackTouchesPolygon({ ...track, start: first, end: first }, anchor.polygon, spend) &&
-          !trackTouchesPolygon({ ...track, start: last, end: last }, anchor.polygon, spend)
+          !trackTouchesAnchor({ ...track, start: first, end: first }, anchor, spend) &&
+          !trackTouchesAnchor({ ...track, start: last, end: last }, anchor, spend)
         )
           return;
       }

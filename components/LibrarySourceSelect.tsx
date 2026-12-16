@@ -12,6 +12,11 @@ import Select, { type SelectOption } from './Select';
 
 type Category = { id: string; name: string; children: Category[] };
 export const projectDrawingSource = 'project:drawings';
+export const catalogLabels = {
+  KiCad: 'KiCad',
+  NextPCB: 'HQ Online · NextPCB',
+  JLCPCB: 'JLCPCB · EasyEDA',
+} satisfies Record<Source, string>;
 export type LibraryCategoryReload = { source: Source; serial: number };
 export type LibraryCategoryStatus = {
   source: string;
@@ -173,7 +178,7 @@ export default function LibrarySourceSelect({
         label="Library source"
         value={project ? projectDrawingSource : source}
         options={[
-          ...librarySources.map((value) => ({ value, label: value })),
+          ...librarySources.map((value) => ({ value, label: catalogLabels[value] })),
           ...(includeProjectDrawings ? [{ value: projectDrawingSource, label: 'Project' }] : []),
         ]}
         onChange={(provider) => {

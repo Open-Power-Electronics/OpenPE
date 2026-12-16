@@ -57,7 +57,8 @@ export function filterModelCadSelection(
 
 /** These identities describe untreated analytic topology, never tessellation triangles. */
 export function modelCadSelectableFaceIds(object: ModelCadObject): string[] {
-  if (object.kind === 'boolean' || object.edgeTreatment) return [];
+  if (object.kind === 'boolean' || object.edgeTreatment || object.topDiameterMm !== undefined)
+    return [];
   const profile = object.kind === 'extrusion' ? object.profile : undefined;
   const circular = object.kind === 'cylinder' || profile?.kind === 'circle';
   const sides = profile?.kind === 'polygon' ? profile.points.length : 4;

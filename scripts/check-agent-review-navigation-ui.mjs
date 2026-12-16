@@ -153,12 +153,27 @@ try {
   });
   const pose = await page.evaluate(() => [scrollY, document.querySelector('#editor').scrollTop]);
   await review.evaluate((element) => element.focus({ preventScroll: true }));
-  await review.press('Enter');
+  await page.keyboard.down('Enter');
+  // The held navigation key now repeats over Apply, which needs a fresh activation.
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
   assert.equal(
     await apply('first-review').evaluate((element) => element === document.activeElement),
     true,
   );
   assert.equal(await inView(apply('first-review')), true);
+  for (const type of ['keydown', 'keyup']) {
+    assert.equal(
+      await apply('first-review').evaluate(
+        (element, phase) =>
+          element.dispatchEvent(
+            new KeyboardEvent(phase, { key: ' ', keyCode: 229, bubbles: true, cancelable: true }),
+          ),
+        type,
+      ),
+      false,
+    );
+  }
   assert.deepEqual(
     await page.evaluate(() => window.executions),
     [],
@@ -181,6 +196,8 @@ try {
 
   await input.evaluate((element) => element.focus({ preventScroll: true }));
   await input.dispatchEvent('compositionstart');
+  await apply('first-review').click();
+  assert.deepEqual(await page.evaluate(() => window.executions), []);
   await review.click();
   await chat.getByRole('button', { name: 'Latest messages', exact: true }).click();
   assert.equal(await input.evaluate((element) => element === document.activeElement), true);

@@ -1,7 +1,9 @@
 'use client';
+import { guardButtonActivation } from './button-activation';
 import QuantityInput from './QuantityInput';
 import {
   Fragment,
+  type KeyboardEvent,
   type ReactNode,
   lazy,
   memo,
@@ -14,14 +16,14 @@ import {
 import {
   Activity,
   Check,
-  ClipboardCheck,
+  Tags,
   FolderSearch,
   Plus,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import type { Circuit, Part } from '@/lib/circuit';
-import { displayPartValue, footprintSearchTerm, onlineFootprintLibrary, partFields, partFootprint } from '@/lib/library';
+import { componentPinCount, displayPartValue, footprintSearchTerm, onlineFootprintLibrary, partFields, partFootprint } from '@/lib/library';
 import {
   preparePartProperties,
   simulationSourceProperties,
@@ -237,6 +239,16 @@ function PartProperties({
   const [ref, setRef] = useState(part.ref),
     [value, setValue] = useState(() => displayPartValue(part));
   const [rows, setRows] = useState(() => propertyRows(part));
+  const spiceValue = spiceAvailable && rows.some((row) => row.sourceKey);
+  const newFieldName = useRef<HTMLInputElement>(null);
+  const focusNewField = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusNewField.current) return;
+    focusNewField.current = false;
+    const field = newFieldName.current;
+    if (active && !locked && field?.getClientRects().length && !field.closest('[inert]'))
+      field.focus({ preventScroll: true });
+  }, [rows, active, locked]);
   const rowFields = Object.fromEntries(
     rows.filter((row) => !row.sourceKey).map((row) => [row.name, row.value]),
   );
@@ -265,6 +277,9 @@ function PartProperties({
   const modelBrowseButton = useRef<HTMLButtonElement>(null);
   const modelBrowseRequest = useRef(0);
   const composing = useRef(false);
+  function guardPropertyAction(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.target instanceof HTMLButtonElement) guardButtonActivation(event, composing.current);
+  }
   const pendingProperties = useMemo(() => {
     try {
       return !!preparePartProperties(part, ref, value, rows) || mapping !== null;
@@ -874,6 +889,7 @@ function PartProperties({
                 </span>
               ) : (
                 <input
+                  ref={row.fresh && i === rows.length - 1 ? newFieldName : undefined}
                   className="property-field-name"
                   aria-label={`Field ${i + 1} name`}
                   aria-description={row.name}
@@ -954,9 +970,10 @@ function PartProperties({
                   className="icon-button"
                   aria-label={`Remove field ${row.label || row.name || i + 1}`}
                   title="Remove field"
+                  data-edit-action
                   disabled={!active}
                   onClick={() => {
-                    if (!active) return;
+                    if (!active || locked || composing.current) return;
                     const next = rows.filter((_, j) => i !== j);
                     setRows(next);
                     save(next);
@@ -977,6 +994,26 @@ function PartProperties({
       <div
         className="part-properties"
         data-pending-edit={pendingProperties}
+        onPointerDownCapture={(event) => {
+          if (
+            composing.current &&
+            event.target instanceof Element &&
+            event.target.closest('button')
+          )
+            event.preventDefault();
+        }}
+        onClickCapture={(event) => {
+          if (
+            composing.current &&
+            event.target instanceof Element &&
+            event.target.closest('button')
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+        onKeyDownCapture={guardPropertyAction}
+        onKeyUpCapture={guardPropertyAction}
         onCompositionStart={(event) => {
           if (geometryContainer.current?.contains(event.target as Node)) return;
           composing.current = true;
@@ -995,8 +1032,19 @@ function PartProperties({
             (event.target instanceof Element && event.target.closest('.property-tabs-action'))
           )
             return;
-          if (!active || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-            event.preventDefault();
+          if (
+            !active ||
+            composing.current ||
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === 229
+          ) {
+            if (
+              !active ||
+              event.key === 'Enter' ||
+              event.key === 'Escape' ||
+              (isCommandModifier(event) && event.key.toLowerCase() === 's')
+            )
+              event.preventDefault();
             event.stopPropagation();
             return;
           }
@@ -1029,6 +1077,7 @@ function PartProperties({
                 Reference
                 <input
                   aria-label="Component reference"
+                  aria-invalid={Boolean(error && !ref.trim()) || undefined}
                   value={ref}
                   disabled={!active}
                   onChange={(e) => {
@@ -1037,10 +1086,14 @@ function PartProperties({
                 />
               </label>
               <label>
-                Value
+                {spiceValue ? 'Value (SPICE)' : 'Value'}
                 <input
                   aria-label="Component value"
-                  readOnly={spiceAvailable && rows.some((row) => row.sourceKey)}
+                  aria-invalid={Boolean(error && !value.trim()) || undefined}
+                  aria-description={
+                    spiceValue ? 'Source parameters are on the SPICE tab.' : undefined
+                  }
+                  readOnly={spiceValue}
                   value={value}
                   disabled={!active}
                   onChange={(e) => {
@@ -1054,10 +1107,13 @@ function PartProperties({
               <button
                 type="button"
                 className="property-add-field"
+                data-edit-action
                 disabled={!active}
-                onClick={() =>
-                  setRows([...rows, { name: '', value: '', fresh: true, simulation: false }])
-                }
+                onClick={() => {
+                  if (!active || locked || composing.current) return;
+                  focusNewField.current = true;
+                  setRows([...rows, { name: '', value: '', fresh: true, simulation: false }]);
+                }}
               >
                 <Plus size={15} />
                 Add field
@@ -1065,7 +1121,7 @@ function PartProperties({
             </div>
             {geometryFields && <div ref={geometryContainer}>{geometryFields}</div>}
           </PropertyTab>
-          <PropertyTab label="Rule" icon={ClipboardCheck}>
+          <PropertyTab label="Setup" icon={Tags}>
             {(visible) => (
               <ComponentRules
                 key={`${circuit?.id}:${part.id}`}
@@ -1117,6 +1173,7 @@ function PartProperties({
           <LibraryChooser
             capabilityHost={capabilityHost}
             kind="footprints"
+            targetCount={componentPinCount(circuit, part)}
             initialSearch={footprintSearchTerm(footprintId)}
             initialLibrary={footprintLibrary}
             initialFootprintId={footprintLibrary ? footprintId : undefined}

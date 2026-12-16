@@ -1,5 +1,5 @@
 import type { CapabilityHost } from '../api/capabilities';
-import { agentProviderIds, mutablePluginProviders } from './agent-providers';
+import { pluginProviderIds, mutablePluginProviders } from './agent-providers';
 import { api } from './bridge';
 
 export function registerProviderPluginCapabilities(host: CapabilityHost) {
@@ -11,7 +11,7 @@ export function registerProviderPluginCapabilities(host: CapabilityHost) {
       description: 'Read installed or configured Agent provider plugins and the supported actions.',
       inputSchema: {
         type: 'object',
-        properties: { provider: { enum: agentProviderIds }, refresh: { type: 'boolean' } },
+        properties: { provider: { enum: pluginProviderIds }, refresh: { type: 'boolean' } },
         required: ['provider'],
         additionalProperties: false,
       },

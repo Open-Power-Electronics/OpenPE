@@ -331,7 +331,29 @@ try {
     1,
   );
   assert.equal(await category('OpenPE').count(), 0);
-  await overviewSearch.fill('');
+  const clearSearch = page.getByRole('button', { name: 'Clear plugin search', exact: true });
+  await overviewSearch.dispatchEvent('compositionstart');
+  await clearSearch.click();
+  assert.equal(await overviewSearch.inputValue(), 'Design tools');
+  await overviewSearch.dispatchEvent('compositionend');
+  for (const keyCode of [13, 229]) {
+    const prevented = await clearSearch.evaluate((button, code) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        keyCode: code,
+        bubbles: true,
+        cancelable: true,
+      });
+      button.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, keyCode);
+    assert.equal(prevented, keyCode === 229);
+  }
+  await clearSearch.press('Space');
+  assert.equal(await overviewSearch.inputValue(), '');
+  assert.equal(await overviewSearch.evaluate((node) => node === document.activeElement), true);
+  assert.equal(await clearSearch.count(), 0);
+  assert.equal(await category('OpenPE').count(), 1);
   await page.waitForFunction(() =>
     [...document.images].every((image) => image.complete && image.naturalWidth),
   );

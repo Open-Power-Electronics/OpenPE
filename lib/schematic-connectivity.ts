@@ -1,4 +1,4 @@
-import { pinPositions, type Circuit, type Part, type Point } from './circuit';
+import { pinPositions, type Circuit, type Part, type Point, type Wire } from './circuit';
 import { unitGraphics } from './library';
 import { schematicSheetBlocks, schematicSheetPorts, type SheetPage } from './schematic-hierarchy';
 import { child, children, val } from './sexpr';
@@ -13,12 +13,50 @@ export type Pin = {
   noConnect: boolean;
   position: Point;
   electricalType: string;
+  powerLabel?: true;
 };
 export const pcbPinKey = (ref: string, number: string) => JSON.stringify([ref, number]);
 const fail = (message: string): never => {
   throw new Error(message);
 };
 const key = (p: Point) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
+
+export function conflictingSchematicReferences(pages: readonly SheetPage[]) {
+  const references = new Map<string, Part[]>();
+  for (const part of pages.flatMap(({ circuit }) => circuit.parts)) {
+    const ref = part.ref.toUpperCase();
+    const units = references.get(ref) ?? [];
+    units.push(part);
+    references.set(ref, units);
+  }
+  const conflicting = new Map<string, Part[]>();
+  for (const [ref, parts] of references) {
+    if (parts.length === 1) continue;
+    if (
+      new Set(parts.map((part) => part.ref)).size > 1 ||
+      new Set(parts.map((part) => part.libId)).size > 1 ||
+      new Set(
+        parts.map((part) =>
+          JSON.stringify([
+            part.value,
+            Object.entries(part.fields ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+          ]),
+        ),
+      ).size > 1 ||
+      new Set(parts.map((part) => part.unit || 1)).size !== parts.length
+    ) {
+      conflicting.set(ref, parts);
+    }
+  }
+  return conflicting;
+}
+
+/** Optional contact detail for read-only schematic inspection. */
+type ContactTrace = {
+  coincident: (index: number, previous: number) => void;
+  contact: (wire: Wire, index: number) => void;
+  link: (a: number, b: number, signal?: string) => void;
+};
 
 function joinPageGeometry(
   circuit: Circuit,
@@ -27,6 +65,7 @@ function joinPageGeometry(
   wires: number[],
   join: (a: number, b: number) => void,
   spend: (count: number) => void,
+  trace?: ContactTrace,
 ) {
   // Buckets only filter candidates. The original distance/bounds predicate
   // still determines every connection.
@@ -68,7 +107,10 @@ function joinPageGeometry(
   for (let i = firstPoint; i < points.length; i++) {
     const p = points[i];
     const previous = coordinates.get(key(p));
-    if (previous !== undefined) join(i, previous);
+    if (previous !== undefined) {
+      join(i, previous);
+      trace?.coincident(i, previous);
+    }
     coordinates.set(key(p), i);
     const nearby = buckets.get(bucketKey(Math.floor(p.x / cell), Math.floor(p.y / cell))) ?? [];
     spend(nearby.length + long.length);
@@ -88,8 +130,10 @@ function joinPageGeometry(
         p.x <= s.maxX &&
         p.y >= s.minY &&
         p.y <= s.maxY
-      )
+      ) {
         join(i, wires[j]);
+        trace?.contact(circuit.wires[j], i);
+      }
     }
   }
 }
@@ -101,10 +145,29 @@ type NetName = {
   scope?: string;
 };
 
+export function preferredNetNames(names: NetName[], root: (index: number) => number) {
+  const groups = new Map<number, NetName[]>();
+  for (const name of names) {
+    const id = root(name.index);
+    const previous = groups.get(id);
+    if (!previous || name.priority < previous[0].priority) groups.set(id, [name]);
+    else if (name.priority === previous[0].priority) previous.push(name);
+  }
+  return groups;
+}
+
+export function schematicNetName(labels: NetName[], pins: Pin[]) {
+  const name = labels.map(({ name }) => name).sort()[0];
+  if (name || !pins.length) return name;
+  const first = [...pins].sort((a, b) => a.key.localeCompare(b.key))[0];
+  return `Net-(${first.part.ref}-Pad${first.number})`;
+}
+
 /** Compile geometry on each sheet before joining project signals and sheet ports. */
 export function schematicConnectivity(
   pages: readonly SheetPage[],
   conflictingReferences?: ReadonlySet<string>,
+  trace?: ContactTrace,
 ) {
   const hierarchical = pages.length > 1;
   let partCount = 0;
@@ -128,11 +191,15 @@ export function schematicConnectivity(
   const join = (a: number, b: number) => {
     parents[root(a)] = root(b);
   };
+  const link = (a: number, b: number, signal?: string) => {
+    join(a, b);
+    trace?.link(a, b, signal);
+  };
   const names: NetName[] = [];
   const signals = new Map<string, number>();
   const named = (signal: string, name: NetName) => {
     const previous = signals.get(signal);
-    if (previous !== undefined) join(name.index, previous);
+    if (previous !== undefined) link(name.index, previous, signal);
     signals.set(signal, name.index);
     names.push(name);
   };
@@ -169,7 +236,8 @@ export function schematicConnectivity(
     const sheetSignals = new Map<string, number>();
     const label = (name: string, index: number, global: boolean) => {
       const previous = sheetSignals.get(name);
-      if (previous !== undefined) join(index, previous);
+      if (previous !== undefined)
+        link(index, previous, trace && JSON.stringify(['sheet', circuit.id, name, 'local']));
       sheetSignals.set(name, index);
       const local = hierarchical && !global;
       const scope = local ? circuit.id : '';
@@ -208,8 +276,9 @@ export function schematicConnectivity(
           number,
         );
         const previous = physical.get(pinKey);
-        if (previous !== undefined) join(index, previous);
+        if (previous !== undefined) link(index, previous, trace && 'pin' + pinKey);
         physical.set(pinKey, index);
+        const powerLabel = power && definitions.length === 1 && val(pin) === 'power_in';
         pins.push({
           key: pinKey,
           part,
@@ -218,8 +287,9 @@ export function schematicConnectivity(
           noConnect: noConnects.has(key(positions[i])),
           position: positions[i],
           electricalType: val(pin),
+          ...(powerLabel && { powerLabel: true as const }),
         });
-        if (power && definitions.length === 1 && val(pin) === 'power_in')
+        if (powerLabel)
           label(part.value, index, val(power) !== 'local');
         else if (
           !power &&
@@ -237,20 +307,28 @@ export function schematicConnectivity(
     for (const port of schematicSheetPorts(circuit)) {
       const index = addAnchor(port);
       const parentPin = interfaces.get(JSON.stringify([blockId, port.name]));
-      if (parentPin !== undefined) join(index, parentPin);
+      if (parentPin !== undefined) link(index, parentPin);
       named(JSON.stringify([circuit.id, 'port', port.name]), {
         name: path + port.name,
         index,
         priority: depth * 2 + 2,
       });
     }
-    joinPageGeometry(circuit, points, firstPoint, wires, join, (count) => {
-      comparisons += count;
-      if (comparisons > 5_000_000)
-        fail(
-          'This schematic exceeds the connectivity update limit. Reduce its size before updating.',
-        );
-    });
+    joinPageGeometry(
+      circuit,
+      points,
+      firstPoint,
+      wires,
+      join,
+      (count) => {
+        comparisons += count;
+        if (comparisons > 5_000_000)
+          fail(
+            'This schematic exceeds the connectivity update limit. Reduce its size before updating.',
+          );
+      },
+      trace,
+    );
   }
-  return { pins, anchors, wireAnchors, names, root, join };
+  return { pins, anchors, wireAnchors, names, root, join, points };
 }

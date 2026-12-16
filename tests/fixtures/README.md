@@ -14,6 +14,7 @@ projects. This index covers inputs shared by regression checks.
 | `pcb-point-queries.ts`                                        | Exhaustive PCB point-selection oracle and interleaved EMC Flyback point shards                   | PCB point-index tests; reads the generated EMC snapshot without changing it                                      |
 | `agent-cli.mjs`, `plugin-cli.mjs`, `plugin-toggle.mjs`        | Mock CLI processes for provider, plugin and cancellation tests                                   | Isolated synthetic processes, not real provider verification                                                     |
 | `agent-capability-cli.mjs`, `agent-capability-claude-cli.mjs` | Codex dynamic-tool and Claude scoped-MCP protocol mocks                                          | Scoped query/execute/observe transport tests                                                                     |
+| `antigravity-acp.mjs` | Synthetic Antigravity ACP process | Custom agent isolation, per-model thinking levels, scoped MCP configuration and cancellation |
 | `agent-pi-cli.mjs`, `agent-acp-cli.mjs`                       | Synthetic Pi RPC and DeepSeek ACP processes                                                      | Scoped tools, model metadata and cancellation tests                                                              |
 
 See [example regeneration](../../docs/EXAMPLES.md#regeneration-and-resource-preparation)

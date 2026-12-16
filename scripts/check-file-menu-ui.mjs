@@ -391,7 +391,7 @@ try {
       .waitFor();
     assert.equal(await page.locator('.app-header').getByRole('alert').count(), 0);
     assert.equal(await page.getByRole('dialog').count(), 0);
-    const expectNoticeAtFooter = async () => {
+    const expectNoticeAtFooter = async (hasCanvas = true) => {
       await operationNotice.evaluate((notice) =>
         Promise.all(notice.getAnimations().map((animation) => animation.finished)),
       );
@@ -399,7 +399,10 @@ try {
       const footer = await page.locator('.editor footer.status-bar:visible').boundingBox();
       const right = notice.x + notice.width;
       assert.ok(Math.abs(footer.x + footer.width - right - 8) < 1);
-      assert.ok(Math.abs(footer.y - notice.y - notice.height - 8) < 1);
+      const modes = page.getByRole('group', { name: 'Canvas modes' });
+      assert.equal(await modes.count(), hasCanvas ? 1 : 0);
+      const bottomAnchor = hasCanvas ? await modes.boundingBox() : footer;
+      assert.ok(Math.abs(bottomAnchor.y - notice.y - notice.height - 8) < 1);
       assert.ok(notice.x >= footer.x, 'The popup fits the drawing area.');
       return right;
     };
@@ -567,7 +570,7 @@ try {
     await operationError.filter({ hasText: 'Fix the source errors before saving' }).waitFor();
     await fileMenuAction(page, ['Export', 'Schematic netlist (XML)']);
     await operationError.filter({ hasText: 'Fix the source errors before exporting' }).waitFor();
-    await expectNoticeAtFooter();
+    await expectNoticeAtFooter(false);
     const dismissMessage = operationNotice.getByRole('button', { name: 'Dismiss message' });
     await dismissMessage.focus();
     await dismissMessage.dispatchEvent('compositionstart');

@@ -169,11 +169,12 @@ npm run simulation:download-examples
 ```
 
 `npm run examples:prepare` generates the two OpenPE analytical STEP bodies
-for EMC Flyback L2 and T1, downloads the WE-CMB manufacturer model and shared
+for EMC Flyback L2 and T1 and the [mounting assembly](EMC-FLYBACK.md#enclosure-cad),
+downloads the WE-CMB manufacturer model and shared
 simulation libraries, generates service formats, prepares simulation and
 portable model sidecars, and verifies the original native file sets, pinned
 footprint/STEP assets and notices.
-`scripts/prepare-emc-analytical-models.ts` reads the `analyticalModels` entries
+`scripts/prepare-emc-analytical-models.ts` reads `analyticalModels` and `mountingModel`
 in [the EMC manifest](../resources/example-catalog/footprints/emc-flyback/manifest.json).
 L2 (`L_8040_Shielded.step`) is an 8.0 × 8.0 × 4.0 mm shielded body with two
 terminals on the existing pads. T1 (`T_EFD25_SMD.step`) is the Würth 750311591
@@ -192,6 +193,9 @@ and size. An existing different file is preserved and preparation fails.
 records the substitution and the WE-CMB terms. The Würth KiCad-library terms
 allow sharing the marked WE-CMB derivative with attribution. End users do not
 download manufacturer models.
+The [prepared display meshes](LIBRARIES.md#assembly-lifetime-and-caches) are
+losslessly encoded OCCT tessellations for viewing only. Component STEP sources,
+placements and notices remain authoritative.
 Project copies, including `examples/project/emc-flyback/models/D_SMA.step`, are
 written from those pinned bytes and are not downloaded again.
 `scripts/download-example-models.ts` writes shared Home libraries such as
@@ -222,6 +226,7 @@ Use the focused checks below with the
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
 | `node scripts/check-reference-ui.mjs`                              | All nine reference schematic/Layout views in an isolated headless renderer with mocked services      |
 | `npm run examples:check-models -- --render`                        | Offline STEP parsing and rendering of the Home Assembly views                                        |
+| `npm run examples:check-models -- --render --studio`               | Verify Home views at the configured sample count, WebGPU presentation and unchanged native data     |
 | `python scripts/check-reference-kicad.py --cli /path/to/kicad-cli` | Actual KiCad 10 connectivity, native geometry and SVG checks; run under KiCad's Python with `pcbnew` |
 
 [SPICE verification](SIMULATION.md#verification-commands) covers the offline Home

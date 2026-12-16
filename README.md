@@ -29,7 +29,9 @@ OpenPE is an AI-native desktop workbench for power electronics engineers, built 
 
 ## Work with an Agent
 
-OpenPE connects to Codex, Claude Code, DeepSeek Harness and Pi runtimes you install separately. Compatible runtimes use scoped tools to inspect the open project and propose schematic, PCB and Assembly edits or run supported simulations. In Review mode you decide which proposed edits to apply. See [Agent tools](docs/API.md#agent-tools).
+OpenPE connects to Codex, Claude Code, DeepSeek Harness, Pi and Antigravity CLI runtimes you install separately. Compatible runtimes use scoped tools to inspect the open project and propose schematic, PCB and Assembly edits or run supported simulations. In Review mode you decide which proposed edits to apply. See [Agent tools](docs/API.md#agent-tools).
+
+In Workbench chat, select **Attach files**, drop files into the composer or paste a screenshot. Preview images, extracted PDF text and supported UTF-8 files before sending. [Attachment limits](docs/API.md#chat-attachments) apply.
 
 [Raw KiCad mode](DESIGN.md#settings-and-appearance) sends selected native files from a chat-only view. The provider you choose receives the prompts and context you send.
 
@@ -49,7 +51,7 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
     </td>
     <td width="33%" valign="top">
       <img src="assets/readme/model-cad.jpg" alt="OpenPE Assembly view of an enclosure with its lid raised over a populated board">
-      <p><b>Assembly.</b> Inspect the populated board in 3D, draw CAD solids around it and export the enclosure as STEP.</p>
+      <p><b>Assembly.</b> Inspect the populated board in 3D and link CAD solids to PCB footprints. Build the <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">EMC Flyback enclosure</a> manually or with the Agent and export STEP.</p>
     </td>
   </tr>
 </table>
@@ -57,9 +59,11 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
 ## Features
 
 - **Native KiCad 10 files.** Edit `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` in Source and save a portable project with its supporting assets. Save retains the bytes of unchanged native files.
+- **Component tags.** Select a component and open **Properties → Setup** to assign colored tags. Unassigned components stay untagged. In **Visualization → Tags**, click the color swatch to choose a preset, adjust the color or enter a six-digit HEX value. Click the check mark to apply the shared color. Select the tag name to highlight it across Schematic, Layout and Assembly. Select a different tag to switch or select the same tag again to clear. Schematic highlights the wires between tagged components. Search **Visualization → Nets** to highlight an entire schematic net, including other branches. Use the eye beside a schematic net to hide its wires, junctions and labels. Highlighting a net clears the shared tag. Selecting a tag clears net highlights in all three editors. Switching tabs keeps the current highlight. Layout and Assembly highlight [exposed traces and whole connected pours](docs/LAYOUT.md#tag-connections), including returns. Trace highlights stop at the pour boundary. Layout uses a light tint for the pour. Dashed airwires mark gaps. In those two views, use the eye beside a net in **Nets** to hide or show its airwires. Assembly also lets you inspect all pads on a net. Adjust part and copper transparency under **Settings → Workspace → Highlight transparency**. Turn on **Views → Explosion** to adjust the direction and layer separation. Switch it off to return to the assembled view.
 - **Local checks and fabrication files.** Run read-only ERC, DRC and Assembly Rule Check (ARC) and export supported Gerber X2, Excellon and board-outline DXF files without installing KiCad. See the [design rules](docs/DESIGN-RULES.md) and [export coverage](docs/FORMAT.md#manufacturing-export).
 - **Hierarchical schematics.** Connect pages with sheet pins, navigate using the sheet path or tree, and synchronize packages and nets across sheets into Layout. [Native hierarchy limits](docs/FORMAT.md#schematic-hierarchy)
 - **Draw component.** Use Symbol for the schematic symbol, Footprint for pads and artwork, and Model for the component’s STEP geometry. Inspect the populated board in Assembly.
+- **[Assembly rendering](docs/LAYOUT.md#assembly-rendering-and-lifetime).** Adjust studio colours, lighting, resolution and sampling in Settings → Render. Export the finished view as a PNG.
 - **Local by default.** Manage independent projects and conversations, recover design drafts and compare local Git history.
 
 ## Built-in plugins
@@ -68,7 +72,7 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
 | [SPICE Simulation](docs/SIMULATION.md)                | Runs supported transients and shows waveforms                                                                                              | Bundled ngspice 47; not production validation                 |
 | [Layout Thermal](docs/THERMAL.md)                     | Estimates steady PCB temperature with Gmsh and Elmer                                                                                       | Board temperature, not junction temperature; no airflow model |
-| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | Inspects copper networks, measures between terminals and produces SPICE subcircuits or adds an editable R/L block to the project schematic | Ideal pads and branch self partial inductance                 |
+| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | Inspects copper networks, measures terminal pairs or [tagged routes](docs/LAYOUT.md#measuring-tagged-routes) and produces SPICE subcircuits or editable schematic R/L blocks | Ideal pads and branch self partial inductance                 |
 | [EMC Analysis](docs/EMC.md)                           | Reviews PCB geometry for EMC risks and records reports                                                                                     | A design review, not an emission or compliance verdict        |
 | [Power Integrity](docs/LAYOUT.md#power-integrity)     | Solves DC voltage drop on the supply and return paths and shows load voltages, copper loss and per-layer voltage and current density maps  | One ideal source and up to 16 constant-current loads          |
 | PE Layout Skill                                       | Gives Agents power-electronics PCB design guidance                                                                                         | Guidance only; not an autorouter                              |

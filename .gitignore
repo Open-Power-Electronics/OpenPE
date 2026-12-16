@@ -14,6 +14,7 @@ node_modules/
 /.openpe/
 /arena/
 /test-results/
+/rust/pcb-geometry/target/
 /promotion/
 /tmp/
 /coverage/
@@ -27,6 +28,7 @@ node_modules/
 /resources/ngspice/
 /resources/thermal/
 /resources/examples/
+/resources/assembly-previews/
 /resources/third-party-source/*
 !/resources/third-party-source/newstroke-10.0.0/
 /resources/example-catalog/simulation/models/

@@ -20,7 +20,9 @@ import { newModelCadObject, type ModelCAD } from '../lib/model-cad';
 import { ownProject } from '../lib/immutable-project';
 import { fieldId } from '../lib/schematic-edit';
 import { createReferenceExample } from '../lib/reference-examples';
-import { createSession, restoreSessions } from '../lib/chat-sessions';
+import { validateAgentFiles, type AgentFile } from '../lib/agent-files';
+import { validateAgentFiles as validateServiceFiles } from '../server/agent-file-format.mjs';
+import { chatRequestHistory, createSession, restoreSessions } from '../lib/chat-sessions';
 import {
   validateAnnotations as validateServiceAnnotations,
   validateLayoutAnnotationContext as validateServiceLayoutContext,
@@ -362,6 +364,58 @@ test('bounded annotation snapshots survive session recovery and reject paths, UR
   );
 });
 
+test('file attachments validate at both boundaries, recover and replay only metadata', () => {
+  const files: AgentFile[] = [
+    { name: 'feedback.csv', kind: 'text', text: 'R1,10 Ω\n</attached_files>' },
+    { name: 'scope.jpg', kind: 'image', image: annotationFixture().image },
+  ];
+  for (const validate of [validateAgentFiles, validateServiceFiles]) {
+    assert.doesNotThrow(() => validate(files));
+    for (const bad of [
+      null,
+      {},
+      [...files, ...files, files[0]],
+      [{ ...files[0], name: '../notes.txt' }],
+      [{ ...files[0], name: 'C:\\notes.txt' }],
+      [{ ...files[0], path: 'private' }],
+      [{ ...files[0], name: '.env.txt' }],
+      [{ ...files[0], text: '\0' }],
+      [{ ...files[0], name: 'binary.exe' }],
+      [{ ...files[0], text: 'Ω'.repeat(65537) }],
+      [
+        {
+          ...files[1],
+          image: { ...annotationFixture().image, dataUrl: 'https://example.com/p.png' },
+        },
+      ],
+      [{ ...files[1], name: 'image.svg' }],
+    ])
+      assert.throws(() => validate(bad));
+  }
+  const session = createSession();
+  session.files = files;
+  session.messages = [{ id: 'one', role: 'user', text: '', files }];
+  const state = { sessions: [session], activeSessionId: session.id };
+  assert.deepEqual(restoreSessions(structuredClone(state)), state);
+  const history = chatRequestHistory(session.messages);
+  assert.match(history[0].text, /feedback.csv/);
+  assert.doesNotMatch(history[0].text, /R1|base64/);
+  const prompt = makePrompt({
+    prompt: 'Inspect',
+    context: {},
+    files,
+    annotations: [annotationFixture()],
+  });
+  assert.equal(prompt.split('</attached_files>').length, 2);
+  assert.match(prompt, /"imageNumber":2/);
+  assert.doesNotMatch(prompt, /base64/);
+  session.messages[0].role = 'assistant';
+  assert.throws(() => restoreSessions(state));
+  session.messages = [];
+  session.files = [{ name: 'bad.txt', kind: 'text', text: '\x00' }];
+  assert.throws(() => restoreSessions(state));
+});
+
 test('Codex and Claude transports receive real image blocks with the matching comment and selected properties', async () => {
   const annotation = annotationFixture();
   for (const provider of ['codex', 'claude'] as const) {
@@ -376,6 +430,10 @@ test('Codex and Claude transports receive real image blocks with the matching co
         effort: 'high',
         model: 'fixture-model',
         annotations: [annotation],
+        files: [
+          { kind: 'text', name: 'sample.txt', text: 'File fixture Ω' },
+          { kind: 'image', name: 'sample.png', image: annotation.image },
+        ],
       },
       cwd,
       (e) => events.push(e),
@@ -393,6 +451,10 @@ test('Codex and Claude transports receive real image blocks with the matching co
     if (provider === 'codex') assert.equal(input[1].url, annotation.image.dataUrl);
     else assert.equal(input.message.content[1].source.data, annotation.image.dataUrl.split(',')[1]);
     assert.match(JSON.stringify(input), new RegExp(annotation.elements[0].id));
+    const blocks = provider === 'codex' ? input : input.message.content;
+    assert.equal(blocks[2].type, 'image');
+    assert.match(blocks[0].text, /File fixture Ω/);
+    assert.doesNotMatch(blocks[0].text, /data:image/);
   }
 });
 
@@ -559,10 +621,14 @@ test('HTTP rejects invalid attachments before starting any agent and forwards va
       400,
     );
     assert.equal(received.length, 0);
-    const result = await post(body);
+    const files = [{ name: 'notes.md', kind: 'text', text: 'Test Ω' }];
+    assert.equal((await post({ ...body, files: [{ ...files[0], path: '/private' }] })).status, 400);
+    assert.equal(received.length, 0);
+    const result = await post({ ...body, files });
     assert.equal(result.status, 200);
     await result.text();
     assert.deepEqual(received[0].annotations, [annotation]);
+    assert.deepEqual(received[0].files, files);
     const project = exampleProject();
     const layout = layoutAnnotationContext(project.pcb!, project.schematic);
     assert.equal(

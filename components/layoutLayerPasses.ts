@@ -1,4 +1,5 @@
-import type { BoardLayer, Footprint, PCB } from '../lib/pcb';
+import type { BoardLayer, Footprint, Pad, PCB } from '../lib/pcb';
+import { padCopperLayers } from '../lib/pcb-connectivity';
 import {
   pcbPadBodyLayers,
   pcbPadPaintLayer,
@@ -6,21 +7,44 @@ import {
   type PCBDisplay,
 } from '../lib/pcb-display';
 
-type LayoutFootprintLayerPass = {
+export type LayoutFootprintLayerPass = {
   id: string;
   footprint: Footprint;
   layer: BoardLayer;
 };
+
+export type LayoutPadPass = { footprint: Footprint; pad: Pad; layer: BoardLayer };
+
+export function visibleDrillPads(
+  board: Pick<PCB, 'layers'>,
+  footprint: Footprint,
+  layers: PCBDisplay,
+) {
+  if (!layers.footprints) return [];
+  return footprint.pads.filter(
+    (pad) =>
+      pad.drill &&
+      (pad.removeUnusedLayers
+        ? padCopperLayers(board, footprint, pad)
+        : pcbPadBodyLayers(board, footprint, pad)
+      ).some((layer) => layers[layer]),
+  );
+}
 
 /** Sparse presentation records retain native objects while giving every layer pass its own key. */
 export function layoutFootprintLayerPasses(
   board: Pick<PCB, 'layers' | 'footprints'>,
   display: PCBDisplay,
   paintOrder: readonly BoardLayer[],
-): { graphics: LayoutFootprintLayerPass[]; captions: LayoutFootprintLayerPass[] } {
+): {
+  graphics: LayoutFootprintLayerPass[];
+  captions: LayoutFootprintLayerPass[];
+  pads: LayoutPadPass[];
+} {
   const graphics: LayoutFootprintLayerPass[] = [];
   const captions: LayoutFootprintLayerPass[] = [];
-  if (!display.footprints) return { graphics, captions };
+  const pads: LayoutPadPass[] = [];
+  if (!display.footprints) return { graphics, captions, pads };
   const visibleOrder = [...new Set(paintOrder)].filter((layer) => display[layer]);
   const visible = new Set(visibleOrder);
   for (const footprint of board.footprints) {
@@ -40,7 +64,10 @@ export function layoutFootprintLayerPasses(
     for (const pad of footprint.pads) {
       const padLayers = pcbPadBodyLayers(board, footprint, pad);
       const owner = pcbPadPaintLayer(padLayers, display, paintOrder);
-      if (owner) graphicLayers.add(owner);
+      if (owner) {
+        graphicLayers.add(owner);
+        pads.push({ footprint, pad, layer: owner });
+      }
       for (const layer of pcbPadSilkscreenDisplayLayers(pad))
         if (visible.has(layer)) graphicLayers.add(layer);
     }
@@ -56,5 +83,5 @@ export function layoutFootprintLayerPasses(
       if (captionLayers.has(layer)) captions.push(pass);
     }
   }
-  return { graphics, captions };
+  return { graphics, captions, pads };
 }

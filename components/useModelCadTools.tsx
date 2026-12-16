@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Box,
+  Boxes,
   Check,
   Circle,
   Combine,
@@ -14,8 +15,6 @@ import {
   PencilRuler,
   Pentagon,
   Square,
-  Radius,
-  CornerDownRight,
   Redo2,
   Ruler,
   RotateCw,
@@ -43,11 +42,15 @@ import {
   type ModelCadSelection,
   type ModelCadSelectionFilters,
 } from '@/lib/model-cad-selection';
+import { solidSketch, type SolidSketch } from './model-cad-parameters';
 import { modelCadSelectableFaces } from './model-cad-faces';
 import type { CanvasMenuAction } from './CanvasContextMenu';
-import Select from './Select';
-import { ExtrudeIcon } from './EditorIcons';
-import ModelCadPanel from './ModelCadPanel';
+import { ChamferIcon, ExtrudeIcon, FilletIcon } from './EditorIcons';
+import ModelCadPanel, { AssemblyProperties } from './ModelCadPanel';
+import { PropertyRow } from './LayoutPropertyFields';
+import type { Circuit } from '@/lib/circuit';
+import ModelCadMachiningPanel from './ModelCadMachiningPanel';
+import { modelCadMachining } from '@/lib/model-cad-machining';
 import ModelCadFeaturePanel, {
   type ModelCadFeatureAction,
   type ModelCadFeatureMode,
@@ -61,20 +64,21 @@ import ModelCadSketchPanel, {
 import styles from './ModelCadTools.module.css';
 
 export type CadHit = { id: string; local: { x: number; y: number; z: number } };
-type Tool = 'box' | 'cylinder' | 'move' | ModelCadFeatureMode | null;
+type Tool = 'box' | 'cylinder' | 'move' | 'machine' | ModelCadFeatureMode | null;
 const featureTool = (tool: Tool): tool is ModelCadFeatureMode =>
   tool === 'sketch' || tool === 'chamfer' || tool === 'fillet' || tool === 'boolean';
 const snap = (n: number) => Math.round(n * 2) / 2;
 
 export function useModelCadTools({
   board,
+  schematic,
   modelCad,
   selectionFilters = DEFAULT_MODEL_CAD_SELECTION_FILTERS,
   host,
   revision,
   active,
   disabled,
-  annotating,
+  annotating: annotationRequested,
   undoDepth,
   redoDepth,
   revertAction,
@@ -82,7 +86,8 @@ export function useModelCadTools({
   onCameraInteraction,
   sidebarVisible = true,
   onShowSidebar,
-  onToggleSidebar,
+  onLocateSolid,
+  onRequestSave,
   onReturnCanvasFocus,
   onAlignSketchView,
   onLeaveSketchView,
@@ -91,6 +96,7 @@ export function useModelCadTools({
   viewOnly = false,
 }: {
   board: PCB;
+  schematic?: Circuit;
   modelCad: ModelCAD | null;
   selectionFilters?: Readonly<ModelCadSelectionFilters>;
   host?: CapabilityHost;
@@ -105,15 +111,21 @@ export function useModelCadTools({
   onCameraInteraction: () => void;
   sidebarVisible?: boolean;
   onShowSidebar?: () => void;
-  onToggleSidebar?: () => void;
+  onLocateSolid: (id: string) => void;
+  onRequestSave?: (saveAs: boolean) => void;
   onReturnCanvasFocus?: () => void;
-  onAlignSketchView: (plane: ModelCadSketchPlane, origin: ModelCadSketch['origin']) => void;
+  onAlignSketchView: (
+    plane: ModelCadSketchPlane,
+    origin: ModelCadSketch['origin'],
+    span?: number,
+  ) => void;
   onLeaveSketchView: () => void;
   measuring?: boolean;
   onMeasure?: () => void;
   viewOnly?: boolean;
 }) {
   const [sketch, setSketch] = useState<ModelCadSketch | null>(null);
+  const [sourceSketch, setSourceSketch] = useState<SolidSketch | null>(null);
   const [sketchPhase, setSketchPhase] = useState<ModelCadSketchPhase>('plane');
   const [sketchShape, setSketchShape] = useState<ModelCadSketch['shape']>('rectangle');
   const [sketchReady, setSketchReady] = useState(false);
@@ -236,12 +248,18 @@ export function useModelCadTools({
         : [],
     [object, selectionFilters.edges, selectionFilters.lines],
   );
+  const machining = useMemo(
+    () => (object && singleBody ? modelCadMachining(object) : null),
+    [object, singleBody],
+  );
   const staged = Boolean(!tool && object && inspectorDirty);
+  const annotating = annotationRequested && !busy && !inspectorDirty;
   const baseBlocked = !host || !active || disabled || busy || annotating;
   const blocked = baseBlocked || viewOnly;
   const cancel = useCallback(() => {
     sketchInput.current = null;
     setSketch(null);
+    setSourceSketch(null);
     setSketchReady(false);
     setFeatureReplacedIds([]);
     if (edgeBase.current) setSelected(edgeBase.current.id);
@@ -293,8 +311,35 @@ export function useModelCadTools({
       setBusy(false);
     }
   }
+  function editProfile(path: string) {
+    if (!object || !singleBody || blocked || tool || inspectorDirtyRef.current) return;
+    const source = solidSketch(object, path);
+    onInteraction(object.id);
+    setPan(false);
+    updateCursor(null);
+    updateDraft(null);
+    setError('');
+    baseRevision.current = revision;
+    setSeed(object);
+    setSourceSketch(source);
+    setSketchShape('rectangle');
+    setSketchPhase('sketch');
+    setSketchReady(false);
+    setTool('sketch');
+  }
+  function startMachining(existing: ModelCadObject | null) {
+    if (blocked || tool || inspectorDirtyRef.current) return;
+    onInteraction();
+    setPan(false);
+    updateCursor(null);
+    updateDraft(null);
+    if (!existing) select(null);
+    setSeed(existing ?? newModelCadObject(board, 'box'));
+    baseRevision.current = revision;
+    setTool('machine');
+  }
   function start(kind: 'box' | 'cylinder') {
-    if (blocked || tool === 'sketch') return;
+    if (blocked || tool === 'sketch' || tool === 'machine' || inspectorDirtyRef.current) return;
     try {
       const body = newModelCadObject(board, kind);
       onInteraction();
@@ -360,7 +405,7 @@ export function useModelCadTools({
       setError('');
       if (next) {
         onInteraction(next.objectId);
-        onShowSidebar?.();
+        if (!tool) onShowSidebar?.();
       }
     } catch (cause) {
       setError((cause as Error).message);
@@ -447,7 +492,14 @@ export function useModelCadTools({
     [draft, tool, opened, object, cursor],
   );
   async function canvasClick(point: { x: number; y: number } | null, snapToGrid = true) {
-    if (blocked || !tool || featureTool(tool) || baseRevision.current !== revision) return;
+    if (
+      blocked ||
+      !tool ||
+      tool === 'machine' ||
+      featureTool(tool) ||
+      baseRevision.current !== revision
+    )
+      return;
     try {
       if (point && currentDraft.current) {
         const next = validateModelCadObject({
@@ -475,7 +527,7 @@ export function useModelCadTools({
       sketchInput.current?.move(point);
       return;
     }
-    if (!tool || featureTool(tool) || blocked) return;
+    if (!tool || tool === 'machine' || featureTool(tool) || blocked) return;
     const next = point ? { x: snap(point.x), y: snap(point.y) } : null;
     updateCursor(next);
   }
@@ -512,7 +564,7 @@ export function useModelCadTools({
       );
     } else {
       await execute(
-        tool === 'sketch' ? 'modelCad.add' : 'modelCad.update',
+        'modelCad.update',
         { boardId: board.id, object: action.object },
         baseRevision.current,
       );
@@ -581,18 +633,6 @@ export function useModelCadTools({
     eligibleTreatmentEdges.length > 0;
   const canCombine =
     !blocked && !tool && !staged && selectionFilters.bodies && (modelCad?.objects.length ?? 0) >= 2;
-  const featureOptions = [
-    ...(canTreat
-      ? [
-          { value: 'chamfer', label: 'Chamfer edges', icon: <CornerDownRight size={16} /> },
-          { value: 'fillet', label: 'Fillet edges', icon: <Radius size={16} /> },
-        ]
-      : []),
-    ...(canCombine
-      ? [{ value: 'boolean', label: 'Boolean solids', icon: <Combine size={16} /> }]
-      : []),
-  ];
-  const modifying = tool === 'chamfer' || tool === 'fillet' || tool === 'boolean';
   const canEdit = !blocked && object && singleBody && !tool && !staged;
   const drawingSketch = tool === 'sketch' && sketchPhase === 'sketch';
   const contextActions: CanvasMenuAction[] = [];
@@ -613,14 +653,14 @@ export function useModelCadTools({
         id: 'cad-fillet',
         group: 'geometry',
         label: 'Fillet edges',
-        icon: Radius,
+        icon: FilletIcon,
         run: () => startFeature('fillet'),
       },
       {
         id: 'cad-chamfer',
         group: 'geometry',
         label: 'Chamfer edges',
-        icon: CornerDownRight,
+        icon: ChamferIcon,
         run: () => startFeature('chamfer'),
       },
     );
@@ -635,9 +675,28 @@ export function useModelCadTools({
   if (canEdit && !pan)
     contextActions.push(
       { id: 'cad-move', group: 'transform', label: 'Move solid', icon: Move3d, run: move },
-      { id: 'cad-rotate', group: 'transform', label: 'Rotate solid 90°', icon: RotateCw, run: () => rotate() },
-      { id: 'cad-duplicate', group: 'transform', label: 'Duplicate solid', icon: Copy, run: duplicate },
-      { id: 'cad-delete', group: 'remove', label: 'Delete solid', icon: Trash2, destructive: true, run: remove },
+      {
+        id: 'cad-rotate',
+        group: 'transform',
+        label: 'Rotate solid 90°',
+        icon: RotateCw,
+        run: () => rotate(),
+      },
+      {
+        id: 'cad-duplicate',
+        group: 'transform',
+        label: 'Duplicate solid',
+        icon: Copy,
+        run: duplicate,
+      },
+      {
+        id: 'cad-delete',
+        group: 'remove',
+        label: 'Delete solid',
+        icon: Trash2,
+        destructive: true,
+        run: remove,
+      },
     );
   if (drawingSketch && !blocked && sketchReady)
     contextActions.push(
@@ -645,14 +704,14 @@ export function useModelCadTools({
         id: 'sketch-fillet',
         group: 'geometry',
         label: 'Fillet sketch corners',
-        icon: Radius,
+        icon: FilletIcon,
         run: () => sketchInput.current?.modify('fillet'),
       },
       {
         id: 'sketch-chamfer',
         group: 'geometry',
         label: 'Chamfer sketch corners',
-        icon: CornerDownRight,
+        icon: ChamferIcon,
         run: () => sketchInput.current?.modify('chamfer'),
       },
     );
@@ -715,13 +774,13 @@ export function useModelCadTools({
               )}
               {button(
                 'Fillet sketch corners',
-                Radius,
+                FilletIcon,
                 () => sketchInput.current?.modify('fillet'),
                 blocked || !sketchReady,
               )}
               {button(
                 'Chamfer sketch corners',
-                CornerDownRight,
+                ChamferIcon,
                 () => sketchInput.current?.modify('chamfer'),
                 blocked || !sketchReady,
               )}
@@ -762,15 +821,22 @@ export function useModelCadTools({
               'Place box',
               Box,
               () => start('box'),
-              blocked || tool === 'sketch',
+              blocked || tool === 'sketch' || tool === 'machine' || staged,
               tool === 'box',
             )}
             {button(
               'Place cylinder',
               Cylinder,
               () => start('cylinder'),
-              blocked || tool === 'sketch',
+              blocked || tool === 'sketch' || tool === 'machine' || staged,
               tool === 'cylinder',
+            )}
+            {button(
+              'Machine solid',
+              Boxes,
+              () => startMachining(null),
+              blocked || Boolean(tool) || staged,
+              tool === 'machine',
             )}
           </div>
         )}
@@ -779,46 +845,37 @@ export function useModelCadTools({
             'Extrude sketch',
             ExtrudeIcon,
             () => {
-              if (!blocked && tool === 'sketch' && sketchReady && sketchPhase === 'profile')
+              if (!blocked && tool === 'sketch' && sketchReady && sketchPhase === 'profile') {
                 setSketchPhase('extrude');
+              }
             },
             blocked || tool !== 'sketch' || !sketchReady || sketchPhase !== 'profile',
             tool === 'sketch' && sketchPhase === 'extrude',
           )}
         </div>
         {!drawingSketch && (
-          <div
-            className={styles.toolbarSubgroup}
-            role="group"
-            aria-label="Solid modifications"
-            title="Solid modifications"
-          >
-            <div className={`tool-menu${modifying ? ' active' : ''}`}>
-              <Select
-                label="Modify solids"
-                value={modifying ? tool : ''}
-                icon={<Combine size={17} />}
-                compact
-                iconOnly
-                showChevron={false}
-                active={active}
-                disabled={!featureOptions.length}
-                placeholder={
-                  tool === 'chamfer'
-                    ? 'Chamfer edges'
-                    : tool === 'fillet'
-                      ? 'Fillet edges'
-                      : tool === 'boolean'
-                        ? 'Boolean solids'
-                        : 'Select geometry to modify'
-                }
-                options={featureOptions}
-                onChange={(value) => {
-                  if (value === 'chamfer' || value === 'fillet' || value === 'boolean')
-                    startFeature(value);
-                }}
-              />
-            </div>
+          <div className={styles.toolbarSubgroup} role="group" aria-label="Solid modifications">
+            {button(
+              'Chamfer edges',
+              ChamferIcon,
+              () => startFeature('chamfer'),
+              !canTreat,
+              tool === 'chamfer',
+            )}
+            {button(
+              'Fillet edges',
+              FilletIcon,
+              () => startFeature('fillet'),
+              !canTreat,
+              tool === 'fillet',
+            )}
+            {button(
+              'Boolean solids',
+              Combine,
+              () => startFeature('boolean'),
+              !canCombine,
+              tool === 'boolean',
+            )}
           </div>
         )}
       </div>
@@ -834,11 +891,7 @@ export function useModelCadTools({
         </div>
       )}
       {(tool !== 'sketch' || revertAction) && (
-        <div
-          className="editor-tool-group editor-history-actions"
-          role="group"
-          aria-label="History"
-        >
+        <div className="editor-tool-group editor-history-actions" role="group" aria-label="History">
           {revertAction}
           {tool !== 'sketch' &&
             button(
@@ -864,16 +917,31 @@ export function useModelCadTools({
       )}
     </>
   );
+  const footprints = useMemo(() => {
+    const refs = new Map(schematic?.parts.map((part) => [part.id, part.ref]));
+    const choices = board.footprints.map((fp) => {
+      const ref = (fp.symbolId && refs.get(fp.symbolId)) || fp.reference;
+      return {
+        value: fp.id,
+        label: ref || fp.libraryId,
+        description: `${ref ? fp.libraryId + ' · ' : ''}${fp.x}, ${fp.y} mm`,
+      };
+    });
+    choices.sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true }));
+    return [{ value: '', label: 'None' }, ...choices];
+  }, [board.footprints, schematic?.parts]);
   const panel = (
     <>
       <ModelCadPanel
         object={object}
+        footprints={footprints}
         mode="edit"
-        docked
+        onSketch={editProfile}
+        onLocate={object ? () => onLocateSolid(object.id) : undefined}
+        onMachine={machining && object ? () => startMachining(object) : undefined}
         visible={active && opened && !tool && singleBody && sidebarVisible}
         disabled={blocked}
         revision={revision}
-        onToggleSidebar={onToggleSidebar}
         onClose={() => {
           cancel();
           select(null);
@@ -886,6 +954,7 @@ export function useModelCadTools({
           setInspectorDirty(dirty);
         }}
         onApply={apply}
+        onRequestSave={onRequestSave}
         onRemove={remove}
       />
       {!tool && !singleBody && selection.length > 0 && object && (
@@ -902,15 +971,10 @@ export function useModelCadTools({
           }
           hidden={!sidebarVisible}
         >
-          <div className="model-properties-body">
-            <h3 className="model-properties-title">Selection</h3>
-            <dl className="model-property-list">
-              <dt>Solid</dt>
-              <dd>{object.name}</dd>
-              <dt>Selected entities</dt>
-              <dd>{selection.length}</dd>
-            </dl>
-            <div className="model-properties-model">
+          <AssemblyProperties>
+            <div className="layout-property-section">
+              <PropertyRow label="Solid" value={object.name} />
+              <PropertyRow label="Selected entities" value={selection.length} />
               {selection.map((item) => {
                 const body = modelCad?.objects.find((body) => body.id === item.objectId);
                 if (!body) return null;
@@ -921,19 +985,44 @@ export function useModelCadTools({
                       ? modelCadSelectableFaces(body).find((face) => face.id === item.faceId)?.label
                       : modelCadSelectableEdges(body).find((edge) => edge.id === item.edgeId)
                           ?.label;
-                return <p key={modelCadSelectionKey(item)}>{label}</p>;
+                return (
+                  <PropertyRow
+                    key={modelCadSelectionKey(item)}
+                    label={{ body: 'Body', face: 'Face', line: 'Line', edge: 'Edge' }[item.kind]}
+                    value={label}
+                  />
+                );
               })}
             </div>
-          </div>
+          </AssemblyProperties>
         </section>
       )}
     </>
   );
-  const placementPanel =
-    tool === 'sketch' && seed ? (
+  const toolProperties =
+    tool === 'machine' && seed ? (
+      <ModelCadMachiningPanel
+        initial={modelCadMachining(seed)!}
+        existing={seed.id === object?.id ? seed : null}
+        disabled={blocked || baseRevision.current !== revision}
+        onPreview={updateDraft}
+        onClose={dismissTool}
+        onApply={async (part) => {
+          if (blocked || baseRevision.current !== revision) return;
+          await execute(
+            'modelCad.machine',
+            { boardId: board.id, mode: seed.id === object?.id ? 'update' : 'add', part },
+            baseRevision.current,
+          );
+          dismissTool();
+          select(part.id);
+        }}
+      />
+    ) : tool === 'sketch' && seed ? (
       <ModelCadSketchPanel
         board={board}
         seed={seed}
+        source={sourceSketch}
         disabled={blocked}
         revision={revision}
         baseRevision={baseRevision.current}
@@ -979,7 +1068,7 @@ export function useModelCadTools({
         onPreview={updateFeatureDraft}
         onApply={applyFeature}
       />
-    ) : tool && !featureTool(tool) ? (
+    ) : tool && tool !== 'machine' && !featureTool(tool) ? (
       <ModelCadPanel
         object={seed}
         mode={tool}
@@ -996,7 +1085,7 @@ export function useModelCadTools({
     toolbar,
     contextActions,
     panel,
-    placementPanel,
+    toolProperties,
     inspecting: opened && !tool && Boolean(object),
     preview,
     previewReplacedIds: featureReplacedIds.length
@@ -1012,6 +1101,7 @@ export function useModelCadTools({
     selectedBodyIds,
     applySelectionFilters,
     selectionBlocked: busy || inspectorDirty,
+    annotating,
     edgeSelection:
       (tool === 'fillet' || tool === 'chamfer') && edgeBase.current
         ? { object: edgeBase.current, ids: selectedEdges }
@@ -1077,7 +1167,7 @@ export function useModelCadTools({
         if (busy) return true;
         if (tool === 'sketch') {
           if (sketchInput.current?.keyDown(event.key)) return true;
-          if (sketchPhase === 'extrude') {
+          if (sketchPhase === 'extrude' && !sourceSketch) {
             setSketchPhase('profile');
             return true;
           }
@@ -1099,6 +1189,7 @@ export function useModelCadTools({
         (key === 'm' || key === 'r' || event.key === 'Delete' || event.key === 'Backspace')
       )
         return true;
+      if (tool === 'machine') return false;
       if (tool === 'sketch' && sketchInput.current?.keyDown(event.key)) return true;
       if (key === 'r' && tool && !featureTool(tool)) {
         if (currentDraft.current && baseRevision.current === revision)

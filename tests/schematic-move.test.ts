@@ -390,6 +390,17 @@ test('pointer previews reuse an immutable source after fixture setup and index n
   assert.deepEqual(source, before);
 });
 
+test('a gesture hint cannot cache caller-frozen geometry across pointer previews', () => {
+  const source = fixture();
+  const part = source.parts[0];
+  const target = { x: part.x + 5.08, y: part.y + 2.54 };
+  const move = () => previewSchematicMove(source, [part.id], at(part), target, [], true);
+  Object.freeze(source);
+  assert.deepEqual(topology(move()), topology(source));
+  source.parts.push(createPart(source, 'C', 101.6, 50.8));
+  assert.deepEqual(topology(move()), topology(source));
+});
+
 test('a failed source grouping is not cached and a corrected source can retry', () => {
   const source = fixture(),
     part = source.parts[0],

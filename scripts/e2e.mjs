@@ -269,7 +269,7 @@ async function checkHome(page) {
   );
   assert.equal(
     await page.getByLabel('Describe your circuit', { exact: true }).getAttribute('placeholder'),
-    'Work with Claude Code',
+    'Describe your circuit. Include the input, output and load.',
   );
   await page.getByLabel('Describe your circuit', { exact: true }).fill('');
   await page.getByRole('button', { name: 'New project', exact: true }).click();
@@ -520,7 +520,7 @@ async function checkAppearance(page) {
       if (!(await dialog.locator('.appearance-advanced').evaluate((el) => el.open)))
         await dialog.getByText('Advanced', { exact: true }).click();
     }
-    if (label === 'Theme') {
+    if (label === 'Mode') {
       await dialog
         .getByRole('radiogroup', { name: label, exact: true })
         .getByRole('radio', { name: value, exact: true })
@@ -529,8 +529,8 @@ async function checkAppearance(page) {
     }
     await chooseSelect(page, dialog.getByRole('combobox', { name: label, exact: true }), value);
   };
-  await choose('Theme', 'Dark');
-  const themeModes = dialog.getByRole('radiogroup', { name: 'Theme', exact: true });
+  await choose('Mode', 'Dark');
+  const themeModes = dialog.getByRole('radiogroup', { name: 'Mode', exact: true });
   await themeModes.getByRole('radio', { name: 'Dark', exact: true }).focus();
   await page.keyboard.press('ArrowLeft');
   assert.equal(
@@ -623,7 +623,7 @@ async function checkAppearance(page) {
   );
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.emulateMedia({ colorScheme: 'dark' });
-  await choose('Theme', 'System');
+  await choose('Mode', 'System');
   await page.emulateMedia({ colorScheme: 'light' });
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
@@ -663,23 +663,20 @@ async function checkAdvancedAppearance(page) {
     page
       .locator('html')
       .evaluate((el, key) => getComputedStyle(el).getPropertyValue(key).trim(), property);
+  const savedSurface = await css('--surface');
   await choose('Theme', 'Graphite');
-  await page.waitForFunction(
-    () => document.documentElement.style.getPropertyValue('--surface') === '#f4f6fa',
-  );
   await page.waitForFunction(
     () => document.querySelector('input[aria-label="Background"]').value === '#f4f6fa',
   );
   await fill('Background', '#f2f4f8');
-  await page.waitForFunction(
-    () => document.documentElement.style.getPropertyValue('--surface') === '#f2f4f8',
-  );
+  assert.equal(await css('--surface'), savedSurface);
   await fill('Foreground', '#253044');
-  await page.waitForFunction(
-    () => document.querySelector('input[aria-label="Foreground picker"]').value === '#253044',
+  assert.equal(
+    await dialog.getByLabel('Foreground picker').getAttribute('aria-description'),
+    '#253044',
   );
   await fill('Accent color', '#3766aa');
-  assert.equal(await css('--surface'), '#f2f4f8');
+  assert.equal(await css('--surface'), savedSurface);
   await fill('Background', '#nope');
   assert.equal(
     await dialog
@@ -687,8 +684,13 @@ async function checkAdvancedAppearance(page) {
       .getAttribute('aria-invalid'),
     'true',
   );
-  assert.equal(await css('--surface'), '#f2f4f8');
+  assert.equal(await css('--surface'), savedSurface);
   await dialog.getByRole('textbox', { name: 'Background', exact: true }).press('Escape');
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.waitForFunction(
+    () => document.documentElement.style.getPropertyValue('--surface') === '#f2f4f8',
+  );
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await choose('Interface font', 'Bahnschrift');
   await dialog.getByText('Advanced', { exact: true }).click();
   for (const [name, value] of [
@@ -714,13 +716,13 @@ async function checkAdvancedAppearance(page) {
   assert.match(await css('--code-font'), /Consolas/);
   assert.equal(await css('--code-style'), 'italic');
   await dialog
-    .getByRole('radiogroup', { name: 'Theme', exact: true })
+    .getByRole('radiogroup', { name: 'Mode', exact: true })
     .getByRole('radio', { name: 'Dark', exact: true })
     .check();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   assert.equal(await css('--surface'), '#f2f4f8');
   await dialog
-    .getByRole('radiogroup', { name: 'Theme', exact: true })
+    .getByRole('radiogroup', { name: 'Mode', exact: true })
     .getByRole('radio', { name: 'Light', exact: true })
     .check();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
@@ -1941,21 +1943,20 @@ try {
       await caption.getByRole('button', { name: 'Back', exact: true }).click();
       const conversation = page.locator('.chat-panel:not([hidden])');
       const separator = page.getByRole('separator', { name: 'Resize conversation and schematic' });
-      const toggle = conversation.getByRole('button', { name: 'Toggle sidebar', exact: true });
+      const toggle = page
+        .locator('.nav-rail')
+        .getByRole('button', { name: 'Toggle sidebar', exact: true });
       const draft = await conversation.locator('textarea').inputValue();
       await conversation
         .locator('textarea')
         .fill('Keep this draft while the conversation is collapsed.');
       const dockWidth = (await page.locator('.nav-rail').boundingBox()).width;
       await toggle.click();
-      const restore = page
-        .locator('.nav-rail')
-        .getByRole('button', { name: 'Toggle sidebar', exact: true });
-      assert.equal(await restore.getAttribute('aria-pressed'), 'false');
+      assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
       assert.equal(await conversation.isVisible(), false);
       assert.equal(await separator.isVisible(), false);
       assert.ok(Math.abs((await page.locator('.nav-rail').boundingBox()).width - dockWidth) < 1);
-      await restore.click();
+      await toggle.click();
       assert.equal(await conversation.isVisible(), true);
       assert.equal(await separator.isVisible(), true);
       assert.equal(await toggle.getAttribute('aria-pressed'), 'true');

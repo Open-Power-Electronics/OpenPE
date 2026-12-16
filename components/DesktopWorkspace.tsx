@@ -16,7 +16,6 @@ import { createWorkspacePresentation, WorkspacePresentationContext } from './Wor
 import type { ProjectAction, ProjectFileAction, ProjectNavigationItem } from './ProjectNavigation';
 import { useAppearance } from './AppearanceSettings';
 import DesktopTitlebar from './DesktopTitlebar';
-import AppHeader from './AppHeader';
 import { watchDesktopUpdates } from './DesktopUpdateButton';
 import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
 import RawKiCadChat from './RawKiCadChat';
@@ -66,7 +65,6 @@ type OpenDocument = {
   openKey?: string;
   title: string;
   unsaved: boolean;
-  recovered: boolean;
   notice?: string;
 };
 
@@ -78,14 +76,21 @@ const updateRestartReason = 'OpenPE is restarting to apply an update.';
 // retain the current project-list getter without rendering an unchanged editor.
 const ProjectWorkbench = memo(Workbench);
 
+function WorkspaceStartup(status: LoadingStatus) {
+  return (
+    <>
+      <DesktopTitlebar />
+      <WorkspaceLoading {...status} />
+    </>
+  );
+}
+
 function ProjectSurface({
   active,
-  opening,
   title,
   children,
 }: {
   active: boolean;
-  opening: boolean;
   title?: string;
   children: ReactNode;
 }) {
@@ -106,14 +111,11 @@ function ProjectSurface({
   return (
     <>
       <div ref={host} hidden={!active} />
-      {active && opening && !container && (
-        <>
-          <DesktopTitlebar loading />
-          <main className="app-shell">
-            <AppHeader title={title} inert />
-            <WorkspaceLoading label="Preparing the schematic editor" detail={title} />
-          </main>
-        </>
+      {active && !container && (
+        <WorkspaceStartup
+          label={title ? 'Preparing the schematic editor' : 'Loading workspace'}
+          detail={title}
+        />
       )}
       {container && createPortal(children, container)}
     </>
@@ -343,7 +345,6 @@ export default function DesktopWorkspace() {
                 fileId: local?.fileId ?? (await window.openpe?.newFile()),
                 title: restoredProject.name ?? restoredProject.schematic.title,
                 unsaved: local ? false : unsaved,
-                recovered: !local,
                 notice:
                   local?.warning ??
                   (detached
@@ -547,7 +548,6 @@ export default function DesktopWorkspace() {
           openKey,
           title: project!.name ?? project!.schematic.title,
           unsaved,
-          recovered: false,
           notice: local?.warning ?? notice,
         },
       ]);
@@ -810,28 +810,14 @@ export default function DesktopWorkspace() {
     [persist, selectDocument, leaveRawMode],
   );
 
-  if (!loaded)
-    return (
-      <>
-        <DesktopTitlebar loading />
-        <main className="app-shell">
-          <AppHeader inert />
-          <WorkspaceLoading {...startupLoading} />
-        </main>
-      </>
-    );
+  if (!loaded) return <WorkspaceStartup {...startupLoading} />;
   return (
     <WorkspacePresentationContext.Provider value={presentation}>
       {[null, ...documents].map((item) => {
         const id = item?.state.id ?? 'home';
         const active = !rawMode && (item ? activeId === id : activeId === null);
         return (
-          <ProjectSurface
-            key={id}
-            active={active}
-            opening={!!item && !item.recovered}
-            title={item?.title || item?.state.filename}
-          >
+          <ProjectSurface key={id} active={active} title={item?.title || item?.state.filename}>
             <ProjectWorkbench
               documentId={id}
               active={active}

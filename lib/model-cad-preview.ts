@@ -52,6 +52,40 @@ type Entry = {
   bytes: number;
 };
 const previews = new Map<string, Entry>();
+// The host admits two concurrent OCC jobs. Queue distinct cache misses here so
+// a multi-body assembly can open without exhausting the host on its first frame.
+const waiting = new Set<() => void>();
+let running = 0;
+async function prepareShape(object: ModelCadObject, shapeKey: string, signal: AbortSignal) {
+  if (running >= 2) {
+    await new Promise<void>((resolve, reject) => {
+      const start = () => {
+        signal.removeEventListener('abort', cancel);
+        waiting.delete(start);
+        resolve();
+      };
+      const cancel = () => {
+        waiting.delete(start);
+        reject(signal.reason);
+      };
+      waiting.add(start);
+      signal.addEventListener('abort', cancel, { once: true });
+    });
+  } else running++;
+  try {
+    signal.throwIfAborted();
+    const response = await api('model-cad/preview', {
+      method: 'POST',
+      body: JSON.stringify({ object }),
+      signal,
+    });
+    return validateModelCadPreview(await response.json(), shapeKey);
+  } finally {
+    const next = waiting.values().next().value;
+    if (next) next();
+    else running--;
+  }
+}
 function trim() {
   let bytes = [...previews.values()].reduce((sum, entry) => sum + entry.bytes, 0);
   for (const [key, entry] of previews) {
@@ -82,12 +116,7 @@ export async function prepareModelCadPreview(
     entry = created;
     previews.set(shapeKey, entry);
     created.promise = (async () => {
-      const response = await api('model-cad/preview', {
-        method: 'POST',
-        body: JSON.stringify({ object }),
-        signal: control.signal,
-      });
-      const result = validateModelCadPreview(await response.json(), shapeKey);
+      const result = await prepareShape(object, shapeKey, control.signal);
       control.signal.throwIfAborted();
       created.result = result;
       created.bytes = result.meshes.reduce(

@@ -265,7 +265,6 @@ try {
     assert.deepEqual(Object.keys(overview.ui).sort(), [
       'active',
       'activeSchematicId',
-      'schematicSection',
       'selection',
       'view',
     ]);

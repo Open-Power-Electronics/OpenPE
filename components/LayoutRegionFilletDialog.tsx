@@ -12,12 +12,14 @@ export default function LayoutRegionFilletDialog({
   target,
   getRevision,
   onCommit,
+  pending,
   onClose,
 }: {
   board: PCB;
   target: PCBRegionTarget;
   getRevision?: () => number;
-  onCommit: (board: PCB) => boolean;
+  onCommit: (board: PCB) => boolean | Promise<boolean>;
+  pending: boolean;
   onClose: () => void;
 }) {
   const [basis] = useState(() => ({ board, revision: getRevision?.(), target: { ...target } }));
@@ -63,13 +65,13 @@ export default function LayoutRegionFilletDialog({
   function close() {
     if (!composing.current) onClose();
   }
-  function apply() {
-    if (composing.current || stale || !preview.candidate) return;
+  async function apply() {
+    if (pending || composing.current || stale || !preview.candidate) return;
     if (getRevision?.() !== basis.revision) {
       setError('The project changed. Close this dialog and select the region again.');
       return;
     }
-    if (onCommit(preview.candidate)) onClose();
+    if (await onCommit(preview.candidate)) onClose();
     else setError('The region could not be changed. Check the project and try again.');
   }
   return (
@@ -106,7 +108,7 @@ export default function LayoutRegionFilletDialog({
             label="Apply"
             type="submit"
             form={formId}
-            disabled={stale || !preview.candidate}
+            disabled={pending || stale || !preview.candidate}
           />
         </div>
       }
@@ -147,7 +149,7 @@ export default function LayoutRegionFilletDialog({
             aria-label="Radius (mm)"
             aria-description="Round all convex corners with a maximum polygon chord error of 0.01 mm."
             value={radius}
-            disabled={stale}
+            disabled={pending || stale}
             aria-invalid={Boolean(preview.error)}
             autoFocus
             onFocus={() => {

@@ -1,14 +1,12 @@
 import { uid, type Point } from './circuit';
 import type { PCB } from './pcb';
-import {
-  insidePolygon,
-  polygonEdges,
-  segmentDistance,
-  squaredDistance,
-  trackTouchesPolygon,
-} from './pcb-collision';
+import { insidePolygon, polygonEdges, segmentDistance, squaredDistance } from './pcb-collision';
 import { closestTrackPoints, projectPointToTrack } from './pcb-layout';
-import { preparePCBTrackAnchors, type CenteredPCBTrackAnchor as Anchor } from './pcb-track-anchors';
+import {
+  preparePCBDragAnchors,
+  trackTouchesAnchor,
+  type PCBDragAnchor as Anchor,
+} from './pcb-track-anchors';
 import { createPCBRouter } from './pcb-routing';
 import { preparePCBArtworkObstacles } from './pcb-routing-artwork';
 import type { PCBTrackDragPreview } from './pcb-track-drag';
@@ -105,17 +103,17 @@ export function createPCBTrackJointDrag(
       throw new Error('A zero-length track cannot define a corner.');
     let work = 0,
       sites = 0;
-    const spend = () => {
-      if (++work > 2_000_000) throw new Error(limitMessage);
+    const spend = (units = 1) => {
+      work += units;
+      if (work > 2_000_000) throw new Error(limitMessage);
     };
     const spendSite = () => {
       if (++sites > 512) throw new Error(limitMessage);
     };
-    const anchors = preparePCBTrackAnchors(board, {
+    const anchors = preparePCBDragAnchors(board, {
       limitMessage,
       netId: seed.netId,
       layer: seed.layer,
-      centers: true,
     });
     const breakpoints = new Map<string, Breakpoint[]>();
     const links = new Map<string, Link>();
@@ -157,7 +155,7 @@ export function createPCBTrackJointDrag(
       }
       for (const item of anchors) {
         spend();
-        if (!trackTouchesPolygon(track, item.polygon, spend)) continue;
+        if (!trackTouchesAnchor(track, item, spend)) continue;
         fixed(polygonContact(track, item, spend), item.center);
       }
       points.sort((a, b) => a.parameter - b.parameter);

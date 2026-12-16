@@ -5,17 +5,23 @@ import { fileURLToPath } from 'node:url';
 import { exampleFootprintDetail, exampleModelBytes } from './example-footprints.mjs';
 import { appendEmcFootprintModels } from './emc-flyback-assets.mjs';
 import { createNextPcbLibrary } from './nextpcb-library.mjs';
-import { createJlcpcbLibrary } from './jlcpcb-library.mjs';
+import { hqPageSize } from './hq-catalog.mjs';
+import { createJlcpcbLibrary, EasyEdaCheckPause } from './jlcpcb-library.mjs';
 import { LibraryAssetUnavailable } from './library-asset-error.mjs';
 import { createLibraryDatasheetReader } from './library-datasheets.mjs';
-import { isLibraryPriceRequest, kiCadPricePart, readLcscPrices } from './library-prices.mjs';
-import { CatalogHttpError } from './online-library-fetch.mjs';
+import { isLibraryPriceRequest, kiCadDatasheetPart, readLcscPrices } from './library-prices.mjs';
+import { CatalogHttpError, isCatalogConnectionFailure, shareCatalogRead } from './online-library-fetch.mjs';
 import {
   footprintPadCount,
   isOnlineLibrary,
+  libraryRequirements,
   librarySources,
+  matchesSupply,
+  matchesSymbolRequirements,
   onlineFootprintLibrary,
+  onlineSearchTarget,
   propertyValue,
+  supportsLibraryRequirement,
   symbolPinCount,
 } from './library-format.mjs';
 import {
@@ -26,18 +32,68 @@ import {
 const LIBRARY_VERSION = '10.0.0';
 const statusBatchSize = 16;
 
-async function readOnlineStatusPage(adapter, message, signal) {
+function needsNativeCheck(message) {
+  return message.requireFootprint || message.requireModel || message.requireDatasheet;
+}
+
+function onlinePageSize(message) {
+  // Keep a complete NextPCB filter window within the native worker pool.
+  // Optional drawing checks can time out, required checks must get a turn.
+  if (message.library === 'NextPCB')
+    return needsNativeCheck(message) || message.terminalCount !== undefined ? 4 : statusBatchSize;
+  // A component-code lookup can include unrelated storefront suggestions.
+  // Finish the ranked first row independently of their required CAD checks.
+  if (
+    !message.offset &&
+    (message.requireFootprint || message.requireModel || message.kind === 'footprints' ||
+      message.terminalCount !== undefined || message.matchFootprintPads) &&
+    typeof message.query === 'string' && /^C[1-9]\d{0,11}$/i.test(message.query.trim())
+  )
+    return 1;
+  // Count and standalone package checks share a single 20 s deadline, with
+  // EasyEDA spacing each drawing by at least 1 s. Return small groups early.
+  if (message.kind === 'footprints' || message.terminalCount !== undefined || message.matchFootprintPads)
+    return 4;
+  // JLCPCB already supplied all of these fields. Publish the entire window
+  // before serial CAD reads start, including matches beyond the first 16.
+  if (
+    !message.requireFootprint &&
+    !message.requireModel &&
+    (message.requireStock || message.requirePrice || message.requireDatasheet)
+  )
+    return onlineSearchTarget;
+  return statusBatchSize;
+}
+
+async function readOnlineStatusPage(adapter, message, signal, onMatch = undefined) {
+  const started = performance.now();
   const offset = message.offset ?? 0;
-  const read = (offset, scanLimit) => adapter.request({ ...message, offset, scanLimit, signal });
-  const first = await read(offset, statusBatchSize);
+  const limit = onlinePageSize(message);
+  // A required, uncached EasyEDA drawing occupies the serialized CAD
+  // queue. Count only those reads against the window, including across pages.
+  let drawingSlots = message.library === 'JLCPCB' && message.kind === 'symbols' &&
+    (message.requireFootprint || message.requireModel) ? 4 : undefined;
+  const read = (offset, scanLimit) =>
+    adapter.request({ ...message, offset, scanLimit, drawingSlots, signal }, onMatch);
+  const first = await read(offset, limit);
+  if (drawingSlots !== undefined)
+    drawingSlots -= first.entries.filter((entry) => !entry.footprintPreview).length;
   const cursor = first.nextOffset;
-  if (cursor === null || cursor - offset >= statusBatchSize) return first;
-  const second = await read(cursor, statusBatchSize - (cursor - offset));
-  const seen = new Set(first.entries.map((entry) => entry.id));
-  return {
-    ...second,
-    entries: [...first.entries, ...second.entries.filter((entry) => !seen.has(entry.id))],
-  };
+  let page = first;
+  if (
+    cursor !== null &&
+    cursor - offset < limit &&
+    drawingSlots !== 0 &&
+    (message.library !== 'NextPCB' || (cursor % hqPageSize === 0 && performance.now() - started < 2_000))
+  ) {
+    const second = await read(cursor, limit - (cursor - offset));
+    const seen = new Set(first.entries.map((entry) => entry.id));
+    page = {
+      ...second,
+      entries: [...first.entries, ...second.entries.filter((entry) => !seen.has(entry.id))],
+    };
+  }
+  return page;
 }
 
 async function filterCatalogPage(result, matches, signal, parallelism, onProgress) {
@@ -79,51 +135,122 @@ async function filterCatalogPage(result, matches, signal, parallelism, onProgres
 }
 
 async function withAssetStatus(
-  result,
+  readPage,
   check,
   signal,
-  checkSignal,
   onProgress,
-  requireComplete = false,
+  {
+    requireComplete = false,
+    requireDrawing = false,
+    allowCadPause = false,
+    parallelism = 4,
+    onEntry = undefined,
+    onCatalog = undefined,
+    optionalChecks = false,
+  } = {},
 ) {
-  const entries = [...result.entries];
-  const unchecked = [];
-  let nextIndex = 0;
+  const control = new AbortController();
+  const work = AbortSignal.any([signal, control.signal]);
+  const entries = new Map();
+  const queue = [];
+  const tasks = [];
+  let active = 0;
+  let total, timer, failure;
+  let stopStartingAt = Infinity;
+  let paused = false;
   let completed = 0;
-  signal.throwIfAborted();
-  const report = () => onProgress?.({ completed, total: entries.length });
-  if (entries.length) report();
-  for (const [index, entry] of entries.entries()) {
+  const report = () => {
+    if (total) onProgress?.({ completed, total });
+  };
+  async function worker() {
+    active++;
+    try {
+      while (queue.length && !work.aborted && !paused && performance.now() < stopStartingAt)
+        await checkNext();
+    } catch (error) {
+      failure ??= error;
+      control.abort();
+    } finally {
+      active--;
+    }
+  }
+  async function checkNext() {
+    const entry = queue.shift();
+    let status;
+    try {
+      status = await check(entry, work);
+    } catch (error) {
+      if (work.aborted) return;
+      const interrupted = isCatalogConnectionFailure(error) || isCatalogConnectionFailure(error?.cause);
+      const httpStatus = error instanceof CatalogHttpError ? error.status : undefined;
+      const retryable = [403, 408, 500, 502, 503, 504].includes(httpStatus);
+      if (error instanceof LibraryAssetUnavailable) status = 'unavailable';
+      else if (allowCadPause && (error instanceof EasyEdaCheckPause || interrupted)) {
+        // CAD access is paused for the provider. Keep validated storefront
+        // facts and leave unverified drawings unknown, including queued rows.
+        paused = true;
+        return;
+      } else if (allowCadPause && retryable) {
+        // A denied individual STEP or a transient HTTP failure is not proof
+        // of a missing asset. Continue checking other, independent rows.
+        return;
+      } else if (requireComplete || (requireDrawing && (interrupted || retryable || httpStatus === 429))) {
+        throw new Error(`${entry.id} — ${error.message}`, { cause: error });
+      } else return;
+    }
+    if (work.aborted) return;
+    if (typeof status === 'string') status = { footprintPreview: status };
+    // A NextPCB symbol may be valid while its package transfer failed.
+    // Never advance a required drawing filter past this unresolved row.
+    if (requireDrawing && !status?.footprintPreview)
+      throw new Error(`${entry.id} — Could not verify the footprint. Try again.`);
+    if (status?.footprintPreview) {
+      const updated = { ...entry, ...status };
+      entries.set(entry.id, updated);
+      completed++;
+      onEntry?.(updated);
+      report();
+    }
+  }
+  // NextPCB can start native checks while other order numbers are still
+  // resolving. Each ID enters the queue only once, including across pages.
+  function enqueue(entry) {
+    signal.throwIfAborted();
+    if (entries.has(entry.id)) return;
+    entries.set(entry.id, entry);
+    onEntry?.(entry);
     if (entry.footprintPreview) {
       completed++;
       report();
-    } else unchecked.push(index);
-  }
-  await Promise.all(
-    Array.from({ length: Math.min(requireComplete ? 1 : 4, unchecked.length) }, async () => {
-      while (nextIndex < unchecked.length && !checkSignal.aborted) {
-        signal.throwIfAborted();
-        const index = unchecked[nextIndex++];
-        const entry = entries[index];
-        let footprintPreview;
-        try {
-          footprintPreview = await check(entry, checkSignal);
-        } catch (error) {
-          signal.throwIfAborted();
-          if (error instanceof LibraryAssetUnavailable) footprintPreview = 'unavailable';
-          else if (requireComplete)
-            throw new Error(`${entry.id} — ${error.message}`, { cause: error });
-        }
-        if (!checkSignal.aborted && footprintPreview) {
-          entries[index] = { ...entry, footprintPreview };
-          completed++;
-          report();
-        }
+    } else if (!work.aborted && !paused) {
+      queue.push(entry);
+      // Cold symbol/footprint transfers can take longer than the launch
+      // window. Give work already in progress time to finish and be reused.
+      if (optionalChecks && !timer) {
+        stopStartingAt = performance.now() + 10_000;
+        timer = setTimeout(() => control.abort(), 20_000);
       }
-    }),
-  );
-  signal.throwIfAborted();
-  return { ...result, entries };
+      if (active < parallelism) tasks.push(worker());
+    }
+  }
+  try {
+    signal.throwIfAborted();
+    const result = await readPage(enqueue);
+    total = result.entries.length;
+    report();
+    for (const entry of result.entries) enqueue(entry);
+    // Membership and ordering are now final for catalog-only filters. A
+    // chooser near the end can start the next page while drawings resolve.
+    if (result.nextOffset != null && completed < total)
+      onCatalog?.({ ids: result.entries.map((entry) => entry.id), nextOffset: result.nextOffset });
+    await Promise.all(tasks);
+    signal.throwIfAborted();
+    if (failure) throw failure;
+    return { ...result, entries: result.entries.map((entry) => entries.get(entry.id)) };
+  } finally {
+    clearTimeout(timer);
+    control.abort();
+  }
 }
 
 // Keep the parser warm between serialized board requests without retaining an
@@ -182,7 +309,13 @@ export function createStepParserPool({
     return parser;
   }
   return {
-    run(bytes, signal) {
+    /**
+     * @param {Uint8Array} bytes
+     * @param {AbortSignal} [signal]
+     * @param {{ usePrepared?: boolean, responseModel?: object }} [options]
+     */
+    run(bytes, signal, options = {}) {
+      const { usePrepared = false, responseModel } = options;
       if (closed || signal?.aborted) return Promise.reject(new Error('Preview cancelled.'));
       let parser;
       try {
@@ -204,7 +337,11 @@ export function createStepParserPool({
             parser.idleTimer = setTimeout(() => retire(parser), idleMs);
             parser.idleTimer.unref?.();
           }
-          error ? reject(error) : resolve({ meshes: result.meshes });
+          if (error) reject(error);
+          else if (responseModel === undefined) resolve({ meshes: result.meshes });
+          else if (result.body instanceof Uint8Array)
+            resolve(Buffer.from(result.body.buffer, result.body.byteOffset, result.body.byteLength));
+          else reject(new Error('Missing encoded STEP response.'));
         };
         const abort = () => finish(new Error('Preview cancelled.'));
         const timer = setTimeout(() => finish(new Error('3D preview timed out.')), timeoutMs);
@@ -212,7 +349,7 @@ export function createStepParserPool({
         signal?.addEventListener('abort', abort, { once: true });
         if (signal?.aborted) return abort();
         try {
-          parser.worker.postMessage({ requestId, bytes });
+          parser.worker.postMessage({ requestId, bytes, usePrepared, responseModel });
         } catch (error) {
           finish(error);
         }
@@ -254,6 +391,8 @@ export function createLibraryService({
     priceJobs = 0;
   const pending = new Map(),
     downloads = new Map();
+  const bundledParts = new Map();
+  const readingParts = new Map();
   const stepParsers = stepParserPool ?? createStepParserPool();
   const shutdown = new AbortController();
   const nextpcb = createNextPcbLibrary({ fetcher: nextpcbFetcher });
@@ -263,6 +402,10 @@ export function createLibraryService({
     shutdown: shutdown.signal,
     fetcher: datasheetFetcher,
     async reference({ id, kind, source }, signal) {
+      if (source === 'kicad') {
+        const detail = await request({ action: 'detail', kind, id, signal });
+        return { value: propertyValue(detail.symbol, 'Datasheet').trim() };
+      }
       const catalog = onlineFootprintLibrary(id);
       if (catalog === 'NextPCB' && source === 'huaqiu')
         return { value: await nextpcb.datasheetReference(id, signal) };
@@ -275,21 +418,28 @@ export function createLibraryService({
         : jlcpcb.datasheetReference({ part }, signal);
     },
   });
-  /** @param {{signal?: AbortSignal, onProgress?: (progress: {completed: number, total: number}) => void, [key: string]: any}} input */
-  function request({ signal, onProgress, ...message }) {
+  /** @param {{signal?: AbortSignal, onProgress?: (progress: {completed: number, total: number}) => void,
+   * onEntry?: (entry: import('../lib/library').LibraryEntry) => void,
+   * onCatalog?: (page: {ids: string[], nextOffset: number}) => void, [key: string]: any}} input */
+  function request({ signal, onProgress, onEntry, onCatalog, ...message }) {
     if (closed) return Promise.reject(new Error('Library service closed.'));
     if (message.includeAssetStatus && (message.action !== 'search' || message.kind !== 'symbols'))
       return Promise.reject(new Error('Asset status applies only to symbol searches.'));
-    const { terminalCount, matchFootprintPads, requireModel } = message;
-    const filtered = terminalCount !== undefined || matchFootprintPads || requireModel;
+    const { terminalCount, matchFootprintPads, kind, library } = message;
+    const required = libraryRequirements.filter((key) => message[key]);
+    const filtered = terminalCount !== undefined || matchFootprintPads || required.length > 0;
     if (
-      (terminalCount !== undefined && (!Number.isSafeInteger(terminalCount) || terminalCount < 0)) ||
+      (terminalCount !== undefined &&
+        (!Number.isSafeInteger(terminalCount) || terminalCount < 0)) ||
       (matchFootprintPads && message.kind !== 'symbols') ||
-      (requireModel && message.kind !== 'footprints') ||
+      libraryRequirements.some(
+        (key) => message[key] !== undefined && typeof message[key] !== 'boolean',
+      ) ||
+      required.some((key) => !supportsLibraryRequirement(key, kind, library)) ||
       (filtered &&
         (message.action !== 'search' || !['symbols', 'footprints'].includes(message.kind)))
     )
-      return Promise.reject(new Error('Invalid library count or model filter.'));
+      return Promise.reject(new Error('Invalid library search filter.'));
     if (message.action === 'categories') {
       if (
         !librarySources.includes(message.source) ||
@@ -308,69 +458,88 @@ export function createLibraryService({
       message.action === 'detail'
         ? onlineFootprintLibrary(message.id ?? '')
         : message.action === 'search' && isOnlineLibrary(message.library) && message.library;
-    if (provider && filtered) return searchFiltered(message, provider, signal, onProgress);
-    if (!provider && (filtered || message.includeAssetStatus))
-      return searchLocalChecked(message, filtered, signal, onProgress);
-    if (message.includeAssetStatus) {
-      const statusSignal = AbortSignal.any([shutdown.signal, ...(signal ? [signal] : [])]);
-      const adapter = online[provider];
-      const isJlcpcb = provider === 'JLCPCB';
-      return readOnlineStatusPage(adapter, message, statusSignal).then((result) =>
-        withAssetStatus(
-          result,
-          async ({ id }, signal) => {
-            if (isJlcpcb) return jlcpcb.assetStatus(id, signal);
-            const detail = await adapter.request({ action: 'detail', kind: 'symbols', id, signal });
-            return detail.footprintPreview;
-          },
-          statusSignal,
-          isJlcpcb ? statusSignal : AbortSignal.any([statusSignal, AbortSignal.timeout(10_000)]),
-          onProgress,
-          isJlcpcb,
-        ),
-      );
-    }
+    if (filtered || message.includeAssetStatus)
+      return searchChecked(message, provider, signal, onProgress, onEntry, onCatalog);
     if (provider) return online[provider].request({ ...message, signal });
     if (message.action === 'detail' && message.kind === 'footprints')
       return readLocalFootprint(message, signal);
+    if (message.action === 'detail' && message.kind === 'symbols')
+      return workerRequest(message, signal).then((detail) => {
+        // Keep only the identity for explicit supplier datasheet requests.
+        const part = kiCadDatasheetPart(detail);
+        bundledParts.set(detail.id, part);
+        if (bundledParts.size > 64) bundledParts.delete(bundledParts.keys().next().value);
+        return detail;
+      });
     return workerRequest(message, signal);
   }
-  async function searchLocalChecked(message, filtered, signal, onProgress) {
+  async function searchChecked(message, provider, signal, onProgress, onEntry, onCatalog) {
+    const { kind, terminalCount, matchFootprintPads, requireDatasheet } = message;
+    const work = AbortSignal.any([shutdown.signal, ...(signal ? [signal] : [])]);
+    if (kind === 'symbols' && libraryRequirements.some((key) => message[key]))
+      message.includeAssetStatus = true;
+    let page;
+    if (!provider) {
+      page = await searchLocalChecked(message, work, onProgress);
+    } else if (kind === 'footprints' || terminalCount !== undefined || matchFootprintPads) {
+      page = await searchFiltered(message, provider, work, onProgress);
+    } else {
+      const adapter = online[provider];
+      const isJlcpcb = provider === 'JLCPCB';
+      const publish = onEntry && ((entry) => {
+        if (matchesSymbolRequirements(entry, message)) onEntry(entry);
+      });
+      page = await withAssetStatus(
+        (enqueue) => readOnlineStatusPage(adapter, message, work, isJlcpcb ? undefined : enqueue),
+        ({ id }, signal) => adapter.assetStatus(id, signal),
+        work,
+        onProgress,
+        {
+          requireComplete: isJlcpcb,
+          requireDrawing: message.requireFootprint || message.requireModel,
+          allowCadPause: isJlcpcb && !message.requireFootprint && !message.requireModel,
+          parallelism: isJlcpcb ? 2 : 4,
+          optionalChecks: !isJlcpcb && !needsNativeCheck(message),
+          onEntry: publish,
+          onCatalog: publish && !message.requireFootprint && !message.requireModel &&
+            (!message.requireDatasheet || isJlcpcb) ? onCatalog : undefined,
+        },
+      );
+    }
+    work.throwIfAborted();
+    if (!libraryRequirements.some((key) => message[key])) return page;
+    // Keep the catalog cursor even when every candidate in this batch was excluded.
+    page.entries = page.entries.filter((entry) =>
+      kind === 'symbols'
+        ? matchesSymbolRequirements(entry, message)
+        : matchesSupply(entry, message) && (!requireDatasheet || entry.hasDatasheet === true),
+    );
+    return page;
+  }
+  async function searchLocalChecked(message, signal, onProgress) {
     const requestSignal = AbortSignal.any([shutdown.signal, ...(signal ? [signal] : [])]);
-    const result = await workerRequest(message, requestSignal, filtered ? onProgress : undefined);
+    const result = await workerRequest(message, requestSignal, onProgress);
     const entries = result.entries.slice(0, statusBatchSize);
     const next = (message.offset ?? 0) + entries.length;
-    const page = {
+    return {
       ...result,
       entries,
       nextOffset: entries.length && next < result.total ? next : null,
     };
-    if (!message.includeAssetStatus) return page;
-    const checkedFootprints = new Map();
-    return withAssetStatus(
-      page,
-      async ({ footprint }, signal) => {
-        const id = footprint?.trim();
-        if (!id) return 'unavailable';
-        if (!checkedFootprints.has(id))
-          checkedFootprints.set(
-            id,
-            readLocalFootprint({ action: 'detail', kind: 'footprints', id }, signal),
-          );
-        const detail = await checkedFootprints.get(id);
-        return detail.models.length ? '2d-and-3d' : '2d';
-      },
-      requestSignal,
-      requestSignal,
-      filtered ? undefined : onProgress,
-    );
   }
   async function searchFiltered(message, provider, signal, onProgress) {
     const { kind, terminalCount, matchFootprintPads, requireModel, includeAssetStatus } = message;
     const adapter = online[provider];
     const isJlcpcb = provider === 'JLCPCB';
     const requestSignal = AbortSignal.any([shutdown.signal, ...(signal ? [signal] : [])]);
-    const result = await readOnlineStatusPage(adapter, message, requestSignal);
+    const checkCatalog =
+      kind === 'footprints' &&
+      (message.requirePrice || message.requireStock || message.requireDatasheet);
+    const result = await readOnlineStatusPage(
+      adapter,
+      isJlcpcb && checkCatalog ? { ...message, includeAssetStatus: true } : message,
+      requestSignal,
+    );
     const readDetail = (kind, id, signal) => request({ action: 'detail', kind, id, signal });
     const symbols = new Map();
     const footprints = new Map();
@@ -381,9 +550,11 @@ export function createLibraryService({
     const checkSignal = AbortSignal.any([requestSignal, AbortSignal.timeout(20_000)]);
     const filtered = await filterCatalogPage(
       result,
-      async ({ id }, signal) => {
+      async (entry, signal) => {
+        const { id } = entry;
         if (kind === 'footprints') {
-          const { footprint, models } = await readFootprint(id, signal);
+          const { footprint, models, hasDatasheet } = await readFootprint(id, signal);
+          if (message.requireDatasheet && !isJlcpcb) entry.hasDatasheet = hasDatasheet;
           return (
             (terminalCount === undefined || terminalCount === footprintPadCount(footprint)) &&
             (!requireModel || models.length > 0)
@@ -408,12 +579,11 @@ export function createLibraryService({
     );
     if (!includeAssetStatus) return filtered;
     return withAssetStatus(
-      filtered,
+      () => filtered,
       ({ id }, signal) => (isJlcpcb ? jlcpcb.assetStatus(id, signal) : symbols.get(id)),
-      requestSignal,
       checkSignal,
       undefined,
-      isJlcpcb,
+      { requireComplete: isJlcpcb, parallelism: isJlcpcb ? 2 : 4 },
     );
   }
   async function readLocalFootprint(message, signal) {
@@ -423,8 +593,11 @@ export function createLibraryService({
   }
   async function catalogPart(id, kind, catalog, signal) {
     if (catalog) return online[catalog].pricingPart(id, signal);
-    const detail = await request({ action: 'detail', kind, id, signal });
-    if (detail.symbol) return kiCadPricePart(detail);
+    if (kind === 'symbols' && bundledParts.has(id)) return bundledParts.get(id);
+    return shareCatalogRead(readingParts, `${kind}:${id}`, signal, async (shared) => {
+      const detail = await request({ action: 'detail', kind, id, signal: shared });
+      if (detail.symbol) return bundledParts.get(id);
+    });
   }
   /** @returns {Promise<import('../lib/library').LibraryPrice>} */
   async function price(input, requestSignal) {
@@ -437,22 +610,17 @@ export function createLibraryService({
       ...(requestSignal ? [requestSignal] : []),
     ]);
     signal.throwIfAborted();
-    const { id, kind, source } = input;
+    const { id, source } = input;
     priceJobs++;
     try {
-      const catalog = onlineFootprintLibrary(id);
-      if (source === 'huaqiu' && catalog === 'NextPCB') {
-        const quote = await nextpcb.price(id, signal);
+      if (source !== 'lcsc') {
+        const adapter = source === 'jlcpcb' ? jlcpcb : nextpcb;
+        const quote = await adapter.price(id, signal);
         signal.throwIfAborted();
         return { source, ...quote };
       }
-      const part = await catalogPart(id, kind, catalog, signal);
-      signal.throwIfAborted();
-      let offers = [];
-      if (part?.mpn) {
-        if (source === 'lcsc') offers = await readLcscPrices(priceFetcher, part, signal);
-        else offers = await nextpcb.searchPrices(part, signal);
-      }
+      const part = await jlcpcb.pricingPart(id, signal);
+      const offers = await readLcscPrices(priceFetcher, part, signal);
       signal.throwIfAborted();
       return { source, currency: 'USD', checkedAt: Date.now(), offers };
     } catch (error) {
@@ -612,6 +780,10 @@ export function createLibraryService({
     const detail = await request({ action: 'detail', kind: 'footprints', id, signal });
     const model = detail.models[index];
     if (!model) throw new Error('No model is assigned to this footprint.');
+    return resolveModelBytes(id, index, model, signal);
+  }
+  async function resolveModelBytes(id, index, model, signal) {
+    signal?.throwIfAborted();
     if (id.startsWith('JLCPCB:')) return jlcpcb.modelBytes(model.path, signal);
     if (id.startsWith('NextPCB:') && allowModelDownloads) {
       const vendor = await nextpcb.modelBytes(id, index, signal);
@@ -625,6 +797,29 @@ export function createLibraryService({
     signal?.throwIfAborted();
     return bytes;
   }
+  async function loadModel(id, index, signal, encode) {
+    if (closed || signal?.aborted) throw new Error('Preview cancelled.');
+    if (modelJobs >= 2) throw new Error('Two 3D previews are loading. Try again shortly.');
+    modelJobs++;
+    try {
+      const detail = await request({ action: 'detail', kind: 'footprints', id, signal });
+      const model = detail.models[index];
+      if (!model) throw new LibraryAssetUnavailable('No model is assigned to this footprint.');
+      const bytes = await resolveModelBytes(id, index, model, signal);
+      if (signal?.aborted || closed) throw new Error('Preview cancelled.');
+      const result = await stepParsers.run(bytes, signal, {
+        usePrepared: true,
+        responseModel: encode ? model : undefined,
+      });
+      return encode ? result : { ...result, model };
+    } catch (error) {
+      if (error instanceof CatalogHttpError && error.status === 404)
+        throw new LibraryAssetUnavailable(error.message);
+      throw error;
+    } finally {
+      modelJobs--;
+    }
+  }
   return {
     request,
     price,
@@ -635,28 +830,12 @@ export function createLibraryService({
       const relative = officialModelRelativePath(reference);
       return stepParsers.run(await modelBytes(relative), signal);
     },
-    async model(id, index, signal) {
-      if (closed || signal?.aborted) throw new Error('Preview cancelled.');
-      if (modelJobs >= 2) throw new Error('Two 3D previews are loading. Try again shortly.');
-      modelJobs++;
-      try {
-        const detail = await request({ action: 'detail', kind: 'footprints', id, signal });
-        const model = detail.models[index];
-        if (!model) throw new LibraryAssetUnavailable('No model is assigned to this footprint.');
-        const bytes = await componentModelBytes(id, index, signal);
-        if (signal?.aborted || closed) throw new Error('Preview cancelled.');
-        return { ...(await stepParsers.run(bytes, signal)), model };
-      } catch (error) {
-        if (error instanceof CatalogHttpError && error.status === 404)
-          throw new LibraryAssetUnavailable(error.message);
-        throw error;
-      } finally {
-        modelJobs--;
-      }
-    },
+    model: (id, index, signal) => loadModel(id, index, signal, false),
+    modelResponse: (id, index, signal) => loadModel(id, index, signal, true),
     close() {
       closed = true;
       shutdown.abort();
+      bundledParts.clear();
       for (const library of Object.values(online)) library.close();
       void worker?.terminate();
       for (const p of pending.values()) p.reject(new Error('Library service closed.'));

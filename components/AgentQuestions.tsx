@@ -1,7 +1,7 @@
 'use client';
-import { useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronRight, CircleCheck, MessageCircleQuestion } from 'lucide-react';
+import { Check, ChevronRight, CircleCheck, Locate, MessageCircleQuestion } from 'lucide-react';
 import type { AgentQuestion } from '@/lib/chat-stream';
 import { isCommandModifier } from '@/lib/command-modifier';
 import FooterAction from './FooterAction';
@@ -50,6 +50,7 @@ export default function AgentQuestions({
   const [custom, setCustom] = useState<Record<string, string>>(() =>
     Object.fromEntries(questions.map((q) => [q.id, ''])),
   );
+  const hintId = useId();
   const [delivery, setDelivery] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   const busy = delivery === 'sending';
   const sent = delivery === 'sent';
@@ -90,8 +91,28 @@ export default function AgentQuestions({
     ]),
   );
   const answered = questions.filter((q) => answers[q.id].length > 0).length;
+  const firstUnanswered = questions.findIndex((q) => !answers[q.id].length);
   const canSubmit = !disabled && !busy && !sent && answered === questions.length;
   const inWorkHistory = historyTarget !== undefined;
+  function locateUnanswered() {
+    const card = form.current;
+    const target = card?.querySelector<HTMLFieldSetElement>('fieldset[data-unanswered]');
+    const body = target?.parentElement;
+    if (composing.current || busy || !card || !target || !body || !target.getClientRects().length)
+      return;
+    // Focus the question, not a choice. Scroll only the two question viewports.
+    target.focus({ preventScroll: true });
+    body.scrollTop +=
+      target.getBoundingClientRect().top -
+      body.getBoundingClientRect().top -
+      Number.parseFloat(getComputedStyle(body).paddingTop);
+    if (dock) {
+      const bounds = dock.getBoundingClientRect();
+      const panel = card.getBoundingClientRect();
+      if (panel.top < bounds.top) dock.scrollTop += panel.top - bounds.top;
+      else if (panel.bottom > bounds.bottom) dock.scrollTop += panel.bottom - bounds.bottom;
+    }
+  }
   function showReceipt(receipt: ReactElement) {
     return inWorkHistory ? historyTarget && createPortal(receipt, historyTarget) : receipt;
   }
@@ -126,7 +147,9 @@ export default function AgentQuestions({
             {questions.map((q) => (
               <div key={q.id}>
                 <dt>{q.question}</dt>
-                <dd>{answers[q.id].join(', ')}</dd>
+                {answers[q.id].map((answer, index) => (
+                  <dd key={index}>{answer}</dd>
+                ))}
               </div>
             ))}
           </dl>
@@ -139,6 +162,9 @@ export default function AgentQuestions({
         <fieldset
           key={q.id}
           aria-label={disabled ? q.question : undefined}
+          aria-describedby={!disabled && q.options.length ? `${hintId}-${index}` : undefined}
+          data-unanswered={(!disabled && !answers[q.id].length) || undefined}
+          tabIndex={!disabled && questions.length > 1 ? -1 : undefined}
           disabled={!disabled && (busy || sent)}
         >
           {!disabled && (
@@ -155,6 +181,13 @@ export default function AgentQuestions({
             <p className="agent-question-prompt">{q.question}</p>
           )}
           {q.detail && <p className="agent-question-detail">{q.detail}</p>}
+          {!disabled && q.options.length > 0 && (
+            <p className="agent-question-hint" id={`${hintId}-${index}`}>
+              {q.multiSelect
+                ? 'Select any and add your own answer if needed.'
+                : 'Choose one or write your own answer.'}
+            </p>
+          )}
           {q.options.length > 0 && (
             <div className="agent-question-options">
               {q.options.map((option) => (
@@ -274,7 +307,7 @@ export default function AgentQuestions({
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) {
           event.stopPropagation();
-          if (event.key === 'Enter' || event.target === submitButton.current)
+          if (event.key === 'Enter' || event.target instanceof HTMLButtonElement)
             event.preventDefault();
           return;
         }
@@ -294,10 +327,31 @@ export default function AgentQuestions({
             {error}
           </p>
         )}
-        {(busy || questions.length > 1) && (
-          <span className="agent-questions-progress" role="status">
-            {busy ? 'Sending…' : `${answered} of ${questions.length} answered`}
-          </span>
+        {questions.length > 1 && (
+          <div className="agent-questions-progress">
+            <span role="status">
+              {answered} of {questions.length} answered
+            </span>
+            {firstUnanswered !== -1 && (
+              <button
+                type="button"
+                className="icon-button agent-question-locate"
+                aria-label="Go to first unanswered question"
+                aria-description={`Question ${firstUnanswered + 1} of ${questions.length}`}
+                title="Go to first unanswered question"
+                onPointerDown={(event) => {
+                  if (composing.current) event.preventDefault();
+                }}
+                onKeyDown={(event) => {
+                  if (event.repeat && (event.key === 'Enter' || event.key === ' '))
+                    event.preventDefault();
+                }}
+                onClick={locateUnanswered}
+              >
+                <Locate size={15} aria-hidden />
+              </button>
+            )}
+          </div>
         )}
         <FooterAction
           ref={submitButton}
@@ -306,7 +360,6 @@ export default function AgentQuestions({
           label={busy ? 'Sending…' : 'Continue'}
           busy={busy}
           aria-keyshortcuts={canSubmit ? 'Control+Enter Meta+Enter' : undefined}
-          title={busy ? 'Sending…' : canSubmit ? 'Continue (Ctrl+Enter / ⌘Enter)' : 'Continue'}
           onPointerDown={(event) => {
             if (composing.current) event.preventDefault();
           }}

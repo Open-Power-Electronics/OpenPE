@@ -277,6 +277,7 @@ function SheetPreview({
 
 export function SchematicSheetDrawing({
   blocks,
+  pixelsPerUnit,
   selection,
   onOpen,
   changes,
@@ -284,6 +285,7 @@ export function SchematicSheetDrawing({
   renderResizeHandles,
 }: {
   blocks: readonly SheetBlock[];
+  pixelsPerUnit?: number;
   selection?: readonly string[];
   onOpen?: (id: string) => void;
   changes?: ReadonlyMap<string, SchematicChange>;
@@ -291,19 +293,19 @@ export function SchematicSheetDrawing({
   renderResizeHandles?: (block: SheetBlock) => ReactNode;
 }) {
   const drawing = useRef<SVGGElement>(null);
-  const [pixelsPerUnit, setPixelsPerUnit] = useState(0);
-  const hasPreviews = Boolean(renderPreview && blocks.length);
+  const [measuredScale, setMeasuredScale] = useState(0);
+  // The editor supplies its live scale even during compositor zoom. Comparison
+  // panes have independent SVG viewBoxes and need a measurement on resize.
+  const measurePreview = pixelsPerUnit === undefined && Boolean(renderPreview && blocks.length);
   useLayoutEffect(() => {
     const surface = drawing.current?.ownerSVGElement;
-    if (!hasPreviews || !surface) return;
+    if (!measurePreview || !surface) return;
     const measure = () => {
       const matrix = surface.getScreenCTM();
       if (matrix)
-        setPixelsPerUnit(Math.min(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d)));
+        setMeasuredScale(Math.min(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d)));
     };
     measure();
-    // Both canvases zoom through viewBox changes. Resize separately covers a
-    // different pane size or a comparison dialog becoming visible.
     const camera = new MutationObserver(measure);
     camera.observe(surface, { attributes: true, attributeFilter: ['viewBox'] });
     const resize = new ResizeObserver(measure);
@@ -312,8 +314,8 @@ export function SchematicSheetDrawing({
       camera.disconnect();
       resize.disconnect();
     };
-  }, [hasPreviews]);
-  const previewScale = (1 - 2 * previewInset) * pixelsPerUnit;
+  }, [measurePreview]);
+  const previewScale = (1 - 2 * previewInset) * (pixelsPerUnit ?? measuredScale);
   return (
     <g ref={drawing} className="schematic-sheets">
       {blocks.map((block) => {

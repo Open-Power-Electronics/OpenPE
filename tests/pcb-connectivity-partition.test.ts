@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createEmptyPCB } from '../lib/pcb-layout';
+import { createEmptyPCB, movePCBSelection } from '../lib/pcb-layout';
 import { analyzePCBConnectivity } from '../lib/pcb-connectivity';
 import { ownProjectData } from '../lib/immutable-project';
 import { copperFillContour } from '../lib/pcb-polygons';
@@ -183,6 +183,70 @@ function withoutFill(zone: BoardZone): BoardZone {
   delete next.filledPolygons;
   return next;
 }
+
+test('moving an owner invalidates the pad net even when all local pad records are shared', () => {
+  const board = ownProjectData(fixture());
+  const first = board.footprints[0];
+  assert.equal(analyzePCBConnectivity(board).edges.length, 0);
+  const move = (y: number) =>
+    ownProjectData(
+      movePCBSelection(board, { kind: 'footprint', id: first.id }, { x: 0, y }),
+      board,
+    );
+  const away = move(5);
+  assert.equal(away.footprints[0].pads, first.pads);
+  assert.equal(away.nets, board.nets);
+  assert.equal(analyzePCBConnectivity(away).edges.length, 1);
+  for (const pose of [move(6), board, away, move(-5), board]) {
+    const expected = analyzePCBConnectivity(structuredClone(pose));
+    const actual = analyzePCBConnectivity(pose);
+    assert.deepEqual(actual, expected);
+    if (actual.edges.length) actual.edges[0].start.y = -999;
+    assert.deepEqual(analyzePCBConnectivity(pose), expected);
+  }
+});
+
+test('moving a padless local pour invalidates its net through the package transform', () => {
+  const data = fixture(1);
+  data.tracks = [];
+  data.footprints.push({
+    ...data.footprints[0],
+    id: 'carrier',
+    pads: [],
+    zones: [zone('local-pour', data.nets[0].id, 0)],
+  });
+  const board = ownProjectData(data);
+  const moved = ownProjectData(
+    movePCBSelection(board, { kind: 'footprint', id: 'carrier' }, { x: 0, y: 30 }),
+    board,
+  );
+  assert.equal(moved.nets, board.nets);
+  assert.equal(moved.zones, board.zones);
+  assert.equal(analyzePCBConnectivity(board).edges.length, 0);
+  assert.equal(analyzePCBConnectivity(moved).edges.length, 2);
+  assert.deepEqual(analyzePCBConnectivity(moved), analyzePCBConnectivity(structuredClone(moved)));
+  assert.equal(analyzePCBConnectivity(board).edges.length, 0);
+});
+
+test('an empty native zone before a saved pour cannot mask a change to that pour', () => {
+  const data = fixture(1);
+  data.tracks = [];
+  const pour = zone('copper', data.nets[0].id, 0);
+  data.zones = [{ ...withoutFill(zone('empty', data.nets[0].id, 0)), outline: [] }, pour];
+  const board = ownProjectData(data);
+  assert.equal(analyzePCBConnectivity(board).edges.length, 0);
+  const moved = ownProjectData({
+    ...board,
+    zones: [
+      board.zones[0],
+      { ...board.zones[1], filledPolygons: [{ points: rectangle(-3, -3, 3, 3) }] },
+    ],
+  });
+  const expected = analyzePCBConnectivity(structuredClone(moved));
+  assert.ok(expected.edges.length > 0);
+  assert.deepEqual(analyzePCBConnectivity(moved), expected);
+  assert.equal(analyzePCBConnectivity(board).edges.length, 0);
+});
 
 test('saved board and package fills invalidate the right net results through holes, clearing and transforms', () => {
   const data = fixture(2);

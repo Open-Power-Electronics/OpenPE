@@ -201,6 +201,10 @@ Participation-only edits retain PCB bytes. Isolated elements marked `on_board no
 and their annotations do not change the physical source. Connectivity shared with
 board-included pins, power-symbol rail names, references, assignments, geometry
 and embedded libraries of board-included symbols remain synchronization inputs.
+Repeated preparation of one Core-owned project can reuse its physical
+comparison against the loaded board. The key includes the complete project
+because linked packages affect the comparison. Failed connectivity walks
+and missing package lookups remain retryable.
 The connectivity walk checks up to 2,000 symbols, 10,000 wires, 30,000 anchors
 and five million indexed anchor/wire candidates across the project. The spatial index filters candidates before
 the exact geometric contact check.
@@ -283,9 +287,12 @@ hit geometry, annotations and export. Camera scale uses CSS 96 px/in, independen
 of monitor calibration. Resize retains scale. Space/Home and the canvas-menu Fit board action use closed Edge.Cuts;
 Ctrl/Cmd+Home fits visible objects. These camera bindings remain available during
 thermal probing. Middle/right drag pans; a stationary right click opens canvas actions without changing design geometry.
-The drawing reports absolute mm in its status bar and distance through a scale bar. Horizontal-only wheel
-input does not zoom; bounded zoom
-retains its pointer/centre anchor, and pan retains tool world coordinates.
+The drawing reports absolute mm in its status bar and distance through a scale bar.
+In a status bar at least 48 em wide, the live coordinates reserve 32 ch of
+intrinsic width and one line of height. A change of digits then lays out
+only the readout. Narrower bars keep their content-sized middle column.
+Horizontal-only wheel input does not zoom. Bounded zoom retains its
+pointer or centre anchor, and pan retains tool world coordinates.
 
 The canvas menu follows the current selection. Board outline strokes are object
 targets and their open interiors remain available for blank-space commands.
@@ -302,20 +309,88 @@ can rotate around its shared pivot. Fillet corners applies to a single polygon
 or region. Fill/Refill applies to a single copper zone. Mixed selections show
 object actions that apply to the entire group.
 
-The camera updates root SVG/grid/hit bindings independently of drawing trees.
-Coordinate-only internally owned track previews retain their committed target
-binding. Track identity, ordering, layer or width changes refresh only track
-targets; viewport, non-track geometry or copper-parent changes replace the binding.
+The [shared 2D renderer](ARCHITECTURE.md#shared-2d-drawing) paints the grid,
+straight and curved tracks, ordinary copper pad bodies, vias and accepted
+polygon fills. Each physical copper layer retains the order of its fills,
+zone outlines, tracks, pads and vias. Silkscreen, fabrication, courtyard and
+board outline passes draw solid lines, circles, open arcs and straight-edged
+polygons on their own layers. Copper pad numbers and net names share the
+pad pass at ordinary scales and return to native text for close inspection.
+Layout shapes SVG pad labels and PCB captions at a fixed 64-unit em with
+geometric precision. Their transforms supply physical dimensions, rotation
+and mirroring. Line offsets stay in board coordinates. A camera scale change
+can reuse glyph metrics without rounding submillimetre fonts to CSS pixels.
+Cached native text polygons keep their original coordinates.
+
+During wheel zoom, WebGPU can also draw ordinary centred captions, round
+drill openings and dashed straight-edged copper zone outlines. Each pass
+keeps its original position in the layer stack. Silkscreen and fabrication
+layers can place their final run of plain board text immediately before
+the footprint captions. A barcode on that layer prevents the grouping.
+Text boxes, cached board text polygons and intervening graphics end the
+run. Both board and footprint captions support horizontal mirroring.
+Styled, multiline or synthetic footprint captions keep the caption pass
+in SVG.
+
+Trimmed coincident outlines share the visible strokes with SVG and restart
+the dash pattern at each new subpath. The complete outline remains available
+for picking.
+The transient pass declines arc and circle outlines and bounds the estimated
+dash count at 65,536 per layer. Drills use the same visible pad layers and
+vias as the vector pass. Slots, offsets, backdrills, machined openings and
+dimmed non-plated outlines keep the drill pass in SVG. A placement or a
+separate footprint motion overlay disables these temporary passes.
+Only adjacent, unmasked WebGPU fill, outline and track passes on the same
+copper layer can [share a zoom canvas](ARCHITECTURE.md#shared-2d-drawing).
+Pads and native overlays keep their independent paint order. Settling or
+flushing the camera restores the original vector details.
+
+Other text, custom pad primitives, chamfered pads, dashed artwork and
+complex curves keep their SVG geometry. Saved contours
+above the fill analysis bound, complex preview masks and replacement worker
+paths retain exact even-odd vector paint. Display tessellation never refills a zone. On first
+entry, [display preparation](ARCHITECTURE.md#shared-2d-drawing) reads the saved
+geometry and the editor measures its viewport before mounting the board layers.
+
+The camera updates GPU viewports and root SVG/grid/hit bindings independently of drawing trees.
+After mount, the active binding owns the native viewport, grid and frame attributes.
+Ordinary edits retain these attributes when the displayed and numerical cameras
+agree. A stale or transient pose settles before a drawing replay.
+Each editor registers mounted track hit lines and drops them on removal.
+Coordinate-only changes retain the same nodes. New or resized spans receive
+the current hit width without a full SVG query. Zoom uses the live set,
+including separate passes for the same track.
+The camera verifies ancestor transforms before paint or on an earlier explicit
+flush. Viewport, non-track geometry or copper-parent changes replace the binding.
 Pan and wheel update numerical camera state immediately and share one animation
-frame callback that presents the latest pose. Pointer mapping rebases the displayed
+frame callback that presents the latest pose and updates visible readouts and
+overlays. A separate layout container keeps changes in the scale bar's width
+local to the readout. Pointer mapping rebases the displayed
 transform to that numerical pose, preserving wheel anchors and pan coordinates.
 Initial application, resize and drawing replays stay synchronous. Straight airwires
 and lock-marker world positions remain retained; only coincident-endpoint rings
 and nonempty visible overlays subscribe to camera scale.
 
 Within an unchanged, untransformed viewport, bounded transient navigation uses a
-root CSS matrix. Pure translation does not collect visible stroke metrics; scaling
-queries only visible non-scaling strokes and updates compensation when scale
+root CSS matrix. The editor keeps an identity matrix at rest and the unscaled
+canvas wrapper clips the drawing throughout navigation. Changing only the matrix
+values avoids rebuilding the SVG layout when a new wheel burst begins. The
+WebGPU viewport hints that its SVG transform can change during motion. If
+the root shrinks by more than one CSS pixel in width, the editor removes its
+hint so the browser can rasterize newly revealed SVG details at the displayed
+scale. The guard keeps subpixel reversals from toggling the hint. A scheduled pose inside a
+verified frame reserve rechecks the applied matrix, root size and viewport
+clipping after layout and before paint. Fractional display scaling can round a
+ResizeObserver content box differently from a client rectangle. Each binding
+records the observer size once against the original unscaled client
+rectangle. If motion starts before the first measurement, the stationary
+wrapper supplies that rectangle only when both observed boxes match exactly.
+Scheduled motion checks subsequent observer
+sizes against that exact pair of dimensions. Native checks continue to use
+the unscaled client rectangle. Failed checks
+restore the native camera. The camera leaves any external `will-change` hint untouched.
+Pure translation skips visible stroke metrics. Scaling queries only visible
+non-scaling strokes and updates compensation when scale
 changes. Transparent picking targets are excluded from that traversal and retain
 their native hit padding during transient motion. Native rebasing restores their
 exact current padding; native fallback updates it synchronously.
@@ -323,23 +398,39 @@ exact current padding; native fallback updates it synchronously.
 Clipped background, grid and interaction bounds initially reserve twice the native
 viewport width and height. Navigation and flushes retain a cover that includes both
 native and requested viewports. If needed, it adjusts with at least one CSS pixel
-of margin, bounded to four times either viewport's dimensions. Poses that cannot
-share that cover rebase the native camera and recentre the reserve. Drawing replays
+of margin, bounded to four times either viewport's dimensions. When zooming
+out beyond the native view, the cover can reserve up to twice the requested
+span within that bound so several steps share the same rectangles. Poses that
+cannot share that cover rebase the native camera. During continuous scheduled zoom,
+a verified change of up to a factor of two can use the preceding visible pose
+as the new native origin. The next matrix and bounded cover are applied in the
+same frame. A reversal can return through the previous scale without a second
+rebase. Other transitions recentre the reserve. Drawing replays
 repair the bounds. Foreign transforms or clipping, viewport changes and disposal restore
 exact viewport bounds. Export and annotation clones normalize their background
 and grid independently of the live reserve.
 
-Ordinary navigation schedules a native viewBox rebase after 120 ms idle. Only
-captured-pan updates with pure translation can pause that timer. Picking, commands,
-drawing commits, captures and disposal consume the pending pose and flush the
+Ordinary navigation schedules a native viewBox rebase after 120 ms idle. A queued
+pose cancels the previous timer immediately. When scheduled Layout zoom steps
+arrive more than 60 ms and at most 300 ms apart, the delay follows the observed
+interval plus 60 ms, rounded up and capped at 300 ms. This keeps the moving
+view available during slow wheel reversals. Longer pauses return to the ordinary
+delay. Zoom rebases run on the next animation frame after
+the delay so incoming wheel events can supersede them. Only captured pans with
+pure translation can pause the timer. Picking, commands, drawing commits,
+captures and disposal consume the pending pose and flush the
 native camera. Pan release, cancellation, capture loss, blur and deactivation also
 flush. One binding owns each SVG; replacement retires its predecessor before
 viewport/style capture and discards obsolete queued poses.
 
 Native rebasing checks the physical viewport before camera writes when ownership
 permits, using verified positive-scale bounds or restoring owned styles before
-measuring the old native viewport. Uncertain bounds retain the settled check and
-tolerance. A successful check is reusable only by its matching reserve update;
+measuring the old native viewport. During a scheduled zoom rebase and at idle,
+a scaled size discrepancy below 0.01 CSS pixel per axis can wait for ResizeObserver.
+The native camera, picking targets
+and GPU crops share one layout. Before paint the restored styles and unscaled
+bounds must pass the original full checks. Explicit flushes always verify
+synchronously. A successful check is reusable only by its matching reserve update;
 ordinary native replays still detect resize before ResizeObserver delivery.
 Eligibility reads fresh Typed OM values with resolved-style
 fallback; foreign transforms/priorities and large jumps use native updates.
@@ -351,20 +442,51 @@ through track-only previews; zone, layer, owner and selection changes refresh it
 Nets retains a detached net-membership snapshot when only airwire endpoints
 change; drawing still consumes current endpoints. Properties options reuse only
 exact internally owned net and layer arrays.
-Owned immutable connectivity/fill results may be cached;
-mutable/caller-frozen boards revalidate. Public result containers remain
+Owned immutable connectivity and fill results may be cached. Native copper
+restrictions reuse per-predicate results only on exact owned collections.
+A changed collection or caller-frozen input is checked again. Public result containers remain
 independent. These presentation caches never replace Core electrical validation.
 Connectivity, routing and Shove share private pad contours for exact internally
 owned footprints. Shove borrows frozen contacts only on an owned board and still
 checks the complete anchor bounds.
+For track, chain and joint drags, each fixed contact keeps the bounds of
+all rings on its private snapshot. A distant segment can skip the exact
+contact test only beyond the track radius, tolerance and rounding margin.
+A miss still charges the two outer-ring scans and every boundary edge.
 Raw obstacle outlines retain their solid copper coverage; contact
-contours retain drill holes. Each exact owned package array retains only its
-latest successful connectivity partition. Unchanged networks reuse private
-airwires only for the same layer stack and exact copper/fill inputs; changed
-networks recompute all contacts and connections, including splits and removals.
+contours retain drill holes. Routing may retain boundary edges and unexpanded
+horizontal, vertical and diagonal bounds with each frozen solid pad outline.
+It still charges all vertices and applies the current track width and local
+clearance separately. Equal overall margins do not make those settings
+interchangeable. Each exact owned net list retains only its latest successful
+connectivity partition. On boards with package-local zones the exact package
+array scopes the partition instead, including transforms of padless pours.
+Track Properties and connected
+drag share the owned stationary geometry after saved-fill invalidation.
+Hovering a track in Shove mode can prepare private pad contours and routing
+bounds. Selecting a footprint can prepare airwire contact indexes for individual
+pads of up to 512 contour vertices. Both use 3 ms idle slices between pads,
+stop during camera motion and stop at the first pad that reaches 60,000 vertices
+in total. Neither calculates connectivity, solves fills or changes acceptance
+limits. Actual contacts charge the original index construction work.
+While a track is held at pickup, idle time can prepare the stationary Shove
+obstacles and fill-free airwire partitions for that exact owned board. A press
+alone never starts a pointer drag. Each Shove validator checks the ordered
+foreign tracks, layer, net and width in its gesture before reusing a router.
+The original contact partition for a single span and its attached ends can
+also be prepared within 100,000 work units. Reuse requires an exact match to
+the affected track IDs and charges the original work against the gesture
+limit. Movement can run immediately without prior preparation.
+Unchanged networks reuse private
+airwires only for the same layer stack and exact ordered copper and fill inputs.
+Each pad depends on the exact owning footprint, including its world transform.
+Changed networks recompute all contacts and connections, including splits and removals.
+Filled networks require the same complete owned board-zone array. Empty
+native zones and inactive local layers can be omitted from world geometry,
+so its array indices cannot identify the original zone records.
 Every analysis checks aggregate pad/body/fill bounds and charges cached networks'
-original work against its two-million-operation limit. Exact owned pads also
-retain private boundary edges, bounds and trees, with the same construction-work
+original work against its two-million-operation limit. Exact owned pad and
+saved-copper contours retain private edges, bounds and trees with the same construction-work
 charge. Tracks and vias retain immutable points, edges and bounds only for the
 same owned source and layer stack, publishing after complete successful analysis.
 Their Body wrappers and tree work ledgers remain fresh for every analysis.
@@ -380,31 +502,43 @@ pure fill preparation as Core. The worker retains one gesture basis with one
 request in flight and only the latest pending candidate. Request IDs and gesture
 generations reject obsolete outputs. The newest completed output can advance
 the displayed copper while a newer candidate is pending, so continuous motion
-does not starve fill updates.
-While a result is pending, lightweight conservative SVG masks adapt the latest
+does not starve fill updates. Returning to the exact same immutable track
+pose before completion reuses that response only within its gesture generation.
+While a result is pending, lightweight conservative masks adapt the latest
 solved fill to current geometry. Masks cut clearances around changed foreign
 tracks, pads, vias and keepouts and clip to current zone and board outlines.
+For an unchanged ordered stack of accepted fills with straight zone outlines,
+WebGPU can clip the retained triangles against the current board,
+zone rings and round-ended track clearances. Only the mask uniforms change.
+Each layer has 128 four-float rows for the header, ordered zone slots, edges
+and track segments. An unsupported or oversized mask, changed stack, missing
+boundary or replacement fill uses the complete SVG mask for that layer.
+For each internally owned net list, the last successfully parsed clearance
+sources can be reused with the same owned zones and footprints and the same
+project and rule texts. Each evaluation creates fresh operands, courtyard
+tests and work counters. Track and via comparisons use identity and ordered
+IDs before indexing reordered spans. Neither optimization changes saved fills.
 Mask preparation retains private transformed outlines, comparison keys, paths
 and bounds for exact internally owned zone and footprint arrays, with only the
 latest footprint variant per zone array. Track poses reuse these derivations;
 changed or caller-owned sources rebuild them. Every call returns independent
 mask containers and computes blockers from the current pose.
-Vacated gaps and expanded areas update with the next completed fill rather than
-remaining unchanged throughout the gesture. Worker output and masks are
-presentation only: airwires use fill-free candidate geometry on the renderer
-thread during motion, and previews never enter native files, connectivity or
+Vacated gaps and expanded areas update with the next completed fill. Airwires
+use fill-free candidate geometry on the renderer thread during motion.
+Preview output and masks never enter native files, connectivity or
 capability data. Source, revision, visibility, cancellation and disposal gates
 discard inapplicable results. Cancellation restores the original display without
-writes. Placement calculates exact fills for the current geometry once and
-commits them with the checked geometry in one Core transaction; worker output
-has no commit authority. Failure preserves the accepted board. Airwire analysis retains
+writes. Placement asks Core for a separate solve using the exact proposed
+geometry and the current rule context. A pending placement keeps one stationary
+copy of that pose visible and blocks further canvas edits. Escape cancels the calculation.
+Only Core can commit the checked geometry and its final contours, together
+in one undo edit. Failure preserves the accepted board. Airwire analysis retains
 its two-million-operation bound. Divider resize cursors release on cancellation,
 deactivation and unmount.
 
 Manual tools place/move/rotate footprints, route, place vias and draw closed
 rectangles or polygons on the selected layer. Properties assigns networks and
-fills selected regions. Appearance's Visualization contains Layers, Objects and
-Nets. Display choices, layer visibility and selection filters remain presentation
+fills selected regions. Appearance's Visualization contains Layers, Objects, Nets and Tags. Display choices, layer visibility and selection filters remain presentation
 state. See [dock behavior](../DESIGN.md#properties-visualization-and-selection)
 and [Layout controls](../DESIGN.md#layout-editor) for the shared panels and controls.
 
@@ -413,6 +547,12 @@ Layer rows, display modes and canvas picking follow the
 
 Properties uses shared labelled rows and sections for footprints, pads, tracks,
 vias, board graphics/text/dimensions, zones, rule areas and board settings.
+An edit that needs new copper uses the same checked calculation as placement.
+The submitted field stays disabled until completion. Enter, blur and Save
+share one pending acceptance. Escape can cancel while the disabled field
+is releasing focus and after focus reaches the document. A Save shortcut
+from the field waits for success before saving. Rejection or cancellation keeps the input available for retry
+without writing. Applying a corner fillet also waits for acceptance.
 Linked footprints share Schematic's symbol identity, editable Reference/Value,
 field table and Footprint chooser. SPICE controls belong only to Schematic's
 installed and enabled SPICE Simulation plugin; Layout retains their underlying
@@ -581,24 +721,14 @@ above unrelated layers and places that layer on top. Through pads and vias paint
 once at the highest visible copper pass, with drill voids above artwork. Airwires remain an
 overlay. Layer eyes control visibility independently of the active layer.
 
-The **Non-active layers** selector immediately left of **Grid** in the Layout footer
-offers **All**, **Dim** and **Solo**. Ctrl+H cycles the modes
-with canvas focus. All allows point, containment, crossing and
-Select all picks on any visible layer. Dim fades inactive layers and
-Solo removes their artwork from the canvas. Both focus the explicitly chosen
-layer or the routing layer if none has been chosen. They restrict new picks to
-visible geometry on the focused layer, including its body geometry
-of footprints and the copper span of through pads and vias. Category filters
-and selection modifiers still
-apply. Select all adds eligible objects to the existing selection. Selection
-and the eye settings survive mode changes. Explicit
-report navigation remains independent of the selection mode. Hidden geometry
-still obstructs electrical routing.
+Point, containment, crossing and Select all picks use all visible layers.
+Prioritizing a layer retains the selection and eye settings. Category filters
+and selection modifiers still apply. Select all adds eligible objects to the
+existing selection. Hidden geometry still obstructs electrical routing.
 
 Point selection collects eligible copper and artwork within three screen pixels.
 With either silkscreen layer active, eligible independent silk on either side
-takes precedence. In Dim and Solo, an active courtyard prefers
-footprints.
+takes precedence.
 Keep hits within one pixel of the best surface hit, then
 retain the smallest coverage group up to the first adjacent 1.5× size gap.
 Track coverage uses width squared, pad coverage uses its shape area, and
@@ -638,6 +768,58 @@ tracks stay fixed during canvas edits/Shove until explicitly unlocked.
 Airwires are bounded geometric connectivity observations, not DRC. The Filled zones
 control shows saved fills independently of zone outlines; selected fills retain their
 layer hues. Display/highlight changes never refill, rewrite nets or dirty data.
+
+### Tag connections
+
+**Visualization → Tags** lists project tag names with their color swatches.
+One tag can be highlighted across the three editors. Selecting a different
+tag replaces the highlight. Selecting the active tag again clears it.
+Only pads from at least two distinct tagged footprints on the same net qualify.
+The airwire connectivity analysis partitions those pads by physical copper.
+Dashed airwires connect separate islands with a minimum spanning tree using
+distances between tagged pad centers. The normal airwire and net visibility
+controls apply.
+
+Within each physical island, the search connects tagged footprints in a tree.
+It merges touching saved fills on the same layer and net. Each connected
+polygon acts as one junction, including on the return side. All contacts on
+that sheet can reach each other without assigning a distance or choosing a
+line across the sheet. No linear length is reported for a connection that
+uses a sheet. Separate islands need actual connecting copper. Layer changes
+require a plated contact.
+
+The search minimizes travel outside sheets along traces and land contacts.
+On ties it prefers smaller unpainted land offsets, then fewer sheets.
+It allows contacts where only the trace widths overlap if needed, so rounded
+ends cannot bypass a routed bend. Competing terminals on one footprint can
+use different pads. Untagged copper can carry a connection, but unused
+branches and longer alternatives stay dim.
+
+Per-layer traces split at junctions, land contacts and fill boundaries.
+Solid highlights stop where a trace centerline enters a sheet. Each exposed
+interval retains its native trace ID, layer, centerline and width. Via rings
+and holes use their board dimensions. Layout and Assembly shade the entire
+participating sheet once, even when several connections share it. Buried
+traces receive no additional highlight. Holes, clearances and unvisited
+islands on the same net remain unshaded. Hiding fills in Layout removes the
+sheet overlay and keeps exposed intervals visible. Viewing never edits copper.
+The geometry does not measure current distribution, impedance or DRC routed length.
+
+The [layer key](../DESIGN.md#properties-visualization-and-selection) in Layout
+Parasitics and Assembly Nets emphasizes one layer at a time without changing
+board visibility. Layout Parasitics lists the pads in reference order. Each
+chain starts in the first pair's measurement order. Within a tag, two routes
+meeting at one pad continue in the same direction. Two ends on distinct nets
+at a footprint also share a reference direction when they are its only participating ends.
+Forks start separate references. The static paths terminate at their contacts.
+Geometry alone cannot determine conduction through a component, operating
+current, magnitude or phase. Layer emphasis and visibility leave measurement
+terminals, R/L, SPICE and imports unchanged.
+
+The worker uses the connectivity support and work limits, plus 150,000 candidate
+paths per search, 16 million work units per tag and net, and 60 million per
+request. Unsupported or unresolved geometry produces a warning. A failed
+copper search does not turn a connected pair into an airwire.
 
 ## Routing and copper zones
 
@@ -722,6 +904,19 @@ a footprint. Agent commands select the same behavior with
 Use **Fill all zones** or the zone's **Refill** action to recalculate
 the copper. The normal cancellation, lock, Source and revision gates apply.
 
+Moving whole footprints on an owned board retains the unchanged track, via,
+graphic and zone arrays. Pure footprint translations can keep the stationary
+drawing and move a separate overlay. The canvas hides the original packages
+and attached moving leads in one pass for the entire group. Move updates
+the translated body targets. Its airwire calculation uses a private immutable
+pose with stale fills excluded. The candidate for placement keeps the saved
+contours. A turn, flip, local zone or board edge uses the full
+Move drawing. Each body target retains its camera padding while its keyed
+local bounds stay identical. Only a board without footprint-local zones may
+reuse displayed copper meshes by the exact owned board-zone array. While a
+placement is pending, the canvas retains the submitted pose and Esc can cancel
+it. The dirty indicator follows the accepted edit.
+
 The GUI and `layout.drag` share attachment and geometry preparation through
 `createPCBInteractiveDrag`. Preparation is bounded to 256 footprints, 256
 attached tracks, 15,000 copper objects, 120,000 anchor vertices and two million
@@ -740,7 +935,11 @@ only for the moved footprints and replacement tracks, and recheck clearance only
 for pairs that involve those records. A moved-copper partition starts from the
 stationary groups and unions only the moved pads and replacement tracks. Both
 results match a full rebuild of the same pose. Walk Around runs for each
-placement probe that needs a detour. The session ends with the preparation.
+placement probe that needs a detour. Stationary segment results occupy at most
+32,768 slots per session. A hit requires both exact endpoints in the same
+order and the same stationary geometry identity. The hash selects a slot only.
+Reuse charges the original geometry work, including any early exit at the first
+endpoint. The session ends with the preparation.
 
 ### Connected track drag
 
@@ -873,8 +1072,10 @@ contours and rules, including when an intermediate candidate cleared its fills.
 Unrelated captions, models, locks, viewing, opening and saving retain native fills;
 Source applies the entered native contours without automatic refill.
 Incremental refresh reuses contours only for exactly matching pour inputs.
-Each recalculated pour subtracts the complete clip set, preserving integer-edge
-rounding and resulting contours from a full refill.
+Each recalculated pour retains the complete horizontal clipping sweep across
+its vertical span. Even an obstacle to the far left or right can introduce
+scanlines that affect integer-edge rounding. A solve can reuse offsets of the
+same private pad or drill shape at the exact same clearance.
 Bounded Clipper geometry clips closed
 edges/cutouts, subtracts foreign copper and drill exclusions, resolves priority
 and creates solid/thermal contacts. Same-net plated drills remain separate
@@ -918,7 +1119,7 @@ deltas in millimetres, copies endpoints and rejects nonfinite/coincident complet
 An invalid surface hit clears the pending endpoint so Enter cannot fix an older
 preview. Two clicks complete a measurement; a new click replaces the prior result.
 Escape clears first and exits when empty, with composition barriers on canvas.
-Layout and Assembly place the ruler in a Measurement group before History. Its status-bar readout directly shows
+Layout and Assembly place the ruler in a Measurement group before History. Its upper-left canvas readout shows
 distance, signed ΔX/ΔY and angle from native +X toward +Y. Assembly also shows ΔZ,
 XY angle and elevation from the XY plane; undefined angles show an em dash.
 Estimated bodies retain an Estimated suffix. The readout wraps in narrow editors.
@@ -947,7 +1148,7 @@ and CAD previews. Text-plane alpha samples reject transparent background pixels.
 Points use native XYZ axes; measurements of estimated component
 bodies are explicitly labelled. They describe rendered mesh surfaces, not analytical
 CAD tolerances. A projected SVG overlay follows camera changes without entering
-scene picking, physical bounds, screenshots exported from WebGL or saved annotations.
+scene picking, physical bounds, screenshots exported from the viewport or saved annotations.
 Navigation remains available. Display/document changes and deactivation clear the
 readout; other tools remain exclusive, and unapplied CAD property drafts block entry.
 
@@ -964,11 +1165,92 @@ message beside the field and the preview keeps the last accepted value.
 
 Browser development connects CAD preview through the same-origin authenticated preview transport described in [API](API.md#browser-development-preview-transport). The existing kernel prepares exact Boolean/extrusion geometry for EMC Flyback's base and cover as well as other supported CAD solids. Preview meshes remain presentation data; native project parameters and undo retain their existing ownership. Missing/changed bundled resources produce retryable errors rather than substitute geometry.
 
+### Assembly tag inspection
+
+The interactive Assembly view uses the [same static tag paths](#tag-connections)
+and single tag selection as Layout.
+
+**Nets** shares Layout's search, board order, airwire counts and eye controls.
+Both editors offer the same [project-wide deletion](CORE.md#net-deletion)
+as Schematic through the net row's context menu.
+An eye toggles that net's dashed links in both Nets and Tags within Assembly.
+It leaves the count, copper and highlight selection intact. Each editor keeps its
+own visibility settings. Select a net name to trace all its pads, including
+separate pins on the same package and pads on board-only footprints.
+Single pads still receive a highlight. As in Layout, net inspection preserves
+the native colors. Components retain their material colors. Traces, lands,
+plated walls, paths through fills and exploded pin guides use the Assembly copper
+material color. Dashed gaps use Layout's focused airwire color.
+Net inspection prefers continuous routed paths, then width-only contacts,
+then paths through saved fills. Within a fill, straight segments must stay
+inside copper and can turn at inward corners to avoid holes. The same
+airwire rules apply as in Tags.
+Net focus is local to Assembly. The [shared highlight rules](../DESIGN.md#properties-visualization-and-selection)
+apply when switching between nets and tags.
+
+**Settings → Workspace → Highlight transparency** adjusts Tags and Nets in the interactive
+view. The three sliders run from 0% to 100% in 1% steps. Reset restores
+**Highlighted parts** to 64%, **Other parts** to 88% and **Copper layers**
+to 40%. Each setting updates during a drag and is saved locally for all
+Assembly views, including projects opened later. The settings stay outside
+the design, undo and recovery.
+
+At 0% transparency a part keeps its authored opacity. At 100% the body is
+fully transparent. Intermediate values reduce the authored opacity
+proportionally. In Tags, matching components receive the highlight tint.
+Others keep their original color. Faded components disable depth writes. Detailed
+models inherit the settings when they replace estimates. The copper slider
+affects the projected highlight, including plated walls. For a selected net,
+the board body, underlying copper, silkscreen and exploded mask backing
+use 20% of their original opacity. Board surfaces retain depth writes
+to occlude far-side labels. CAD solids and reference labels keep their own appearance.
+Clearing the last highlight restores the original materials and preserves
+ordinary selection. Up to 32 highlighted footprints receive reference labels
+on visible bodies. Overlapping labels are
+suppressed. Hiding Components also hides these labels.
+
+The inspection overlay projects the routes through the model bodies and mask
+so buried connections stay visible. It follows the camera and the displayed
+Z of each copper layer, including during explosion. Traces, lands and via
+rings share one opacity setting per layer so the tint stays uniform
+where they meet.
+Pad lands, ring diameters and drill openings use board geometry. The projection
+extrudes each highlighted via and plated pad's drill contour between its
+displayed copper faces. It
+preserves round holes, rotated slots and drill offsets. Separate shading
+shows the inner wall, outer wall and open rim. Each barrel composites
+once at the same opacity as the copper traces. Wall thickness is a 0.025 mm
+display assumption around the opening. The projection omits unplated holes.
+The same airwire analysis limits apply, including the exclusion of blind and
+buried vias.
+The inspection geometry leaves the measured route and board stack unchanged.
+
+With a tag or net highlighted, orbit, pan, zoom and explosion changes keep
+the overlay at display resolution. On high-density screens the underlying
+WebGPU scene temporarily uses one raster pixel per CSS pixel with four
+samples. After 150 ms without another change, the scene returns to its
+normal pixel ratio (up to 2). PNG and annotation capture always use the
+normal ratio. This adjustment does not apply to Render.
+
+Explosion adds a guide from each terminal land to the matching contact on the
+displaced footprint. It applies the visible model's actual Vertical or Radial
+translation to the pad or drill center at the mounting surface. These anchors
+represent footprint pins. The viewer does not identify pin faces in STEP files
+or connect pins through a body. Hiding Components removes the guides
+and keeps the board paths. Airwires join the projected terminal pads.
+Hiding Copper hides the paths, contacts and gaps. The overlay
+has no picking, Fit, measurement or export geometry. Render omits tag paint.
+
 ### Exploded presentation
 
-Assembly Visualization has an independent Explosion tab beside Views and Display.
-Distance defaults to 0 mm (assembled) and accepts 0–1,000 mm
-through the shared quantity control. Positive distance explodes the stack without a separate toggle. Vertical and Radial change assembly spread.
+In **Visualization → Views**, Explosion starts off with the board assembled
+and the settings collapsed. Switching it on first separates the layers by
+2 mm and reveals the direction, slider and shared quantity field (0–1,000 mm).
+The slider gives more travel to small distances. Switching off restores the
+assembled pose and hides the controls. Switching back on resumes the previous
+distance. Setting the distance to zero also turns Explosion off and resets the
+next starting distance to 2 mm. Both actions preserve the direction.
+
 Component separation automatically evaluates transformed STEP triangles in the assembled PCB frame, including nested rotation, offset, positive scale and back-side flipping. There is no component-side setting. Triangle surface area is clipped against the two laminate surfaces, avoiding vertex-density bias. More than 10% of total surface area must lie outside the laminate and one side must exceed the other by more than 3:1 before geometry determines the side. Otherwise, missing, balanced, embedded or estimated bodies automatically retain the native footprint side. This is a bounded side estimate, not semantic body/pin recognition, collision checking or validated disassembly.
 All real model instances of one footprint contribute to the same side decision. Their assembled surface-area centre supplies radial XY displacement, while radial Z retains the resolved side. Geometry summaries are cached per immutable scene instance; newly loaded instances update the combined decision. Every instance returns to its exact assembly pose before the decision is applied, so repeated settings and late model loading cannot feed exploded coordinates into classification. Hidden estimates do not vote. No board, reference or package names determine direction.
 PCB copper layers always separate along native Z in physical front-to-back order,
@@ -978,7 +1260,7 @@ boards include both internal copper layers; their assembled display Z positions
 are evenly spaced within the board thickness, not a material stackup calculation.
 Exploded solder mask retains the assembled transparent multiply-blended lacquer over a dedicated opaque backing using the same laminate color, roughness and lighting as the board. The backing shares the coating geometry and transform, including pad/drill apertures, supplies its own depth, and is hidden at zero distance. Detaching the coating cannot expose unrelated layers or substitute the brighter raw lacquer color. Both material identities and shader settings remain stable; no geometry is rebuilt or repeatedly recompiled. The coating owns picking; the backing is paint only.
 The existing laminate core remains fixed. Components separate toward their resolved
-side beyond the corresponding layer stack. CAD solids, including the EMC Flyback enclosure base, walls and cover,
+side beyond the corresponding layer stack. CAD solids, including the EMC Flyback channel, hardware and cover,
 retain their original assembly poses, geometry and visibility in both directions.
 Radial spreads components away from the board center while retaining the PCB's Z stack.
 
@@ -1020,6 +1302,9 @@ Native model links retain offsets/scales/rotations/hidden state and optional
 opacity 0–1. Per-instance material copies preserve templates, other instances,
 geometry and opacity through selection/export. CAD uses outward-facing surfaces
 to avoid touching transparent cover/wall flicker without changing solid geometry.
+For translucent PMMA, the editor approximates angle-dependent transmission
+with a clearer face-on surface and a reflective rim. This preserves the saved
+opacity and does not simulate refraction. Fully opaque solids stay opaque.
 PCB coatings and text composite before transparent component and CAD
 assemblies, which retain depth sorting among themselves. Camera clipping follows
 cached visible physical bounds so perspective views resolve the thin copper,
@@ -1039,13 +1324,12 @@ and occlusion rules; drills/annotations use their own current rays. Selection
 uses hue-preserving contrast without boxes or native edits; export restores
 original paint.
 
-Visualization uses Layout-styled Views, Display and Explosion tabs, initially Views.
-Views offers Top, Bottom, Front, Back, Left, Right and Isometric presets in a
-compact two-column grid, with Isometric spanning the final row. Orthographic
-projection and Render toggles follow a soft divider. Controls retain visible labels and
-aligned icon/text columns. All view icons are 14 px; the first column shares the
-12 px leading inset and 34 px text alignment of disclosure headers, visibility
-rows and Selection. The toggle retains its pressed state and accessible name. View presets
+Visualization uses Views, Objects, Nets and Tags tabs, initially Views.
+The six faces form three columns with opposite views paired vertically.
+Isometric spans the final row. Orthographic projection, Render and
+[Explosion](#exploded-presentation) switches follow a soft divider.
+Preset icons are 14 px with visible labels. Each toggle retains its pressed
+state and accessible name. View presets
 retain the orbit target, zoom and projection mode and explicitly redraw the
 current scene, including after view or project restoration.
 
@@ -1065,13 +1349,20 @@ the private floor visible through the assembly camera's far clip.
 Render owns independent geometry, material and texture-state copies; only image
 bytes are shared read-only with the ordinary preview. Authored face groups are
 partitioned into single-material render meshes before tracing, preserving STEP
-face colours and material indices through the tracer's geometry merge. Explicit PMMA CAD material
-uses a display-only acrylic interpretation with transmission 0.92 and refractive
-index 1.49. Generic translucent STEP surfaces retain alpha without inferring an
-optical medium.
+face colours and material indices. The geometry worker decodes normalized and
+half-float attributes, transforms positions and normals into world space,
+reverses triangle winding for mirrored parts and retains explicit vertex alpha.
+It expands RGB to float RGBA with unit alpha. Mixed painted and unpainted meshes
+remain independent of merge order. The tracer follows the entry and exit faces
+of closed PMMA solids using a display-only acrylic interpretation with
+transmission 0.92 and refractive index 1.49.
+Generic translucent STEP surfaces retain alpha without inferring a medium.
 Enabling Render while component or advanced CAD models are importing retains
 the request and shows import progress. Scene copying, BVH generation, texture
-uploads and shader compilation begin only after those imports finish. Assigned
+uploads and tracing pipeline compilation begin only after those imports finish.
+Only successfully linked compute pipelines are reused for later Render sessions
+on the same device. The pipelines contain no geometry, bindings or accumulated
+samples. A replacement device links its own programs. Assigned
 models that fail to import block Render with the existing retry actions;
 intentionally unassigned component estimates remain supported. PNG export can
 wait through import publication, then through convergence. Disabling Render,
@@ -1097,60 +1388,127 @@ triangles, one million scanlines and 96 million filled pixels. Unsupported UVs o
 layer tags and excessive work omit that normal-map refinement while preserving
 the full physical geometry for path tracing.
 
-Still views accumulate 64 samples with a three-bounce path budget, three
-transmission traversals and geometry-guided denoising. A private raster pass
-caches first-surface view normals, depth, albedo and optical strength at working
-resolution. Its materials retain native apertures, alpha tests, texture/vertex
-colours and mapped normals; the physical tracing materials are restored after
-the pass. Camera, scene and working-size changes invalidate these guides; accumulation
-and selection reuse them.
-Three 5×5 spatial passes at strides 1, 4 and 1 reconstruct linear radiance using
-normal, tangent-plane distance, albedo and perceptual-colour weights. The first
-and final passes mix adjacent pixels to reduce fine grain. Their 75 kernel taps
-span a 12-pixel radius, with weights rejecting incompatible surfaces. Four
-immediate-neighbour probes per pass retain the original traced
-pixels along guide boundaries, preserving their sampled subpixel coverage.
-Filtering never feeds back into the accumulated samples or clips HDR reflections.
-Raster guides describe only the nearest surface; transmission/alpha retain a
-tighter original-colour guard, but refracted detail and low-contrast shadows
-can still soften. This is bounded spatial denoising, not an optical reference.
-Multiple importance sampling retains direct studio-light sampling to limit noise.
-The working image supersamples up to 1.5× the drawing-buffer and CSS dimensions,
-with a 1,920 px longest-side limit. When the tracing grid is larger than the
-drawing buffer, a cached area-weighted resolve averages its subpixel coverage
-in linear light before tone mapping. This smooths component silhouettes and
-board edges in both the viewport and PNG, which retain their original sizes.
-Selection outlines compose over the same resolved image. Sampling begins with three
-tiles per animation frame and adapts up to 27 tiles as the preceding GPU batch
-finishes. A nonblocking fence after presentation keeps one tracing batch in
-flight; busy GPUs reduce the batch toward one tile. Tile submission checks an
-eight-millisecond CPU deadline between tiles. This is not a GPU execution-time
-guarantee. A 50 ms grace period accommodates asynchronous fence visibility;
-only a sustained wait reduces the batch. If fencing is unavailable, batches stay at three tiles. Camera, scene
-and size changes reset the batch, and disposing Render releases its fence.
-The first four samples provide early filtered feedback; subsequent filtering
-and presentation advance in four-sample intervals. Larger batches can skip
-intermediate intervals. Every sample is still traced, and completion always
-filters the full 64-sample image for display and export.
-Accumulation-only continuation frames retain the composited raster image while
-shaders compile, and the current denoised image while the GPU is busy or only a
-partial presentation interval advances. Camera, scene, size and selection changes invalidate
-that presentation. A drawing-buffer resize repaints even when the working
-size and accumulated samples are retained. Explicit view updates and captures
-always repaint, including after reactivation; failed draws remain retryable. Sampling and
-the nonblocking GPU fence continue independently of duplicate presentation.
-These settings favour responsiveness over fine shadow, reflection and transmission
-detail. Camera motion uses a responsive preview and resets path
-accumulation once per continuous motion interval. Projection changes update the
-tracer camera without reuploading unchanged geometry, textures or lights; the
-camera-type shader define still changes through the pinned tracer. Current
-geometry, display, projection, explosion and viewport changes
-also restart the image. This temporary raster preview, also used during preparation
-and before the first sample, omits optical transmission on private materials;
-the path-traced scene retains its full transmission values. Hidden Assembly views
-pause work. The engineering reference plane and editing
+Settings → Render controls the studio across Assembly views. Still images
+default to 64 samples per pixel and a 2× working scale. The sample choices
+are 8, 16, 32, 64, 128, 256, 512 and 1024. Higher counts reduce noise while increasing
+the work before completion. Each path allows up to three surface bounces
+and three additional optical traversals. Each block of 64 samples uses a
+fresh scramble of the light and optical sampling patterns.
+
+Background and floor colours follow canvas brightness until overridden.
+Key, fill and rim lights each have a colour and intensity. Rotation moves
+the three lights together around the vertical axis in 15° steps. The three
+intensities and ambient light range from 0% to 200% of their studio defaults.
+Apply and Done update live studio previews and traced images.
+Active Render views restart from the same camera. Hidden views wait until
+visible and ordinary editing views keep their existing lighting.
+
+The private camera includes the studio floor without changing the fitted
+view. Movement, projection, size, visibility, explosion and actual
+geometry or material changes restart accumulation. Selection reuses it.
+Orbit, pan and wheel changes retain geometry, light maps and the acceleration
+tree. Idle views resume accumulation 150 ms after the last camera change.
+This allows rapid wheel events to share a live preview.
+
+Assembly uses WebGPU from the first ordinary drawing through orbit, pan,
+zoom, selection, studio preview, tracing, reconstruction and display. One
+device serves the view. The rasterizer follows visible scene groups and
+material ranges, depth and transparent ordering. It resolves four samples
+per pixel for interactive meshes and draws the controls and selection
+feedback on the same surface. The shared camera supplies exact CPU ray
+queries. A point pick tests conservative world boxes first, then intersects
+the remaining candidates in order of possible depth. Equal depths keep
+scene order. Measurements still use all hits.
+
+After the editing viewport becomes available, an idle callback can compile
+the common opaque and transparent WebGPU preview pipelines and the shadow
+pipeline. This does not start ray tracing or allocate a shadow map. Render
+checks the actual scene variants, including mirrored surfaces, and retries
+failed speculative compilations.
+
+The compute path builds a flat bounding
+volume hierarchy (BVH) using a binned surface-area heuristic on all three
+axes. On a miss, an escape offset skips the entire subtree. Leaves index
+triangles in traversal order with edges, material slots and texture coordinates.
+All triangles are retained, including coincident geometry. Each input
+must fit the available storage limits. The compute texture path accepts
+clamped RGBA8 colour and tangent-space normal maps up to 2,048 px per side.
+The [shared 3D viewport](ARCHITECTURE.md) retries device loss once on the same
+canvas. An active Render discards old samples and starts again from the current
+view. Missing WebGPU, unsupported editing materials, a viewport over the device
+limit or a failed recovery produce a visible 3D preview error. Retry prepares
+the view again. A tracing-only storage, material or preparation error stops
+Render and returns to editing. The user can retry with the Render button.
+Neither error changes the project.
+
+The compute integrator combines softbox samples and visible GGX normal
+sampling with multiple importance sampling, a generated linear environment
+and a matte plane with direct shadow rays and approximate ambient light.
+Each group of four chooses the key light twice, the fill once and the rim
+once. Each light has its own shifted Hammersley points. Both direct and
+reflected estimates include the light selection probability. Separate
+stratified choices control transmission and reflection at optical surfaces.
+Lower-energy non-metal paths use compensated Russian roulette. At most one
+batch of interleaved tile rows or whole samples is outstanding. A 4 × 8
+workgroup traces adjacent pixels. Each submission takes entire eight-row
+strips, with bounds checks on incomplete edge tiles. Queue completion
+can start the next batch before another display refresh. Measured duration
+controls batching between full samples. A pause, camera change or disposal
+blocks further submissions from that generation. The full-precision running
+mean stays on the device. At presentation intervals, compute passes filter a
+packed half-float image. A draw samples the filtered buffer directly into
+the WebGPU canvas texture. Ordinary frames require no CPU readback. The batch
+size limits queued work but cannot guarantee a fixed GPU execution time.
+
+The integrator traces the centre ray through paired CAD acrylic interfaces
+before the first sample. Separate device buffers cache full-precision view
+normals and depth, half-float albedo and optical strength at working resolution.
+Other transparent surfaces retain their own guides. These centre samples
+approximate subpixel coverage and do not resolve multiple overlapping plates.
+Camera, scene and working-size changes invalidate the guides.
+Four 5×5 passes at strides 1, 2, 7 and 3 reconstruct linear radiance with
+normal, tangent-plane distance, albedo and perceptual-colour weights. Local
+agreement among immediate neighbours reduces isolated bright samples. At
+guide boundaries the wide kernel stops and a one-pixel filter distinguishes
+similar paint and normals from other surfaces. Its colour window narrows
+with sample count. Edge refinement reaches full strength at 64 samples.
+As noise falls, local radiance variation can
+also stop the wide kernel at detail behind a translucent cover or in a
+reflection. On the first pass, the horizontal and vertical colour gradients
+must agree with the surrounding rows and columns before this test can
+preserve a radiance edge. Later passes also require local colour deviation
+above 30% of the mean in perceptual space. This reduces isolated bright and
+dark speckles on reflective surfaces without blurring the geometry guides.
+Thin details, specular reflections, translucent
+surfaces and indirect shadows remain approximations. Filtering never feeds
+back into the accumulation.
+
+The working grid uses 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×, 2.5× or 3× as a
+limit relative to both the CSS and drawing-buffer sizes. It preserves the
+aspect ratio within a 2,560 px long edge and 3,686,400 total pixels. This
+allows 2,560 × 1,440 in landscape and 1,920 × 1,920 for square views.
+Larger grids resolve down using the area of every overlapping source pixel.
+Smaller grids use range-limited cubic reconstruction when the drawing
+buffer fits the same long-edge limit. The final linear image
+uses neutral tone mapping. Selection outlines, the viewport and PNG capture
+share that image and retain the drawing-buffer dimensions up to the export
+limit. The live preview remains until the first eight samples. Filtering
+and presentation then advance in eight-sample intervals to the selected count.
+Accumulation-only ticks reuse the last presentation. Explicit view updates and captures repaint,
+including after reactivation and drawing-buffer-only resizes.
+
+The live preview uses analytical softboxes and a cached depth map
+for contact and penumbra shading. The floor uses mipmapped coverage at three
+caster heights. Metallic surfaces reflect an analytical estimate of floor
+lighting with softened occlusion across the assembly bounds. The approximation
+requires no extra scene draw. WebGPU prepares shadow and lighting pipelines
+for the scene. The ordinary view remains navigable during preparation.
+Motion uses approximate alpha and shading.
+Hidden views pause submissions. The engineering reference plane and editing
 overlays are omitted from the path-traced image, while their ordinary-view settings
-and the editable scene remain retained. Render is available only without an active
+and the editable scene remain retained.
+
+Render is available only without an active
 CAD tool or unapplied CAD geometry draft. Starting a tool or creating such a draft
 switches Render off so the editing preview remains visible. Camera, visibility,
 projection and explosion remain interactive. Render defaults off and belongs only to
@@ -1162,25 +1520,22 @@ render status text while retaining the rendered image and active mode. The Rende
 retains its busy and pressed states. Read-only previews without that footer keep
 inline feedback. Disabling Render or disposing the view releases its GPU resources.
 
-Render shader preparation has a 120-second deadline and can be cancelled by
-disabling Render. Before compiling the pinned shader, the renderer removes
-unused sheen, iridescence, fog and nonrectangular-light calculations; its scene
-and material adapters never enable those features. Metal, clearcoat, transmission and direct-light sampling
-remain active. Studio softboxes and the HDR environment share one shadow and
-material-evaluation path. Material records carry a packed texture-transform
-index instead of sixteen eagerly decoded matrices; each active texture sampler
-reads its original transform on demand. A scene-wide union of the ten supported
-map types specializes absent map indices to -1 before compilation. Every scene
-upload refreshes that union, so adding a previously absent map recompiles its
-original sampling path. Packed material offsets and authored UV transforms remain
-unchanged. The BVH traversal stack is sized from the deepest generated tree
-plus two entries, rounded up to four-entry buckets; no geometry or tree depth is
-truncated. Shader specialization rejects a mismatched pinned source explicitly.
-Graphics-driver compilation latency varies. The deadline bounds preparation,
-not total rendering time; compilation failure remains visible and retryable.
+The renderer stages visible material groups within a 7 ms frame budget, checked
+between groups and during large indexed copies. A camera move retains this work.
+Changed geometry, paint or framing bounds discard the unfinished partition.
+The visible assembly is replaced only after the new partition is complete.
 
-The renderer directly owns one pinned path-tracing renderer and scene generator.
-It creates no unused low-resolution renderer, timed fade or empty-scene upload.
+The preparation jobs live in private, disposable module workers. One rasterizes
+the mask relief and environment. A second transforms and merges mesh attributes,
+builds the BVH and returns transferable geometry. Both receive snapshots of
+the visible render scene. Uniforms and texture storage are private to the view.
+Replies never replace ordinary meshes, own a document or publish to a different
+generation. A synchronous implementation uses the same algorithms in workerless
+tests. Device initialization, editing pipeline warmup and live shader preparation
+each have a 10-second deadline. Compute initialization has a 120-second deadline.
+Disabling Render cancels preparation. These deadlines do not limit total render
+time. Packed material records preserve authored UV transforms and texture slots.
+
 The Assembly view and Render implementation load together when Assembly is first
 opened. Render creates its scene and GPU resources only when enabled and model
 imports have completed; retained callbacks never start a dynamic import across
@@ -1188,19 +1543,16 @@ a development hot update.
 The retained scene also tracks its component implementation and view-ref identity,
 so a hot update disposes old native callbacks and rebuilds presentation without
 resetting the mounted component's drafts or external camera state.
-`components/model-render-environment.ts` prepares the generated studio map with
-current Three texture sources. Its half-float radiance and inverse importance
-distributions retain the pinned sampler's values; it does not recolour or
-downsample the environment. These preparation optimizations retain the sampling,
-working resolution, lighting, optical materials and denoising settings above.
+`components/model-render-environment.ts` converts linear studio radiance
+to half-float pixels without modifying the source image.
 
 Tabs support arrow keys and Home/End and retain
 their selection across drawer, view and project switches. Only the active panel
-is exposed. Display ends with a Reference plane eye control and a 14 px grid icon,
+is exposed. The Objects tab ends with a Reference plane eye control and a 14 px grid icon,
 using the same row spacing without a separate divider and defaulting to visible.
 The fixed XY plane stays below the PCB. This per-project presentation setting retains
 the camera, native bytes, undo and model resources through tab/view/sidebar
-switches. Display uses the shared compact visibility rows, colour swatches and
+switches. The Objects tab uses the shared compact rows, colour swatches and
 eye controls for CAD solids, components, board body, copper, solder mask and
 silkscreen. Copper jointly controls tracks, pads, vias and filled zones on all
 copper layers. Each category controls both board sides
@@ -1223,7 +1575,7 @@ topology catalogue. Component Properties uses the same `layout.delete` command
 as Agent/Layout to remove the selected footprint, clear its linked assignment and
 retain copper in one undo edit. PCB surfaces and CAD subentities do not delete
 their owner implicitly. CAD body deletion uses `modelCad.remove`; all three
-Properties views share the Delete object button. Assembly components place it beside the tabs when available, and solid Properties pins Apply and Delete above the fields.
+Properties views share the Delete object button. Assembly components place it beside the tabs when available, and solid Properties pins Delete beside General.
 Automatic picking prefers eligible edges/lines, then solids,
 then faces when solids are disabled. These checkboxes are the sole user-facing
 selection controls; there is no separate type mode. Active edge-treatment and
@@ -1247,7 +1599,7 @@ navigation. Hiding pauses rendering/new requests and defers rebuilds; reveal
 reads current board/captions/CAD/Source/revision guards. Unrelated schematic
 poses retain geometry. Solid pose/name changes retain meshes; changed shape,
 holes or appearance replace only affected resources. Commit/preview groups own
-separate resources. Replacement/close aborts obsolete work and disposes WebGL
+separate resources. Replacement/close aborts obsolete work and disposes GPU
 resources. Missing models leave the board usable. The [Assembly Rule Check](DESIGN-RULES.md#assembly-checks)
 shows model and preview findings in Rule and the footer Error/Warning summary.
 Read-only history retains a lower-right expandable
@@ -1263,11 +1615,17 @@ Camera-target-plane units per pixel follow zoom, projection and resize through
 an isolated readout, outside scene geometry, picking and image
 export. Failed 3D preview initialization retains its retry action.
 
-Initialization yields between bounded geometry/mesh batches; hidden views pause
-checkpoints and cancellation disposes partial work. Shader preparation precedes
-readiness/model requests; failure or ten-second timeout disposes the renderer
-and rejects late completion. These boundaries do not promise graphics-driver
-latency. Shared CPU caches/worker limits belong in
+Board preparation and WebGPU setup start together after the first active
+checkpoint. A dedicated worker drills the substrate, clips saved copper,
+prepares solder mask and silkscreen and triangulates the surfaces. The view
+acknowledges checkpoints between stages, pausing hidden work and cancelling a
+replaced build. The worker returns the original position, normal, UV and
+index buffers with their draw groups. A workerless view runs the same stages
+locally and yields to input between them. Geometry failures remain visible.
+Shader preparation precedes readiness and component requests. Failure or the
+ten-second timeout disposes the affected renderer and rejects late completion.
+These boundaries do not promise graphics-driver latency. Shared CPU caches and
+worker limits belong in
 [Libraries](LIBRARIES.md#assembly-lifetime-and-caches).
 
 ### Model CAD
@@ -1283,7 +1641,7 @@ axes, including reflected native Y. Its position is independent of CAD/component
 bounds and board visibility. Minor/major
 lines, a boundary and thicker colored axis strips follow the current theme: X
 is red and Y green. There are no letter annotations on the plane. Axis strips use flat meshes
-for real WebGL width rather than platform-dependent line widths. The ground
+for consistent width across graphics devices. The ground
 grid and axis intersection are centered on the PCB outline bounds. Plane size
 comes from those same bounds; its exact symmetric world-space edges remain
 fixed through zoom and grid-density changes, independent of component/CAD bounds. This display reference
@@ -1311,8 +1669,10 @@ Offset in millimetres along the plane normal from the model origin, defaulting t
 0 mm for every plane in a new sketch. Each valid
 input updates its surface and status
 bar plane/coordinate readout without blur or confirmation; invalid input hides the
-preview and disables Start sketch. The one-row strip exposes Plane, Offset,
-an icon-only Start sketch checkmark and Close, preserving the 3D camera until drawing begins.
+preview and disables Start sketch. The upper-left tool offers Plane, Offset and Profile.
+Draw on plane starts a blank sketch. Hexagon and Hexagon with bore create
+regular polygon and optional concentric circle contours from across-flats
+and bore dimensions. Use profile makes the region available to Extrude sketch.
 Start sketch aligns the retained camera orthographically
 to that exact plane; contextual drawing tools operate on the shared Assembly PCB
 canvas. The plane remains fixed while drawing. The status bar's isolated
@@ -1322,7 +1682,7 @@ are routed through Workbench state. Leaving drawing clears the readout, and
 finished profiles and extrusion retain distinct mode labels.
 Finish sketch restores the previous 3D camera/projection and retains
 the outline. Extrude is a separate 3D action: its distance/direction preview
-commits only on Apply, as one `modelCad.sketch.extrude` transaction. Cancel extrusion
+commits on Create solid, as one `modelCad.sketch.extrude` transaction. Cancel extrusion
 returns to the outline; Edit sketch returns to drawing without losing the profile.
 Profile validation does not depend on a hidden extrusion distance.
 Sketch Boolean operation selects Union, Difference or Intersection for each next closed contour, with Union required for the first. Up to six ordered contours share the workplane. Drawing-tool changes retain completed contours; Undo sketch edit restores the previous local contour/edit state (up to 32 states), or cancels an unfinished stroke. Clear sketch is also undoable. The region outline is a bounded tessellation for display. Pure `lib/model-cad-sketch.ts` distributes extrusion over planar Booleans and retains analytic circle/polygon operands in the existing solid recipe. GUI and Agent call `modelCad.sketch.extrude`; host preparation verifies the exact result before one undo edit. Empty and invalid results remain retryable. There is no dedicated Hole tool, local-hole parameter or hole-rim topology.
@@ -1336,14 +1696,14 @@ without validating a zero-size solid. Escape clears an unfinished gesture;
 completed profiles remain available. Plane setup,
 finished profiles and extrusion allow 3D orbit; only drawing captures sketch
 pointers. Workplanes and finished profiles remain local tool drafts, outside
-native files, undo and recovery until extrusion Apply. A polygon has 3–128 vertices, implicit closure, no crossing or
+native files, undo and recovery until Create solid. A polygon has 3–128 vertices, implicit closure, no crossing or
 touching edges, and a centred local XY envelope matching its dimensions.
 Extrusion follows local Z; the selected workplane maps that axis into world space.
 [Format](FORMAT.md#document-ownership) defines native variables and aggregate
 bounds. Properties edits XYZ pose/intrinsic rotations, dimensions, material,
 RGB color and opacity. Properties Color previews an optional
 per-body `#RRGGBB` override; Use material color returns to the material palette.
-Apply saves one validated undo edit, independently of opacity and physical material.
+Each accepted color change is one undo edit, independent of opacity and physical material.
 Native reopening, duplication and OpenSCAD retain custom color; STEP remains geometry-only. Pick a visible analytic edge directly, or
 select a solid and then pick its edges before starting Fillet/Chamfer; further edges can be picked while the tool
 is open. Ordinary click selects one edge; modifiers add/toggle edges. Selected
@@ -1355,7 +1715,27 @@ Boxes expose twelve edges; polygon/rectangle extrusions expose profile and
 vertical edges; cylinders/circle extrusions expose circular rims. Edge picking uses a bounded pixel tolerance and rejects
 occluded/back edges. Boolean results have no editable edge topology catalogue;
 their edge tools remain unavailable. Edge treatments require explicit semantic edge IDs.
-Field drafts/previews remain local until Apply; stale drafts require Reload.
+Solid Properties commits a valid field on Enter, focus leaving the field
+or Save. Choices commit on selection. Invalid and rejected drafts remain
+local. A stale draft requires Reload.
+
+**2D face** reopens the selected OpenPE solid's local XY profile on the
+existing Sketch canvas. Rectangles, circles and polygons use their native
+dimensions. A straight, centred through bore in a box, round body or regular
+hexagon opens as a second Difference contour. Other Boolean groups open
+their base profile by default. Choose a different operand in **3D solid**
+before entering Sketch to edit that operand. Its pose is relative to its
+parent. Native STEP component meshes do not expose sketches.
+
+Select sketch contour edits the contour on the same workplane. Finish sketch
+returns to the original view with the saved extrusion distance. Update solid
+uses the existing validated `modelCad.update` transaction. The new depth is
+centred on the local plane. Through bores keep their cutter overrun. Operand
+offsets follow the original rotations. Unchanged siblings, solid ID,
+appearance and footprint link are retained. The assembly hides during local
+drawing only. Cancel discards the local changes. **3D solid** also locates
+the body and exposes distance, taper, edge size or Boolean operation where
+applicable. These controls describe saved geometry, not an edit log.
 Source/revision/deactivation cancels tools without stealing external focus.
 
 Union, Difference and Intersection consume two selected bodies and retain an
@@ -1377,6 +1757,9 @@ yield one operand. This conversion does not perform curve/surface Booleans.
 While a Boolean preview replaces its operands, exact source geometry remains
 visible as selectable wireframe ghosts. These own only temporary paint, remain
 bound to the original bodies and are excluded from captures/exports and Fit.
+The WebGPU viewport reuses each source vertex buffer. It creates an edge index
+buffer on the first wireframe draw, retains the original triangle ranges and
+releases both buffers when the source geometry changes or is disposed.
 Difference uses the first body as its
 target. The result occupies the target's list position, receives a fresh UUID and
 replaces both inputs in one undo edit. Its dimensions are a read-only conservative
@@ -1409,7 +1792,7 @@ composing Enter/Escape/code 229 does nothing. Explicit Cancel/Close restores
 Properties/canvas focus. Box and Cylinder placement expose only dimensions and
 Close, omitting a title/name prefix. Fields fit without horizontal scrolling and
 wrap only on narrow canvases. Name, position, rotation, material and opacity
-remain in Properties after placement. Docked Properties retains its disclosures.
+remain in Properties after placement. Position and Rotation are always expanded in solid Properties.
 
 Pan retains inspection and unapplied Properties drafts/previews while cancelling
 an active tool. Placement/duplication reveals the new solid's Properties without
@@ -1417,11 +1800,32 @@ stealing action/canvas focus and replaces component inspection. Tool start/cance
 retains component inspection. Unapplied solid drafts block conflicting toolbar and canvas edits. CAD/component visibility and scene resources remain
 independent; hidden Assembly defers rebuilds.
 
-EMC Flyback builds its enclosure with four CAD bodies: an
-aluminium base, two side walls and a transparent PMMA cover. Base/cover holes
-use sketch contour Difference before extrusion, retaining analytical circles in the shared solid recipe. The example stores these
-bodies in `OPENPE_MODEL_CAD`. MECH1/MECH2 model-only placeholders are absent from Layout, the PCB footprint collection and project footprint libraries. Their upstream source files and static models remain pinned evidence outside the active footprint catalog. Editing or deleting CAD bodies therefore does not reveal a duplicate static enclosure. Independent
-panels stay separate in STEP until explicitly united.
+Enable **Taper top** in an untreated cylinder's Properties and set the smaller
+top diameter to make an analytical frustum. Use it as a Boolean tool for a
+countersink. Tapered bodies support whole-solid selection. Clear Taper top
+to restore a straight cylinder and its base edge tools.
+
+**Machine solid** creates one body from box, cylinder or regular hexagonal
+stock. Enter a drawing origin in PCB coordinates, then the stock center
+and cutter centers in that frame. Use **Add cut**, **Duplicate cut** and
+**Remove cut** to edit the list. Choose a shape and dimensions for each
+cut. A smaller top diameter makes a tapered cylinder. Select Fillet or
+Chamfer and check the corresponding base edges before cutting. Cutter
+rotations are local to that tool. The stock rotation moves the whole result
+about its center. The preview updates after a brief pause. **Create solid**
+prepares the current geometry and adds one undo entry.
+
+Up to 31 cutters are grouped into balanced unions, then subtracted in
+blocks of 1, 2, 4, 8 and 16. The same geometry limits apply. Overlapping
+cutters can form slots and countersinks. A cutter outside the stock may
+remove no material. Inspect the result. See the [EMC Flyback dimensions](EMC-FLYBACK.md#rebuild-in-assembly).
+
+For a selected compatible solid, **Properties → Edit machining** reopens
+the primitive and cuts with a fresh drawing frame centered on the stock.
+The stored body can contain a chain of differences with centered, unrotated
+targets and unrotated union groups of individual cutters. Cutter rotations
+and the overall pose are preserved. Other Boolean operations and arbitrary
+sketch profiles retain their regular Properties controls.
 
 Assembly's toolbar has no STEP export button. Host `enclosure.exportStep` exports current independent CAD
 solids from the active Assembly view through a native picker. Applied Source is required;
@@ -1435,6 +1839,18 @@ whole-assembly simulation are unsupported. The Layout Thermal solver models the
 PCB geometry independently of CAD bodies.
 
 ### Model resolution and alignment
+
+Select a solid in Assembly, choose **Properties → Footprint** and select a reference. Several solids can represent one package. Assembly uses those solids
+instead of importing the package STEP geometry or drawing a translucent
+estimate. Choose **None** to unlink. The last unlink restores the package
+preview in the retained viewport, including an estimate where applicable.
+The [Assembly Rule Check](DESIGN-RULES.md#assembly-checks) uses the same links.
+CAD visibility, selection and editing remain independent of PCB visibility.
+
+The link identifies the package. Each solid retains its own board-space
+pose. Moving a footprint does not move the solids. Editing a solid does
+not regenerate or modify STEP files. Layout and standalone KiCad continue
+to use the native PCB model records.
 
 Model paths are metadata, not grants. Component Properties share the same field editor across Schematic, Layout and Assembly. The Model field appears directly after Footprint and opens the same library browser in model assignment mode. Each accepted assignment, removal or placement edit is one validated PCB transaction. Component reference/value/Footprint edits use the same shared part transaction. Schematic symbol placement remains distinct from PCB placement.
 
@@ -1460,9 +1876,16 @@ text/dimensions remain source data with a notice, not invented apertures.
 
 Comments/screenshots belong to their originating conversation, outside design
 and undo. Layout marks use board/world fingerprints; Assembly marks also bind
-camera/display and hide when stale. They never appear in another view. Assembly
-camera gestures pause during annotation. Agent observations are bounded;
-component proposals remain schematic-only.
+camera/display and hide when stale. They never appear in another view. The Assembly
+[annotation overlay](../DESIGN.md#annotations) uses right-drag to rotate around the
+orbit target with the current camera up vector and no damping. Outside a drag,
+the overlay routes vertical wheel input over the drawing and pins to the same
+camera controls as Interaction for both orthographic and perspective views.
+Reprojection invalidates pending screen-space picks without interrupting the
+drag. Only the annotation comparison rounds camera position to 10⁻⁶ mm and
+zoom to 12 significant digits to tolerate floating-point drift when restoring
+a preset or reversing a zoom. Agent observations are bounded. Component
+proposals remain schematic-only.
 
 New Layout annotation element picks and object membership follow Selection
 eligibility. Element picks use Interaction's point ranking and three-screen-pixel
@@ -1481,15 +1904,19 @@ explicit rectangle/freehand annotations retain their blue region marks.
 The canvas context menu exposes Export image in Schematic, Layout and Assembly.
 See [visibility, grid and export](../DESIGN.md#visibility-grid-and-export) for menu and gesture rules.
 
+Schematic and Layout PNGs and annotation images use a styled SVG clone.
+Capture drops GPU surfaces and restores the authored opacity of vector artwork.
+It does not read the screen framebuffer or depend on the active backend.
+
 Native PNG export preserves live selection/camera/destination and omits controls,
 selection paint, annotations and gestures. Longest side is capped at 4096 px:
 
 - Schematic: complete visible content/text plus 4 mm, with theme/layers/grid.
 - Layout: closed board bounds, up to 20 px/mm, with layers/grid/airwires.
 - Assembly: current camera at canvas resolution with transparency in the standard
-  view; Render waits asynchronously for all 64 samples of the current image before
+  view; Render waits asynchronously for the selected sample count before
   capturing the same studio appearance and background. Hiding the view, disabling
-  Render or changing its captured scene/camera cancels a pending render export.
+  Render or changing its settings, scene or camera cancels a pending render export.
   Export omits editing previews and retains the live camera and design destination.
 
 Electron validates PNG/decoded dimensions before the picker and writes atomically;
@@ -1678,6 +2105,24 @@ vias and record the evaluation frequency when it is positive.
 [Conjugate orthogonal conjugate gradients](https://repository.tudelft.nl/record/uuid:41e3a587-314f-4cb7-baba-8d362fbead96)
 [Capability contract](API.md#layout-parasitics-capabilities)
 
+### Measuring tagged routes
+
+In Layout Parasitics → Tags, select a project tag. The selector is disabled
+when the project has no tags. The
+dock uses the same [connection pairs](#tag-connections) as Visualization. Each
+resolved copper pair becomes a [two-terminal measurement](#two-terminal-measurement)
+at the current frequency, copper thickness and via plating. The dock runs
+one pair at a time and shows the route resistance and partial inductance for each.
+Selecting a row isolates the corresponding exposed trace intervals and sheets and
+shows its modeled route length and equivalent resistance. Airwires have no
+conductive path to measure. A failed measurement reports its error separately.
+
+The highlight follows the routed copper between the selected pads. The
+electrical model uses the complete accepted net, including parallel copper,
+drills and sheet meshes. The two paths can differ. These independent pair measurements
+do not establish a combined loop inductance. Copy and schematic import apply
+to the selected, successfully measured pair using the Terminal commands.
+
 ### Importing a copper network into Schematic
 
 The dock and scoped Agent command import from the same accepted PCB and
@@ -1808,12 +2253,14 @@ Passing the bundled PCB directly compares against its saved contours.
 | `tests/layout-parasitics.test.ts` | Copper R/L topology, filled-zone mesh, skin-effect estimates for tracks, sheets and via spans, two-terminal measurements and SPICE subcircuits |
 | `tests/layout-parasitics-pad-reduction.test.ts`, `tests/emc-flyback-parasitics.test.ts` | Pad-only branch equivalents and raw graph preservation, plus DC and 100 kHz measurements, SPICE, native imports and undo on the saved EMC Flyback project |
 | `tests/layout-parasitics-schematic-import.test.ts` | Native sheet topology, frequency-specific values, retained project bytes, import limits and whole-project undo |
-| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock` | Layout Net and Terminal picking, pad connectivity, measurements and dock switching with mocked host services |
+| `node scripts/check-layout-tag-paths-ui.mjs` | Flyback tag switching, static copper and fills, disconnected pads, DC and AC route measurements, layer emphasis, cancellation and selected-pair copy and import |
+| `node scripts/check-assembly-tags-ui.mjs` | [Flyback tag inspection](EMC-FLYBACK.md#loop-tags) with camera, exploded pin guides, plated walls and visibility |
+| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock` | Layout Net, Terminal and Output tag selection, pad connectivity, measurements and dock switching with mocked host services |
 | `node scripts/check-thermal-workbench-ui.mjs --parasitics-import` / `--parasitics-import-mixed` | Direct Layout picking, named pad connections, schematic creation, native Source and undo with mocked host services |
 | `node scripts/check-component-delete-ui.mjs`, `node scripts/check-model-cad-ui.mjs --delete-actions`                                                                                                                             | Shared upper-right actions; Assembly component/CAD removal, Agent parity, IME/Source/draft gates and native undo                                                                                                                                     |
 | `node scripts/check-copper-fill-ui.mjs`                                                                                                                                                                                          | Properties fill, selected-zone Core/native clearance, Source and undo                                                                                                                                                                             |
 | `tests/pcb-fill-preview.test.ts`, `tests/pcb-fill-worker.test.ts`, `tests/pcb-fill-worker-client.test.ts`, `tests/layout-copper-retention.test.ts`                                                                               | Bounded real copper preview, continuous Worker progress, stale/cancelled results, temporary gap masks and retained drawing frames                                                                                                                 |
-| `node --import tsx scripts/check-pcb-fill-worker-bundle.mjs` after `npm run build`                                                                                                                                               | Emitted production Worker bootstrap and chunks calculate changed copper and SVG paths in an isolated Node worker; no Electron, host service or native solver                                                                                      |
+| `node --import tsx scripts/check-pcb-fill-worker-bundle.mjs` after `npm run build`                                                                                                                                               | Production workers verify display data, preview paths, committed contours, rule checks, Assembly surfaces and component meshes in isolated Node workers                                                                                           |
 | `tests/pcb-track-drag.test.ts`, `tests/pcb-track-drag-copper-key.test.ts`, `tests/pcb-track-shove.test.ts`, `tests/pcb-track-joint-drag.test.ts`                                                                                 | Connected/free-angle geometry, contacts, owned-key reuse and bounds                                                                                                                                                                               |
 | `tests/layout-camera-frame-reserve.test.ts`, `node scripts/check-layout-compositor-ui.mjs`, `node scripts/check-layout-frame-reserve-ui.mjs`                                                                                     | Camera scheduling, finite frame coverage, exact rebase, picking, captures and pixels                                                                                                                                                              |
 | `tests/model-camera-clipping.test.ts`, `node scripts/check-model-compositing-ui.mjs`                                                                                                                                             | Assembly depth precision, transparent assembly compositing and native opacity preservation                                                                                                                                                           |
@@ -1841,13 +2288,23 @@ Assembly display groups, hidden-surface picking/Fit and material preservation ar
 covered by `tests/model-board-display.test.ts`. Plane-aware live readouts, independent
 project snapshots and unchanged-pointer notification suppression are covered by
 `tests/model-sketch-coordinates.test.ts`.
+`node scripts/check-model-cad-ui.mjs` and `npm run examples:check-models -- --render`
+verify the observed editing and presentation context. Add `--studio` to the
+example sweep to check all ten Home projects at the configured sample count, including
+the live preview, actual device submissions, image change and preserved data.
+CAD checks retain the canvas through Boolean operand previews, edits and undo.
+The performance fixture counts visible source triangles independently of GPU
+draw counters. `node scripts/check-model-preview.mjs`, `node scripts/check-library-details-ui.mjs`
+and `node scripts/check-component-drawing-ui.mjs` exercise the library,
+footprint and standalone STEP surfaces on actual WebGPU canvases.
 Render scene/material isolation is covered by `tests/model-render-scene.test.ts`;
 bounded outer-copper normal maps and unchanged native geometry/UVs are covered by
 `tests/model-copper-relief.test.ts`. Renderer lifecycle handling is covered by
-`tests/model-studio-renderer.test.ts`. The browser-only
-`node scripts/check-model-render-ui.mjs` exercises the GPU path tracer and PNG
-output, camera/material preservation, IME, retained display state and release
-across toggles. Its fixed-seed fixture checks floor grain, 1/4/8-pixel residuals
+`tests/model-studio-renderer.test.ts`. The geometry, BVH traversal, camera bounds,
+material and compute packets are covered by `tests/model-render-geometry.test.ts`.
+The browser-only `node scripts/check-model-render-ui.mjs` checks tracing and
+PNG output, camera/material preservation, IME, retained display state and
+release across toggles. Its fixture checks floor grain, 1/4/8-pixel residuals
 on metal/translucent/PCB surfaces, authored colour-edge contrast and the
 contrast between the counter and fine strokes of a 1 mm silkscreen glyph;
 `--high-dpi` checks the same fixture at 2× device scale. Both variants check
@@ -1859,10 +2316,45 @@ allocation, failed-import retry, hidden completion, export cancellation on view
 or document changes and successful export after import and convergence.
 Its fixed STEP fixture does not validate native model parsing,
 desktop integration or equivalence to a Blender render.
+`node scripts/check-desktop-assembly-render.mjs` exercises the current
+production build in a private Electron profile with the original EMC Flyback
+example. It records separate board and enclosure hashes and checks that
+every CAD body reached the viewport. Compare timings at fixed geometry.
+It measures board worker startup, checkpoints, first submission and
+the following animation callback, import, button feedback, first live frame, samples,
+completion, orbit and wheel latency, preserves screenshots and compares
+the full native file set. The test observes the actual canvas context and
+device submissions for ordinary editing, live preview, tracing and display.
+Healthy runs require one device, no readback allocations or off-device copies
+and no WebGL requests. The private profile starts with the default Render
+settings. Use `--samples=64 --scale=1.5` for a fixed 64-sample comparison
+at 1.5× resolution. Both options are independent. The script selects the
+requested values in Settings before opening the example and checks the
+actual target, completed samples and WebGPU resolve buffer size.
+`--unavailable` checks the message and manual retry.
+`--edit-loss` destroys the editing device and `--loss` destroys it during
+sampling. Each verifies WebGPU recovery on the original canvas and completion.
+`--storage-limit` constrains the tracing buffers and checks a visible error,
+continued editing and a successful retry after removing the constraint.
+`--detail` also captures the settled close-up. Add `--window-input` for direct
+window zoom in Render and ordinary orbit, pan, zoom and picking. The test
+records delivery through two animation callbacks and the return trip.
+`node scripts/check-model-render-performance-ui.mjs` also forces an unsupported
+material and verifies the error, retained pose and subsequent retry. Add
+`--local-surfaces` to exercise cooperative board preparation and component
+decoding without workers.
+Run graphical checks individually and obtain authorization for desktop checks.
 `node scripts/check-model-render-guides-ui.mjs` separately checks real GPU guide
 depth/albedo through alpha-test apertures, preserved narrow HDR marks under
-first-surface optical guidance, synthetic-noise reduction and GPU release. Its
-synthetic radiance is functional filter coverage, not path-tracing quality evidence.
+first-surface optical guidance, coverage behind acrylic, synthetic-noise
+reduction and GPU release. A deterministic noisy signal tests reconstruction.
+An oblique view of a flat acrylic plate with a position-encoded surface behind
+it checks every centre ray against Snell's law. Float depth checks the refracted
+position independently of half-float colour quantization. The fixture also
+measures the linear input to the denoiser for three coincident red, green
+and blue softboxes.
+It checks each channel against the expected floor illumination at eight
+and 64 samples to catch incorrect light selection weights.
 `node scripts/check-model-render-hmr-ui.mjs` exercises real Next/Turbopack hot
 updates in a private source copy, including retired callbacks, Render toggles,
 preparation, hidden views and retained drafts/camera/native data. It never edits
@@ -1882,6 +2374,24 @@ owns the executable input plans, clock pairing, budgets and report fields. Measu
 inputs wait for acknowledgement one at a time, with a 200 ms overload threshold,
 750 ms acknowledgement timeout and owned-process shutdown on failure. Latency
 samples wait 250 ms after each acknowledgement, outside the measured interval.
+The report records the drawing backend and submitted instance counts after
+the timing window. Frame intervals measure animation callbacks. Actual
+display scanout is outside the measurement.
+The optional `node scripts/check-desktop-drawing.mjs --window-input` check
+delivers eight paced wheel events and a closed middle-button pan to each
+editor through the focused isolated Electron window. It verifies camera
+changes by the second frame, the requested scale and the return to origin.
+It also sends the R1 selection, motion, track and Properties acceptance keys
+through that window, recording trusted event latency and the full round trip
+to Node. Both D and held-button track drags verify each snapped coordinate by
+the second frame, then compare the complete committed track positions and undo.
+The check also exercises cancellation during Properties acceptance, including
+IME protection and draft retention.
+The commit measurements keep pending pose and native publication separate.
+Calibrated CDP acceptance measurements remain separate.
+For comparisons using one build, set `OPENPE_EXPERIENCE_DRAWING=svg` to
+withhold WebGPU in the isolated window. The default `auto` leaves WebGPU
+available. Confirm the reported active backend for each sample.
 Full Layout acceptance uses the built renderer and EMC Flyback:
 
 ```powershell
@@ -1914,16 +2424,84 @@ delivered wheel events, excluding setup and the idle tail. It reports average
 callback frequency, P95/maximum frame interval and counts above 33.3/50 ms.
 Camera restoration, unchanged dirty state and native-file equality are checked.
 
+With authorization and a prepared desktop build, run
+`node scripts/check-desktop-layout-zoom.mjs` to check continuous zoom on EMC
+Flyback. An isolated, focused Electron window receives 12 steps in and 12 out
+at the board centre and again after approaching the densest visible pad area.
+Each location uses four bursts with minimum waits of 16, 1, 1 and 16 ms after
+acknowledgement. Use `--reversals` for five direction changes per burst with
+minimum waits of 1, 54, 108, 155, 80, 140, 210 and 240 ms. This exercises
+input arriving around a native rebase independently of the continuous test.
+Use `--long-zoom` for 22 steps in and 22 out from Fit at each anchor, crossing
+the four-viewport limit in a single burst.
+For a matched comparison, run `--compare-emc` and `--compare-lm2596` separately.
+Both start from Fit at each anchor, with four ramps (1, 16, 16, 1 ms) and
+four reversal bursts (1, 80, 155, 210 ms). Add `--pan` to a comparison
+to measure closed middle-button drags instead. At the board centre, the
+densest pad and that same pad after 12 inward steps, each of four drags
+traces 24 points with horizontal and vertical amplitudes of 92 and 52 CSS
+pixels. Each move must retain pointer capture and an active pan. Blur, cancellation
+or capture loss before the final point invalidates the drag, even if the window
+regains focus between inputs. The test verifies each observed pose and allows
+a pan entirely inside the reserve to finish without new submissions.
+Use `--presentation` after a comparison board to measure Chromium presentation
+feedback separately. At each anchor the test drives 12 steps in and out,
+then 16 steps in and out across the native camera change. Each distance
+uses minimum waits of 1 and 16 ms. It pairs each original wheel timestamp
+with its trusted receipt and the animation frame containing the observed
+camera change. The frame's string ID must identify one presentation with a
+nonzero sequence. A missing match, lost trace events or a timestamp mismatch
+of 0.25 ms or more fails the diagnostic. The report keeps the paired
+timestamps and separate elapsed times. Tracing adds work. These results
+stay separate from the callback budget and do not measure display scanout.
+To check a live development
+renderer, set `OPENPE_DEV_URL=http://127.0.0.1:3000` with the development
+server running. It still uses a separate desktop profile. This mode checks
+the page origin and reload markers and excludes fixed renderer snapshots.
+Append `--maximized` to any mode to measure the full work area. Each run
+checks the desktop window bounds and maximization state before and after
+the gestures. Run comparisons with the same window and display scale.
+The report records actual intervals, trusted wheel or pointer events,
+both viewport size readings, camera updates, native viewBox writes,
+animation callbacks, WebGPU submissions, front pad draws and
+backing-store sizes and resizes. On interruption the report includes the
+available send and receipt timestamps for the interrupted burst. It checks
+all wheel increments or pointer positions, camera restoration, clean state
+and native files. The 50 ms count requires both the original event
+and calibrated invocation upper bound to reach the second callback below the
+target. Callback timing does not measure display scanout.
+
 Connected footprint drag geometry, without painted frames, is
 [benchmark-footprint-drag.mjs](../scripts/benchmark-footprint-drag.mjs). It warms one
 gesture, then records preview and blocked-boundary time on EMC Flyback and
 LMR12010. It does not launch Electron and does not replace the acceptance plan
-above. Painted pointer frames, dropped frames, input-to-paint duration, React
-commit time and release-to-commit time are
-[benchmark-footprint-drag-frames.mjs](../scripts/benchmark-footprint-drag-frames.mjs).
-It fits the board, selects a rendered footprint, and starts connected Drag with
-D. It uses an isolated data directory and does not replace the acceptance plan
-above.
+above. With desktop authorization and a prepared build, run
+`node scripts/benchmark-footprint-drag-frames.mjs` to exercise D and M through
+focused window inputs on the same two boards. Use `--move-first` to check the
+first Move after selection before any connected drags. The script records keyboard and
+pointer events, second animation callbacks, calibrated round trips, React
+commits, pending feedback and dirty publication independently. It checks the
+displayed and committed positions in board millimetres. Each SVG matrix
+must also project its own translations correctly under the same camera.
+It verifies fixed tracks on Move and compares the original native files
+after Undo. Callback and commit times
+do not establish physical display latency.
+
+The optional offline contact comparison requires Rust with Cargo and the
+`wasm32-unknown-unknown` target installed. Run
+`node --import tsx scripts/benchmark-footprint-contacts.mjs` to test and
+compile the dependency-free crate in `rust/pcb-geometry/`. Node compares
+track and endpoint contact decisions and work counts with
+`trackTouchesPolygon` on native example pad contours. The benchmark checks
+malformed input, work exhaustion and a separate sweep of 512 rotations near
+tangency on outer edges and holes. It measures the scalar TypeScript test,
+the drag path with precomputed anchor bounds, and WebAssembly batches with
+and without input packing. WebAssembly computes bounds once per group in
+both timings and includes the memory copies. A distant miss still charges
+the two outer-ring scans and all edges. These batch timings exclude event
+delivery, routing and painting. The module has no host imports. Desktop
+editing and validation use the shared TypeScript implementation and require
+no Rust tools.
 
 DOM markers, second RAF and callback cadence are separate renderer measurements,
 not physical-device latency or GPU/display presentation. The bundled Chromium's
