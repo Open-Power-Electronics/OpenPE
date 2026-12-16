@@ -216,7 +216,7 @@ at both ends. The box spans the two cylinder centers.
 #### Hardware
 
 At each of the nine mounting centers, make three separate solids.
-For each PCB support, use **Properties → Linked footprint** on the
+For each PCB support, use **Properties → Footprint** on the
 stand-off and both screw heads to choose the same MH1–MH5 footprint.
 Leave the four cover pillars and their screw heads unlinked.
 

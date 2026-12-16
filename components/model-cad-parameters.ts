@@ -11,7 +11,7 @@ import {
 } from '@/lib/model-cad';
 
 import { machiningShape } from '@/lib/model-cad-machining';
-import type { ModelCadSketchContour } from '@/lib/model-cad-sketch';
+import { extrudeModelCadSketch, type ModelCadSketchContour } from '@/lib/model-cad-sketch';
 import { parseNumericInput as numeric } from './numeric-input';
 
 export const booleanOperations = [
@@ -140,6 +140,19 @@ export function geometryAt(body: ModelCadObject, path: string) {
   return target;
 }
 
+/** Native operand coordinates are relative to their immediate parent. */
+export function sketchPlacement(body: ModelCadObject, path: string) {
+  const placement = [{ position: body.position, rotation: body.rotation }];
+  let shape: ModelCadShape = body;
+  for (const side of path) {
+    const operand: ModelCadOperand | undefined = shape.boolean?.operands[Number(side)];
+    if (!operand) throw new Error('Select an available solid.');
+    placement.push({ position: operand.position, rotation: operand.rotation });
+    shape = operand.shape;
+  }
+  return placement;
+}
+
 function resize(node: ModelCadShape, operation: ModelCadBooleanOperation) {
   const bounds = modelCadBooleanOperand(...node.boolean!.operands, operation);
   for (const axis of ['x', 'y', 'z'] as const) {
@@ -167,7 +180,7 @@ export function geometryDraft(body: ModelCadObject | null, path = '') {
       ry: String(target?.rotation.y ?? 0),
       rz: String(target?.rotation.z ?? 0),
       distance: String(shape?.edgeTreatment?.distanceMm ?? 0),
-      opacity: String((body?.opacity ?? 1)*100),
+      opacity: String((body?.opacity ?? 1) * 100),
     },
   };
 }
@@ -226,11 +239,94 @@ export type SolidSketch = {
   contours: ModelCadSketchContour[];
 };
 
+// A native Sketch extrusion is a left-associated sequence of planar operations.
+// Reopen all its contours together only when compiling them reproduces the exact
+// saved object. Independent cutters and rotated operands keep their own frames.
+function planarContours(body: ModelCadObject, target: ModelCadShape) {
+  const contours: ModelCadSketchContour[] = [];
+  function read(
+    shape: ModelCadShape,
+    x: number,
+    y: number,
+    operation: ModelCadBooleanOperation,
+  ): boolean {
+    if (shape.size.z !== target.size.z) return false;
+    if (shape.boolean) {
+      const [a, b] = shape.boolean.operands;
+      if (
+        b.shape.boolean ||
+        [a, b].some(
+          (o) => o.position.z !== 0 || Object.values(o.rotation).some((angle) => angle !== 0),
+        )
+      )
+        return false;
+      return (
+        read(a.shape, x + a.position.x, y + a.position.y, operation) &&
+        read(b.shape, x + b.position.x, y + b.position.y, shape.boolean.operation)
+      );
+    }
+    if (!shape.profile || shape.edgeTreatment?.edges.some((edge) => !edge.startsWith('side:')))
+      return false;
+    const edge = shape.edgeTreatment;
+    contours.push({
+      operation,
+      profile: shape.profile,
+      position: { x, y },
+      size: { x: shape.size.x, y: shape.size.y },
+      ...(edge
+        ? {
+            cornerTreatment: {
+              kind: edge.kind,
+              distanceMm: edge.distanceMm,
+              corners: edge.edges.map((id) => Number(id.slice(5))),
+            },
+          }
+        : {}),
+    });
+    return true;
+  }
+  if (!read(target, 0, 0, 'union')) return null;
+  try {
+    const rebuilt = extrudeModelCadSketch({
+      id: body.id,
+      name: 'Extrusion',
+      material: body.material,
+      opacity: body.opacity,
+      origin: { x: 0, y: 0, z: 0 },
+      plane: 'XY',
+      direction: 'symmetric',
+      distance: target.size.z,
+      contours,
+    });
+    return Object.values(rebuilt.position).every((v) => v === 0) &&
+      modelCadGeometryKey(rebuilt) === modelCadGeometryKey(target)
+      ? contours
+      : null;
+  } catch {
+    // A valid 3D operand may exceed the Sketch corner or profile limits.
+    return null;
+  }
+}
+
+export function regularHexagon(contour: ModelCadSketchContour) {
+  if (contour.profile.kind !== 'polygon' || contour.profile.points.length !== 6) return false;
+  const exact = hexagon(contour.size.y, 1);
+  return (
+    exact.size.x === contour.size.x &&
+    JSON.stringify(exact.profile) === JSON.stringify(contour.profile)
+  );
+}
+
 // Read actual operand profiles. A mixed-depth Boolean opens the selected
 // operand (the base by default) instead of projecting unrelated solids.
 export function solidSketch(body: ModelCadObject, path = ''): SolidSketch {
   let target = geometryAt(body, path).shape;
-  while (target.boolean && !extrusionFace(target)) {
+  while (true) {
+    if (target.boolean || target.edgeTreatment) {
+      const contours = planarContours(body, target);
+      if (contours) return { path, size: target.size, contours };
+    }
+    if (!target.boolean || extrusionFace(target)) break;
     path += '0';
     target = target.boolean.operands[0].shape;
   }
@@ -273,7 +369,7 @@ export function replaceSketch(
         throw new Error('Remove the taper before changing the profile type.');
       replacement.topDiameterMm = old.topDiameterMm;
     }
-    if (old.edgeTreatment) {
+    if (old.edgeTreatment && !source.contours[0].cornerTreatment) {
       if (replacement.boolean || replacement.edgeTreatment)
         throw new Error('The existing edge treatment cannot be combined with this profile.');
       replacement.edgeTreatment = old.edgeTreatment;

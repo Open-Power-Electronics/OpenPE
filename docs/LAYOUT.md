@@ -1686,7 +1686,7 @@ commits on Create solid, as one `modelCad.sketch.extrude` transaction. Cancel ex
 returns to the outline; Edit sketch returns to drawing without losing the profile.
 Profile validation does not depend on a hidden extrusion distance.
 Sketch Boolean operation selects Union, Difference or Intersection for each next closed contour, with Union required for the first. Up to six ordered contours share the workplane. Drawing-tool changes retain completed contours; Undo sketch edit restores the previous local contour/edit state (up to 32 states), or cancels an unfinished stroke. Clear sketch is also undoable. The region outline is a bounded tessellation for display. Pure `lib/model-cad-sketch.ts` distributes extrusion over planar Booleans and retains analytic circle/polygon operands in the existing solid recipe. GUI and Agent call `modelCad.sketch.extrude`; host preparation verifies the exact result before one undo edit. Empty and invalid results remain retryable. There is no dedicated Hole tool, local-hole parameter or hole-rim topology.
-The sketch toolbar also exposes Fillet sketch corners, Chamfer sketch corners and Sketch Boolean operations. Each operation selects an existing contour through the canvas (eight-pixel tolerance) or the contour selector. Corner tools accept one/all original indexed convex, non-collinear vertices with a positive radius/distance. Circles, unavailable corners, adjacent overlap and treatments consuming the profile are rejected. The selected contour/corners highlight independently of the combined region. A bounded outline previews the proposed change; Apply sketch operation accepts the exact valid contour draft, Cancel leaves accepted draft contours intact, and invalid/unapplied operations block Finish sketch. Remove corner treatment restores original corners. IME composition and key code 229 cannot apply/cancel fields or tools.
+The sketch toolbar also exposes Fillet sketch corners, Chamfer sketch corners and Sketch Boolean operations. Each operation selects an existing contour through the canvas (eight-pixel tolerance) or the contour selector. Corner tools accept one/all original indexed convex, non-collinear vertices with a positive radius/distance. Circles, unavailable corners, adjacent overlap and treatments consuming the profile are rejected. The selected contour/corners highlight independently of the combined region. A bounded outline previews the proposed change; Update contour accepts the exact valid contour draft, Cancel leaves accepted draft contours intact, and invalid/unapplied operations block Finish sketch. Remove corner treatment restores original corners. IME composition and key code 229 cannot apply/cancel fields or tools.
 
 `cornerTreatment` on a sketch contour compiles to the existing analytical extrusion `edgeTreatment` on its selected `side:N` edges before ordered Booleans. Fillet arcs are tessellated only for planar outline display. Host preview/STEP still uses analytical OCC edge treatment and the same prepared-key admission gate; no new native sketch artifact or polygonal fillet approximation is stored. Native OpenSCAD export rejects these treated solids through its existing explicit limit.
 
@@ -1721,8 +1721,10 @@ local. A stale draft requires Reload.
 
 **2D face** reopens the selected OpenPE solid's local XY profile on the
 existing Sketch canvas. Rectangles, circles and polygons use their native
-dimensions. A straight, centred through bore in a box, round body or regular
-hexagon opens as a second Difference contour. Other Boolean groups open
+dimensions. Coplanar Sketch contours reopen together when recompilation
+exactly matches their native geometry. A straight, centred through bore in
+a box, round body or regular hexagon opens as a second Difference contour.
+Regular hexagons retain an editable across-flats dimension. Other Boolean groups open
 their base profile by default. Choose a different operand in **3D solid**
 before entering Sketch to edit that operand. Its pose is relative to its
 parent. Native STEP component meshes do not expose sketches.

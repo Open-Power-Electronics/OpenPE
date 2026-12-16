@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ModelCadSketch, ModelCadSketchPlane } from './ModelCadSketchPanel';
 import { createModelGridScene } from './model-grid-scene';
+import { setModelCadPose } from './model-cad-mesh';
 import { openpeGreen } from '@/lib/openpe-palette';
 import {
   modelCadSketchOutlines,
@@ -9,7 +10,7 @@ import {
 } from '@/lib/model-cad-sketch';
 
 /** Workplanes use native PCB axes; the Model renderer reflects native Y. */
-export function modelCadSketchFrame(plane: ModelCadSketchPlane, origin: ModelCadSketch['origin']) {
+export function modelCadSketchFrame(plane: ModelCadSketchPlane, origin: ModelCadSketch['origin'], placement?: ModelCadSketch['placement']) {
   const center = new THREE.Vector3(origin.x, -origin.y, origin.z);
   const u = plane === 'YZ' ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(1, 0, 0);
   const v = plane === 'XY' ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(0, 0, 1);
@@ -19,6 +20,15 @@ export function modelCadSketchFrame(plane: ModelCadSketchPlane, origin: ModelCad
       : plane === 'XZ'
         ? new THREE.Vector3(0, 1, 0)
         : new THREE.Vector3(1, 0, 0);
+  if (placement?.length) {
+    const pose = new THREE.Object3D();
+    for (let i = placement.length - 1; i >= 0; i--) {
+      setModelCadPose(pose, placement[i]);
+      pose.updateMatrix();
+      center.applyMatrix4(pose.matrix);
+      for (const axis of [u, v, normal]) axis.transformDirection(pose.matrix);
+    }
+  }
   return { center, u, v, normal };
 }
 
@@ -34,7 +44,7 @@ export function createModelCadSketchScene(root: THREE.Group, extent: number) {
   const raycaster = new THREE.Raycaster();
   const updateGrid = () => {
     if (current?.phase !== 'sketch') return;
-    const { center, u, v, normal } = modelCadSketchFrame(current.plane, current.origin);
+    const { center, u, v, normal } = modelCadSketchFrame(current.plane, current.origin, current.placement);
     grid.lines.matrixAutoUpdate = false;
     grid.lines.matrix.makeBasis(u, v, u.clone().cross(v)).setPosition(center);
     grid.lines.matrixWorldNeedsUpdate = true;
@@ -110,7 +120,7 @@ export function createModelCadSketchScene(root: THREE.Group, extent: number) {
       dark = nextDark;
       options = nextOptions;
       if (!sketch) return;
-      const { center, u, v } = modelCadSketchFrame(sketch.plane, sketch.origin);
+      const { center, u, v } = modelCadSketchFrame(sketch.plane, sketch.origin, sketch.placement);
       const world = (point: { x: number; y: number }) =>
         center.clone().addScaledVector(u, point.x).addScaledVector(v, point.y);
       const drawing = sketch.phase === 'sketch';
@@ -279,7 +289,7 @@ export function createModelCadSketchScene(root: THREE.Group, extent: number) {
     },
     clippingRange(camera: THREE.Camera) {
       if (!current || (current.phase !== 'plane' && current.phase !== 'sketch')) return null;
-      const { center, u, v } = modelCadSketchFrame(current.plane, current.origin);
+      const { center, u, v } = modelCadSketchFrame(current.plane, current.origin, current.placement);
       const direction = camera.getWorldDirection(new THREE.Vector3());
       const halfSize = current.phase === 'plane' ? Math.max(10, extent * 0.6) : span;
       const radius = halfSize * (Math.abs(u.dot(direction)) + Math.abs(v.dot(direction)));

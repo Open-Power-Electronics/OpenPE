@@ -354,8 +354,6 @@ export default function ModelCadFeaturePanel({
           <button
             type="submit"
             className="secondary layout-owner-action"
-            aria-label="Apply"
-            title={busy ? 'Applying…' : 'Apply'}
             aria-busy={busy}
             disabled={disabled || stale || busy || !parsed.object}
           >

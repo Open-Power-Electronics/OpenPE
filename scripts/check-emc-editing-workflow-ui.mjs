@@ -756,19 +756,25 @@ try {
   );
   assert.deepEqual(current.pcb, baseline.pcb);
   await button('Assembly').click();
-  const machining=page.getByRole('complementary',{name:'Machine solid',exact:true});
+  const machining = page.getByRole('complementary', { name: 'Machine solid', exact: true });
   async function createPart(fields) {
     await button('Machine solid').click();
     if (fields.Diameter) {
-      await machining.getByRole('combobox',{name:'Feature shape',exact:true}).click();
-      await page.getByRole('option',{name:'Cylinder',exact:true}).click();
+      await machining.getByRole('combobox', { name: 'Feature shape', exact: true }).click();
+      await page.getByRole('option', { name: 'Cylinder', exact: true }).click();
     }
-    for(const [name,value] of Object.entries(fields))
-      await machining.getByLabel(name,{exact:true}).fill(String(value));
-    await machining.getByRole('button',{name:/^Create solid/}).click();
-    await machining.waitFor({state:'hidden'});
+    for (const [name, value] of Object.entries(fields))
+      await machining.getByLabel(name, { exact: true }).fill(String(value));
+    await machining.getByRole('button', { name: /^Create solid/ }).click();
+    await machining.waitFor({ state: 'hidden' });
   }
-  await createPart({'Machined solid name':'EMC end plate',Length:24, Width:18, Height:4, 'Rotation Z':90});
+  await createPart({
+    'Machined solid name': 'EMC end plate',
+    Length: 24,
+    Width: 18,
+    Height: 4,
+    'Rotation Z': 90,
+  });
   current = await nativeProject();
   const solids = modelCadFromProject(current).objects;
   const plate = solids.find((object) => object.name === 'EMC end plate');
@@ -936,9 +942,14 @@ try {
       .map((pad) => ({ position: padDrillPosition(footprint, pad), drill: pad.drill })),
   )[0];
   assert.ok(mountingHole, 'The real PCB supplies a non-plated mounting-hole location.');
-  await createPart({'Machined solid name':'EMC mounting standoff', Diameter:6, Height:12,
-    'Origin X':mountingHole.position.x,'Origin Y':mountingHole.position.y,
-    'Origin Z':-baseline.pcb.thickness/2-6});
+  await createPart({
+    'Machined solid name': 'EMC mounting standoff',
+    Diameter: 6,
+    Height: 12,
+    'Origin X': mountingHole.position.x,
+    'Origin Y': mountingHole.position.y,
+    'Origin Z': -baseline.pcb.thickness / 2 - 6,
+  });
   current = await nativeProject();
   const standoff = modelCadFromProject(current).objects.find(
     (object) => object.name === 'EMC mounting standoff',

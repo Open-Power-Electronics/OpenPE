@@ -3454,9 +3454,12 @@ try {
           const newObjects = added.cad.objects.filter((object) => !originalIds.has(object.id));
           assert.equal(newObjects.length, 1);
           const body = newObjects[0];
-          const {tsImport}=await import('tsx/esm/api');
-          const {newModelCadObject}=await tsImport('../lib/model-cad.ts',import.meta.url);
-          const initialPosition=newModelCadObject(projectFromNativeFiles(original).pcb,'box').position;
+          const { tsImport } = await import('tsx/esm/api');
+          const { newModelCadObject } = await tsImport('../lib/model-cad.ts', import.meta.url);
+          const initialPosition = newModelCadObject(
+            projectFromNativeFiles(original).pcb,
+            'box',
+          ).position;
           assert.match(body.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
           assert.deepEqual(body, {
             id: body.id,

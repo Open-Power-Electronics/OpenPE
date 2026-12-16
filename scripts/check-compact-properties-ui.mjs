@@ -134,26 +134,34 @@ try {
   await y.blur();
   assert.equal(await page.evaluate(() => window.solidApplies), 2);
   assert.equal(await page.evaluate(() => window.draft.position.y), 19.75);
-  await page.getByRole('button',{name:'pillar',exact:true}).click();
-  const faceButton=model.getByRole('button',{name:'2D face',exact:true});
-  const solidButton=model.getByRole('button',{name:'3D solid',exact:true});
-  const flats=model.getByLabel('Across flats (mm)',{exact:true});
-  const depth=model.getByLabel('Extrusion distance (mm)',{exact:true});
-  assert.equal(await flats.count(),0);
-  await model.screenshot({path:'test-results/compact-properties/pillar.png'});
+  await page.getByRole('button', { name: 'pillar', exact: true }).click();
+  const faceButton = model.getByRole('button', { name: '2D face', exact: true });
+  const solidButton = model.getByRole('button', { name: '3D solid', exact: true });
+  const flats = model.getByLabel('Across flats (mm)', { exact: true });
+  const depth = model.getByLabel('Extrusion distance (mm)', { exact: true });
+  assert.equal(await flats.count(), 0);
+  await model.screenshot({ path: 'test-results/compact-properties/pillar.png' });
   await faceButton.click();
-  assert.equal(await page.evaluate(()=>window.sketchPath),'');
+  assert.equal(await page.evaluate(() => window.sketchPath), '');
   await solidButton.click();
-  assert.equal(await flats.count(),0);
-  assert.equal(Number(await depth.inputValue()),30);
-  assert.equal(await page.evaluate(()=>window.locatedId===window.draft.id),true);
-  await model.screenshot({path:'test-results/compact-properties/pillar-solid.png'});
+  assert.equal(await flats.count(), 0);
+  assert.equal(Number(await depth.inputValue()), 30);
+  assert.equal(await page.evaluate(() => window.locatedId === window.draft.id), true);
+  await model.screenshot({ path: 'test-results/compact-properties/pillar-solid.png' });
   await depth.fill('40');
   await depth.press('Enter');
-  await model.getByRole('button',{name:'Back to General'}).click();
-  assert.deepEqual(await page.evaluate(()=>window.draft.boolean.operands.map(op=>[op.shape.size.y,op.shape.size.z])),[[5.5,40],[2.5,42]]);
-  assert.equal(await page.evaluate(()=>window.solidApplies),3);
-  await page.getByRole('button',{name:'pad',exact:true}).click();
+  await model.getByRole('button', { name: 'Back to General' }).click();
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.draft.boolean.operands.map((op) => [op.shape.size.y, op.shape.size.z]),
+    ),
+    [
+      [5.5, 40],
+      [2.5, 42],
+    ],
+  );
+  assert.equal(await page.evaluate(() => window.solidApplies), 3);
+  await page.getByRole('button', { name: 'pad', exact: true }).click();
 
   await mkdir('test-results/compact-properties', { recursive: true });
   const assertControlBounds = async (context) => {

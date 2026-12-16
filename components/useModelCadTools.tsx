@@ -58,7 +58,7 @@ import ModelCadFeaturePanel, {
 import ModelCadSketchPanel, {
   type ModelCadSketch,
   type ModelCadSketchInput,
-  type ModelCadSketchPlane,
+  type SketchView,
   type ModelCadSketchPhase,
 } from './ModelCadSketchPanel';
 import styles from './ModelCadTools.module.css';
@@ -114,11 +114,7 @@ export function useModelCadTools({
   onLocateSolid: (id: string) => void;
   onRequestSave?: (saveAs: boolean) => void;
   onReturnCanvasFocus?: () => void;
-  onAlignSketchView: (
-    plane: ModelCadSketchPlane,
-    origin: ModelCadSketch['origin'],
-    span?: number,
-  ) => void;
+  onAlignSketchView: (view: SketchView) => void;
   onLeaveSketchView: () => void;
   measuring?: boolean;
   onMeasure?: () => void;

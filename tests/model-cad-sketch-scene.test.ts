@@ -76,6 +76,24 @@ test('sketch workplanes use the exact native origin and reflected native Y', () 
   }
 });
 
+test('a reopened sketch follows the parent solid and the nested operand without changing its local coordinates', () => {
+  const placement = [
+    {position:{x:100,y:88,z:4},rotation:{x:0,y:0,z:90}},
+    {position:{x:5,y:-10,z:2},rotation:{x:0,y:90,z:0}},
+  ];
+  const origin = {x:1,y:2,z:3};
+  const {center, u, v, normal} = modelCadSketchFrame('XY', origin, placement);
+  const near = (actual:THREE.Vector3, expected:number[]) =>
+    assert.ok(actual.distanceTo(new THREE.Vector3(...expected)) < 1e-8, actual.toArray().join(', '));
+  near(center,[108,-96,5]);
+  near(u,[0,0,-1]);
+  near(v,[-1,0,0]);
+  near(normal,[0,-1,0]);
+  const delta = new THREE.Vector3(110,-96,1).sub(center);
+  assert.ok(Math.abs(delta.dot(u)-4)<1e-8 && Math.abs(delta.dot(v)+2)<1e-8);
+  assert.deepEqual(origin, {x:1,y:2,z:3});
+});
+
 test('only drawing shows a dense grid, vertices and cursor; plane setup retains its boundary', () => {
   const root = new THREE.Group();
   const scene = createModelCadSketchScene(root, 100);

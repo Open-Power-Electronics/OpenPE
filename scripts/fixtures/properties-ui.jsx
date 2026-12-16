@@ -22,7 +22,7 @@ const board = project.pcb;
 const footprint = board.footprints.find((item) => item.symbolId && item.pads.length);
 const mechanical = board.footprints.find((item) => !item.symbolId);
 const part = project.schematic.parts.find((item) => item.id === footprint.symbolId);
-const pillar=modelCadFromProject(project).objects.find(body=>body.name==='Cover 3 pillar');
+const pillar = modelCadFromProject(project).objects.find((body) => body.name === 'Cover 3 pillar');
 const box = newModelCadObject(board, 'box');
 const cylinder = newModelCadObject(board, 'cylinder');
 const extrusion = validateModelCadObject({
@@ -190,7 +190,9 @@ function Fixture() {
         ? extrusion
         : choice === 'boolean'
           ? boolean
-          : choice==='pillar' ? pillar : box;
+          : choice === 'pillar'
+            ? pillar
+            : box;
   return (
     <>
       <nav>
@@ -361,10 +363,17 @@ function Fixture() {
               object={editedSolid?.id === solid.id ? editedSolid : solid}
               mode="edit"
               visible={visible}
-              footprints={[{ value: '', label: 'None' }, { value: footprint.id, label: part.ref }]}
+              footprints={[
+                { value: '', label: 'None' },
+                { value: footprint.id, label: part.ref },
+              ]}
               onMachine={() => {}}
-              onSketch={path=>{window.sketchPath=path;}}
-              onLocate={()=>{ window.locatedId = solid.id; }}
+              onSketch={(path) => {
+                window.sketchPath = path;
+              }}
+              onLocate={() => {
+                window.locatedId = solid.id;
+              }}
               disabled={false}
               revision={String(window.solidApplies)}
               onClose={() => {}}

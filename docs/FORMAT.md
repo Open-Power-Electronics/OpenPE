@@ -322,7 +322,7 @@ union/difference/intersection; operand trees omit document identities/material,
 with Boolean depth at most four below the root and at most 32 operations.
 Boolean size is a conservative centred envelope, not construction geometry.
 Body/face/edge/line selection and Boolean operand roles are presentation state;
-only committed solid recipes enter the native CAD variable. Sketch contour Booleans compile equal-depth extrusions into the same bounded Boolean tree; selected-corner sketch fillets/chamfers become existing analytical `side:N` edge treatments on those operands, without persisting the draft-only `cornerTreatment` field; plane, draft contours and drawing state stay local until Apply. Independent curve or surface artifacts are outside this solid document format.
+only committed solid recipes enter the native CAD variable. Sketch contour Booleans compile equal-depth extrusions into the same bounded Boolean tree; selected-corner sketch fillets/chamfers become existing analytical `side:N` edge treatments on those operands, without persisting the draft-only `cornerTreatment` field; plane, draft contours and drawing state stay local until the user creates or updates the solid. Independent curve or surface artifacts are outside this solid document format.
 
 The [EMC Flyback assembly](EMC-FLYBACK.md#enclosure-cad) stores ordinary solids
 in `OPENPE_MODEL_CAD`. Machining stores the same primitive, polygon extrusion

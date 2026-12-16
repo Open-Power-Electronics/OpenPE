@@ -12,7 +12,60 @@
 .panel form {
   display: contents;
 }
+.strip:global(.layout-tool-settings) {
+  z-index: 24;
+  flex-direction: column;
+  align-items: stretch;
+  padding-left: 4px;
+  color: var(--text);
+}
+.strip form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.strip .fields {
+  display: contents;
+}
+.strip .fields > label,
+.strip .fields > span {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.strip .fields > label > :global(.quantity-input) {
+  width: max(106px, 8em);
+}
+.strip .fields > label > :global(.select-trigger) {
+  width: max-content;
+  max-width: 190px;
+}
+.strip .footer,
+.strip .readout {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.strip .error {
+  padding: 0 6px 6px;
+  max-height: 5em;
+  overflow: auto;
+}
+.part {
+  flex: none;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text-strong);
+}
 .header h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   margin: 0;
   color: var(--text-strong);
   font-size: var(--font-control);

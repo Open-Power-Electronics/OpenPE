@@ -69,16 +69,18 @@ function objectFor(draft: Draft, base: ModelCadObject) {
 }
 
 export function AssemblyProperties({
+  solid = false,
   action,
   children,
 }: {
+  solid?: boolean;
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className={`model-properties-body ${styles.inspector}`}>
       <PropertyTabs action={action}>
-        <PropertyTab label="General" icon={SlidersHorizontal}>
+        <PropertyTab label={solid ? 'Solid' : 'General'} icon={solid ? Box : SlidersHorizontal}>
           {children}
         </PropertyTab>
       </PropertyTabs>
@@ -491,6 +493,7 @@ export default function ModelCadPanel({
             <button
               type="button"
               className="secondary layout-owner-action"
+              title="Edit the profile in Sketch"
               disabled={blocked || dirty || !onSketch}
               onClick={() => {
                 if (!composing.current) onSketch?.(draft.path);
@@ -706,6 +709,7 @@ export default function ModelCadPanel({
         </>
       ) : (
         <AssemblyProperties
+          solid={!general}
           action={
             <PropertyDeleteButton
               disabled={

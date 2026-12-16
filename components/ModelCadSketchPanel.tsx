@@ -1,9 +1,15 @@
 'use client';
-import { hexagonContours, replaceSketch, type SolidSketch } from './model-cad-parameters';
+import {
+  hexagonContours,
+  regularHexagon,
+  replaceSketch,
+  sketchPlacement,
+  type SolidSketch,
+} from './model-cad-parameters';
 import QuantityInput from './QuantityInput';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Focus, Pencil, RotateCcw, Undo2, X } from 'lucide-react';
+import { Box, Focus, Pencil, RotateCcw, Undo2, X } from 'lucide-react';
 import type { Point } from '@/lib/circuit';
 import type { ModelCadObject, ModelCadBooleanOperation } from '@/lib/model-cad';
 import {
@@ -24,7 +30,7 @@ import styles from './ModelCadFeaturePanel.module.css';
 export type ModelCadSketchPlane = 'XY' | 'XZ' | 'YZ';
 export type ModelCadSketchPhase = 'plane' | 'sketch' | 'profile' | 'extrude';
 export type ModelCadSketch = {
-  local?: boolean;
+  placement?: readonly Pick<ModelCadObject, 'position' | 'rotation'>[];
   phase: ModelCadSketchPhase;
   plane: ModelCadSketchPlane;
   origin: { x: number; y: number; z: number };
@@ -38,6 +44,7 @@ export type ModelCadSketch = {
   selectedContour?: number;
   selectedCorners?: readonly number[];
 };
+export type SketchView = Pick<ModelCadSketch, 'plane' | 'origin' | 'placement'> & {span?: number};
 type SketchEdit = 'adjust' | 'fillet' | 'chamfer' | 'boolean';
 export type ModelCadSketchInput = {
   down: (point: Point | null, tolerance?: number) => void;
@@ -73,8 +80,11 @@ function adjustContour(
   const circle = target.profile.kind === 'circle';
   const width = parseNumericInput(fields.width, circle ? 'Diameter' : 'Width');
   const size = { x: width, y: circle ? width : parseNumericInput(fields.height, 'Height') };
-  const profile =
-    target.profile.kind === 'polygon' && (size.x !== target.size.x || size.y !== target.size.y)
+  const hex =
+    regularHexagon(target) && size.y !== target.size.y ? hexagonContours(size.y)[0] : null;
+  const profile = hex
+    ? hex.profile
+    : target.profile.kind === 'polygon' && (size.x !== target.size.x || size.y !== target.size.y)
       ? {
           kind: 'polygon' as const,
           points: target.profile.points.map((point) => ({
@@ -83,6 +93,7 @@ function adjustContour(
           })),
         }
       : target.profile;
+  if (hex) size.x = hex.size.x;
   if (Math.abs(position.x) > 100000 || Math.abs(position.y) > 100000)
     throw new Error('Sketch center must be within ±100000 mm.');
   return prepareModelCadSketchCorners(
@@ -122,11 +133,7 @@ export default function ModelCadSketchPanel({
   onApply: (action: ModelCadFeatureAction) => Promise<void>;
   onSketchChange: (sketch: ModelCadSketch | null) => void;
   onInput: (input: ModelCadSketchInput | null) => void;
-  onAlignView: (
-    plane: ModelCadSketchPlane,
-    origin: ModelCadSketch['origin'],
-    span?: number,
-  ) => void;
+  onAlignView: (view: SketchView) => void;
   onLeaveView: () => void;
   onReturnCanvasFocus?: () => void;
   phase: ModelCadSketchPhase;
@@ -206,9 +213,10 @@ export default function ModelCadSketchPanel({
   }, [plane, offsets, seed.position.x, seed.position.y, board.thickness, source]);
   const origin = workplane.origin;
   const span = source ? Math.max(source.size.x, source.size.y) : undefined;
+  const placement = useMemo(() => source ? sketchPlacement(seed, source.path) : undefined, [seed, source]);
   useLayoutEffect(() => {
-    if (source && origin && phase === 'sketch') onAlignView(plane, origin, span);
-  }, [source, origin, plane, phase, span, onAlignView]);
+    if (source && origin && phase === 'sketch') onAlignView({plane, origin, span, placement});
+  }, [source, origin, plane, phase, span, placement, onAlignView]);
   const currentContour = useMemo(() => {
     try {
       return {
@@ -338,7 +346,7 @@ export default function ModelCadSketchPanel({
       !stale && origin
         ? {
             phase,
-            local: Boolean(source),
+            placement,
             plane,
             origin,
             shape,
@@ -367,7 +375,7 @@ export default function ModelCadSketchPanel({
         : null,
     [
       phase,
-      source,
+      placement,
       stale,
       plane,
       origin,
@@ -523,7 +531,7 @@ export default function ModelCadSketchPanel({
   function enterSketch() {
     if (blocked || !origin || composition.current) return;
     setError('');
-    if (presetFace) {
+    if (phase === 'plane' && presetFace) {
       if (!presetFace.contours || !ready) return;
       setContours(presetFace.contours);
       setClosed(true);
@@ -532,7 +540,7 @@ export default function ModelCadSketchPanel({
       return;
     }
     onPhaseChange('sketch');
-    if (!source) onAlignView(plane, origin);
+    if (!source) onAlignView({plane, origin});
     onReturnCanvasFocus?.();
   }
   function finishSketch() {
@@ -755,12 +763,16 @@ export default function ModelCadSketchPanel({
   const adjustmentFields: { key: keyof ContourFields; label: string }[] = [
     { key: 'x', label: `Center ${positionAxes[0]}` },
     { key: 'y', label: `Center ${positionAxes[1]}` },
-    { key: 'width', label: circle ? 'Diameter' : 'Width' },
   ];
-  if (!circle) adjustmentFields.push({ key: 'height', label: 'Height' });
+  if (selected && regularHexagon(selected))
+    adjustmentFields.push({ key: 'height', label: 'Across flats' });
+  else {
+    adjustmentFields.push({ key: 'width', label: circle ? 'Diameter' : 'Width' });
+    if (!circle) adjustmentFields.push({ key: 'height', label: 'Height' });
+  }
   return (
     <aside
-      className={styles.panel + ' model-tool-popup editor-tool-sheet'}
+      className={styles.strip + ' model-tool-popup layout-tool-settings editor-tool-sheet'}
       aria-label={phase === 'profile' ? title : `${title} settings`}
       onCompositionStart={() => {
         composition.current = true;
@@ -798,9 +810,6 @@ export default function ModelCadSketchPanel({
         }
       }}
     >
-      <header className={styles.header}>
-        <h2>{adjusting ? 'Edit contour' : title}</h2>
-      </header>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -809,7 +818,12 @@ export default function ModelCadSketchPanel({
           else if (phase === 'extrude') void apply();
         }}
       >
-        <div className={styles.parameters}>
+        <div className="layout-tool-settings-content" key={editing || phase}>
+          {(source || phase === 'profile') && (
+            <strong className={styles.part} title={source ? seed.name : title}>
+              {source ? seed.name : title}
+            </strong>
+          )}
           {phase === 'plane' ? (
             <div className={styles.fields}>
               <label>
@@ -1007,30 +1021,11 @@ export default function ModelCadSketchPanel({
                   </button>
                 </>
               )}
-              <button
-                type="submit"
-                className="secondary layout-owner-action"
-                aria-label="Apply sketch operation"
-                title="Apply sketch operation"
-                disabled={blocked || !editingResult.contours || !profileResult.object}
-              >
-                Update contour
-              </button>
-              <button
-                type="button"
-                className="tool-button"
-                aria-label="Cancel sketch operation"
-                title="Cancel sketch operation"
-                disabled={busy}
-                onClick={cancelSketchEdit}
-              >
-                <X size={17} aria-hidden />
-              </button>
             </div>
           ) : phase === 'sketch' ? (
             <div className={styles.fields}>
               <span>
-                {plane} · {normalAxis} = {Number(offsets[plane]).toFixed(2)} mm
+                {source ? 'Local ' + plane : plane + ' · ' + normalAxis + ' = ' + Number(offsets[plane]).toFixed(2) + ' mm'}
               </span>
               <label>
                 <span>Operation</span>
@@ -1067,7 +1062,7 @@ export default function ModelCadSketchPanel({
                 title="Align view"
                 disabled={blocked}
                 onClick={() => {
-                  if (origin) onAlignView(plane, origin, span);
+                  if (origin) onAlignView({plane, origin, span, placement});
                 }}
               >
                 <Focus size={17} aria-hidden />
@@ -1123,7 +1118,7 @@ export default function ModelCadSketchPanel({
               )}
             </div>
           ) : null}
-          {profile && phase !== 'plane' && !adjusting && (
+          {profile && phase !== 'plane' && !editing && (
             <div className={styles.readout}>
               <span>
                 {profile.width.toFixed(2)} × {profile.height.toFixed(2)} mm
@@ -1131,59 +1126,72 @@ export default function ModelCadSketchPanel({
               {shape === 'polygon' && <span>{points.length} vertices</span>}
             </div>
           )}
-          {errorText && (
-            <p className={styles.error} role="alert">
-              {errorText}
-            </p>
-          )}
         </div>
-        <footer className={styles.footer}>
-          {phase === 'plane' ? (
-            <button
-              type="submit"
-              className="secondary layout-owner-action"
-              disabled={blocked || !origin || Boolean(presetFace && !ready)}
-            >
-              {presetFace ? 'Use profile' : 'Start sketch'}
+        {editing ? (
+          <footer className={styles.footer}>
+            <button type="submit" className="secondary layout-owner-action" disabled={blocked || !editingResult.contours || !profileResult.object}>
+              Update contour
             </button>
-          ) : phase !== 'sketch' ? (
-            <>
+            <button type="button" className={styles.close} aria-label="Cancel sketch operation"
+              title="Cancel sketch operation" disabled={busy} onClick={cancelSketchEdit}>
+              <X size={15} aria-hidden />
+            </button>
+          </footer>
+        ) : (
+          <footer className={styles.footer}>
+            {phase === 'plane' ? (
               <button
-                type="button"
-                className={styles.edit}
-                aria-label="Edit sketch"
-                title="Edit sketch"
-                disabled={blocked}
-                onClick={enterSketch}
+                type="submit"
+                className="secondary layout-owner-action"
+                disabled={blocked || !origin || Boolean(presetFace && !ready)}
               >
-                <Pencil size={17} aria-hidden="true" />
+                {presetFace ? 'Use profile' : 'Start sketch'}
               </button>
-              {phase === 'extrude' && (
+            ) : phase !== 'sketch' ? (
+              <>
                 <button
-                  type="submit"
-                  className="secondary layout-owner-action"
-                  aria-label="Apply"
-                  title={busy ? 'Applying…' : 'Apply'}
-                  aria-busy={busy}
-                  disabled={blocked || !parsed.object}
+                  type="button"
+                  className={styles.edit}
+                  aria-label="Edit sketch"
+                  title="Edit sketch"
+                  disabled={blocked}
+                  onClick={enterSketch}
                 >
-                  {source ? 'Update solid' : 'Create solid'}
+                  <Pencil size={17} aria-hidden="true" />
                 </button>
-              )}
-            </>
-          ) : null}
-          <button
-            type="button"
-            className={styles.close}
-            aria-label={phase === 'profile' ? 'Discard sketch' : 'Cancel'}
-            title="Close"
-            disabled={busy}
-            onClick={close}
-          >
-            <X size={15} aria-hidden="true" />
-          </button>
-        </footer>
+                {phase === 'profile' && (
+                  <button type="button" className="secondary layout-owner-action" disabled={blocked || !ready}
+                    onClick={() => { if (!composition.current) onPhaseChange('extrude'); }}>
+                    <Box size={15} aria-hidden />
+                    Extrude
+                  </button>
+                )}
+                {phase === 'extrude' && (
+                  <button
+                    type="submit"
+                    className="secondary layout-owner-action"
+                    aria-busy={busy}
+                    disabled={blocked || !parsed.object}
+                  >
+                    {source ? 'Update solid' : 'Create solid'}
+                  </button>
+                )}
+              </>
+            ) : null}
+            <button
+              type="button"
+              className={styles.close}
+              aria-label={phase === 'profile' ? 'Discard sketch' : 'Cancel'}
+              title="Close"
+              disabled={busy}
+              onClick={close}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </footer>
+        )}
       </form>
+      {errorText && <p className={styles.error} role="alert">{errorText}</p>}
     </aside>
   );
 }

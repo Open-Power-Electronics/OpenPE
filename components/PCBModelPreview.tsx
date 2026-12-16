@@ -99,7 +99,7 @@ import {
 import { createModelCadSketchScene, modelCadSketchFrame } from './model-cad-sketch-scene';
 import { createModelGroundScene } from './model-ground-scene';
 import ModelSpatialScale, { modelScaleAxes } from './ModelSpatialScale';
-import type { ModelCadSketch, ModelCadSketchPlane } from './ModelCadSketchPanel';
+import type { SketchView } from './ModelCadSketchPanel';
 import { useModelCadTools, type CadHit } from './useModelCadTools';
 import { pcbSilkscreen } from '@/lib/pcb-silkscreen';
 import { saveDrawingPNG } from '@/lib/drawing-export';
@@ -543,13 +543,10 @@ function PCBModelPreview({
   modelsVisibleRef.current = modelsVisible;
   const models = useRef(new THREE.Group());
   const orient = useRef((_: ModelView) => {});
-  const alignSketchView = useRef(
-    (_plane: ModelCadSketchPlane, _origin: ModelCadSketch['origin'], _span?:number) => {},
-  );
+  const alignSketchView = useRef<(_view: SketchView) => void>(() => {});
   const leaveSketchView = useRef(() => {});
   const onAlignSketchView = useCallback(
-    (plane: ModelCadSketchPlane, origin: ModelCadSketch['origin'], span?:number) =>
-      alignSketchView.current(plane, origin,span),
+    (view: SketchView) => alignSketchView.current(view),
     [],
   );
   const onLeaveSketchView = useCallback(() => leaveSketchView.current(), []);
@@ -1436,20 +1433,10 @@ function PCBModelPreview({
       const viewportSize = new THREE.Vector2();
       const drawEditor = (view: THREE.Camera, selected: THREE.Object3D[]) => {
         if (!renderer) return;
-        // A reopened profile is drawn in its local XY frame. Isolate that
-        // workplane for this draw only and restore the assembly before picking.
-        const sketch=cadState.current.sketch;
-        if(sketch?.local && sketch.phase==='sketch'){
-          const hidden=group.children.filter(child=>child!==sketchGroup && child.visible);
-          for(const child of hidden)child.visible=false;
-          try {renderer.render(scene,view,[])}
-          finally {for(const child of hidden)child.visible=true}
-          tagProjection.current.scene=undefined;
-          tagProjection.current.redraw?.();
-          return;
-        }
-        renderer.render(scene, view, selected);
-        tagProjection.current.scene = {
+        const sketch = cadState.current.sketch;
+        const drawing = sketch?.phase === 'sketch';
+        renderer.render(scene, view, drawing ? [] : selected);
+        tagProjection.current.scene = drawing ? undefined : {
           view,
           size: renderer.getSize(viewportSize),
           moving: motionTimer !== undefined && inspecting(),
@@ -2160,7 +2147,7 @@ function PCBModelPreview({
         extent: number;
         orthographic: boolean;
       } | null = null;
-      alignSketchView.current = (plane, origin,span) => {
+      alignSketchView.current = ({plane, origin, span, placement}) => {
         if (!activeRef.current || !Object.values(origin).every(Number.isFinite)) return;
         sketchCamera ??= {
           position: camera.position.clone(),
@@ -2171,7 +2158,11 @@ function PCBModelPreview({
           extent,
           orthographic: camera instanceof THREE.OrthographicCamera,
         };
-        const height = span ? 1.8*span*Math.max(1,(host.current?.clientHeight||1)/(host.current?.clientWidth||1)):visibleHeight();
+        const height = span
+          ? 1.8 *
+            span *
+            Math.max(1, (host.current?.clientHeight || 1) / (host.current?.clientWidth || 1))
+          : visibleHeight();
         const distance = Math.max(5, camera.position.distanceTo(orbit!.target));
         const damping = orbit!.enableDamping;
         orbit!.enableDamping = false;
@@ -2181,9 +2172,9 @@ function PCBModelPreview({
         orbit!.object = camera;
         orthographicRef.current = true;
         setOrthographic(true);
-        const frame = modelCadSketchFrame(plane, origin);
+        const frame = modelCadSketchFrame(plane, origin, placement);
         orbit!.target.copy(frame.center);
-        camera.up.copy(plane === 'XY' ? new THREE.Vector3(0, 1, 0) : frame.v);
+        camera.up.copy(frame.v).multiplyScalar(plane === 'XY' ? -1 : 1);
         camera.position.copy(frame.center).addScaledVector(frame.normal, distance);
         orbit!.update();
         orbit!.enableDamping = damping;
@@ -2394,7 +2385,7 @@ function PCBModelPreview({
         pointRay(point);
         const sketch = cadRef.current.sketch;
         if (cadRef.current.sketchPhase === 'sketch' && sketch) {
-          const { center, u, v, normal } = modelCadSketchFrame(sketch.plane, sketch.origin);
+          const { center, u, v, normal } = modelCadSketchFrame(sketch.plane, sketch.origin, sketch.placement);
           const projected = raycaster.ray.intersectPlane(
             new THREE.Plane().setFromNormalAndCoplanarPoint(normal, center),
             new THREE.Vector3(),
