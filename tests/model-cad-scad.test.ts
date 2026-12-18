@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { assemblyModel, readAssemblyArchive } from '../lib/assembly-fcstd';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import type { ModelCAD, ModelCadObject } from '../lib/model-cad';
@@ -186,12 +187,9 @@ test('OpenSCAD export writes every solid kind with intrinsic XYZ poses and neste
 });
 
 test('OpenSCAD export reproduces the EMC Flyback enclosure from its native Model CAD', async () => {
-  const native = JSON.parse(
-    await readFile('examples/project/emc-flyback/emc-flyback.kicad_pro', 'utf8'),
-  ) as {
-    text_variables: Record<string, string>;
-  };
-  const model = JSON.parse(native.text_variables.OPENPE_MODEL_CAD) as ModelCAD;
+  const model = assemblyModel(readAssemblyArchive(
+    await readFile('examples/project/emc-flyback/emc-flyback.FCStd'),
+  ));
   const original = structuredClone(model);
   const scad = exportModelCadScad(model);
   assert.ok(scad.startsWith(header.join('\n')));

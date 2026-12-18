@@ -56,7 +56,6 @@ export function padInk(pad: Pad, layer: BoardLayer) {
 
 function paintPad(batch: DrawingBatch, pass: LayoutPadPass, state: PadState) {
   const { footprint, layer } = pass;
-  if (state.hidden?.footprints.has(footprint.id)) return;
   const pad = pcbPadOnLayer(pass.pad, layer);
   if (!acceleratedPad(pad)) return;
   const selected = state.selected.has(footprint.id) || state.inspectedPadId === pad.id;
@@ -120,7 +119,7 @@ type CopperState = DrawingSelection & {
   copper: readonly CopperLayer[];
 };
 
-type PadState = CopperState & {
+type PadState = Omit<CopperState, 'hidden'> & {
   pads: LayoutPadPass[];
   netNames: ReadonlyMap<string, string>;
   placementId?: string;
@@ -163,8 +162,7 @@ export function trackPlanes(state: CopperState & Pick<PCB, 'tracks' | 'arcTracks
   return passes;
 }
 
-/** Consume the same sparse pad and via passes as the hit tree. A moving footprint
- * has its own live overlay, so leave its original body and leads out of this pass. */
+/** The layer planner has already excluded pads with independent vector paint. */
 export function padPlanes(state: PadState) {
   const passes = new Map<string, PlanePaint>();
   for (const layer of state.copper) {

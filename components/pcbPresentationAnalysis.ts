@@ -27,6 +27,15 @@ export type CalculatedDisplay = {
   triangles?: Map<string, Float64Array<ArrayBuffer>[]>;
 };
 
+/** Without package-local zones, ordered board zones are the entire input
+ * to saved copper display. Local zones additionally depend on the package
+ * transforms and active layer stack. Never share across mutable boards. */
+export function copperDisplayKey(board: PCB) {
+  return isOwnedPCB(board) && !board.footprints.some((fp) => fp.zones?.length)
+    ? board.zones
+    : board;
+}
+
 export function exceedsCopperDisplayLimit(zones: readonly BoardZone[]) {
   let count = 0;
   for (const zone of zones) {
@@ -80,6 +89,9 @@ type SavedConnectivity = {
 type SavedCopper = readonly (readonly [string, Polygon[]])[];
 
 const preparedConnectivity = new WeakMap<PCB, SavedConnectivity>();
+export function hasPreparedConnectivity(board: PCB) {
+  return preparedConnectivity.has(board);
+}
 const preparedCopper = new WeakMap<PCB, SavedCopper>();
 type GeometryKey = { transfer?: Float64Array[] };
 const preparedGeometry = new WeakMap<Polygon[], GeometryKey>();
@@ -333,7 +345,7 @@ export function createPCBPresentationAnalysis(
       if (!saved) {
         const boardOnly =
           calculations.copper === borrowFilledCopperPolygons &&
-          !board.footprints.some((footprint) => footprint.zones?.length);
+          copperDisplayKey(board) === board.zones;
         saved =
           preparedCopper.get(board) ??
           (boardOnly ? boardZones.get(board.zones) : undefined) ??
@@ -426,10 +438,19 @@ export function* preparePickupContours(basis: PCB, tool: 'move' | 'shove'): Gene
   if (tool === 'move') preparedMoveContours.add(basis);
 }
 
-/** Prepare only the unchanged copper of an armed track gesture. This keeps
+/** Bound speculative whole-board work after the interruptible contour pass.
+ * The gesture itself always uses the normal geometry limits. */
+export function canPrepareFootprintPickup(basis: PCB) {
+  if (!preparedMoveContours.has(basis)) return false;
+  let contacts = basis.tracks.length + basis.vias.length;
+  for (const footprint of basis.footprints) contacts += footprint.pads.length;
+  return contacts <= 2048;
+}
+
+/** Prepare only the unchanged copper of an armed gesture. This keeps
  * owned pad geometry and per-net partitions warm in the renderer even if the
  * initial display was prepared in a worker. No worker mask participates. */
-export function prepareTrackAirwires(basis: PCB) {
+export function preparePickupAirwires(basis: PCB) {
   if (!isOwnedPCB(basis) || trackFillFreeComparisons.has(basis)) return;
   const filled = (zone: BoardZone) => zone.filledPolygons !== undefined;
   if (!basis.zones.some(filled) && !basis.footprints.some((fp) => fp.zones?.some(filled))) return;

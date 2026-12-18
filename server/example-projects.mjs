@@ -25,12 +25,14 @@ export class ExampleProjects {
     grants,
     history,
     projectRoot = path.resolve(examplesRoot, nestedProjectDirectory),
+    resourceRoot,
   ) {
     if (typeof examplesRoot !== 'string' || !path.isAbsolute(examplesRoot))
       throw new Error('The original example root must be an absolute host directory.');
     if (typeof projectRoot !== 'string' || !path.isAbsolute(projectRoot))
       throw new Error('The project root must be an absolute host directory.');
     this.roots = { examples: path.resolve(examplesRoot), project: path.resolve(projectRoot) };
+    this.resourceRoot = resourceRoot;
     this.grants = grants;
     this.history = history;
     this.busy = new Map();
@@ -114,12 +116,8 @@ export class ExampleProjects {
         while (next < entries.length) {
           const index = next++;
           const [key, entry] = entries[index];
-          const existing = this.grants.find(
-            path.join(this.roots[entry.root], entry.directory, entry.filename),
-          );
           try {
-            const result = await this.#open(key, entry);
-            if (!existing) this.grants.release(result.fileId);
+            const result = await this.#open(key, entry, true);
             if (result.warning) warnings[index] = result.warning;
           } catch (error) {
             warnings[index] = `Could not prepare ${key}: ${error.message}`;
@@ -153,35 +151,38 @@ export class ExampleProjects {
     });
   }
 
-  #open(key, entry) {
+  #open(key, entry, preparing = false) {
     const pending = this.busy.get(key);
-    if (pending) return pending;
+    if (pending) {
+      // A catalog preflight has no live design locks. A simultaneous Open
+      // must acquire its own accepted grant after that preflight finishes.
+      if (pending.preparing && !preparing)
+        return pending.opening.then(() => this.#open(key, entry));
+      return pending.opening;
+    }
     const opening = (async () => {
       if (!entry) {
         if (!this.fixedCatalog.has(key)) await this.list();
         entry = this.catalog.get(key);
       }
       if (!entry) throw new Error('The example is unavailable. Refresh the examples directory.');
-      return this.#openProject(entry);
+      return this.#openProject(entry, preparing);
     })().finally(() => this.busy.delete(key));
-    this.busy.set(key, opening);
+    this.busy.set(key, { preparing, opening });
     return opening;
   }
 
-  async #openProject(entry) {
+  async #openProject(entry, preparing) {
     const file = path.join(this.roots[entry.root], entry.directory, entry.filename);
     const existingGrant = this.grants.find(file);
     let fileId;
     try {
       fileId = this.grants.create(file);
-      const bundle = await readNativeProject(file);
+      const bundle = await readNativeProject(file, this.resourceRoot, this.grants.locks(fileId));
       const source = serializeProject(projectFromNativeFiles(bundle));
       if (this.grants.get(fileId) !== file)
         throw new Error('The example location changed. Reopen the example.');
-      this.grants.setProjectFiles(
-        fileId,
-        bundle.files.map((item) => path.resolve(path.dirname(file), item.name)),
-      );
+      if (!preparing) nativeProject.acceptNativeProject(this.grants, fileId, bundle);
       this.grants.markLocalExample(fileId);
       let warning;
       try {
@@ -191,9 +192,10 @@ export class ExampleProjects {
       }
       if (this.grants.get(fileId) !== file)
         throw new Error('The example location changed. Reopen the example.');
+      if (preparing && !existingGrant) this.grants.release(fileId);
       return { id: entry.id, source, fileId, filename: entry.filename, warning };
     } catch (error) {
-      if (fileId && !existingGrant) this.grants.release(fileId);
+      if (fileId && !existingGrant) this.grants.release(fileId, true);
       throw error;
     }
   }

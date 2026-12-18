@@ -58,7 +58,9 @@ validated snapshots. Browsing/creation never changes dirty state; restore uses
 normal baseline comparison. Version lists page by 50. Native file lists include
 all changed filenames in the validated file sets. Text panes show excerpts around
 the first changed region, capped at 12,000 characters and 160 lines per side, with
-explicit notices. Binary files show a read-only byte count.
+explicit notices. Binary files show a read-only byte count. For the [Assembly file](FORMAT.md#model-cad-parameters),
+history compares the canonical `Document.xml`. Restoring this file reopens its
+editable solids. Restoring a KiCad settings file leaves the solids unchanged.
 
 File comparisons use complete native exports. File-list order and private PCB
 net UUIDs are not file changes when native bytes remain identical. Electrical
@@ -128,10 +130,11 @@ project; missing Git remains a warning on that project's open result.
 
 Preparation uses at most three concurrent operations.
 [Build preparation](ARCHITECTURE.md#native-saving-and-example-preparation)
-verifies the original native sets and pinned assets. Runtime opening validates
-actual disk files and initializes private history without writing the example
-directory. Same-example concurrent opens share their operation/grant; later
-attempts reread and revalidate disk, and failures remain retryable. Recovery
+verifies the original native sets and pinned assets. Runtime preparation
+reads current files and initializes private history without locking designs.
+Only the selected example acquires [desktop ownership](FORMAT.md#editing-in-one-application-at-a-time).
+Concurrent opens of the same example share their operation and grant. Later
+attempts reread and revalidate disk. Failures remain retryable. Recovery
 errors remain visible independently of example preparation.
 
 ### Initial versions

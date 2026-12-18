@@ -8,6 +8,7 @@ import { ProjectCore } from '../core/project-core';
 import type { RuleCheckResult } from '../lib/design-rule-checks';
 import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
 import {
+  projectComponentTags,
   projectFromNativeFiles,
   projectNativeFiles,
   type KiCadProjectFiles,
@@ -29,7 +30,7 @@ import { atomicWrite } from '../server/atomic-write.mjs';
 import { readProjectModelFile } from '../server/project-model-files.mjs';
 import { projectDatasheetContext } from '../lib/example-datasheets';
 
-const { readNativeProject, writeNativeProject } = createRequire(import.meta.url)(
+const { readNativeProject, writeNativeProject, savedAssembly } = createRequire(import.meta.url)(
   '../electron/native-project.cjs',
 );
 const byName = (bundle: KiCadProjectFiles) => ({
@@ -44,6 +45,8 @@ for (const entry of homeExampleCatalog) {
     const originalPath = path.resolve(homeExampleNativePath(entry.id));
     const native = await readNativeProject(originalPath);
     const project = projectFromNativeFiles(native);
+    const tags = projectComponentTags(native);
+    assert.ok(tags.every(tag => tag.id !== 'default' && tag.name !== 'Default'));
     assert.equal(projectDatasheetContext(project).status, 'available');
     assert.deepEqual(
       byName(projectNativeFiles(project)),
@@ -63,9 +66,12 @@ for (const entry of homeExampleCatalog) {
     });
     const destination = path.join(directory, 'Customer power supply.kicad_pro');
     const copy = projectNativeFiles(project, path.basename(destination));
-    await writeNativeProject(destination, copy, atomicWrite);
+    await writeNativeProject(destination, copy, atomicWrite, undefined, {
+      originalAssembly: savedAssembly(native),
+    });
     const reopenedFiles = await readNativeProject(destination);
     const reopened = projectFromNativeFiles(reopenedFiles);
+    assert.deepEqual(projectComponentTags(reopenedFiles), tags);
     assert.equal(projectDatasheetContext(reopened).status, 'available');
     assert.equal(reopenedFiles.entry, path.basename(destination));
     assert.deepEqual(

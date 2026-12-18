@@ -576,7 +576,7 @@ try {
   assert.equal(await drawing.count(), 0);
   await picker.click();
   await page.getByRole('option', { name: 'Primary loop', exact: true }).waitFor();
-  assert.equal(await page.getByRole('option', { name: 'Default', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('option', { name: 'Default', exact: true }).count(), 1);
   await page.getByRole('option', { name: 'Primary loop', exact: true }).click();
   await waitResults(6);
   await dock.getByRole('button', { name: 'Close Layout Parasitics' }).click();

@@ -9,15 +9,11 @@ import { flybackMachiningSteps } from '../scripts/emc-flyback-model-cad';
 import {
   machineModelCadSolid,
   modelCadMachining,
+  updateMachinedSolid,
   type MachiningPart,
 } from '../lib/model-cad-machining';
 import { projectFromNativeFiles } from '../lib/kicad-project';
-import {
-  MODEL_CAD_NATIVE_VARIABLE,
-  modelCadFromProject,
-  modelCadGeometryKey,
-  withModelCad,
-} from '../lib/model-cad';
+import { modelCadFromProject, modelCadGeometryKey, withModelCad } from '../lib/model-cad';
 import { parseProject } from '../lib/project';
 import { enclosureStepGeometry } from '../server/enclosure-step.mjs';
 
@@ -65,13 +61,11 @@ test('EMC enclosure rebuilds through general CAD commands, edits and native save
   const projectFile = saved.files.find((file) => file.name.endsWith('.kicad_pro'))!;
   const variables = JSON.parse(projectFile.source).text_variables;
   assert.equal(variables.OPENPE_ENCLOSURE, undefined);
-  assert.deepEqual(
-    JSON.parse(variables[MODEL_CAD_NATIVE_VARIABLE]),
-    modelCadFromProject(core.getSnapshot().project!),
-  );
+  assert.equal(variables.OPENPE_MODEL_CAD, undefined);
+  assert.equal(saved.files.find((file) => file.encoding === 'fcstd')!.name, 'emc-flyback.FCStd');
   const reopened = projectFromNativeFiles(saved);
   assert.deepEqual(modelCadFromProject(reopened), modelCadFromProject(core.getSnapshot().project!));
-  for (const file of saved.files.filter((file) => !file.name.endsWith('.kicad_pro')))
+  for (const file of saved.files.filter((file) => file.encoding !== 'fcstd'))
     assert.equal(file.source, initial.files.find((before) => before.name === file.name)!.source);
   const step = enclosureStepGeometry(reopened);
   assert.equal(step.match(/Cone\(/g)?.length, 18);
@@ -174,6 +168,30 @@ test('human and Agent machine the enclosure from dimensions, edit cuts and undo 
     dispose();
     host.dispose();
   }
+});
+
+test('resizing an EMC channel preserves the exact saved cutter frames and unaffected groups', () => {
+  const example = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const channel = modelCadFromProject(example)!.objects[0];
+  const before = structuredClone(channel);
+  const part = modelCadMachining(channel)!;
+  if (part.stock.shape.kind !== 'box') assert.fail('Expected a box stock.');
+  part.stock.shape.size.y = 96;
+  const longer = updateMachinedSolid(channel, part);
+  assert.deepEqual(longer.size, { x: 112, y: 96, z: 33 });
+  assert.deepEqual(modelCadMachining(longer), part);
+  const first = part.cuts[0];
+  first.center.y = 0.125;
+  const edited = updateMachinedSolid(longer, part);
+  assert.deepEqual(edited.boolean!.operands[1], channel.boolean!.operands[1]);
+  assert.deepEqual(modelCadMachining(edited), part);
+  const [bore, opening] = part.cuts.slice(19, 21);
+  if (bore.shape.kind !== 'cylinder' || opening.shape.kind !== 'box') assert.fail();
+  bore.shape.diameterMm = 12.5;
+  opening.shape.size.y = 12.5;
+  const wider = updateMachinedSolid(edited, part);
+  assert.deepEqual(modelCadMachining(wider), part, 'Other socket centers remain bit-exact.');
+  assert.deepEqual(channel, before);
 });
 
 test('machining supports independent dimensions up to 31 cuts without flattening arbitrary Boolean trees', () => {

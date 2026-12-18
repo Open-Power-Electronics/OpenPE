@@ -112,7 +112,7 @@ import layoutPropertySchemas from './layout-property-schemas.json';
 import { schematicNoteStrokeTypes, schematicTexts } from '../lib/schematic-text';
 import { prepareSchematicSection } from '../lib/schematic-section';
 import { displayName, MAX_DISPLAY_NAME_LENGTH } from '../lib/display-name';
-import { ownProject, ownProjectData } from '../lib/immutable-project';
+import { isOwnedPCB, ownProject, ownProjectData } from '../lib/immutable-project';
 import {
   maxPCBClearanceOverrides,
   pcbDesignRuleIds,
@@ -395,7 +395,7 @@ export const coreQueryDefinitions: CoreDefinition[] = [
   ),
   definition(
     'modelCad.get',
-    'Read the bounded box, cylinder, extrusion and Boolean CAD objects for the PCB.',
+    'Read the bounded box, cylinder, sphere, cone, extrusion and Boolean CAD objects for the PCB.',
     object({ boardId: identity }, ['boardId']),
   ),
   definition(
@@ -1028,6 +1028,10 @@ export class ProjectCore {
   private preparedModelCadGeometry = new Map<string, ModelCadShape>();
   private preparedModelCadCharacters = 0;
   private snapshot!: ProjectCoreSnapshot;
+  private preparedPosition?: {
+    candidate: Project;
+    steps: ReturnType<typeof prepareProjectSource>;
+  };
 
   constructor(
     initialProject: Project | null,
@@ -1116,6 +1120,7 @@ export class ProjectCore {
 
   private publish(type: ProjectCoreEvent['type']) {
     this.netDeletion = undefined;
+    this.preparedPosition = undefined;
     this.revision++;
     this.refresh();
     const event = Object.freeze({ type, revision: this.revision, snapshot: this.snapshot });
@@ -1250,14 +1255,12 @@ export class ProjectCore {
       (previous.schematic.parts !== next.schematic.parts || previous.nativeFiles !== next.nativeFiles)
     ) {
       const tags = projectComponentTags(next.nativeFiles);
-      if (tags.length) {
-        const reconciled = reconcileComponentTags(
-          projectSchematicSymbols(previous).parts,
-          projectSchematicSymbols(next).parts,
-          tags,
-        );
-        if (reconciled !== tags) next = ownProject(setProjectComponentTags(next, reconciled), next);
-      }
+      const reconciled = reconcileComponentTags(
+        projectSchematicSymbols(previous).parts,
+        projectSchematicSymbols(next).parts,
+        tags,
+      );
+      if (reconciled !== tags) next = ownProject(setProjectComponentTags(next, reconciled), next);
     }
     serializeProject(next);
     if (origin !== 'history') {
@@ -1438,6 +1441,33 @@ export class ProjectCore {
     return this.commit(this.projectWithBoard(project, board), 'project.changed', origin);
   }
 
+  /** Idle work on one settled, immutable pose. The editor can drop this at
+   * any step. Only replaceBoardWithFill can take over and publish it. */
+  prepareFootprintPosition(board: PCB, signal: AbortSignal) {
+    signal.throwIfAborted();
+    this.requireAppliedSource();
+    const latest = this.requireProject();
+    this.preparedPosition = undefined;
+    if (!latest.pcb || board === latest.pcb || !isOwnedPCB(board)) return;
+    const candidate = ownProject(this.projectWithBoard(latest, board), latest);
+    if (candidate.pcb !== board) return;
+    const entry = { candidate, steps: prepareProjectSource(candidate) };
+    this.preparedPosition = entry;
+    const discard = () => {
+      if (this.preparedPosition === entry) this.preparedPosition = undefined;
+    };
+    signal.addEventListener('abort', discard, { once: true });
+    return () => {
+      if (this.preparedPosition !== entry) return true;
+      try {
+        return entry.steps.next().done === true;
+      } catch (error) {
+        discard();
+        throw error;
+      }
+    };
+  }
+
   /** Begin an editor transaction without publishing an intermediate board.
    * Free positioning retains all accepted contours. Native validation and
    * serialization can still occupy several frames on a compact board. */
@@ -1450,13 +1480,28 @@ export class ProjectCore {
     signal.throwIfAborted();
     this.requireAppliedSource();
     const latest = this.requireProject();
+    const prepared = this.preparedPosition;
+    this.preparedPosition = undefined;
     if (!this.options.calculateCopper || !latest.pcb)
       return this.replaceBoard(board, nativeFiles, origin);
+    const position =
+      origin === 'footprint-position' &&
+      prepared?.candidate.pcb === board &&
+      (nativeFiles === undefined || nativeFiles === latest.nativeFiles)
+        ? prepared
+        : undefined;
     const project = nativeFiles ? { ...latest, nativeFiles } : latest;
-    const candidate = ownProject(this.projectWithBoard(project, board), latest);
+    const candidate =
+      position?.candidate ?? ownProject(this.projectWithBoard(project, board), latest);
     if (origin === 'footprint-position') {
       const publish = () => this.commit(candidate, 'project.changed', origin);
-      return this.withBoardSource(candidate, signal, publish, candidate.pcb ?? undefined);
+      return this.withBoardSource(
+        candidate,
+        signal,
+        publish,
+        candidate.pcb ?? undefined,
+        position?.steps,
+      );
     }
     const prepare = () => {
       const next = this.prepareCommit(candidate, 'edit');
@@ -1473,15 +1518,22 @@ export class ProjectCore {
       };
       return 'board' in plan ? this.withCalculatedCopper(plan, signal, accept) : accept(plan);
     };
-    // Board-only motion leaves reconciliation inputs intact. Split native
-    // preparation only when an accepted pour may require refreshing.
+    // An explicit fill can replace a large contour without changing any
+    // input geometry. Yield during its serialization just as for a refresh.
+    const before = latest.pcb;
+    const next = candidate.pcb;
     const hasFill = (zone: PCB['zones'][number]) => zone.filledPolygons !== undefined;
+    const newFill = (zones?: PCB['zones'], old?: PCB['zones']) =>
+      zones !== old &&
+      zones?.some((zone, i) => hasFill(zone) && zone.filledPolygons !== old?.[i]?.filledPolygons);
     return candidate.schematic === latest.schematic &&
       candidate.nativeFiles === latest.nativeFiles &&
-      (latest.pcb.zones.some(hasFill) ||
-        latest.pcb.footprints.some((f) => f.zones?.some(hasFill))) &&
-      candidate.pcb &&
-      pcbFillInputsChanged(latest.pcb, candidate.pcb)
+      next &&
+      (newFill(next.zones, before.zones) ||
+        (next.footprints !== before.footprints &&
+          next.footprints.some((fp, i) => newFill(fp.zones, before.footprints[i]?.zones))) ||
+        ((before.zones.some(hasFill) || before.footprints.some((f) => f.zones?.some(hasFill))) &&
+          pcbFillInputsChanged(before, next)))
       ? this.withBoardSource(candidate, signal, prepare)
       : prepare();
   }
@@ -1491,10 +1543,10 @@ export class ProjectCore {
     signal: AbortSignal,
     accept: () => boolean | Promise<boolean>,
     positioning?: PCB,
+    steps = prepareProjectSource(candidate),
   ) {
     const schedule = this.options.scheduleBoardSource;
     if (!schedule) return accept();
-    const steps = prepareProjectSource(candidate);
     return this.whileBoardCurrent(
       signal,
       (current) =>
@@ -1581,15 +1633,16 @@ export class ProjectCore {
     if (latest.pcb && board.footprints === latest.pcb.footprints) return { ...latest, pcb: board };
     const assignments = new Map<string, string>();
     const parts = new Map(projectSchematicSymbols(latest).parts.map((part) => [part.id, part]));
+    const removed = new Map(latest.pcb?.footprints.map((fp) => [fp.id, fp]));
     for (const footprint of board.footprints) {
-      const old = latest.pcb?.footprints.find((item) => item.id === footprint.id);
+      const old = removed.get(footprint.id);
+      removed.delete(footprint.id);
       if (!old || old.libraryId !== footprint.libraryId) {
         const part = parts.get(footprint.symbolId ?? '');
         if (part) assignments.set(part.ref, footprint.libraryId);
       }
     }
-    for (const footprint of latest.pcb?.footprints ?? []) {
-      if (board.footprints.some((item) => item.id === footprint.id)) continue;
+    for (const footprint of removed.values()) {
       const part = parts.get(footprint.symbolId ?? '');
       if (part) assignments.set(part.ref, '');
     }
@@ -1713,7 +1766,13 @@ export class ProjectCore {
         applyNativeSourceEdits(projectNativeFiles(previous, this.nativeEntryName), edits),
       );
     const native = draft && typeof draft.entry === 'string' && Array.isArray(draft.files);
-    return native ? projectWithNativeFiles(previous, draft) : parseProject(this.sourceDraft);
+    if (!native) return parseProject(this.sourceDraft);
+    const candidate = projectWithNativeFiles(previous, draft);
+    const before = projectNativeFiles(previous, this.nativeEntryName).files.find(file => file.encoding === 'fcstd');
+    const after = candidate.nativeFiles?.files.find(file => file.encoding === 'fcstd');
+    if (before?.name !== after?.name || before?.source !== after?.source)
+      throw new Error('Edit the FreeCAD document in Assembly.');
+    return candidate;
   }
 
   applySource(): Project | null {

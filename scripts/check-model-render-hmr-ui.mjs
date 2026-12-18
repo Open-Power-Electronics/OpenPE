@@ -336,7 +336,7 @@ export default function Harness(){
    window.__hmrControls={setActive,setMounted};
  }
  return <main><header style={{height:44,padding:6,boxSizing:'border-box'}}><label>Unsaved fixture draft <input aria-label="Unsaved fixture draft" value={draft} onChange={event=>setDraft(event.target.value)}/></label></header>
- <div style={{height:'calc(100vh - 44px)'}}>{mounted?<Preview board={board} modelCad={fixture.modelCad} viewState={view} active={active} visible={active} capabilityHost={host} errorTarget={null} statusBar={<Footer/>}/>:null}</div></main>;
+ <div style={{height:'calc(100vh - 44px)'}}>{mounted?<Preview board={board} modelCad={fixture.modelCad} viewState={view} active={active} visible={active} capabilityHost={host} statusBar={<Footer/>}/>:null}</div></main>;
 }`;
 await save('app/page.tsx', harness);
 

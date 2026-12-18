@@ -10,7 +10,7 @@ import PCBGraphic from './PCBGraphic';
 import { acceleratedGraphic } from './drawing/artwork';
 import { acceleratedArc } from './drawing/layout';
 import PCBSelectionPaint, { netOpacity } from './PCBSelectionPaint';
-import { useLayoutSelection, type LayoutSelection } from './LayoutSelection';
+import { useLayoutInk, useLayoutSelection, type LayoutSelection } from './LayoutSelection';
 
 type Paint = { selection: LayoutSelection; highlightNets: ReadonlySet<string> };
 
@@ -20,19 +20,23 @@ export const LayoutTrackDrawing = memo(function LayoutTrackDrawing({
   netName,
   selection,
   highlightNets,
+  preview = false,
 }: Paint & {
   track: PCB['tracks'][number];
   targets?: LayoutCameraTrackTargets;
   netName: string | undefined;
+  preview?: boolean;
 }) {
-  const selected = useLayoutSelection(selection, track.id);
+  const { selected: marked, vector } = useLayoutInk(selection, track.id);
+  const selected = preview || marked;
   const attach = useCallback(
     (node: SVGLineElement | null) => (node ? targets?.attach(node, track.width) : undefined),
     [targets, track.width],
   );
   return (
     <g
-      data-vector-ink
+      ref={selection.attach}
+      data-vector-ink={!vector || undefined}
       data-selection-id={track.id}
       aria-label={`${netName ?? ''} · ${track.layer} · ${track.width} mm`}
       data-net-id={track.netId}
@@ -100,14 +104,17 @@ export const LayoutArcTrackDrawing = memo(function LayoutArcTrackDrawing({
 
 export const LayoutTrackMaskDrawing = memo(function LayoutTrackMaskDrawing({
   track,
+  selection,
 }: {
   track: PCB['tracks'][number] & { mid?: Point };
+  selection?: LayoutSelection;
 }) {
   const layer = track.maskLayer;
   const width = pcbTrackMaskOpeningWidth(track);
   if (!layer || width <= 0) return null;
   return (
     <path
+      ref={selection?.attach}
       data-layout-track-mask={track.id}
       aria-label={`Track mask opening · ${layer}`}
       d={pcbGraphicPath({ ...track, kind: track.mid ? 'arc' : undefined })}

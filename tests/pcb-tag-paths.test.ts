@@ -113,7 +113,6 @@ test('Tagged copper follows a shortest path and drops side stubs, loops and unta
       layer: 'F.Cu',
       start: { x: 1, y: 1 },
       end: { x: 9, y: 1 },
-      plane: undefined,
       trackId: 't0',
       width: 0.4,
     },
@@ -153,7 +152,6 @@ test('Tag paint keeps native elbows and widths until one filled island covers th
       end,
       trackId: id,
       width,
-      plane: undefined,
     })),
   );
   board.zones.push(zone);
@@ -218,7 +216,7 @@ test('A mixed connection ends each native stroke at the edge of the whole fill',
   assert.deepEqual(new Set(result.copper[0].steps[2].plane!.outer), new Set(outer));
 });
 
-test('Tags collapse only touching fills and retain an exposed bridge on a continuous trace', () => {
+test('Nets and tags collapse only touching fills and retain the exposed part of a trace', () => {
   const { board, pad, track, read } = fixture();
   board.nets[0].name = 'VBUS';
   pad('a', 1, 1);
@@ -236,7 +234,9 @@ test('Tags collapse only touching fills and retain an exposed bridge on a contin
     filledPolygons: [{ points: rect(0, 0, 4, 4) }, { points: rect(6, 0, 10, 4) }],
   };
   board.zones.push(zone);
+  const net = () => pcbTagPaths(board, { netId: 'g' }).nets[0];
   const { steps } = read().copper[0];
+  assert.deepEqual(net().copper, read().copper);
   assert.equal(steps.length, 3);
   assert.ok(steps[0].plane && steps[2].plane && steps[0].plane !== steps[2].plane);
   assert.deepEqual(steps[1], {
@@ -245,16 +245,16 @@ test('Tags collapse only touching fills and retain an exposed bridge on a contin
     width: 0.4,
     start: { x: 4, y: 1 },
     end: { x: 6, y: 1 },
-    plane: undefined,
   });
   // The new copper connects the islands away from the straight trace.
   board.zones.push({ ...zone, id: 'bridge', filledPolygons: [{ points: rect(3, 3, 7, 4) }] });
   const merged = read().copper[0].steps;
   assert.equal(merged.length, 1);
   assert.ok(merged[0].plane && !merged[0].start);
+  assert.deepEqual(net().copper, read().copper);
 });
 
-test('Different layers only share a tag connection through actual plated copper', () => {
+test('Nets and tags only connect sheets on different layers through actual plated copper', () => {
   const { board, pad, read } = fixture();
   pad('a', 1, 1);
   pad('b', 9, 1, 'B.Cu');
@@ -273,9 +273,11 @@ test('Different layers only share a tag connection through actual plated copper'
     });
   }
   assert.equal(read().airwires.length, 1);
+  assert.equal(pcbTagPaths(board, { netId: 'g' }).nets[0].airwires.length, 1);
   board.vias.push({ id: 'via', netId: 'g', x: 5, y: 1, diameter: 0.8, drill: 0.4 });
   const result = read();
   assert.deepEqual(result.airwires, []);
+  assert.deepEqual(pcbTagPaths(board, { netId: 'g' }).nets[0].copper, result.copper);
   const { steps, vias } = result.copper[0];
   assert.deepEqual(
     steps.map((s) => s.layer),
@@ -414,7 +416,7 @@ test('An offset plated pad connects layers and unsupported vias are rejected', (
   assert.throws(read, /non-through/);
 });
 
-test('Tags retain holes in one sheet while individual net paths still turn around them', () => {
+test('Nets and tags show a connected sheet with its holes and no internal path', () => {
   const { board, pad, read } = fixture();
   pad('a', 1, 3);
   pad('b', 9, 3);
@@ -446,23 +448,35 @@ test('Tags retain holes in one sheet while individual net paths still turn aroun
   assert.equal(plane.holes.length, 1);
   assert.deepEqual(new Set(plane.outer), new Set(outer));
   assert.deepEqual(new Set(plane.holes[0]), new Set(rect(4, 2, 6, 5)));
-  const route = pcbTagPaths(board, { netId: 'g' }).nets[0].copper[0];
-  assert.ok(route.length !== undefined && Math.abs(route.length - (2 * Math.sqrt(10) + 2)) < 1e-6);
-  assert.ok(route.steps.every((s) => s.plane === route.steps[0].plane));
-  assert.deepEqual(
-    route.steps.map((s) => s.end),
-    [
-      { x: 4, y: 2 },
-      { x: 6, y: 2 },
-      { x: 9, y: 3 },
-    ],
-  );
+  const net = () => pcbTagPaths(board, { netId: 'g' }).nets[0];
+  assert.deepEqual(net().copper, [sheet]);
   zone.filledPolygons = [{ points: rect(0, 0, 4, 7) }, { points: rect(6, 0, 10, 7) }];
   assert.equal(read().airwires.length, 1);
+  assert.equal(net().airwires.length, 1);
   zone.filledPolygons = [{ points: outer }];
   assert.equal(read().copper[0].length, undefined);
   zone.fillEnabled = false;
   assert.equal(read().airwires.length, 1);
+  assert.equal(net().airwires.length, 1);
+});
+
+test('LM2596 net inspection shares the two saved sheets across all eight return pads', () => {
+  const { pcb } = parseProject(
+    readFileSync('tests/fixtures/reference/lm2596-to220-5-buck.json', 'utf8'),
+  );
+  const netId = pcb!.nets.find((n) => n.name === 'GND')!.id;
+  const {
+    nets: [net],
+    warnings,
+  } = pcbTagPaths(pcb!, { netId });
+  assert.deepEqual(warnings, []);
+  assert.equal(net.error, undefined);
+  assert.deepEqual(net.airwires, []);
+  assert.equal(net.copper.length, 7);
+  const steps = net.copper.flatMap((path) => path.steps);
+  assert.ok(steps.every((s) => s.plane && !s.start && !s.end));
+  assert.equal(new Set(steps.map((s) => s.plane)).size, 2);
+  assert.deepEqual(new Set(steps.map((s) => s.layer)), new Set(['F.Cu', 'B.Cu']));
 });
 
 test('Flyback gate charge uses one shared PGND sheet without a detour through the back layer', () => {

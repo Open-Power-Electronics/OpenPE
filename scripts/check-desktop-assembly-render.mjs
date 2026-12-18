@@ -208,7 +208,8 @@ try {
     await page.evaluate(() => {
       delete navigator.gpu;
     });
-    await button('Retry 3D preview').click();
+    await button('Schematic').click();
+    await button('Assembly').click();
     await message.waitFor({ state: 'hidden' });
   }
   await model.waitFor({ timeout: 30000 });

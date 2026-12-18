@@ -401,8 +401,7 @@ try {
       assert.ok(Math.abs(footer.x + footer.width - right - 8) < 1);
       const modes = page.getByRole('group', { name: 'Canvas modes' });
       assert.equal(await modes.count(), hasCanvas ? 1 : 0);
-      const bottomAnchor = hasCanvas ? await modes.boundingBox() : footer;
-      assert.ok(Math.abs(bottomAnchor.y - notice.y - notice.height - 8) < 1);
+      assert.ok(Math.abs(footer.y - notice.y - notice.height - 8) < 1);
       assert.ok(notice.x >= footer.x, 'The popup fits the drawing area.');
       return right;
     };
@@ -512,7 +511,7 @@ try {
     await fileMenuAction(page, ['Export', 'BOM']);
     await operationError.filter({ hasText: 'Export fixture failed' }).waitFor();
     assert.equal(await operationError.textContent(), exportDiagnostic);
-    const expectTwoLineNotice = async () => {
+    const expectWrappingNotice = async () => {
       const { height, lineHeight, scrollHeight, scrollWidth, width } = await operationError.evaluate(
         (element) => ({
           height: element.clientHeight,
@@ -522,15 +521,16 @@ try {
           width: element.clientWidth,
         }),
       );
-      assert.ok(height <= 2 * lineHeight + 1, 'The operation alert displays at most two lines.');
-      assert.ok(scrollHeight > height, 'The rest of the diagnostic remains scrollable.');
+      assert.ok(height > 2 * lineHeight + 1, 'Long messages can wrap beyond two lines.');
+      assert.ok(height <= 12 * lineHeight + 1, 'Very long diagnostics stay within the drawing area.');
+      assert.ok(scrollHeight >= height);
       assert.equal(scrollWidth, width, 'Long unbroken text wraps within the notice.');
       await expectNoticeAtFooter();
     };
-    await expectTwoLineNotice();
+    await expectWrappingNotice();
     await page.setViewportSize({ width: 640, height: viewport.height });
     await page.evaluate(() => document.documentElement.style.setProperty('--font-step', '4px'));
-    await expectTwoLineNotice();
+    await expectWrappingNotice();
     await operationError.focus();
     await operationError.press('End');
     await waitForAsync(page, () => {

@@ -5,14 +5,14 @@ import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
 import { emptyCircuit } from '../lib/circuit';
 import {
-  MODEL_CAD_NATIVE_VARIABLE,
+  withModelCad,
   modelCadFromProject,
   modelCadGeometryKey,
   newModelCadObject,
   type ModelCadObject,
 } from '../lib/model-cad';
 import { createEmptyPCB } from '../lib/pcb-layout';
-import { createProject } from '../lib/project';
+import { createProject, serializeProject } from '../lib/project';
 
 function gate() {
   let resolve!: () => void;
@@ -57,16 +57,12 @@ function admit(core: ProjectCore, objects: readonly ModelCadObject[]) {
   for (const object of objects)
     core.acceptPreparedModelCadGeometry(object, modelCadGeometryKey(object));
 }
-function nativeDraft(core: ProjectCore, object: ModelCadObject) {
-  const file = core.getNativeFiles().files.find((item) => item.name.endsWith('.kicad_pro'))!;
-  const settings = JSON.parse(file.source);
-  (settings.text_variables ??= {})[MODEL_CAD_NATIVE_VARIABLE] = JSON.stringify({
-    version: 1,
-    objects: [object],
-  });
-  const source = JSON.stringify(settings, null, 2) + '\n';
-  core.updateNativeSource(file.name, source);
-  return { name: file.name, source };
+function projectDraft(core: ProjectCore, object: ModelCadObject) {
+  const source = serializeProject(withModelCad(core.getSnapshot().project!, {
+    version: 1, objects: [object],
+  }));
+  core.updateSource(source);
+  return source;
 }
 
 test('host awaits exact CAD preparation and publishes one immutable undo transaction', async () => {
@@ -245,7 +241,7 @@ test('explicit stale revisions cannot enter CAD preparation even without host re
   }
 });
 
-test('actual native project Source retains its draft until exact CAD preparation succeeds', async () => {
+test('Whole-project Source retains its draft until exact CAD preparation succeeds', async () => {
   let attempts = 0;
   const fixture = setup(async (core, objects) => {
     attempts++;
@@ -253,14 +249,11 @@ test('actual native project Source retains its draft until exact CAD preparation
     admit(core, objects);
   });
   try {
-    const draft = nativeDraft(fixture.core, fixture.object),
+    const draft = projectDraft(fixture.core, fixture.object),
       before = fixture.core.getSnapshot();
     await assert.rejects(fixture.host.execute('source.apply'), /rejected/);
     assert.equal(fixture.core.getSnapshot(), before);
-    assert.equal(
-      fixture.core.getNativeFiles().files.find((file) => file.name === draft.name)!.source,
-      draft.source,
-    );
+    assert.equal(fixture.core.getSnapshot().sourceDraft, draft);
     assert.ok(fixture.core.getSnapshot().sourceDraft);
     await fixture.host.execute('source.apply');
     assert.equal(fixture.core.getSnapshot().sourceDraft, null);
@@ -275,27 +268,22 @@ test('actual native project Source retains its draft until exact CAD preparation
   }
 });
 
-test('changing a native Source draft while CAD prepares preserves the newer draft', async () => {
+test('changing a project draft while CAD prepares preserves the newer draft', async () => {
   const waiting = gate();
   const fixture = setup(async (core, objects) => {
     admit(core, objects);
     await waiting.promise;
   });
   try {
-    const draft = nativeDraft(fixture.core, fixture.object);
+    const draft = projectDraft(fixture.core, fixture.object);
     const result = assert.rejects(fixture.host.execute('source.apply'), /project changed/);
-    const settings = JSON.parse(draft.source);
-    settings.text_variables.NOTE = 'newer source edit';
-    const replacement = JSON.stringify(settings, null, 2) + '\n';
-    fixture.core.updateNativeSource(draft.name, replacement);
+    const replacement = draft + ' ';
+    fixture.core.updateSource(replacement);
     const current = fixture.core.getSnapshot();
     waiting.resolve();
     await result;
     assert.equal(fixture.core.getSnapshot(), current);
-    assert.equal(
-      fixture.core.getNativeFiles().files.find((file) => file.name === draft.name)!.source,
-      replacement,
-    );
+    assert.equal(fixture.core.getSnapshot().sourceDraft, replacement);
     assert.equal(current.undoDepth, 0);
   } finally {
     fixture.close();

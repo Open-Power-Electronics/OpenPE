@@ -1,5 +1,5 @@
-import { projectComponentTags, setProjectComponentTags } from '../lib/kicad-project';
 import type { Project } from '../lib/project';
+import { setProjectComponentTags } from '../lib/kicad-project';
 
 const flybackTags = [
   ['primary-loop', 'Primary loop', '#ffac35', ['C5', 'C6', 'T1', 'Q1', 'R4']],
@@ -23,7 +23,5 @@ export function tagEmcFlyback(project: Project) {
     color,
     componentIds: refs.map(componentId),
   }));
-  const ids = new Set(generated.map((tag) => tag.id));
-  const others = projectComponentTags(project.nativeFiles).filter((tag) => !ids.has(tag.id));
-  return setProjectComponentTags(project, [...generated, ...others]);
+  return setProjectComponentTags(project, generated);
 }

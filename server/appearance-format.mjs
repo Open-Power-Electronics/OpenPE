@@ -6272,13 +6272,13 @@ function compileCapabilitySchema(schema) {
         if (constant !== void 0 && constant !== canonical(value))
           return error("must match its fixed value");
         if (all.length)
-          for (const check2 of all) {
-            const result = check2(value, path, budget);
+          for (const check3 of all) {
+            const result = check3(value, path, budget);
             if (result) return result;
           }
-        if (any.length && !any.some((check2) => !check2(value, path, budget)))
+        if (any.length && !any.some((check3) => !check3(value, path, budget)))
           return error("does not match any supported shape");
-        if (one.length && one.filter((check2) => !check2(value, path, budget)).length !== 1)
+        if (one.length && one.filter((check3) => !check3(value, path, budget)).length !== 1)
           return error("must match exactly one supported shape");
         if (not && !not(value, path, budget)) return error("matches a forbidden shape");
         if (typeof value === "number") {
@@ -6327,9 +6327,9 @@ function compileCapabilitySchema(schema) {
               return error("contains a reserved field");
             if (!properties.has(key) && s.additionalProperties === false)
               return error("must not contain additional properties");
-            const check2 = properties.get(key) ?? additional;
-            if (check2) {
-              const result = check2(value[key], `${path}/${key.slice(0, 160)}`, budget);
+            const check3 = properties.get(key) ?? additional;
+            if (check3) {
+              const result = check3(value[key], `${path}/${key.slice(0, 160)}`, budget);
               if (result) return result;
             }
           }
@@ -6340,10 +6340,10 @@ function compileCapabilitySchema(schema) {
       }
     };
   }
-  const check = compile(schema);
+  const check2 = compile(schema);
   return (value) => {
     try {
-      const error = check(value, "/", { nodes: 0, depth: 0 });
+      const error = check2(value, "/", { nodes: 0, depth: 0 });
       return { valid: !error, error };
     } catch (error) {
       return { valid: false, error: error.message };
@@ -6351,7 +6351,7 @@ function compileCapabilitySchema(schema) {
   };
 }
 
-// lib/model-cad.ts
+// lib/model-cad-schema.ts
 var object = (properties, optional = []) => ({
   type: "object",
   properties,
@@ -6394,52 +6394,77 @@ var modelCadEdgeTreatmentSchema = object({
     }
   }
 });
-function shapeSchema(depth) {
+var finishSchema = {
+  type: "array",
+  minItems: 1,
+  maxItems: 16,
+  items: object({
+    kind: { enum: ["chamfer", "fillet"] },
+    distanceMm: number(0.01, 500),
+    edges: {
+      type: "array",
+      minItems: 1,
+      maxItems: 64,
+      uniqueItems: true,
+      items: object({
+        min: vector(-500, 500),
+        max: vector(-500, 500),
+        lengthMm: number(1e-6, 1e4)
+      })
+    }
+  })
+};
+function booleanSchema(depth, drawing) {
+  return object({
+    operation: { enum: ["union", "difference", "intersection"] },
+    operands: {
+      type: "array",
+      minItems: 2,
+      maxItems: 2,
+      items: object({
+        shape: shapeSchema(depth + 1, drawing),
+        position: vector(-1e5, 1e5),
+        rotation: vector(-360, 360)
+      })
+    }
+  });
+}
+function shapeSchema(depth, drawing) {
+  const assembly = drawing === "assembly";
   const common = {
     size: vector(0.5, 1e3),
-    edgeTreatment: modelCadEdgeTreatmentSchema
+    edgeTreatment: modelCadEdgeTreatmentSchema,
+    ...assembly && { finishes: finishSchema }
   };
+  const optional = ["edgeTreatment", "finishes"];
   const alternatives = [
-    object({ kind: { enum: ["box", "cylinder"] }, ...common, topDiameterMm: number(0.5, 1e3) }, [
-      "edgeTreatment",
-      "topDiameterMm"
-    ]),
-    object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, [
-      "edgeTreatment"
-    ])
+    object(
+      {
+        kind: { enum: assembly ? ["box", "cylinder", "sphere", "cone"] : ["box", "cylinder"] },
+        ...common,
+        topDiameterMm: number(0.5, 1e3)
+      },
+      [...optional, "topDiameterMm"]
+    ),
+    object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, optional)
   ];
   if (depth <= 4)
     alternatives.push(
       object(
-        {
-          kind: { const: "boolean" },
-          ...common,
-          boolean: object({
-            operation: { enum: ["union", "difference", "intersection"] },
-            operands: {
-              type: "array",
-              minItems: 2,
-              maxItems: 2,
-              items: object({
-                shape: shapeSchema(depth + 1),
-                position: vector(-1e5, 1e5),
-                rotation: vector(-360, 360)
-              })
-            }
-          })
-        },
-        ["edgeTreatment"]
+        { kind: { const: "boolean" }, ...common, boolean: booleanSchema(depth, drawing) },
+        optional
       )
     );
   return { oneOf: alternatives };
 }
-var modelCadShapeSchema = shapeSchema(0);
+var modelCadShapeSchema = shapeSchema(0, "assembly");
+var componentStepBooleanSchema = booleanSchema(0, "component");
 var modelCadObjectSchema = object(
   {
     id: identity,
     footprintId: identity,
     name: { type: "string", minLength: 1, maxLength: 80, pattern: "^[^\\x00-\\x1f\\x7f]+$" },
-    kind: { enum: ["box", "cylinder", "extrusion", "boolean"] },
+    kind: { enum: ["box", "cylinder", "sphere", "cone", "extrusion", "boolean"] },
     position: vector(-1e5, 1e5),
     rotation: vector(-360, 360),
     size: vector(0.5, 1e3),
@@ -6449,23 +6474,72 @@ var modelCadObjectSchema = object(
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", minLength: 7, maxLength: 7 },
     profile: modelCadProfileSchema,
     edgeTreatment: modelCadEdgeTreatmentSchema,
-    boolean: {
-      type: "object",
-      properties: modelCadShapeSchema.oneOf[2].properties.boolean.properties,
-      required: ["operation", "operands"],
-      additionalProperties: false
-    }
+    finishes: finishSchema,
+    boolean: booleanSchema(0, "assembly")
   },
-  ["profile", "edgeTreatment", "boolean", "color", "topDiameterMm", "footprintId"]
+  ["profile", "edgeTreatment", "finishes", "boolean", "color", "topDiameterMm", "footprintId"]
 );
 var modelCadSchema = object({
   version: { const: 1 },
   objects: { type: "array", maxItems: 64, items: modelCadObjectSchema }
 });
+
+// lib/model-cad.ts
 var checkObject = compileCapabilitySchema(modelCadObjectSchema);
 var checkModel = compileCapabilitySchema(modelCadSchema);
 var checkShape = compileCapabilitySchema(modelCadShapeSchema);
 var checkProfile = compileCapabilitySchema(modelCadProfileSchema);
+
+// lib/model-cad-machining.ts
+var record2 = (properties, optional = []) => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties).filter((key) => !optional.includes(key)),
+  additionalProperties: false
+});
+var fields = modelCadObjectSchema.properties;
+var dimension = { type: "number", minimum: 0.5, maximum: 1e3 };
+var edgeTreatment = fields.edgeTreatment;
+var shape = {
+  oneOf: [
+    record2({ kind: { const: "box" }, size: fields.size, edgeTreatment }, ["edgeTreatment"]),
+    record2(
+      {
+        kind: { const: "cylinder" },
+        diameterMm: dimension,
+        heightMm: dimension,
+        topDiameterMm: dimension,
+        edgeTreatment
+      },
+      ["topDiameterMm", "edgeTreatment"]
+    ),
+    record2(
+      { kind: { const: "hexagon" }, acrossFlatsMm: dimension, heightMm: dimension, edgeTreatment },
+      ["edgeTreatment"]
+    )
+  ]
+};
+var blank = { shape, center: fields.position };
+var machiningPartSchema = record2(
+  {
+    id: fields.id,
+    footprintId: fields.footprintId,
+    name: fields.name,
+    material: fields.material,
+    opacity: fields.opacity,
+    color: fields.color,
+    origin: fields.position,
+    rotation: fields.rotation,
+    stock: record2(blank),
+    cuts: { type: "array", maxItems: 31, items: record2({ ...blank, rotation: fields.rotation }) }
+  },
+  ["color", "footprintId"]
+);
+var check = compileCapabilitySchema(machiningPartSchema);
+
+// lib/assembly-fcstd.ts
+var xmlHeader = '<?xml version="1.0" encoding="UTF-8"?>';
+var assemblyStart = xmlHeader + "\n<!-- OpenPE Assembly -->";
 
 // resources/reference-models-lock.json
 var reference_models_lock_default = {

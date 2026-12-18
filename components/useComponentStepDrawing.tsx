@@ -1,30 +1,48 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useLayoutEffect,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import {
   Box,
   CopyPlus,
+  Focus,
   Cylinder,
   Rows3,
   FlipHorizontal2,
   FlipVertical2,
   AlignVerticalJustifyEnd,
-  PanelBottom,
-  PanelLeft,
-  PanelRight,
-  PanelTop,
-  Square,
-  SquareDashed,
 } from 'lucide-react';
 import {
   componentStepBodyLimit,
+  componentStepRequest,
   validateComponentStepBodies,
   type ComponentStepBody as Body,
 } from '@/lib/component-step';
+import { uid } from '@/lib/circuit';
+import { createCanvasMeasurement } from '@/lib/canvas-measurement';
+import { modelCadRequiresPreparation } from '@/lib/model-cad';
+import { prepareModelCadPreview } from '@/lib/model-cad-preview';
 import { isCommandModifier } from '@/lib/command-modifier';
 import { serializeProject, type Project } from '@/lib/project';
 import type { Footprint } from '@/lib/pcb';
-import { previewAssignedModel, previewModel, previewProjectComponentModel } from '@/lib/pcb-preview-cache';
+import {
+  previewAssignedModel,
+  previewModel,
+  previewProjectComponentModel,
+} from '@/lib/pcb-preview-cache';
 import { estimateFootprintContacts } from '@/lib/footprint-drawing';
-import { transformComponentModel, type SolidOperation } from '@/lib/component-model-edit';
+import {
+  canSeatComponentBody,
+  transformComponentModel,
+  type SolidOperation,
+} from '@/lib/component-model-edit';
 import {
   DrawingHistoryTools,
   DrawingVisibilityRows,
@@ -34,6 +52,7 @@ import {
   drawingPrecision,
 } from './DrawingChrome';
 import GridDensityControl, { type GridDensitySettings } from './GridDensityControl';
+import { modelViewDirections, ModelViewPresets, ModelProjectionToggle } from './ModelViewControls';
 import { ModelIcon } from './EditorIcons';
 import ModelSketchCoordinates, { createModelSketchCoordinates } from './ModelSketchCoordinates';
 import Select from './Select';
@@ -41,10 +60,23 @@ import QuantityInput from './QuantityInput';
 import WorkspaceLoading from './WorkspaceLoading';
 import { PropertyGrid } from './LayoutPropertyFields';
 import type { ComponentModelReference, ComponentStepPreviewHandle } from './ComponentStepPreview';
+import { modelVisibility, type DrawingPresentation } from './component-drawing-presentation';
 import {
-  modelVisibility,
-  type DrawingPresentation,
-} from './component-drawing-presentation';
+  applyComponentCad,
+  componentBodyName,
+  componentCadObject,
+  componentCadSeed,
+  type ComponentDraft as Draft,
+} from './component-cad';
+import ModelFeatureWorkspace, {
+  defaultSketchReferences,
+  ModelPropertyReference,
+  SketchDisplayPanel,
+  SketchHint,
+} from './ModelFeatureWorkspace';
+import type { SketchView } from './ModelCadSketchPanel';
+import { useModelCadTools } from './useModelCadTools';
+import ModelCadAction from './ModelCadAction';
 import styles from './ComponentDrawingEditor.module.css';
 
 const Preview = lazy(() => import('./ComponentStepPreview'));
@@ -54,38 +86,33 @@ export type DraftModelPackage = {
   libraryId: string;
   projectAssets?: true;
 };
-type Draft = { bodies: Body[]; selected: number };
 const defaultPitch = { x: 1, y: 0, z: 0 };
-const empty = (): Draft => ({ bodies: [], selected: -1 });
-const bodyName = (body: Body, i: number) => `${body.kind === 'box' ? 'Box' : 'Cylinder'} ${i + 1}`;
-const views = [
-  { id: 'top', label: 'Top view', Icon: PanelTop, direction: [0, 0, 1] },
-  { id: 'bottom', label: 'Bottom view', Icon: PanelBottom, direction: [0, 0, -1] },
-  { id: 'front', label: 'Front view', Icon: Square, direction: [0, -1, 0] },
-  { id: 'back', label: 'Back view', Icon: SquareDashed, direction: [0, 1, 0] },
-  { id: 'left', label: 'Left view', Icon: PanelLeft, direction: [-1, 0, 0] },
-  { id: 'right', label: 'Right view', Icon: PanelRight, direction: [1, 0, 0] },
-  { id: 'isometric', label: 'Isometric view', Icon: Box, direction: [1, -1, 1] },
-] as const;
+const empty = (): Draft => ({ bodies: [], ids: [], selected: -1 });
 
 export function useComponentStepDrawing({
   notice,
+  stepName,
   project,
   fileId,
   draftPackage,
   active,
   gridSettings,
+  sidebarVisible,
+  onShowSidebar,
   presentation,
   onPresentationChange,
   busy,
   composing,
   setError,
 }: {
+  stepName: string;
   project: Project;
   fileId?: string;
   draftPackage?: DraftModelPackage;
   active: boolean;
   gridSettings: GridDensitySettings;
+  sidebarVisible: boolean;
+  onShowSidebar: () => void;
   presentation: DrawingPresentation['step'];
   onPresentationChange: (presentation: DrawingPresentation['step']) => void;
   busy: boolean;
@@ -101,6 +128,13 @@ export function useComponentStepDrawing({
   const [future, setFuture] = useState<Draft[]>([]);
   const [invalid, setInvalid] = useState<Record<string, string>>({});
   const [gesture, setGesture] = useState(false);
+  const [measurement] = useState(createCanvasMeasurement);
+  const [measuring, setMeasuring] = useState(false);
+  function toggleMeasurement() {
+    measurement.clear();
+    setMeasuring(!measuring);
+    preview.current?.focus();
+  }
   const [previewReady, setPreviewReady] = useState(false);
   const preview = useRef<ComponentStepPreviewHandle>(null);
   const snap = gridSettings.spacing;
@@ -164,17 +198,22 @@ export function useComponentStepDrawing({
     return () => control.abort();
   }, [referenceRetry, references]);
   const invalidFields = Object.keys(invalid).length > 0;
-  const dirty = invalidFields || (saved
-    ? target !== saved.target || slot !== saved.slot || JSON.stringify(bodies) !== JSON.stringify(saved.bodies)
-    : bodies.length > 0);
+  const dirty =
+    invalidFields ||
+    (saved
+      ? target !== saved.target ||
+        slot !== saved.slot ||
+        JSON.stringify(bodies) !== JSON.stringify(saved.bodies)
+      : bodies.length > 0);
   const blocked = busy || composing || invalidFields;
   const disabled = blocked || gesture;
   const full = bodies.length >= componentStepBodyLimit;
+  const requestError = useMemo(
+    () => componentStepRequest(bodies, stepName).error,
+    [bodies, stepName],
+  );
   const canSave =
-    bodies.length > 0 &&
-    !disabled &&
-    typeof window !== 'undefined' &&
-    !!window.openpe;
+    bodies.length > 0 && !disabled && typeof window !== 'undefined' && !!window.openpe;
   function markSaved(footprintId: string, index: number) {
     const savedSlot = String(index);
     setTarget(footprintId);
@@ -199,7 +238,7 @@ export function useComponentStepDrawing({
     setInvalid({});
     setCopies(1);
     setPitch(defaultPitch);
-    preview.current?.view([1, -1, 1]);
+    preview.current?.view(modelViewDirections.isometric);
   }
   function select(index: number) {
     if (!blocked && (index === -1 || canSelect(bodies[index])))
@@ -210,7 +249,7 @@ export function useComponentStepDrawing({
     if (draft.selected >= 0 && (selected < 0 || !canSelect(bodies[selected], next))) select(-1);
     onPresentationChange(next);
   }
-  function edit(next: Body[], index: number) {
+  function edit(next: Body[], index: number, ids = next.map((_, i) => draft.ids[i] ?? uid())) {
     if (busy || JSON.stringify(next) === JSON.stringify(bodies)) return;
     try {
       if (next.length) validateComponentStepBodies(next);
@@ -220,7 +259,7 @@ export function useComponentStepDrawing({
     }
     setPast([...past.slice(-31), draft]);
     setFuture([]);
-    setDraft({ bodies: next, selected: canSelect(next[index]) ? index : -1 });
+    setDraft({ bodies: next, ids, selected: canSelect(next[index]) ? index : -1 });
     setError('');
   }
   function undo(redo = false) {
@@ -239,9 +278,10 @@ export function useComponentStepDrawing({
       edit(
         bodies.filter((_, i) => i !== selected),
         Math.min(selected, bodies.length - 2),
+        draft.ids.filter((_, i) => i !== selected),
       );
   }
-  function add(kind: Body['kind']) {
+  function add(kind: 'box' | 'cylinder') {
     edit(
       [
         ...bodies,
@@ -291,7 +331,7 @@ export function useComponentStepDrawing({
           unit={unit || undefined}
           decimalPlaces={unit ? drawingPrecision(value) : 0}
           value={invalid[label] ?? value}
-          disabled={busy || gesture}
+          disabled={busy || gesture || cadPending || measuring}
           aria-invalid={Object.hasOwn(invalid, label)}
           onFocus={() => {
             focused.current = value;
@@ -348,8 +388,51 @@ export function useComponentStepDrawing({
     (label) => label === 'Copies' || label.startsWith('Spacing '),
   );
   function keyDown(event: KeyboardEvent) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing) return;
     if (
-      disabled ||
+      measuring &&
+      event.target instanceof HTMLCanvasElement &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      (event.key === 'Enter' || event.key === 'Escape')
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (event.key === 'Enter') measurement.confirm();
+      else if (measurement.getSnapshot().start) measurement.clear();
+      else toggleMeasurement();
+      return;
+    }
+    if (cad.tool) {
+      cad.handleDraftHistory(event, gesture || !!preview.current?.pressing());
+      if (event.defaultPrevented || !(event.target instanceof HTMLCanvasElement)) return;
+      if (cad.keyDown(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (
+      event.target instanceof HTMLCanvasElement &&
+      event.key.toLowerCase() === 'm' &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      !disabled &&
+      !cadPending &&
+      previewReady
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) toggleMeasurement();
+      return;
+    }
+    if (
+      locked ||
       event.repeat ||
       (event.target as Element).closest('input,select,textarea,[role="listbox"]')
     )
@@ -386,18 +469,130 @@ export function useComponentStepDrawing({
       <Icon size={17} aria-hidden="true" />
     </button>
   );
-  const picker = active && bodies.length > 0 && (
+  const [sketchRefs, setSketchRefs] = useState(defaultSketchReferences);
+  const localModel = useMemo(
+    () => ({
+      version: 1 as const,
+      objects: bodies.flatMap((item, index) => {
+        const object = componentCadObject(item, draft.ids[index], index);
+        return object ? [object] : [];
+      }),
+    }),
+    [bodies, draft.ids],
+  );
+  const selectedCad = localModel.objects.find((item) => item.id === draft.ids[selected]);
+  const advanced = !!body && modelCadRequiresPreparation(body);
+  const revision = useMemo(() => uid(), [bodies, target, slot]);
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => pending.current?.abort(), [revision, active, busy]);
+  const align = useCallback((view: SketchView) => preview.current?.align(view), []);
+  const leave = useCallback(() => preview.current?.leave(), []);
+  const focus = useCallback(() => preview.current?.focus(), []);
+  const cad = useModelCadTools({
+    board: null,
+    component: {
+      selected: selectedCad?.id ?? null,
+      full,
+      seed: componentCadSeed,
+      primitives: (inactive) => (
+        <>
+          {tool('Add box', Box, () => add('box'), inactive || full)}
+          {tool('Add cylinder', Cylinder, () => add('cylinder'), inactive || full)}
+          {tool(
+            'Estimate contacts from pads',
+            Rows3,
+            () => {
+              if (!footprint) return;
+              try {
+                edit([...bodies, ...estimateFootprintContacts(footprint)], bodies.length);
+              } catch (e) {
+                setError((e as Error).message);
+              }
+            },
+            inactive ||
+              !!model ||
+              !guideCount ||
+              bodies.length + guideCount > componentStepBodyLimit,
+          )}
+        </>
+      ),
+      async accept(object, replacedIds) {
+        if (disabled || !active || pending.current)
+          throw new Error('Finish the current operation first.');
+        const next = applyComponentCad(draft, object, replacedIds);
+        const control = new AbortController();
+        pending.current = control;
+        try {
+          if (modelCadRequiresPreparation(object))
+            await prepareModelCadPreview(object, control.signal);
+          control.signal.throwIfAborted();
+          edit(next.bodies, next.selected, next.ids);
+        } finally {
+          if (pending.current === control) pending.current = null;
+        }
+      },
+      remove,
+    },
+    revision,
+    modelCad: localModel,
+    active,
+    disabled: busy || gesture || invalidFields || !previewReady,
+    annotating: false,
+    measuring,
+    onMeasure: toggleMeasurement,
+    undoDepth: past.length,
+    redoDepth: future.length,
+    sidebarVisible,
+    onShowSidebar,
+    onInteraction: () => {},
+    onCameraInteraction: () => {},
+    onLocateSolid: (id) => preview.current?.fit(id),
+    onReturnCanvasFocus: focus,
+    onAlignSketchView: align,
+    onLeaveSketchView: leave,
+    onIsometricPreview: () => preview.current?.view([1, -1, 1]),
+    onFitFeature: () => preview.current?.fit(),
+  });
+  const cadPending = !!cad.tool || cad.selectionBlocked;
+  const locked = disabled || cadPending || measuring;
+  useLayoutEffect(() => {
+    if (!active || cad.tool || busy || !previewReady) setMeasuring(false);
+    measurement.clear();
+  }, [
+    active,
+    cad.tool,
+    busy,
+    previewReady,
+    target,
+    slot,
+    bodies,
+    presentation.visible,
+    measurement,
+  ]);
+  useEffect(() => {
+    if (cad.profileWorkspace) {
+      setSketchRefs((state) => ({
+        ...state,
+        board: presentation.visible.footprint,
+        components: presentation.visible.references,
+        solids: presentation.visible.solids,
+      }));
+    } else setSketchRefs(defaultSketchReferences);
+  }, [cad.profileWorkspace, presentation.visible]);
+  const solidLabel = (index: number) =>
+    componentBodyName(bodies[index], bodies.length > 1 ? index : undefined);
+  const picker = active && !cad.sketchPhase && bodies.length > 0 && (
     <Select
       label="Selected solid"
       value={String(selected)}
-      disabled={disabled}
+      disabled={locked}
       popupMatchWidth="content"
       onChange={(value) => select(Number(value))}
       options={[
         { value: '-1', label: 'Select solid' },
         ...bodies.map((b, i) => ({
           value: String(i),
-          label: bodyName(b, i),
+          label: solidLabel(i),
           disabled: !canSelect(b),
         })),
       ]}
@@ -414,39 +609,58 @@ export function useComponentStepDrawing({
     <DrawingWorkspace
       toolbarNotice={noticeBar}
       toolbar={
-        <div
-          className={styles.tools}
-          role="group"
-          aria-label="3D model tools"
-          aria-description={`${bodies.length} of ${componentStepBodyLimit} solids`}
-        >
-          <div className={`${styles.toolGroup} ${styles.importGroup}`}>{importControl}</div>
-          <div className={styles.toolGroup}>
-            {tool('Add box', Box, () => add('box'), full)}
-            {tool('Add cylinder', Cylinder, () => add('cylinder'), full)}
-            {tool(
-              'Estimate contacts from pads',
-              Rows3,
-              () => {
-                if (!footprint) return;
-                try {
-                  edit([...bodies, ...estimateFootprintContacts(footprint)], bodies.length);
-                } catch (e) {
-                  setError((e as Error).message);
-                }
-              },
-              !!model || !guideCount || bodies.length + guideCount > componentStepBodyLimit,
-            )}
+        cad.sketchPhase ? (
+          cad.toolbar
+        ) : (
+          <div
+            className={styles.tools}
+            role="group"
+            aria-label="3D model tools"
+            aria-description={`${bodies.length} of ${componentStepBodyLimit} solids`}
+          >
+            <div className={`${styles.toolGroup} ${styles.importGroup}`} inert={cad.featureActive || undefined}>{importControl}</div>
+            {cad.toolbar}
+            <DrawingHistoryTools
+              revertAction={revertAction}
+              onUndo={locked || !past.length ? undefined : () => undo()}
+              onRedo={locked || !future.length ? undefined : () => undo(true)}
+            />
           </div>
-
-          <DrawingHistoryTools
-            revertAction={revertAction}
-            onUndo={disabled || !past.length ? undefined : () => undo()}
-            onRedo={disabled || !future.length ? undefined : () => undo(true)}
-          />
-        </div>
+        )
       }
-      notice={notice}
+      notice={
+        notice ||
+        (requestError && !cad.featureActive && !measuring && (
+          <div role="alert" className={`${styles.error} ${styles.requestWarning}`}>
+            {requestError}
+          </div>
+        ))
+      }
+      sketching={cad.sketchPhase === 'sketch'}
+      featureTools={!!cad.sketchPhase}
+      propertyContext={
+        body && cad.sketchPhase ? (
+          <ModelPropertyReference name={solidLabel(selected)} />
+        ) : undefined
+      }
+      sketchDetails={
+        <>
+          {cad.sketchPhase === 'sketch' && cad.profileDock}
+          {cad.profileWorkspace && (
+            <SketchDisplayPanel
+              visible={cad.sketchPhase === 'sketch'}
+              grid={{ ...gridSettings, disabled: gridSettings.disabled || disabled }}
+              references={sketchRefs}
+              onReferences={setSketchRefs}
+              component={{
+                pads: !!footprint?.pads.length,
+                models: !!references,
+                solids: !!bodies.length,
+              }}
+            />
+          )}
+        </>
+      }
       label="Solid properties"
       emptyIcon={ModelIcon}
       propertiesVisible={propertiesVisible}
@@ -468,27 +682,36 @@ export function useComponentStepDrawing({
           }
         >
           {presentation.visualizationTab === 'Views' ? (
-            <div className="model-view-controls" role="group" aria-label="3D model views">
-              {views.map(({ id, label, Icon, direction }) => (
-                <button
-                  key={id}
-                  type="button"
-                  className="editor-visibility-name"
-                  data-model-view={id}
-                  data-edit-action
-                  disabled={!previewReady || gesture}
-                  onClick={() => preview.current?.view(direction)}
-                >
-                  <Icon size={14} aria-hidden />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
+            <>
+              <ModelViewPresets
+                label="3D model views"
+                ready={previewReady && !gesture}
+                onView={(view) => preview.current?.view(modelViewDirections[view])}
+              />
+              <div
+                className="model-projection-controls"
+                role="group"
+                aria-label="View settings"
+                data-edit-action
+              >
+                <ModelProjectionToggle
+                  ready={previewReady && !gesture}
+                  orthographic={presentation.orthographic}
+                  onOrthographicChange={(orthographic) =>
+                    onPresentationChange({ ...presentation, orthographic })
+                  }
+                />
+              </div>
+            </>
           ) : (
             <DrawingVisibilityRows
-              rows={modelVisibility.filter(({ id }) => id !== 'footprint' || footprint)}
+              rows={modelVisibility.filter(
+                ({ id }) =>
+                  (id !== 'footprint' || footprint?.pads.length) &&
+                  (id !== 'references' || references),
+              )}
               values={presentation.visible}
-              disabled={disabled}
+              disabled={disabled || (cadPending && !cad.profileWorkspace)}
               onChange={(visible) => changeVisibility({ ...presentation, visible })}
             />
           )}
@@ -509,57 +732,95 @@ export function useComponentStepDrawing({
             {picker}
             {body && (
               <div className={`${styles.tools} ${styles.toolGroup}`}>
-                {tool('Seat on Z = 0', AlignVerticalJustifyEnd, () => operate({ kind: 'seat' }))}
-                {tool('Duplicate solid', CopyPlus, duplicate, full)}
+                {tool(
+                  'Locate solid',
+                  Focus,
+                  () => preview.current?.fit(draft.ids[selected]),
+                  locked,
+                )}
+                {tool(
+                  'Seat on Z = 0',
+                  AlignVerticalJustifyEnd,
+                  () => operate({ kind: 'seat' }),
+                  locked || !canSeatComponentBody(body),
+                )}
+                {tool('Duplicate solid', CopyPlus, duplicate, full || locked)}
               </div>
             )}
           </>
         )
       }
       inspector={
-        body && (
-          <div key={selected} className={styles.properties}>
-            <div className={`${styles.tools} ${styles.solidActions}`}>
-              {tool('Mirror X', FlipHorizontal2, () => operate({ kind: 'mirrorX' }))}
-              {tool('Mirror Y', FlipVertical2, () => operate({ kind: 'mirrorY' }))}
-              {!model && footprint && footprint.pads.length > 0 && (
-                <Select
-                  label="Align to pad"
-                  disabled={disabled}
-                  value=""
-                  placeholder="Align to pad"
-                  popupMatchWidth="content"
-                  onChange={(padId) => operate({ kind: 'alignPad', padId })}
-                  options={footprint.pads.map((pad, i) => ({
-                    value: pad.id,
-                    label: `Pad ${pad.number || '—'} · ${i + 1}`,
-                  }))}
-                />
-              )}
-            </div>
-            <PropertyGrid columns={3}>
-              {field('Center X', 'position', 'x')}
-              {field('Center Y', 'position', 'y')}
-              {field('Center Z', 'position', 'z')}
-            </PropertyGrid>
-            <PropertyGrid columns={body.kind === 'box' ? 3 : 2}>
-              {field(body.kind === 'box' ? 'Width' : 'Diameter', 'size', 'x')}
-              {body.kind === 'box' && field('Depth', 'size', 'y')}
-              {field('Height', 'size', 'z')}
-            </PropertyGrid>
-            {body.kind === 'cylinder' && field('Bore', 'bore', 'x')}
-            <PropertyGrid columns={body.kind === 'box' ? 3 : 2}>
-              {field('Rotation X', 'rotation', 'x')}
-              {field('Rotation Y', 'rotation', 'y')}
-              {body.kind === 'box' && field('Rotation Z', 'rotation', 'z')}
-            </PropertyGrid>
-            <details
-              className={styles.array}
-              onToggle={(e) => {
-                if (invalidArray) e.currentTarget.open = true;
-              }}
-            >
-              <summary>Linear array</summary>
+        !body && cad.sketchPhase === 'sketch' ? (
+          <SketchHint sketch={cad.sketch} />
+        ) : body && (
+          <div key={selected} className={styles.properties} inert={measuring || undefined}>
+            {!cad.sketchPhase && (
+              <div className={`${styles.tools} ${styles.solidActions}`}>
+                {tool('Mirror X', FlipHorizontal2, () => operate({ kind: 'mirrorX' }), locked)}
+                {tool('Mirror Y', FlipVertical2, () => operate({ kind: 'mirrorY' }), locked)}
+                {!model && footprint && footprint.pads.length > 0 && (
+                  <Select
+                    label="Align to pad"
+                    disabled={locked}
+                    value=""
+                    placeholder="Align to pad"
+                    popupMatchWidth="content"
+                    onChange={(padId) => operate({ kind: 'alignPad', padId })}
+                    options={footprint.pads.map((pad, i) => ({
+                      value: pad.id,
+                      label: `Pad ${pad.number || '—'} · ${i + 1}`,
+                    }))}
+                  />
+                )}
+              </div>
+            )}
+            {advanced ? (
+              cad.panel
+            ) : (
+              <>
+                {!cad.sketchPhase && selectedCad && (
+                  <div className={styles.profileActions}>
+                    <ModelCadAction
+                      label="Edit sketch"
+                      className="secondary layout-owner-action"
+                      disabled={locked}
+                      onClick={() => cad.editProfile('')}
+                    >
+                      Sketch
+                    </ModelCadAction>
+                    {cad.sketchCut && (
+                      <ModelCadAction
+                        label="Sketch cut"
+                        className="secondary layout-owner-action"
+                        disabled={locked}
+                        onClick={cad.sketchCut}
+                      >
+                        Cut
+                      </ModelCadAction>
+                    )}
+                  </div>
+                )}
+                <PropertyGrid columns={3}>
+                  {field('Center X', 'position', 'x')}
+                  {field('Center Y', 'position', 'y')}
+                  {field('Center Z', 'position', 'z')}
+                </PropertyGrid>
+                <PropertyGrid columns={body.kind === 'box' ? 3 : 2}>
+                  {field(body.kind === 'box' ? 'Width' : 'Diameter', 'size', 'x')}
+                  {body.kind === 'box' && field('Depth', 'size', 'y')}
+                  {field('Height', 'size', 'z')}
+                </PropertyGrid>
+                {body.kind === 'cylinder' && field('Bore', 'bore', 'x')}
+                <PropertyGrid columns={body.kind === 'box' ? 3 : 2}>
+                  {field('Rotation X', 'rotation', 'x')}
+                  {field('Rotation Y', 'rotation', 'y')}
+                  {body.kind === 'box' && field('Rotation Z', 'rotation', 'z')}
+                </PropertyGrid>
+              </>
+            )}
+            <section hidden={!!cad.sketchPhase} className={styles.array}>
+              <h3>Linear array</h3>
               <div className={styles.arrayFields}>
                 {quantity('Copies', copies, '', (n) => {
                   if (!Number.isInteger(n) || n < 1 || n >= componentStepBodyLimit)
@@ -577,13 +838,14 @@ export function useComponentStepDrawing({
                 <button
                   type="button"
                   className="dialog-button"
-                  disabled={disabled || full}
+                  disabled={locked || full}
+                  aria-label="Add copies"
                   onClick={() => operate({ kind: 'array', copies, spacing: pitch })}
                 >
-                  Add copies
+                  Array
                 </button>
               </div>
-            </details>
+            </section>
             {invalidFields && (
               <p role="alert" className={styles.error}>
                 {invalidArray
@@ -598,19 +860,36 @@ export function useComponentStepDrawing({
       }
     >
       {references && !currentReferences && (
-        <div className="model-preview-status" role="status">Loading imported models…</div>
+        <div className="model-preview-status" role="status">
+          Loading imported models…
+        </div>
       )}
       {currentReferences?.error && (
         <div className="model-preview-status" role="alert">
           <span>{currentReferences.error}</span>
-          <button type="button" className="dialog-button secondary" onClick={() => {
-            setReferenceState(undefined);
-            setReferenceRetry((attempt) => attempt + 1);
-          }}>
+          <button
+            type="button"
+            className="dialog-button secondary"
+            onClick={() => {
+              setReferenceState(undefined);
+              setReferenceRetry((attempt) => attempt + 1);
+            }}
+          >
             Retry imported models
           </button>
         </div>
       )}
+      {cad.featureActive ? (
+        <ModelFeatureWorkspace
+          settings={cad.toolProperties}
+          measure={cad.ruler.panel}
+          settingsHidden={cad.settingsHidden}
+          drawing={cad.sketchPhase === 'sketch'}
+        />
+      ) : (
+        cad.toolProperties
+      )}
+      {cad.error}
       <Suspense fallback={<WorkspaceLoading panel label="Loading 3D model" />}>
         <Preview
           ref={preview}
@@ -620,10 +899,16 @@ export function useComponentStepDrawing({
           references={currentReferences?.loaded ?? emptyReferences}
           bodies={bodies}
           selected={selected}
+          measurement={measuring ? measurement : null}
+          cad={cad}
+          objects={localModel.objects}
+          ids={draft.ids}
+          sketchRefs={sketchRefs}
           onSelect={select}
           snap={snap}
           gridVisible={gridSettings.visible}
           visible={presentation.visible}
+          orthographic={presentation.orthographic}
           onReadyChange={setPreviewReady}
           onMove={(index, x, y, z) =>
             edit(
@@ -644,13 +929,16 @@ export function useComponentStepDrawing({
     markSaved,
     reset,
     link,
-    dirty,
-    gesture,
-    canSave,
+    dirty: dirty || cadPending,
+    dragging: gesture,
+    measuring,
+    gesture: gesture || cadPending,
+    canSave: canSave && !cadPending && !requestError,
+    requestError,
     hasBodies: bodies.length > 0,
     target,
     slot,
-    invalidFields,
+    invalidFields: invalidFields || cadPending,
     input: {
       boardId: board?.id,
       bodies,

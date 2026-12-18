@@ -31,7 +31,6 @@ export type ComponentPropertiesProps = {
   getRevision?: () => number;
   onPickRuleTarget?: StartComponentRuleTargetPick;
   geometryEditable?: boolean;
-  spiceAvailable?: boolean;
   onSavePartProperties?: (
     basis: Circuit,
     partId: string,
@@ -60,7 +59,6 @@ export default function ComponentProperties({
   getRevision,
   onPickRuleTarget,
   geometryEditable = true,
-  spiceAvailable = false,
 }: ComponentPropertiesProps) {
   const part = schematic.parts.find((p) => p.id === footprint.symbolId);
   const update = (changes: PCBFootprintProperties) =>
@@ -135,7 +133,6 @@ export default function ComponentProperties({
             projectSource={projectSource}
             getRevision={getRevision}
             onPickRuleTarget={onPickRuleTarget}
-            spiceAvailable={spiceAvailable}
             tabAction={tabAction}
             modelFields={assignmentFields}
             geometryFields={geometryFields}

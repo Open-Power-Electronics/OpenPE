@@ -4,7 +4,7 @@ import {
   type AnnotationBounds,
   type AnnotationMarkup,
 } from './agent-annotations';
-import { copyDrawingStyle } from './drawing-export';
+import { copyDrawingStyle, unwrapLayoutMotion } from './drawing-export';
 import { createLayoutGridApplicator } from './drawing-grid';
 import { flushLayoutCamera } from './layout-camera-presentation';
 
@@ -148,6 +148,7 @@ export async function captureAnnotationImage(
     copies[index].removeAttribute('tabindex');
     // Computed filters contain document URLs; keep the original fragment reference.
   });
+  unwrapLayoutMotion(copy);
   copy
     .querySelectorAll('[data-annotation-overlay], [data-vector-target]')
     .forEach((node) => node.remove());

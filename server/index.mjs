@@ -5,6 +5,7 @@ import {
 } from '../plugins/runtime/host.mjs';
 import express from 'express';
 import { createComponentModelStore, registerComponentModels } from './component-models.mjs';
+import { componentStepRequestBytes } from './component-step-format.mjs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -46,6 +47,7 @@ import {
 } from './library-format.mjs';
 import { registerAppearance } from './appearance.mjs';
 import { registerAgentSettings } from './agent-settings.mjs';
+import { createAgentCliSettings } from './agent-cli-settings.mjs';
 import {
   registerSpice,
   runSimulation,
@@ -161,10 +163,13 @@ export async function startServer({
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    if (!devOrigin && req.path === '/pcb-geometry-worker.js') res.vary('Sec-Fetch-Dest');
     if (!devOrigin)
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+        req.path === '/pcb-geometry-worker.js' && req.get('Sec-Fetch-Dest') === 'worker'
+          ? "default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+          : "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
       );
     next();
   });
@@ -237,7 +242,7 @@ export async function startServer({
   // Recovery envelopes JSON-escape an already bounded project source string.
   app.use('/api/state', express.json({ limit: '96mb' }));
   app.use('/api/component-model/library', express.json({ limit: '2kb' }));
-  app.use('/api/component-model/draw', express.json({ limit: '32kb' }));
+  app.use('/api/component-model/draw', express.json({ limit: componentStepRequestBytes }));
   const projectRequest = express.json({ limit: MAX_PROJECT_REQUEST_BYTES });
   app.use(
     [
@@ -275,7 +280,11 @@ export async function startServer({
   registerAgentSettings(app, dataDir, atomicWrite);
   const datasheets = datasheetServiceFactory({ request: datasheetFetcher, roots: datasheetRoots });
   registerDatasheets(app, datasheets);
-  const plugins = registerPlugins(app, cwd, { service: pluginServiceFactory(cwd, { dataDir }) });
+  const cli = await createAgentCliSettings(dataDir);
+  const plugins = registerPlugins(app, cwd, {
+    service: pluginServiceFactory(cwd, { dataDir, resolve: cli.resolve }),
+    changing: cli.changing,
+  });
   const runtimePlugins = createRuntimePlugins(dataDir);
   registerRuntimePlugins(app, runtimePlugins);
   const workbenchPlugins = createWorkbenchPlugins(dataDir, { runtime: runtimePlugins });
@@ -444,7 +453,11 @@ export async function startServer({
       if (!res.destroyed) res.status(422).json(libraryAssetFailure(e));
     }
   });
-  app.get('/api/agents', async (_req, res) => res.json(await detectAgents()));
+  app.get('/api/agents', async (req, res) => {
+    if (Object.keys(req.query).length)
+      return res.status(400).json({ error: 'Agent detection takes no options.' });
+    res.json(await detectAgents(cli));
+  });
   app.post('/api/model-cad/preview', async (req, res) => {
     if (
       !req.body ||
@@ -477,6 +490,7 @@ export async function startServer({
     try {
       res.json(
         await modelLister(provider, cwd, control.signal, {
+          resolve: cli.resolve,
           ...(model !== undefined && { model }),
           ...(rawKiCad.active() && { raw: true }),
         }),
@@ -623,7 +637,7 @@ export async function startServer({
         },
         emit,
         control.signal,
-        { questions },
+        { questions, resolve: cli.resolve },
       );
       outcome = result?.outcome || 'failed';
     } catch (error) {
@@ -713,6 +727,8 @@ export async function startServer({
       return res.status(400).json({ error: error.message });
     }
     const sessionId = b.sessionId;
+    if (cli.changing(b.provider))
+      return res.status(409).json({ error: 'The Agent CLI selection is changing.' });
     if (active.has(sessionId))
       return res.status(409).json({ error: 'An agent is already running in this session.' });
     if (active.size >= 4)
@@ -745,7 +761,7 @@ export async function startServer({
     };
     const startedGeneration = nativeSessions.generation;
     const control = new AbortController();
-    active.set(sessionId, control);
+    active.set(sessionId, { control, provider: b.provider });
     const nativeTurn = nativeSession && Promise.withResolvers();
     if (nativeTurn) nativeTurns.add(nativeTurn.promise);
     if (previousSession) resumedTurns.add(control);
@@ -784,7 +800,7 @@ export async function startServer({
     }, 15000);
     res.on('close', () => {
       control.abort();
-      if (active.get(sessionId) === control) active.delete(sessionId);
+      if (active.get(sessionId)?.control === control) active.delete(sessionId);
     });
     let outcome = 'failed';
     emit({ type: 'status', stage: 'connected', text: 'Connected to local service…' });
@@ -798,6 +814,7 @@ export async function startServer({
         workspaceProject && agentPromptContext(b.context, !!bridge, workspaceProject);
       workspaceProject = undefined;
       const result = await agentRunner(b.provider, b, cwd, emit, control.signal, {
+        resolve: cli.resolve,
         promptContext,
         input: inputBridge,
         questions,
@@ -826,13 +843,19 @@ export async function startServer({
       inputBridge.close();
       inputBridges.delete(inputBridge.id);
       if (bridge) agentBridges.delete(bridge.id);
-      if (active.get(sessionId) === control) active.delete(sessionId);
+      if (active.get(sessionId)?.control === control) active.delete(sessionId);
       const session = nativeSession?.session;
       if (previousSession && previousSession !== session) nativeSessions.dispose(previousSession);
       let continuation;
       if (session) {
         if (outcome === 'completed' && !control.signal.aborted && !res.destroyed)
-          continuation = nativeSessions.remember(owner, scope, session, startedGeneration);
+          continuation = nativeSessions.remember(
+            owner,
+            scope,
+            session,
+            startedGeneration,
+            b.provider,
+          );
         else nativeSessions.dispose(session);
       }
       if (nativeTurn) {
@@ -859,6 +882,17 @@ export async function startServer({
   return {
     base,
     componentModels,
+    describeAgentCli: cli.describe,
+    async configureAgentCli(id, file, authorize) {
+      await cli.change(id, file, () => {
+        authorize();
+        if (closing || rawKiCad.active()) throw new Error('Agent settings are unavailable.');
+        if (plugins.busy(id) || [...active.values()].some((turn) => turn.provider === id))
+          throw new Error('Wait for this Agent to finish before changing its CLI.');
+      });
+      nativeSessions.discardProvider(id);
+      plugins.invalidate(id);
+    },
     installPluginPackage: (pkg) => runtimePlugins.install(pkg),
     previewPluginPackage: readPluginPackage,
     token,
@@ -871,7 +905,7 @@ export async function startServer({
       if (value === rawKiCad.active()) return;
       rawKiCad.setActive(value);
       resetAgentSessions();
-      for (const control of active.values()) control.abort();
+      for (const { control } of active.values()) control.abort();
       rawTurn?.abort();
       for (const response of apiResponses) response.destroy();
     },
@@ -891,7 +925,7 @@ export async function startServer({
       datasheets.close();
       libraries.close();
       resetAgentSessions();
-      for (const control of active.values()) control.abort();
+      for (const { control } of active.values()) control.abort();
       rawTurn?.abort();
       server.close();
       return closing;

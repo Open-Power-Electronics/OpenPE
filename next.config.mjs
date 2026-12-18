@@ -14,11 +14,14 @@ const config = {
 /** @param {string} phase @returns {Promise<import('next').NextConfig>} */
 export default async function nextConfig(phase) {
   if (phase !== PHASE_DEVELOPMENT_SERVER) return config;
-  const { browserPreviewServer } = await import('./server/browser-previews.mjs');
+  const { browserPreviewServer, maxAssemblyBytes } = await import('./server/browser-previews.mjs');
   const previews = await browserPreviewServer();
   return {
     ...config,
     output: undefined,
+    // Let .FCStd uploads reach the preview service intact. The authenticated
+    // reader enforces this limit on both the archive and its expanded members.
+    experimental: { proxyClientMaxBodySize: maxAssemblyBytes },
     rewrites: async () => [
       {
         source: '/api/browser-preview/:path*',

@@ -1,5 +1,4 @@
 import { spawn, execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,26 +28,23 @@ import { validateAnnotations, annotationContext } from './annotation-format.mjs'
 import { validateAgentFiles } from './agent-file-format.mjs';
 import {
   agentProviderIds,
-  agentName,
   isAgentProvider,
   isProviderReasoningEffort,
   validAgentModelId,
   validDeepSeekReasoningOverride,
 } from './agent-provider-format.mjs';
 import {
-  agentLaunchers,
   codexIsolationArgs,
   rawCodexIsolationArgs,
   verifyPiIsolation,
   verifyAntigravity,
-  windowsCodexNpmLaunch,
-  windowsClaudeNpmLaunch,
-  windowsDeepSeekNpmLaunch,
 } from './agent-provider-runtime.mjs';
 import { runPiAgent } from './agent-pi.mjs';
 import { agentPromptContext } from './agent-context-format.mjs';
 import { schematicDraftingInstructions } from './schematic-drafting.mjs';
 import { stopOwnedProcess } from './owned-process.mjs';
+import { resolveAgent } from './agent-discovery.mjs';
+export { resolveAgent };
 const exec = promisify(execFile);
 const agentEventLimit = 2_000_000;
 const agentQuestionTools = {
@@ -198,174 +194,77 @@ function createAgentProcess(launch, args, cwd, env) {
   return transport;
 }
 
-function posixInstallCandidates(id, home) {
-  const bins = [path.join(home, '.local', 'bin'), '/usr/local/bin'];
-  // Homebrew's default prefix is not on the GUI PATH.
-  if (process.platform === 'darwin') bins.push('/opt/homebrew/bin');
-  const candidates = [];
-  for (const bin of bins)
-    for (const command of agentLaunchers[id].commands) candidates.push(path.join(bin, command));
-  if (id === 'pi') candidates.push(path.join(home, '.pi', 'agent', 'bin', 'pi'));
-  return candidates;
+export async function detectAgents(options = {}) {
+  return Promise.all(agentProviderIds.map((id) => detectAgent(id, options)));
 }
 
-/** @returns {Promise<{file:string, args:string[], env:NodeJS.ProcessEnv}>} */
-export async function resolveAgent(id, options = {}) {
+export async function detectAgent(id, options = {}) {
   if (!isAgentProvider(id)) throw new Error('Unknown agent.');
-  const run = options.exec ?? exec;
-  const exists = options.exists ?? existsSync;
-  const candidates = [];
-  const roaming = process.env.APPDATA;
-  const npmBin = roaming && path.isAbsolute(roaming) ? path.join(roaming, 'npm') : null;
-  // An already running desktop app can inherit a PATH that predates a Codex CLI install.
-  if (process.platform === 'win32' && id === 'codex' && npmBin)
-    candidates.push(path.join(npmBin, 'codex.cmd'));
-  for (const command of agentLaunchers[id].commands) {
-    try {
-      candidates.push(
-        ...(
-          await run(process.platform === 'win32' ? 'where.exe' : 'which', [command], {
-            windowsHide: true,
-            timeout: 5000,
-          })
-        ).stdout
-          .trim()
-          .split(/\r?\n/),
-      );
-    } catch {}
-  }
-  if (process.platform === 'win32') {
-    const local = process.env.LOCALAPPDATA;
-    if (id === 'codex' && local && path.isAbsolute(local))
-      candidates.push(path.join(local, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe'));
-    if (id === 'antigravity' && local && path.isAbsolute(local))
-      candidates.push(path.join(local, 'agy', 'bin', 'agy.exe'));
-    if (id !== 'codex' && id !== 'antigravity')
-      for (const command of agentLaunchers[id].commands)
-        candidates.push(path.join(roaming || '', 'npm', `${command}.cmd`));
-    if (id === 'pi' && process.env.USERPROFILE)
-      candidates.push(path.join(process.env.USERPROFILE, '.pi', 'agent', 'bin', 'pi.cmd'));
-  } else candidates.push(...posixInstallCandidates(id, options.home ?? os.homedir()));
-  for (const candidate of candidates) {
-    if (
-      id === 'antigravity' &&
-      (!path.isAbsolute(candidate) ||
-        path.basename(candidate) !== (process.platform === 'win32' ? 'agy.exe' : 'agy'))
-    )
-      continue;
-    if (!exists(candidate)) continue;
-    // npm also creates a POSIX shim without an extension; Windows cannot spawn it.
-    if (process.platform === 'win32' && !/\.(exe|com|cmd)$/i.test(candidate)) continue;
-    if (/\.cmd$/i.test(candidate)) {
-      if (id === 'codex') {
-        const launch = windowsCodexNpmLaunch(candidate, exists);
-        if (launch) return launch;
-        continue;
-      }
-      if (id === 'claude') {
-        const launch = windowsClaudeNpmLaunch(candidate, exists);
-        if (launch) return launch;
-        continue;
-      }
-      if (id === 'deepseek') {
-        const launch = await windowsDeepSeekNpmLaunch(candidate, exists, run);
-        if (launch) return launch;
-        continue;
-      }
-      if (id === 'pi') {
-        const managedLauncher = path.join(path.dirname(candidate), 'pi-launcher.js');
-        if (exists(managedLauncher))
-          return {
-            file: process.execPath,
-            args: [managedLauncher],
-            env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-          };
-      }
-      for (const packageEntry of agentLaunchers[id].entries) {
-        const entry = path.join(path.dirname(candidate), 'node_modules', packageEntry);
-        if (exists(entry))
-          return {
-            file: process.execPath,
-            args: [entry],
-            env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-          };
-      }
-    } else if (!/\.ps1$/i.test(candidate)) return { file: candidate, args: [], env: process.env };
-  }
-  throw new Error(
-    `Could not detect ${agentName(id)} (${agentLaunchers[id].commands.join(' or ')}).`,
-  );
-}
-export async function detectAgents(options = {}) {
-  return Promise.all(
-    agentProviderIds.map(async (id) => {
-      let installed = false;
-      let version;
-      let agentPath;
-      try {
-        const launch = await (options.resolve || resolveAgent)(id);
-        installed = true;
-        agentPath = launch.args[0] ?? launch.file;
-        const { stdout } = await (options.exec || exec)(
-          launch.file,
-          [...launch.args, '--version'],
-          {
-            env: launch.env,
-            windowsHide: true,
-            timeout: 10000,
-          },
+  let installed = false;
+  let version;
+  const selectedPath = options.selection?.(id);
+  const custom = selectedPath !== undefined;
+  let agentPath = selectedPath;
+  try {
+    const launch = await (options.resolve || resolveAgent)(id);
+    installed = true;
+    agentPath = selectedPath ?? launch.selectedPath ?? launch.args[0] ?? launch.file;
+    const { stdout } = await (options.exec || exec)(launch.file, [...launch.args, '--version'], {
+      env: launch.env,
+      windowsHide: true,
+      timeout: 10000,
+    });
+    version = stdout.trim().slice(0, 400);
+    if (id === 'pi') await verifyPiIsolation(launch, options);
+    if (id === 'antigravity') await verifyAntigravity(launch, options);
+    if (id === 'deepseek') {
+      const help = await (options.exec || exec)(launch.file, [...launch.args, '--help'], {
+        env: launch.env,
+        windowsHide: true,
+        timeout: 10000,
+        maxBuffer: 1024 * 1024,
+      });
+      if (!/--patch\b/.test(help.stdout) || !/--profile\b/.test(help.stdout))
+        throw new Error(
+          'Update DeepSeek Harness to a version with profile patch support, then detect again in Agent connections.',
         );
-        version = stdout.trim().slice(0, 400);
-        if (id === 'pi') await verifyPiIsolation(launch, options);
-        if (id === 'antigravity') await verifyAntigravity(launch, options);
-        if (id === 'deepseek') {
-          const help = await (options.exec || exec)(launch.file, [...launch.args, '--help'], {
-            env: launch.env,
-            windowsHide: true,
-            timeout: 10000,
-            maxBuffer: 1024 * 1024,
-          });
-          if (!/--patch\b/.test(help.stdout) || !/--profile\b/.test(help.stdout))
-            throw new Error(
-              'Update DeepSeek Harness to a version with profile patch support, then detect again in Agent connections.',
-            );
-        }
-        let supportsEffort = id === 'deepseek' ? undefined : id !== 'claude';
-        if (id === 'claude') {
-          try {
-            const help = await (options.exec || exec)(launch.file, [...launch.args, '--help'], {
-              env: launch.env,
-              windowsHide: true,
-              timeout: 10000,
-            });
-            supportsEffort = /--effort\b/.test(help.stdout);
-          } catch {
-            /* Detection does not imply support for optional flags. */
-          }
-        }
-        return {
-          id,
-          installed: true,
-          available: true,
-          version,
-          path: agentPath,
-          auth: 'unknown',
-          supportsEffort,
-          supportsCapabilities: true,
-        };
-      } catch (e) {
-        return {
-          id,
-          installed,
-          available: false,
-          ...(version ? { version } : {}),
-          ...(agentPath ? { path: agentPath } : {}),
-          error: e.message,
-          auth: 'unknown',
-        };
+    }
+    let supportsEffort = id === 'deepseek' ? undefined : id !== 'claude';
+    if (id === 'claude') {
+      try {
+        const help = await (options.exec || exec)(launch.file, [...launch.args, '--help'], {
+          env: launch.env,
+          windowsHide: true,
+          timeout: 10000,
+        });
+        supportsEffort = /--effort\b/.test(help.stdout);
+      } catch {
+        /* Detection does not imply support for optional flags. */
       }
-    }),
-  );
+    }
+    return {
+      id,
+      custom,
+      installed: true,
+      available: true,
+      version,
+      path: agentPath,
+      auth: 'unknown',
+      supportsEffort,
+      supportsCapabilities: true,
+    };
+  } catch (e) {
+    return {
+      id,
+      custom,
+      installed,
+      available: false,
+      ...(version ? { version } : {}),
+      ...(agentPath ? { path: agentPath } : {}),
+      error: String(e.message).slice(0, 1000),
+      auth: 'unknown',
+    };
+  }
 }
 /** @param {{prompt:string, context:unknown, history?:{role:string,text:string}[], annotations?:import('../lib/agent-annotations').AgentAnnotation[], files?:import('../lib/agent-files').AgentFile[], capabilities?:boolean, requestTitle?:boolean, questionTool?:string}} request
  * @param {string} [pcbDesignInstructions]

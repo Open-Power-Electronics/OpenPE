@@ -1,5 +1,6 @@
 import type { BoardZone, CopperLayer, PCB } from './pcb';
 import { type PCBFillPlan, solveCopperFill } from './pcb-polygons';
+import { readOwnedContour } from './immutable-project';
 import { MAX_SAVED_PCB_FILL_VERTICES } from './project-size-limits';
 
 /** Internal calculation port. No project, revisions, UI masks, preview paths
@@ -65,20 +66,10 @@ export function applyPCBFillContours(plan: PCBFillPlan, contours: PCBFillContour
       const header = data[at++];
       const count = Math.abs(header);
       vertices += count;
-      if (
-        !Number.isSafeInteger(header) ||
-        count < 3 ||
-        vertices > MAX_SAVED_PCB_FILL_VERTICES ||
-        at + 2 * count > data.length
-      )
-        throw invalid();
-      const points = [];
-      for (let i = 0; i < count; i++) {
-        const x = data[at++],
-          y = data[at++];
-        if (!Number.isFinite(x) || !Number.isFinite(y)) throw invalid();
-        points.push({ x, y });
-      }
+      if (!Number.isSafeInteger(header) || vertices > MAX_SAVED_PCB_FILL_VERTICES) throw invalid();
+      const points = readOwnedContour(data, at, count);
+      if (!points) throw invalid();
+      at += 2 * count;
       filledPolygons.push(header < 0 ? { points, island: true } : { points });
     }
     return { ...zone, clearance: Math.max(zone.clearance, plan.minimumClearance), filledPolygons };

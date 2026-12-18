@@ -6,6 +6,7 @@ export type ModelPickResult = {
     id: string;
     local: { x: number; y: number; z: number };
     normal?: { x: number; y: number; z: number };
+    surface?: { meshIndex: number; triangle: number };
   } | null;
   footprint: string | null;
   board: boolean;
@@ -100,6 +101,9 @@ export function modelPickResult(
         result.cad = {
           id: hit.object.userData.modelCadId,
           local: { x: local.x, y: -local.y, z: local.z },
+          ...(hit.faceIndex != null && Number.isInteger(hit.object.userData.modelCadMeshIndex)
+            ? {surface:{meshIndex:hit.object.userData.modelCadMeshIndex,triangle:hit.faceIndex}}
+            : {}),
           ...(hit.face
             ? { normal: { x: hit.face.normal.x, y: -hit.face.normal.y, z: hit.face.normal.z } }
             : {}),

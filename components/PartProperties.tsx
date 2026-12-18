@@ -811,8 +811,8 @@ function PartProperties({
           </span>
         )}
         {mapping && (
-          <details className="property-model-mapping" open>
-            <summary>{mapping.catalog ? `Pins · ${mapping.declaration.name}` : 'Pins'}</summary>
+          <section className="property-model-mapping">
+            <h3>{mapping.catalog ? `Pins · ${mapping.declaration.name}` : 'Pins'}</h3>
             {mapping.binding.terminals.map((terminal) => (
               <label key={terminal}>
                 {terminal}
@@ -864,7 +864,7 @@ function PartProperties({
                 Cancel
               </button>
             </div>
-          </details>
+          </section>
         )}
       </>
     );

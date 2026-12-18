@@ -1,25 +1,48 @@
-/** Small deterministic, uncompressed ZIP writer. File names are single bounded
- * UTF-8 leaves and contents are generated text; no paths or ZIP64 are accepted.
- */
+import { nativeName, safeName } from './native-project-path';
+import type { KiCadProjectFile } from './kicad-project';
+
+/** Manufacturing and FreeCAD archives accept only bounded UTF-8 leaf names. */
 export function exportZip(files: { name: string; source: string }[]): Uint8Array {
-  if (files.length > 128) throw new Error('Too many export files.');
+  return storedZip(files, false);
+}
+
+/** Keep the same validated relative paths and encodings as desktop Save. */
+export function exportNativeSupport(files: KiCadProjectFile[]): Uint8Array {
+  return storedZip(files, true);
+}
+
+type ByteEntry = { name: string; bytes: Uint8Array };
+export function exportAssemblyZip(files: ({ name: string; source: string } | ByteEntry)[]) {
+  return storedZip(files, false, 512);
+}
+function storedZip(
+  files: (KiCadProjectFile | ByteEntry)[],
+  native: boolean,
+  limit = 128,
+): Uint8Array {
+  if (files.length > limit) throw new Error('Too many export files.');
   const encoder = new TextEncoder(),
     names = new Set<string>();
   let length = 22;
   const entries = files.map((file) => {
-    if (
-      !file.name ||
-      file.name.length > 200 ||
-      /[\\/\x00-\x1f]/.test(file.name) ||
-      ['.', '..'].includes(file.name) ||
-      names.has(file.name.toLowerCase())
-    )
+    const valid = native
+      ? safeName(file.name) && nativeName(file.name) && !/\.fcstd$/i.test(file.name)
+      : file.name &&
+        file.name.length <= 200 &&
+        !/[\\/\x00-\x1f]/.test(file.name) &&
+        !['.', '..'].includes(file.name);
+    if (!valid || names.has(file.name.toLowerCase()))
       throw new Error('Invalid export archive filename.');
     names.add(file.name.toLowerCase());
     const name = encoder.encode(file.name),
-      bytes = encoder.encode(file.source);
+      bytes =
+        'bytes' in file
+          ? file.bytes
+          : native && file.encoding === 'latin1'
+            ? Uint8Array.from(file.source, (char) => char.charCodeAt(0))
+            : encoder.encode(file.source);
     length += 76 + 2 * name.length + bytes.length;
-    if (length > 96 * 1024 * 1024) throw new Error('The manufacturing export exceeds 96 MiB.');
+    if (length > 96 * 1024 * 1024) throw new Error('The export archive exceeds 96 MiB.');
     let crc = 0xffffffff;
     for (const byte of bytes) {
       crc ^= byte;

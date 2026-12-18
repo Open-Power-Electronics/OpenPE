@@ -4,20 +4,18 @@ import { applyModelSolderMaskExplosion, type ModelBoardDisplayGroups } from './m
 
 export type ModelExplodedView = {
   distance: number;
-  direction: 'vertical' | 'radial';
 };
 export const defaultModelExplodedView: ModelExplodedView = {
   distance: 0,
-  direction: 'vertical',
 };
 
-type AssemblyGeometry = { area: number; above: number; below: number; moment: Vector3 };
+type AssemblyGeometry = { area: number; above: number; below: number };
 
 /** Surface area, rather than vertex counts, makes the vote independent of tessellation density.
  * Coordinates are the assembled PCB frame, after all native model transforms.
  */
 function assemblyGeometry(object: Object3D, frameInverse: Matrix4, thickness: number) {
-  const result: AssemblyGeometry = { area: 0, above: 0, below: 0, moment: new Vector3() };
+  const result: AssemblyGeometry = { area: 0, above: 0, below: 0 };
   const a = new Vector3(),
     b = new Vector3(),
     c = new Vector3();
@@ -63,10 +61,6 @@ function assemblyGeometry(object: Object3D, frameInverse: Matrix4, thickness: nu
       result.area += full;
       result.above += clippedArea(thickness / 2, 1, full);
       result.below += clippedArea(-thickness / 2, -1, full);
-      result.moment
-        .addScaledVector(a, full / 3)
-        .addScaledVector(b, full / 3)
-        .addScaledVector(c, full / 3);
     }
   });
   return result;
@@ -83,18 +77,6 @@ export function createModelExplodedView(
   const geometry = new WeakMap<Object3D, AssemblyGeometry>();
   const layerPoses = new WeakMap<Object3D, Vector3>();
   const anchors = new Map(board.footprints.map((f) => [f.id, f]));
-  const center = board.footprints.length
-    ? new Vector3(
-        (Math.min(...board.footprints.map((f) => f.x)) +
-          Math.max(...board.footprints.map((f) => f.x))) /
-          2,
-        -(
-          Math.min(...board.footprints.map((f) => f.y)) +
-          Math.max(...board.footprints.map((f) => f.y))
-        ) / 2,
-        0,
-      )
-    : new Vector3(0, 0, 0);
   const half = board.layers.length / 2;
   const ranks = new Map<string, number>([
     ...board.layers.map(
@@ -105,16 +87,6 @@ export function createModelExplodedView(
     ['F.SilkS', half + 2],
     ['B.SilkS', -half - 2],
   ]);
-  const offset = (
-    anchor: Vector3,
-    side: number,
-    amount: number,
-    direction: ModelExplodedView['direction'],
-  ) => {
-    const vector = direction === 'radial' ? anchor.clone().sub(center) : new Vector3(0, 0, side);
-    if (vector.lengthSq() < 1e-12) vector.set(0, 0, side);
-    return vector.normalize().multiplyScalar(amount);
-  };
   return {
     componentOffsets: componentOffsets as ReadonlyMap<string, Readonly<Vector3>>,
     apply(settings: ModelExplodedView) {
@@ -162,16 +134,10 @@ export function createModelExplodedView(
             measured = assemblyGeometry(object, frameInverse, board.thickness);
             geometry.set(object, measured);
           }
-          const combined = assembled.get(id) ?? {
-            area: 0,
-            above: 0,
-            below: 0,
-            moment: new Vector3(),
-          };
+          const combined = assembled.get(id) ?? { area: 0, above: 0, below: 0 };
           combined.area += measured.area;
           combined.above += measured.above;
           combined.below += measured.below;
-          combined.moment.add(measured.moment);
           assembled.set(id, combined);
         }
         for (const object of components.children) {
@@ -190,14 +156,7 @@ export function createModelExplodedView(
             if (measured.above > measured.below * 3) side = 1;
             else if (measured.below > measured.above * 3) side = -1;
           }
-          const anchor =
-            measured && measured.area > 0
-              ? measured.moment.clone().divideScalar(measured.area)
-              : new Vector3(footprint.x, -footprint.y, (side * board.thickness) / 2);
-          // Radial spread uses the actual XY centre and the resolved side. A long
-          // lead crossing the board cannot give radial movement the opposite Z.
-          anchor.z = side * Math.max(Math.abs(anchor.z), board.thickness / 2);
-          const delta = offset(anchor, side, amount * (half + 3), settings.direction);
+          const delta = new Vector3(0, 0, side * amount * (half + 3));
           componentOffsets.set(footprint.id, delta);
           object.position.add(delta);
         }

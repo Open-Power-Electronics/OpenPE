@@ -9,6 +9,7 @@ import {
   geometryChoices,
   geometryDraft,
   geometryAt,
+  hexagonContours,
   solidSketch,
   replaceSketch,
 } from '../components/model-cad-parameters';
@@ -71,6 +72,47 @@ test('Cover 3 pillar reopens as a hexagonal face with a round bore and retains i
   blind.boolean!.operands[1].shape.size.z = 20;
   assert.equal(solidSketch(blind).path, '0');
   assert.equal(solidSketch(blind).contours.length, 1);
+});
+
+test('Pillar dimensions in Geometry match a redrawn section and preserve cutter overrun', () => {
+  const before = structuredClone(pillar);
+  const sketch = solidSketch(pillar);
+  const draft = geometryDraft(pillar);
+  assert.equal(draft.values.bore, '2.5');
+  draft.values.width = '6.5';
+  draft.values.bore = '3.2';
+  draft.values.height = '38';
+  const revised = { ...sketch, contours: hexagonContours(6.5, 3.2) };
+  const expected = replaceSketch(pillar, sketch, extrusion(pillar, revised, 38));
+  const actual = editedGeometry(pillar, draft);
+  assert.deepEqual(actual, expected);
+  assert.equal(actual.boolean!.operands[1].shape.size.z, 40);
+  assert.deepEqual(solidSketch(actual).contours, revised.contours);
+  draft.values.bore = '6.5';
+  assert.throws(() => editedGeometry(pillar, draft), /Bore diameter/);
+  assert.deepEqual(pillar, before);
+});
+
+test('Rectangular and round sections resize their centered through bores with the stock', () => {
+  for (const kind of ['rectangle', 'circle'] as const) {
+    const sketch = solidSketch(pillar);
+    sketch.contours[0] = {
+      operation: 'union',
+      position: { x: 0, y: 0 },
+      profile: { kind },
+      size: { x: 12, y: kind === 'circle' ? 12 : 8 },
+    };
+    const body = extrusion(pillar, sketch, 20);
+    const draft = geometryDraft(body);
+    draft.values.length = '14';
+    draft.values.width = '7';
+    draft.values.bore = '4';
+    const next = editedGeometry(body, draft);
+    assert.deepEqual(next.size, { x: 14, y: kind === 'circle' ? 14 : 7, z: 20 });
+    assert.deepEqual(next.boolean!.operands[0].shape.size, next.size);
+    assert.deepEqual(next.boolean!.operands[1].shape.size, { x: 4, y: 4, z: 20 });
+    assert.equal(next.id, body.id);
+  }
 });
 
 test('Native off-centre sketch cutouts reopen together with their original analytic profiles', () => {

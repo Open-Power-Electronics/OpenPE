@@ -562,7 +562,8 @@ try {
   await spice.click();
   const beforeIME = await state();
   await model.dispatchEvent('compositionstart');
-  await pick('ngspice R');
+  await model.click();
+  assert.ok(await popup.isHidden(), 'Composition blocks opening the model selector.');
   assert.deepEqual(await state(), beforeIME);
   await model.dispatchEvent('compositionend');
   const prevented = await model.evaluate((element) => {

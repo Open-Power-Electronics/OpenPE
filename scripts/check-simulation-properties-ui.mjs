@@ -118,6 +118,9 @@ try {
     assert.equal(await field(label).isVisible(), false);
   }
   await general.press('ArrowRight');
+  const setup = page.getByRole('tab', { name: 'Setup', exact: true });
+  assert.equal(await setup.getAttribute('aria-selected'), 'true');
+  await setup.press('ArrowRight');
   assert.equal(await spice.getAttribute('aria-selected'), 'true');
   await spice.blur();
   await page.waitForFunction(() =>

@@ -54,7 +54,7 @@ export const schematicAgentActions: SchematicAgentAction[] = [
     queries: ['schematic.drafting', 'part.tags.get'],
     prompt: ({ sheet, parts, tags }) => [
       `Assign component tags on schematic ${sheet.id} in one edit without questions. By default, group components by function or current loop using values and shared nets. Skip uncertain groups and power markers.`,
-      'Use one openpe_execute for schematic.tags.assign with one row per tag and exact part IDs from this sheet. Preserve existing memberships. Reuse matching tags by tagId only. For new tags supply a unique tagId, a unique concise name other than Default and one #RRGGBB color. Finish without a command if no additions are justified.',
+      'Use one openpe_execute for schematic.tags.assign with one row per tag and exact part IDs from this sheet. Preserve existing memberships. Reuse matching tags by tagId only. For new tags supply a unique tagId, a unique concise name and one #RRGGBB color. Finish without a command if no additions are justified.',
       'Components: [partId,ref,value,library,nets,tagIds]. Numeric nets are sheet-local node IDs. Tags: [tagId,name,color]. If truncated, query schematic.drafting for this sheet or part.tags.get for a component on it.',
       'schematic.tags.assign input schema: ' + JSON.stringify(schematicTagAssignmentInputSchema),
       'Sheet components: ' + JSON.stringify(schematicTagContext(sheet, parts, tags)),

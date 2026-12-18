@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import path from 'node:path';
+import { win32 as path } from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -14,6 +14,7 @@ export const agentLaunchers = {
   pi: {
     commands: ['pi'],
     entries: [
+      '@earendil-works/pi-coding-agent/dist/bundle/cli.js',
       '@earendil-works/pi-coding-agent/dist/cli.js',
       '@mariozechner/pi-coding-agent/dist/cli.js',
     ],
@@ -64,12 +65,39 @@ export function windowsClaudeNpmLaunch(shim, exists) {
   if (exists(file)) return { file, args: [], env: process.env };
 }
 
+// Mirror the vendor's resources/runtime/cli/bin/dsh.cmd without running a shell.
+// Only this distribution uses the vendor's Electron, never OpenPE's executable.
+export function windowsDeepSeekDesktopLaunch(shim, exists) {
+  const resources = path.resolve(path.dirname(shim), '../../..');
+  if (
+    path.basename(resources).toLowerCase() !== 'resources' ||
+    path.join(resources, 'runtime/cli/bin/dsh.cmd').toLowerCase() !== shim.toLowerCase()
+  )
+    return;
+  const file = path.join(resources, '..', 'DeepSeek Harness.exe');
+  const archive = path.join(resources, 'app.asar');
+  const entry = path.join(archive, 'dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js');
+  if (!exists(file) || !(exists(archive) || exists(entry))) return;
+  return {
+    file,
+    selectedPath: shim,
+    args: ['--expose-internals', entry],
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+  };
+}
+
 /**
  * @param {string} shim
  * @param {(file: string) => boolean} exists
  * @param {(file: string, args: string[], options: {env?: NodeJS.ProcessEnv, windowsHide?: boolean, timeout?: number, maxBuffer?: number}) => Promise<{stdout: string}>} [run]
+ * @param {string | undefined} [programFiles]
  */
-export async function windowsDeepSeekNpmLaunch(shim, exists, run = exec) {
+export async function windowsDeepSeekNpmLaunch(
+  shim,
+  exists,
+  run = exec,
+  programFiles = process.env.ProgramFiles,
+) {
   if (!path.isAbsolute(shim)) return;
   const directory = path.dirname(shim);
   const entry = path.join(directory, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
@@ -139,6 +167,10 @@ export async function windowsDeepSeekNpmLaunch(shim, exists, run = exec) {
   for (const file of candidates) {
     const launch = await inspect(file);
     if (launch) return launch;
+  }
+  if (programFiles && path.isAbsolute(programFiles)) {
+    const installed = await inspect(path.join(programFiles, 'nodejs', 'node.exe'));
+    if (installed) return installed;
   }
   throw new Error(
     'DeepSeek Harness requires an external Node.js 24.9.0 or newer executable. Install Node.js on PATH and restart OpenPE.',

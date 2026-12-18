@@ -518,6 +518,7 @@ test('plugin API enforces token, origin, bounded actions, concurrency and shutdo
   const service = await startServer({
     dataDir: dir,
     pluginServiceFactory: () => ({
+      invalidate: () => assert.fail('A busy plugin operation must retain its CLI'),
       list: async (_provider: string, s: AbortSignal) => {
         abortSignal = s;
         await new Promise<void>((resolve) => {
@@ -558,6 +559,7 @@ test('plugin API enforces token, origin, bounded actions, concurrency and shutdo
     const pending = fetch(url + '?provider=codex', { headers });
     while (!abortSignal) await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal((await fetch(url + '?provider=codex', { headers })).status, 409);
+    await assert.rejects(service.configureAgentCli('codex', null, () => {}), /finish/);
     service.close();
     assert.equal(abortSignal.aborted, true);
     await pending;

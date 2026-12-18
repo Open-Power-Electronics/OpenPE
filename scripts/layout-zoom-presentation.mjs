@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 // Only the isolated benchmark page attaches a debugger. Retain the timing
 // events used by the join, never an unrestricted browser trace.
 export async function layoutZoomPresentation(page) {
+  return layoutFramePresentation(page, presentedWheelFrames);
+}
+
+/**
+ * @template Result
+ * @param {import('playwright').Page | {context: Function}} page
+ * @param {(events: object[], run: any) => Result} join
+ */
+export async function layoutFramePresentation(page, join) {
   const client = await page.context().newCDPSession(page);
   const events = [];
   const keep = new Set(['AnimationFrame', 'AnimationFrame::Presentation', 'EventLatency']);
@@ -43,7 +52,7 @@ export async function layoutZoomPresentation(page) {
           !dataLossOccurred && events.length <= limit,
           'Incomplete or excessive compositor trace.',
         );
-        return presentedWheelFrames(events, run);
+        return join(events, run);
       } finally {
         clearTimeout(timeout);
         client.off('Tracing.tracingComplete', done);

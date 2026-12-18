@@ -6,7 +6,7 @@ on:
       expected_version:
         description: Package version to verify before building
         required: true
-        default: '0.2.3'
+        default: '0.3.0'
         type: string
 
 permissions:
@@ -17,7 +17,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  geometry:
+    name: Build the shared PCB geometry module
+    runs-on: ubuntu-24.04
+    env:
+      RUSTUP_TOOLCHAIN: '1.92.0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: rustup toolchain install 1.92.0 --profile minimal --target wasm32-unknown-unknown
+      - run: cargo test --locked --offline --manifest-path rust/pcb-geometry/Cargo.toml
+      - run: npm run build:geometry
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pcb-geometry
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            public/pcb-geometry.wasm
+            rust/pcb-geometry/target/pcb-geometry.sha256
+
   native:
+    needs: geometry
     name: Build ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -34,6 +59,7 @@ jobs:
         shell: bash
     env:
       EXPECTED_VERSION: ${{ inputs.expected_version }}
+      ARTIFACT_PLATFORM: ${{ matrix.platform }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v7
@@ -43,18 +69,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Verify requested version and native host
-        run: |
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict';
-          import { readFile } from 'node:fs/promises';
-          const pkg = JSON.parse(await readFile('package.json', 'utf8'));
-          assert.match(process.env.EXPECTED_VERSION, /^\d+\.\d+\.\d+$/);
-          assert.equal(pkg.version, process.env.EXPECTED_VERSION);
-          assert.ok((process.platform === 'win32' && process.arch === 'x64') ||
-            (process.platform === 'darwin' && process.arch === 'arm64'));
-          console.log(`Building OpenPE ${pkg.version} on ${process.platform}-${process.arch}`);
-          NODE
+      - run: node scripts/release-artifacts.mjs --check
       - name: Use the runner's canonical Windows temp directory
         if: runner.os == 'Windows'
         run: |
@@ -65,6 +80,9 @@ jobs:
           console.log('Default temp uses a path alias:', tmpdir().toLowerCase() !== realpathSync.native(tmpdir()).toLowerCase());
           appendFileSync(process.env.GITHUB_ENV, `TEMP=${directory}\nTMP=${directory}\n`);
           NODE
+      - uses: actions/download-artifact@v7
+        with:
+          name: pcb-geometry
       - run: npm ci
       - run: npm run libraries:download
       - run: npm run simulation:prepare
@@ -95,41 +113,19 @@ jobs:
           trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount" || true' EXIT
           hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "release/OpenPE-$EXPECTED_VERSION-arm64.dmg"
           codesign --verify --deep --strict -R='identifier "ai.openpe.desktop"' "$mount/OpenPE.app"
-      - name: Stage installers and checksums
-        env:
-          ARTIFACT_PLATFORM: ${{ matrix.platform }}
-        run: |
-          node --input-type=module <<'NODE'
-          import { createHash } from 'node:crypto';
-          import { createReadStream } from 'node:fs';
-          import { copyFile, mkdir, writeFile } from 'node:fs/promises';
-          import path from 'node:path';
-          const version = process.env.EXPECTED_VERSION;
-          const names = process.platform === 'win32'
-            ? [`OpenPE-${version}-x64.exe`]
-            : [`OpenPE-${version}-arm64.dmg`];
-          const directory = path.join('release', 'artifacts', process.env.ARTIFACT_PLATFORM);
-          await mkdir(directory, { recursive: true });
-          const sums = [];
-          for (const name of names) {
-            const artifact = path.join(directory, name);
-            await copyFile(path.join('release', name), artifact);
-            const hash = createHash('sha256');
-            for await (const chunk of createReadStream(artifact)) hash.update(chunk);
-            const sha256 = hash.digest('hex');
-            sums.push(`${sha256}  ${name}`);
-          }
-          await writeFile(path.join(directory, 'SHA256SUMS'), sums.join('\n') + '\n');
-          NODE
+      - name: Verify installers and record SHA-256 checksums
+        id: installers
+        run: node scripts/release-artifacts.mjs --checksums
       - uses: actions/upload-artifact@v7
         with:
           name: OpenPE-${{ inputs.expected_version }}-${{ matrix.platform }}
-          path: release/artifacts/${{ matrix.platform }}/
+          path: ${{ steps.installers.outputs.files }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
 
   linux:
+    needs: geometry
     name: Build linux-x64 on Debian 13
     runs-on: ubuntu-24.04
     container: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
@@ -139,6 +135,7 @@ jobs:
         shell: bash
     env:
       EXPECTED_VERSION: ${{ inputs.expected_version }}
+      ARTIFACT_PLATFORM: linux-x64
       DEBIAN_FRONTEND: noninteractive
       APPIMAGE_EXTRACT_AND_RUN: '1'
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -163,18 +160,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Verify requested version and native host
-        run: |
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict';
-          import { readFile } from 'node:fs/promises';
-          const pkg = JSON.parse(await readFile('package.json', 'utf8'));
-          assert.match(process.env.EXPECTED_VERSION, /^\d+\.\d+\.\d+$/);
-          assert.equal(pkg.version, process.env.EXPECTED_VERSION);
-          assert.equal(process.platform, 'linux');
-          assert.equal(process.arch, 'x64');
-          console.log(`Building OpenPE ${pkg.version} on Debian 13 x64`);
-          NODE
+      - run: node scripts/release-artifacts.mjs --check
+      - uses: actions/download-artifact@v7
+        with:
+          name: pcb-geometry
       - run: npm ci
       - name: Reproduce the locked Linux solver archives
         # The builder requires GCC/GFortran 14.2.0, glibc 2.41 and CMake 4.4.5.
@@ -196,31 +185,13 @@ jobs:
             grep -E '^-rwxr-xr-x +0/0 +.* +\./opt/OpenPE/resources/desktop-update-debian\.sh$'
       - name: Verify solver pins are unchanged
         run: git -c safe.directory="$PWD" diff --exit-code HEAD -- resources/ngspice-lock.json resources/thermal-lock.json
-      - name: Stage installers and checksums
-        run: |
-          node --input-type=module <<'NODE'
-          import { createHash } from 'node:crypto';
-          import { createReadStream } from 'node:fs';
-          import { copyFile, mkdir, writeFile } from 'node:fs/promises';
-          import path from 'node:path';
-          const version = process.env.EXPECTED_VERSION;
-          const names = [`OpenPE-${version}.AppImage`, `openpe_${version}_amd64.deb`];
-          const directory = path.join('release', 'artifacts', 'linux-x64');
-          await mkdir(directory, { recursive: true });
-          const sums = [];
-          for (const name of names) {
-            const source = path.join('release', name);
-            const hash = createHash('sha256');
-            for await (const chunk of createReadStream(source)) hash.update(chunk);
-            await copyFile(source, path.join(directory, name));
-            sums.push(`${hash.digest('hex')}  ${name}`);
-          }
-          await writeFile(path.join(directory, 'SHA256SUMS'), sums.join('\n') + '\n');
-          NODE
+      - name: Verify installers and record SHA-256 checksums
+        id: installers
+        run: node scripts/release-artifacts.mjs --checksums
       - uses: actions/upload-artifact@v7
         with:
           name: OpenPE-${{ inputs.expected_version }}-linux-x64
-          path: release/artifacts/linux-x64/
+          path: ${{ steps.installers.outputs.files }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 30

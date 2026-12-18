@@ -112,7 +112,11 @@ test('one owned Part retains only its current exact library geometry and never c
       assert.throws(() => pinPositions(part, library), SyntaxError);
   });
   assert.equal(failed.count, 2, 'Failed geometry remains retryable.');
-  assert.throws(() => pinPositions(part, undefined as unknown as SExpr), /filter/);
+  for (const invalid of [undefined, 'symbol', {}, { length: 0 }]) {
+    const malformed = invalid as unknown as SExpr;
+    for (const read of [() => pinPositions(part, malformed), () => child(malformed, 'at')])
+      assert.throws(read, { name: 'TypeError', message: 'Expected an S-expression list.' });
+  }
   const empty = ownProjectData(['symbol', '"No pins"'] as SExpr);
   assert.deepEqual(pinPositions(part, empty), []);
   assert.equal(countCosines(() => pinPositions(part, empty)).count, 0);

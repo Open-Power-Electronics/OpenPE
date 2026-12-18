@@ -14,7 +14,7 @@ import { machiningShape } from '@/lib/model-cad-machining';
 import { extrudeModelCadSketch, type ModelCadSketchContour } from '@/lib/model-cad-sketch';
 import { parseNumericInput as numeric } from './numeric-input';
 
-export const booleanOperations = [
+export const booleanOperations: { value: ModelCadBooleanOperation; label: string }[] = [
   { value: 'union', label: 'Union' },
   { value: 'difference', label: 'Difference' },
   { value: 'intersection', label: 'Intersection' },
@@ -57,6 +57,7 @@ export function hexagonContours(flats: number, bore?: number): ModelCadSketchCon
 export function extrusionFace(shape: ModelCadShape) {
   const operands = shape.boolean?.operands;
   const outer = operands?.[0].shape ?? shape;
+  if (outer.kind === 'sphere' || outer.kind === 'cone') return null;
   const hole = operands?.[1].shape;
   if (operands && hole) {
     if (
@@ -97,6 +98,8 @@ export function geometryChoices(body: ModelCadObject) {
           polygon: 'Polygon',
           box: 'Box',
           cylinder: 'Cylinder',
+          sphere: 'Sphere',
+          cone: 'Cone',
           boolean: 'Boolean',
           extrusion: 'Extrusion',
         }[shape.profile?.kind ?? shape.kind];
@@ -109,7 +112,7 @@ export function geometryChoices(body: ModelCadObject) {
         role +
         ' · ' +
         kind
-      : 'Result · ' + kind;
+      : 'Result';
     choices.push({
       value: path,
       label,
@@ -164,15 +167,18 @@ function resize(node: ModelCadShape, operation: ModelCadBooleanOperation) {
 export function geometryDraft(body: ModelCadObject | null, path = '') {
   const target = body && geometryAt(body, path);
   const shape = target?.shape;
+  const bore = shape?.boolean ? extrusionFace(shape)?.hole : undefined;
   return {
     path,
     taper: shape?.topDiameterMm !== undefined,
+    finishDistances: shape?.finishes?.map((finish) => String(finish.distanceMm)) ?? [],
     operation: shape?.boolean?.operation,
     values: {
       top: String(shape?.topDiameterMm ?? (shape?.size.x ?? 6) / 2),
       length: String(shape?.size.x ?? 20),
       width: String(shape?.size.y ?? 20),
       height: String(shape?.size.z ?? 10),
+      bore: String(bore?.size.x ?? 0),
       x: String(target?.position.x ?? 0),
       y: String(target?.position.y ?? 0),
       z: String(target?.position.z ?? 0),
@@ -186,6 +192,12 @@ export function geometryDraft(body: ModelCadObject | null, path = '') {
 }
 
 export type GeometryDraft = ReturnType<typeof geometryDraft>;
+export function editFinishDistances(shape: ModelCadShape, draft: GeometryDraft) {
+  shape.finishes?.forEach((finish, index) => {
+    const label = finish.kind === 'fillet' ? 'Fillet radius' : 'Chamfer distance';
+    finish.distanceMm = numeric(draft.finishDistances[index], label);
+  });
+}
 export function editedGeometry(body: ModelCadObject, draft: GeometryDraft) {
   const result = structuredClone(body);
   const { path, values } = draft;
@@ -196,27 +208,49 @@ export function editedGeometry(body: ModelCadObject, draft: GeometryDraft) {
   }
   const originalOperation = shape.boolean?.operation;
   const face = extrusionFace(shape);
-  if (face) {
-    const { outer, hole } = face;
-    const depth = numeric(values.height, 'Extrusion distance');
-    if (hole && outer.size.z !== depth) hole.size.z = depth + (hole.size.z - outer.size.z);
-    shape.size.z = outer.size.z = depth;
-  } else if (shape.boolean) {
+  if (shape.kind === 'sphere') {
+    const diameter = numeric(values.length, 'Diameter');
+    shape.size = { x: diameter, y: diameter, z: diameter };
+  } else if (shape.boolean && !face) {
     if (!draft.operation) throw new Error('Choose a Boolean operation.');
     shape.boolean.operation = draft.operation;
   } else {
-    const circle = shape.kind === 'cylinder' || shape.profile?.kind === 'circle';
-    const x = numeric(values.length, circle ? 'Diameter' : 'Length');
-    const y = circle ? x : numeric(values.width, 'Width');
-    const { size } = shape;
-    size.x = x;
-    size.y = y;
-    size.z = numeric(values.height, 'Height');
+    const outer = face?.outer ?? shape;
+    const { size } = outer;
+    const depth = numeric(values.height, face ? 'Extrusion distance' : 'Height');
+    if (face?.regular) {
+      const flats = numeric(values.width, 'Across flats');
+      if (flats !== size.y) {
+        const resized = hexagon(flats, depth);
+        outer.profile = resized.profile;
+        size.x = resized.size.x;
+        size.y = resized.size.y;
+      }
+    } else {
+      const circle =
+        outer.kind === 'cylinder' || outer.kind === 'cone' || outer.profile?.kind === 'circle';
+      size.x = numeric(values.length, circle ? 'Diameter' : 'Length');
+      size.y = circle ? size.x : numeric(values.width, 'Width');
+    }
+    if (face?.hole) {
+      const bore = numeric(values.bore, 'Bore diameter');
+      if (bore < 0.5 || bore >= Math.min(size.x, size.y))
+        throw new Error(
+          'Bore diameter must be at least 0.5 mm and smaller than the outer profile.',
+        );
+      const tool = face.hole.size;
+      tool.x = tool.y = bore;
+      if (size.z !== depth) tool.z = depth + (tool.z - size.z);
+      shape.size.x = size.x;
+      shape.size.y = size.y;
+    }
+    shape.size.z = size.z = depth;
     if (draft.taper) shape.topDiameterMm = numeric(values.top, 'Top diameter');
     else delete shape.topDiameterMm;
   }
   if (shape.edgeTreatment)
     shape.edgeTreatment.distanceMm = numeric(values.distance, 'Edge distance');
+  editFinishDistances(shape, draft);
   if (shape.boolean && originalOperation !== shape.boolean.operation)
     resize(shape, shape.boolean.operation);
   return finishEdit(body, result, path);
@@ -317,10 +351,16 @@ export function regularHexagon(contour: ModelCadSketchContour) {
   );
 }
 
+export function hasSolidSketch(shape: ModelCadShape) {
+  while (shape.boolean) shape = shape.boolean.operands[0].shape;
+  return shape.kind !== 'sphere' && shape.kind !== 'cone';
+}
+
 // Read actual operand profiles. A mixed-depth Boolean opens the selected
 // operand (the base by default) instead of projecting unrelated solids.
 export function solidSketch(body: ModelCadObject, path = ''): SolidSketch {
   let target = geometryAt(body, path).shape;
+  if (!hasSolidSketch(target)) throw new Error('This solid has no planar sketch.');
   while (true) {
     if (target.boolean || target.edgeTreatment) {
       const contours = planarContours(body, target);
@@ -364,6 +404,7 @@ export function replaceSketch(
       replacement.kind = old.kind;
       delete replacement.profile;
     }
+    if (old.finishes) replacement.finishes = structuredClone(old.finishes);
     if (old.topDiameterMm !== undefined) {
       if (replacement.kind !== 'cylinder')
         throw new Error('Remove the taper before changing the profile type.');

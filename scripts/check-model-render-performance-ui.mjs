@@ -701,7 +701,9 @@ try {
     assert.ok(Object.values(restored).every(Boolean), JSON.stringify(restored));
     assert.equal(await page.locator('.pcb-model-canvas canvas').count(), 1);
     report.unsupportedMaterial = restored;
-    await page.getByRole('button', { name: 'Retry 3D preview', exact: true }).click();
+    await page.evaluate(() => window.setModelActive(false));
+    await page.waitForFunction(() => !window.modelLifecycle.active);
+    await page.evaluate(() => window.setModelActive(true));
     await unsupported.waitFor({ state: 'hidden' });
     await ready('latest-after-unmount');
     assert.equal(await page.locator('.pcb-model-canvas canvas').count(), 1);

@@ -3,7 +3,12 @@ import { isOwnedPCB } from '../lib/immutable-project';
 import type { PCBFillSolver, PCBFillContours } from '../lib/pcb-fill-preparation';
 import type { PCBRuleChecker } from '../lib/pcb-rule-check';
 import { displayPositions, type DisplayInput } from './pcbDisplayInput';
-import { type CalculatedDisplay, prepareCalculatedDisplay } from './pcbPresentationAnalysis';
+import { awaitPCBGeometry, configurePCBGeometry } from './pcbGeometryRuntime';
+import {
+  type CalculatedDisplay,
+  hasPreparedConnectivity,
+  prepareCalculatedDisplay,
+} from './pcbPresentationAnalysis';
 
 export type CalculationReply<T> =
   { boardId: string; result: T } | { boardId: string; error: string };
@@ -110,10 +115,12 @@ export function createPCBDisplaySession(
       }
       signal.throwIfAborted();
     },
-    position(board: PCB, signal: AbortSignal) {
-      if (!current || current.busy || signal.aborted) return;
+    position(board: PCB, signal?: AbortSignal) {
+      if (!current || current.busy || signal?.aborted || hasPreparedConnectivity(board)) return;
       const input = displayPositions(current.basis, board);
-      if (input) void prepare(current, board, input, signal);
+      // A settled preview may become the published board during this request.
+      // Its derivative belongs to the exact board and the visible session.
+      if (input) void prepare(current, board, input, signal ?? current.stop.signal);
     },
     dispose,
   };
@@ -121,12 +128,15 @@ export function createPCBDisplaySession(
 
 const pending = new WeakMap<PCBFillContours, CalculatedDisplay>();
 const calculateCopper: PCBFillSolver = async (plan, signal) => {
+  await awaitPCBGeometry(signal);
   const result = await calculate<CopperResult>(
     () =>
-      new Worker(new URL('./pcbCommitFill.worker.ts', import.meta.url), {
-        type: 'module',
-        name: 'OpenPE copper transaction',
-      }),
+      configurePCBGeometry(
+        new Worker(new URL('./pcbCommitFill.worker.ts', import.meta.url), {
+          type: 'module',
+          name: 'OpenPE copper transaction',
+        }),
+      ),
     plan,
     signal,
   );

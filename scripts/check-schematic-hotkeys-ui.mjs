@@ -14,7 +14,7 @@ import {
   selectSourceFile,
 } from './source-editor-test-helpers.mjs';
 import { openSchematicPanel } from './schematic-visualization-test-helpers.mjs';
-import { closeDisplayDrawer } from './visualization-test-helpers.mjs';
+import { selectCanvasMode, closeDisplayDrawer } from './visualization-test-helpers.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 
 const { emptyCircuit, createPart, libraries, pinPositions, serializeCircuit, snap, uid } = await tsImport(
@@ -2357,6 +2357,8 @@ try {
       for (const tool of ['Wire', 'Interaction mode', 'Annotation mode', 'Drag with connections']) {
         if (tool === 'Drag with connections') {
           await runCanvasAction(t.page, tool);
+        } else if (tool === 'Annotation mode') {
+          await selectCanvasMode(t.page, 'Annotation');
         } else await t.button(tool).click();
         await settleInspection(t.page);
         assert.equal(

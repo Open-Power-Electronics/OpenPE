@@ -4,26 +4,16 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
+import { nativeFileState, nativeFilterFiles } from './native-file-test-helpers.mjs';
 import { readSource, fillSource, projectHistory } from './source-editor-test-helpers.mjs';
-import { parseProject, projectFromNativeFiles, projectNativeFiles } from '../server/project-format.mjs';
-import { formatTestProjectSource } from './format-test-project.mjs';
+import { projectFromNativeFiles } from '../server/project-format.mjs';
 
 const dir = path.resolve('test-results', 'history-' + Date.now());
 await mkdir(dir, { recursive: true });
 const nativeDir = path.join(dir, 'design');
 await mkdir(nativeDir);
 const names = ['circuit.kicad_pro', 'circuit.kicad_sch', 'circuit.kicad_pcb'];
-const fixture = parseProject(formatTestProjectSource());
-for (const footprint of fixture.pcb.footprints) {
-  const part = fixture.schematic.parts.find((part) => part.id === footprint.symbolId);
-  (part.fields ??= {}).Footprint = footprint.libraryId;
-}
-for (const net of fixture.pcb.nets) {
-  if (net.name === '/IN' || net.name === '/OUT') net.name = net.name.slice(1);
-}
-const initialFiles = Object.fromEntries(
-  projectNativeFiles(fixture, names[0]).files.map(({ name, source }) => [name, source]),
-);
+const initialFiles = await nativeFilterFiles(names[0]);
 initialFiles[names[0]] = JSON.stringify({
   ...JSON.parse(initialFiles[names[0]]),
   text_variables: { NOTE: 'Retain this setting' },
@@ -40,6 +30,7 @@ await Promise.all(
   ),
 );
 const file = path.join(nativeDir, names[0]);
+const initialState = await nativeFileState(nativeDir, names);
 const diskFiles = async () =>
   Object.fromEntries(
     await Promise.all(
@@ -128,8 +119,8 @@ try {
   await button('Commit').click();
   await history.getByText('Version created.', { exact: true }).waitFor();
   assert.deepEqual(
-    await diskFiles(),
-    initialFiles,
+    await nativeFileState(nativeDir, names),
+    initialState,
     'Creating a version never writes the native destination.',
   );
   await history
@@ -160,12 +151,15 @@ try {
   if (await button('Apply').isEnabled()) await button('Apply').click();
   await fileMenuAction(page, 'Save');
   await page.locator('.project-navigation .dirty-dot').waitFor({ state: 'hidden' });
-  assert.deepEqual(await diskFiles(), applied);
   await fileMenuAction(page, 'Close project');
   await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
+  assert.deepEqual(await diskFiles(), applied);
   await button('Open project').click();
   await page.getByTestId('schematic-canvas').waitFor();
   await button('Git').click();
+  const versions = history.getByRole('navigation', { name: 'Project versions', exact: true });
+  await versions.getByText('Tune resistor', { exact: true }).waitFor();
+  await versions.getByText('Initial design', { exact: true }).waitFor();
   await history.getByLabel('0 changed files', { exact: true }).waitFor();
   assert.equal(await history.locator('.history-entries > button').count(), 3);
   assert.deepEqual(errors, []);

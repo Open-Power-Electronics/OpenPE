@@ -1,9 +1,10 @@
 # Native KiCad 10 projects and Source
 
-KiCad 10's native file formats are OpenPE's design storage. A project uses JSON
+OpenPE keeps the electrical design in native KiCad 10 files. A project uses JSON
 settings (`.kicad_pro`), a root S-expression schematic and any supported child sheets (`.kicad_sch`), an optional
-S-expression PCB (`.kicad_pcb`) and supporting files. Source edits those files
-directly. Structured snapshots serve private IPC, recovery, fixtures and history.
+S-expression PCB (`.kicad_pcb`) and supporting files. Source edits these texts
+directly. The PCB's optional [Assembly document](#model-cad-parameters) is a
+separate `.FCStd` file. Structured snapshots serve private IPC, recovery, fixtures and history.
 [KiCad file format reference](https://dev-docs.kicad.org/en/file-formats/)
 
 Desktop **Open project** accepts a `.kicad_pro` or `.kicad_pcb` file. The host
@@ -141,8 +142,9 @@ library files retain their ordinary native preservation contract.
 Drawn component models use standard STEP sidecars. The PCB stores a native
 model link to `${KIPRJMOD}/models/<name>-<SHA-256>.step` when a drawing name
 is supplied. The hash identifies the verified bytes. Save and Save as publish
-the verified bytes through the existing component model store. The solid list
-is an editor draft only. Replacing a model draws a new file and retains the
+the verified bytes through the existing component model store. Profiles,
+Boolean operands, edge selections and local drawing IDs stay in the editor
+draft. Component drawing adds no Assembly CAD variable or sketch sidecar. Replacing a model draws a new file and retains the
 slot’s transform and display settings. Imported package models retain their
 native transforms and display flags through the same Save writer. Existing STEP
 files supply their exact reference geometry in Model.
@@ -165,14 +167,22 @@ use `on_board no` and `exclude_from_sim yes` initially. Save, Source, recovery
 and history retain both files.
 
 New Untitled project starts with complete empty `untitled.kicad_pro`,
-`untitled.kicad_sch` and `untitled.kicad_pcb` native texts. Its empty Model CAD
-is stored in `OPENPE_MODEL_CAD` within the project settings, not a separate design
-format. These files are the initial clean Core baseline before any view opens.
+`untitled.kicad_sch` and `untitled.kicad_pcb` native texts. Project settings
+store the empty [Default tag](CORE.md#component-tags) in `OPENPE_COMPONENT_TAGS`.
+Creating the first Assembly solid adds `untitled.FCStd` to the native set.
+These files are the initial clean Core baseline before any view opens.
 
 Local footprint checks may reuse an exact internally owned collection only with
 the same owned schematic, nets and copper stack. Every validation still
 checks its UUIDs against the complete project and includes its fill vertices in
 the board total. A failed board validation publishes no new reusable result.
+
+The native writer keys each retained footprint chunk by its owned record,
+linked captions and path, schematic identity and exact ordered net table.
+For changed native boards of at least 262,144 characters, preparation may
+yield between generating the board, parsing its immutable chunks and merging
+retained metadata. Both scheduled and synchronous callers use the same writer
+and expose only complete file sets.
 
 Private snapshot component checks reuse only exact internally owned flattened
 components after the complete document check succeeds. Changed, mutable and
@@ -255,7 +265,6 @@ Native `.kicad_pro` text variables retain application-owned project metadata:
 | `OPENPE_COMPONENT_TAGS`                     | Version 1 component tag names, colors and schematic member IDs. |
 | `OPENPE_COMPONENT_RULES`                    | Version 1 project component clearance and directed rules owned by primary-schematic component UUIDs. Targets are schematic components or native PCB pads. |
 | `OPENPE_PAD_PLACEMENT_RULES`                | Version 1 directed pad-to-pad and pad-to-footprint placement rules identified by native PCB UUIDs. |
-| `OPENPE_MODEL_CAD` / `org.openpe.model-cad` | Version 1; up to 64 identified box/cylinder/extrusion/Boolean bodies with XYZ pose, dimensions, material, optional RGB color, opacity and bounded geometry recipes                              |
 
 ### Component tags
 
@@ -265,8 +274,8 @@ IDs are nonempty strings of up to 200 characters. Tag IDs are unique, and
 each tag lists distinct schematic symbol IDs. Names are unique after Unicode
 normalization and lowercasing and contain 1–64 characters. Names and IDs
 exclude controls and leading or trailing whitespace. Colors use `#RRGGBB`.
-The ID `default` and name `Default` are reserved. An untagged component
-has no membership entry. The limits are 128 tags, 4,096 total memberships
+An untagged component has no membership entry.
+The limits are 128 tags, 4,096 total memberships
 and 512,000 characters for the variable. Absence means no tags.
 Clearing the last tag removes the variable.
 Source validates the structure and retains unavailable IDs. See
@@ -300,45 +309,94 @@ history and KiCad carry the native text variables.
 
 ### Model CAD parameters
 
+Assembly saves `<project-stem>.FCStd` beside the KiCad project. The native
+reader admits one matching, regular, root-level companion with its PCB.
+Matching is case-insensitive. Unrelated FreeCAD files stay untouched.
+The reader rejects embedded CAD settings and unsupported documents before
+editing or saving. For the supported workflow, see
+[Edit in FreeCAD and return to Assembly](EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly).
+
+OpenPE writes a stored ZIP in FreeCAD's sequential read order. `Document.xml`
+comes first, then placed OpenCASCADE BReps and binary edge lists, followed by
+`GuiDocument.xml`. Each final part has an OpenPE UUID, material, optional
+footprint link and exact recipe. The orthographic view frames the solids.
+Editable Part primitives and supported machining operations use native
+dependencies. A `Part::Cut` references stock and a tool or a `Part::MultiFuse`
+of tools. Their placements are relative to the parent operation. A rectangular
+or circular extrusion uses a native box or cylinder and keeps its Assembly
+profile. The tree fits up to 256 objects, including helpers, with a place
+reserved for each of the 64 possible final parts when present. Polygon stock,
+finished Boolean results and operations that exceed the remaining helper
+budget use a placed `Part::Feature` with the full editable Assembly recipe.
+FreeCAD can move these parts or use them in new operations. Their earlier
+dimensions remain editable in Assembly.
+
+FreeCAD can resave the document with DEFLATE compression, updated placements,
+labels, uniform colors and transparency. The reader follows explicit Base,
+Tool and Shapes links. It recognizes complete Part boxes, cylinders, reducing
+cones and spheres, cuts, fusions, intersections and equal-distance fillets
+and chamfers on supported edges. For multi-part intersections the saved
+mode determines whether to intersect all inputs or intersect the first
+with the union of the rest. The reader rejects results that would merge
+separate solids. A new cut or edge operation carries forward the first
+part's identity. New independent primitives receive stable IDs.
+Source and final part counts, stock dimensions, operation depth and global
+UUID and footprint validation still apply. Keep the OpenPE properties intact.
+Part Design bodies, Sketcher constraints, arbitrary shapes, expressions,
+external references, shared operands and unrecognized attachments are outside
+the supported subset. Unsupported input leaves the project and file alone.
+
+Both the archive and its expanded members are bounded to 32,000,000 bytes.
+The host checks directory records, member names, sizes, CRCs, links and XML
+before reconstruction. It never extracts supplied paths or executes a
+document. For a FreeCAD resave the host rebuilds solids from supported data
+and compares their tessellations with the saved BReps in an isolated WASM
+reader. The check compares mesh count, bounds and surface moments within
+0.025 mm, and area and volume within 0.015% with an absolute tolerance floor
+of 0.00005 in the respective units. This is a consistency check. It cannot
+establish exact mathematical equivalence or suitability for manufacture.
+
+The native packet carries a read-only `Document.xml` representation with
+encoding `fcstd`. OpenPE archives use their exact member. A FreeCAD resave
+uses the normalized Assembly projection of the validated tree. Assembly
+owns edits. Undo, dirty comparison, recovery and history keep that projection
+and the validated `org.openpe.model-cad` extension. The desktop grant or
+mounted browser document retains the verified archive for byte-exact reuse
+while the projected design is unchanged. Changed solids regenerate the
+supported tree, appearance and camera. FreeCAD window, selection, view and
+operation history do not transfer. A CAD-only edit preserves every KiCad
+byte. Paths, display meshes and solver results stay out of the design.
+
 A top-level body may store `footprintId`, the exact UUID of one footprint
 on the project PCB. Several bodies may reference it. Native loading and
-Source reject missing targets. The link stays in `OPENPE_MODEL_CAD` and
+Source reject missing targets. The link stays in the Assembly document and
 is excluded from geometry keys and Boolean operands. It carries no path
 or file permission. [Model resolution](LAYOUT.md#model-resolution-and-alignment)
 defines its relationship to native PCB model assignments.
 
-Model CAD stores current version-1 boxes/cylinders and bounded analytic recipes. Each body may retain a
+The version-1 recipe holds up to 64 boxes, cylinders, spheres, cones, profile
+extrusions or Boolean results. Each body may retain a
 `color` override as a six-digit RGB hex string (`#RRGGBB`); absent color uses the
 selected material palette. Color is independent of material and opacity, survives
 native Save/Source/history and is excluded from geometry recipes and kernel keys. Extrusions use local XY
 rectangle/circle profiles or 3–128-point simple implicitly closed polygons;
 polygon bounds are centred and match X/Y dimensions. Z is extrusion depth.
-Optional chamfer/fillet stores 1–448 unique semantic base-edge IDs; profile rims,
-and vertical edges are resolved against the unchanged base geometry.
-Retired rim-group strings are rejected. Explicit selections do not infer Boolean
-topology or persist mesh/kernel entity tags. Boolean
-recipes contain two geometry-only operands with local pose and
-union/difference/intersection; operand trees omit document identities/material,
-with Boolean depth at most four below the root and at most 32 operations.
-Boolean size is a conservative centred envelope, not construction geometry.
-Body/face/edge/line selection and Boolean operand roles are presentation state;
-only committed solid recipes enter the native CAD variable. Sketch contour Booleans compile equal-depth extrusions into the same bounded Boolean tree; selected-corner sketch fillets/chamfers become existing analytical `side:N` edge treatments on those operands, without persisting the draft-only `cornerTreatment` field; plane, draft contours and drawing state stay local until the user creates or updates the solid. Independent curve or surface artifacts are outside this solid document format.
+A base chamfer or fillet stores up to 448 distinct rim and vertical edge IDs.
+Additional finishes on the resulting solid use ordered groups of local curve
+bounds and lengths. A missing or ambiguous match stops preparation. Display
+indices and kernel tags are transient. Boolean operations preserve the ordered
+target and tool as geometry with local pose. The tree allows four Boolean
+levels below the root and 32 operations. Its size records a centred envelope.
+Sketch regions compile to extrusions and Boolean operands. Selected sketch
+corners become `side:N` treatments. The plane, datum, draft and selection
+remain local until a solid is committed.
 
-The [EMC Flyback assembly](EMC-FLYBACK.md#enclosure-cad) stores ordinary solids
-in `OPENPE_MODEL_CAD`. Machining stores the same primitive, polygon extrusion
-and Boolean operands. The entry form and drawing datum are transient.
-Dedicated `holes` fields, including empty arrays, and retired hole-rim IDs are
-unsupported and rejected without importing or rewriting their native files.
-Cylinder/circle X/Y extents are equal diameters. A cylinder may specify a
-smaller `topDiameterMm` for a conical frustum, including in Boolean operands.
-The [CAD contract](API.md#model-cad-capabilities) defines its limits.
-The complete CAD JSON is at most 256,000 characters. UUIDs remain unique across
-the project. Native admission validates current geometry and rejects retired enclosure data.
-Source validates the CAD variable against the complete project; new advanced
-geometry requires host preflight before one Core commit. CAD-only edits retain
-schematic/PCB bytes and unrelated settings. Meshes, STEP exports, solver data and
-local paths never enter these variables. [Layout and Assembly](LAYOUT.md) defines
-editing and geometry limits.
+Cylinders and circular extrusions have equal X/Y diameters. A smaller
+`topDiameterMm` defines a frustum. A cone has a single base diameter and an
+apex. Spheres have one common diameter on all axes. The complete CAD recipe is
+bounded to 256,000 characters. UUIDs remain unique across the project. See the
+[API limits](API.md#model-cad-capabilities), [editing workflow](LAYOUT.md#model-cad)
+and [EMC Flyback example](EMC-FLYBACK.md#enclosure-cad).
 
 ## Schematic hierarchy
 
@@ -474,7 +532,8 @@ Validation rejects
 traversal, links, nonregular/oversized files, case-insensitive duplicate names,
 file/directory overlap and invalid entry membership. The aggregate file-set
 limit is 96 MB. A native PCB file supports up to 20 MB of UTF-8 text and three
-million syntax nodes or atoms. Other native files are limited to 8 MB each.
+million syntax nodes or atoms. An Assembly archive supports up to 32 MB with
+each XML member bounded to 2 MB. Other native files are limited to 8 MB each.
 The native reader streams nested directory entries within the supported
 native path depth. It applies the file-count and byte budgets to admitted
 source files. Ordinary directory browsing uses its own listing budget.
@@ -487,7 +546,57 @@ owned file packet lends its encoder once, then releases it; public files remain
 ordinary independent string containers. Clean imports retain their original
 bytes. These derivations never replace project, native-file or size validation.
 
-Save validates the complete project and preflights the native destinations before
+In browser development, Save prepares the full native set before starting any
+download. The project, root schematic, PCB and matching `.FCStd` download as
+separate files. `<stem>-support.zip` collects the remaining native files,
+including child sheets, library tables, symbols, footprints and rules, when
+present. Extract it alongside the main files to preserve relative paths and
+encodings. Browser Open accepts the main files together. Use the desktop
+reader for a full directory tree. The browser cannot verify whether the
+user or browser accepted each download.
+
+### Editing in one application at a time
+
+Save and close a desktop project before opening its files in FreeCAD or
+KiCad. Close the external files after saving, then reopen the project in
+OpenPE. An open project keeps its files even while another tab or project
+is active. The browser only receives copies and cannot lock originals.
+
+On acceptance the desktop host rechecks the observed identity and bytes of
+the project, admitted schematic sheets, board and matching `.FCStd` before
+granting access. It keeps read handles for those files. Shared libraries,
+rules, models and unrelated files stay outside this set. A KiCad
+`~<filename>.lck` marker on a writable volume identifies OpenPE for each
+`.kicad_pro`, `.kicad_sch` and `.kicad_pcb`. An existing marker blocks
+admission. OpenPE removes only its own markers. If another editor removes a
+warning, the next Save can restore it. After an abnormal exit a stale marker
+may remain. Verify that all editors are closed before resolving it.
+
+Windows uses [exclusive file handles](https://docs.libuv.org/en/v1.x/fs.html#c.UV_FS_O_EXLOCK)
+to deny other opens for reading, writing and replacement. The KiCad warning
+can be overridden without releasing those handles. FreeCAD may already have
+a copy in memory with no open file handle. OpenPE cannot detect or close that
+window. While OpenPE holds the file, FreeCAD can still edit its in-memory
+copy but cannot save over the original. Check for changes in both editors
+before saving a previously loaded copy after release.
+
+During Save the host keeps each handle until the synchronous file replacement
+or removal, then immediately opens the replacement exclusively. There is no
+continuous lock across that rename. On macOS, exclusive opens are advisory. On Linux
+the KiCad markers are cooperative. Neither platform prevents an application
+that ignores the locks from accessing a file. OpenPE rechecks file identity
+before writing. Always use the close and reopen sequence.
+
+Save as holds the original set and reserves the destination until publication
+succeeds. On cancellation or failure the original project stays open. Project
+close releases only that grant. Replacing the main document, losing its
+renderer or closing the window revokes all grants immediately. If a Save
+has already replaced some files, the host keeps the handles through rollback.
+It can only verify and restore files that transaction already published.
+
+### Saving a native project
+
+Desktop Save validates the complete project and preflights the native destinations before
 preparing verified model and footprint assets. Its private snapshot carries the
 native texts prepared for the selected destination. The host writes that backing,
 retaining explicit simulation flags and native order.
@@ -496,7 +605,7 @@ styles, unknown attributes or duplicate records.
 
 Save and Save as pickers choose a `.kicad_pro` destination outside the host's
 example roots. An opened example can still Save to its live granted destination
-without a picker. Save as renames the matching schematic/PCB,
+without a picker. Save as renames the matching schematic, PCB, `.FCStd`,
 project-bound `.kicad_dru` files, `symbols/<stem>.kicad_sym` files and
 `footprints/<stem>.pretty/` directories, including supported native root library locations.
 Root library tables update only the corresponding `${KIPRJMOD}` URI values;
@@ -505,6 +614,11 @@ other table text remain unchanged. These auxiliary files belong to native Source
 undo, recovery and history. Save protects all other open projects' source files
 and rechecks native destinations after preparing assets. It replaces individual
 native files atomically and attempts to restore written siblings on failure.
+Deleting the last solid removes only the exact companion owned by the live
+grant on successful Save. The host checks for external edits, removal and
+filename collisions. If a sibling write fails, rollback restores the previous
+companion only while the published file or its absence still matches the
+operation. An external replacement stays untouched and the error identifies it.
 Update baseline/grant only after success. Cancellation/failure preserves work.
 Valid Source may already have committed before a picker is cancelled; that edit
 remains undoable. Invalid Source blocks the picker/write.
@@ -548,9 +662,10 @@ Archives contain generated files only.
 - OpenSCAD exports Model CAD solids from a project with a PCB. Its millimetre
   text uses native PCB X/Y with Z = 0 at the PCB mid-plane. It retains poses,
   Boolean cutouts and recipes, per-body color overrides or material colors, and
-  opacity. Circles are faceted with `$fn = 96`. Tapered cylinders retain both
+  opacity. Spheres use their diameter and cones end at a zero-diameter tip.
+  Circles are faceted with `$fn = 96`. Tapered cylinders retain both
   diameters. Supported fillets are the top circular rim of a cylinder and the
-  pair of bottom Y-parallel box edges. Other fillets and all chamfers reject
+  pair of bottom Y-parallel box edges. Result finishes, other fillets and all chamfers reject
   export before writing. Source edits `.scad` files as ordinary text.
 
 ## Manufacturing export
@@ -654,11 +769,11 @@ zones, perform DRC, change geometry or acquire a project destination.
 The [Gerber specification](https://www.ucamco.com/en/guest/downloads/gerber-format),
 [JLCPCB BOM](https://jlcpcb.com/help/article/bill-of-materials-for-pcb-assembly)
 and [placement requirements](https://jlcpcb.com/help/article/pick-place-file-for-pcb-assembly)
-define the external syntax/column meanings. `lib/export-zip.ts` emits deterministic
+define the external syntax/column meanings. For manufacturing, `lib/export-zip.ts` emits deterministic
 UTF-8, uncompressed ZIP entries with CRC-32, bounded to 128 leaf names and 96 MiB.
 Each Gerber layer caps saved fill processing at 250,000 input vertices and
-output at 32 MiB. No archive paths or imported ZIP contents
-are accepted. Browser downloads compile the same output as the desktop adapter.
+output at 32 MiB. Manufacturing exports accept only leaf names and never
+read imported ZIP contents. Browser downloads compile the same output as the desktop adapter.
 
 Newstroke glyph data is derived from the pinned KiCad 10.0.0 source under
 `resources/third-party-source/newstroke-10.0.0/`; `scripts/build-manufacturing-font.mjs`

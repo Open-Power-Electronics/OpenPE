@@ -1,4 +1,5 @@
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
+import { nativeFileState, nativeFilterFiles } from './native-file-test-helpers.mjs';
 // Explicit opt-in desktop coverage; never part of npm test.
 import { _electron as electron } from 'playwright';
 import { electronTestLaunch } from './electron-test-launch.mjs';
@@ -40,13 +41,12 @@ for (const name of ['A', 'B']) {
   const destination = path.join(dir, name);
   await mkdir(destination);
   nativeFiles[name] = {
+    ...(await nativeFilterFiles(`Project ${name}.kicad_pro`)),
     [`Project ${name}.kicad_pro`]:
       JSON.stringify({
         meta: { filename: `Project ${name}.kicad_pro` },
         text_variables: { NOTE: `Project ${name} native settings` },
       }) + '\n',
-    [`Project ${name}.kicad_sch`]: await readFile('tests/fixtures/rc-filter.kicad_sch', 'utf8'),
-    [`Project ${name}.kicad_pcb`]: await readFile('tests/fixtures/rc-filter.kicad_pcb', 'utf8'),
   };
   files[name] = path.join(destination, `Project ${name}.kicad_pro`);
   await Promise.all(
@@ -56,6 +56,9 @@ for (const name of ['A', 'B']) {
   );
 }
 const original = await diskProject('A');
+const projectState = (name) =>
+  nativeFileState(path.dirname(files[name]), Object.keys(nativeFiles[name]));
+const initialA = await projectState('A');
 const app = await electron.launch({
   ...electronTestLaunch(),
   env: {
@@ -145,7 +148,10 @@ try {
   });
   await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
   await page.reload();
-  const loading = page.getByRole('status', { name: 'Loading workspace', exact: true });
+  const loading = page.getByRole('status', {
+    name: 'Checking for saved project drafts',
+    exact: true,
+  });
   await loading.waitFor();
   const loadingBounds = await loading.boundingBox();
   const markBounds = await loading.locator('.loading-content').boundingBox();
@@ -243,14 +249,8 @@ try {
   );
   await fileMenuAction(page, 'Save');
   await page.locator('.project-navigation [data-active="true"] .dirty-dot').waitFor({ state: 'hidden' });
-  assert.equal(
-    (await diskProject('B')).schematic.parts.find((part) => part.ref === 'R1').value,
-    '3k',
-  );
-  assert.equal(
-    (await diskProject('A')).schematic.parts.find((part) => part.ref === 'R1').value,
-    original.schematic.parts.find((part) => part.ref === 'R1').value,
-  );
+  const savedB = await projectState('B');
+  assert.deepEqual(await projectState('A'), initialA);
   await select('A');
   assert.equal(await readSource(page), '{unfinished A');
   await page.getByText('Project A response', { exact: true }).waitFor();
@@ -263,10 +263,7 @@ try {
   await projectHistory(page, 'Redo');
   await fileMenuAction(page, 'Save');
   await page.locator('.project-navigation [data-active="true"] .dirty-dot').waitFor({ state: 'hidden' });
-  assert.equal(
-    (await diskProject('A')).schematic.parts.find((part) => part.ref === 'R1').value,
-    '2k',
-  );
+  assert.deepEqual(await projectState('B'), savedB);
   await select('B');
   assert.equal(
     await page.getByLabel('Message your agent', { exact: true }).inputValue(),
@@ -381,6 +378,14 @@ try {
   );
   await page.reload();
   await page.getByRole('textbox', { name: 'Project file source', exact: true }).waitFor();
+  assert.equal(
+    (await diskProject('A')).schematic.parts.find((part) => part.ref === 'R1').value,
+    '2k',
+  );
+  assert.equal(
+    (await diskProject('B')).schematic.parts.find((part) => part.ref === 'R1').value,
+    '3k',
+  );
   assert.equal(await readSource(page), recoveryDraft);
   assert.equal(await projectFolders().count(), 2);
   await select('B');
@@ -422,15 +427,15 @@ try {
   await confirmation.getByText('Project B', { exact: true }).waitFor();
   await confirmation.getByRole('button', { name: 'Close dialog', exact: true }).click();
   assert.equal(app.windows().length, 1, 'Cancelling the second project leaves the workspace open.');
-  assert.equal(
-    JSON.parse(await readFile(recoveredFile, 'utf8')).text_variables.NOTE,
-    draftSettings.text_variables.NOTE,
-  );
   await projects()
     .getByRole('button', { name: /^Project A,/ })
     .click({ button: 'right' });
   await fileMenu.getByRole('menuitem', { name: 'Close project', exact: true }).click();
   await projectFolders().nth(1).waitFor({ state: 'detached' });
+  assert.equal(
+    JSON.parse(await readFile(recoveredFile, 'utf8')).text_variables.NOTE,
+    draftSettings.text_variables.NOTE,
+  );
   assert.equal(await projectFolders().count(), 1);
   assert.equal(
     await page.getByLabel('Message your agent', { exact: true }).inputValue(),
@@ -459,21 +464,39 @@ try {
   const quitDestination = path.join(dir, 'saved-before-quit');
   await mkdir(quitDestination);
   const quitFile = path.join(quitDestination, 'saved-before-quit.kicad_pro');
-  await app.evaluate(({ dialog }, file) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
-  }, quitFile);
+  const recoveredB = path.join(dir, 'recovered-b');
+  await mkdir(recoveredB);
+  const recoveredBFile = path.join(recoveredB, 'Project B.kicad_pro');
+  const chooseQuitFile = (file) =>
+    app.evaluate(({ dialog }, file) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+    }, file);
+  await chooseQuitFile(recoveredBFile);
   // A real native validation rejection must retain stored bytes, keep the
   // confirmation open, and permit retry through the original trusted handler.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   await confirmation.getByText('Project B', { exact: true }).waitFor();
   await confirmation.getByRole('button', { name: 'Save', exact: true }).click();
-  await confirmation.getByText('Untitled project', { exact: true }).waitFor();
+  await confirmation
+    .getByText(path.basename(projectFileName, '.kicad_pro'), { exact: true })
+    .waitFor();
+  // Reusing the first destination must leave B protected and the other
+  // project's confirmation available for another picker choice.
+  await confirmation.getByRole('button', { name: 'Save', exact: true }).click();
+  await confirmation.getByRole('alert').filter({ hasText: 'open in another project' }).waitFor();
+  if (process.platform === 'win32')
+    await assert.rejects(readFile(recoveredBFile), { code: 'EBUSY' });
+  await chooseQuitFile(quitFile);
   const beforeWrite = await recoveryObserver.armValidationFailure();
   await confirmation.getByRole('button', { name: 'Save', exact: true }).click();
   await confirmation
     .getByRole('alert')
     .filter({ hasText: 'Test recovery write failure' })
     .waitFor();
+  if (process.platform === 'win32') {
+    await assert.rejects(readFile(recoveredBFile), { code: 'EBUSY' });
+    await assert.rejects(readFile(quitFile), { code: 'EBUSY' });
+  }
   const failedWrite = await recoveryObserver.snapshot();
   assert.equal(failedWrite.validationFaultRejected, true);
   assert.equal(failedWrite.unexpectedValidationSuccess, false);
@@ -502,6 +525,7 @@ try {
   assert.equal(recovered.active, 0);
   assert.equal(recovered.truncated || recovered.metadataWriteFailed, false);
   assert.equal(recovered.httpWrites, 0);
+  await readFile(recoveredBFile);
   const recovery = JSON.parse(await readFile(recoveryObserver.stateFile, 'utf8'));
   assert.equal(recovery.documents.length, 2);
   assert.ok(

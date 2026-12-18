@@ -30,7 +30,7 @@ import PCBGraphic, { pcbTextEm } from './PCBGraphic';
 import PCBSelectionPaint, { netOpacity } from './PCBSelectionPaint';
 import { acceleratedPad, padInk } from './drawing/layout';
 import { acceleratedGraphic } from './drawing/artwork';
-import { useLayoutSelection, type LayoutSelection } from './LayoutSelection';
+import { useLayoutInk, useLayoutSelection, type LayoutSelection } from './LayoutSelection';
 
 const zoneOutlineWidth = 0.08;
 const layerColor = pcbLayerColor;
@@ -99,7 +99,7 @@ export const LayoutFootprintGraphic = memo(function LayoutFootprintGraphic({
   padLayerOrder,
   deferDrills = false,
 }: GraphicProps) {
-  const selected = useLayoutSelection(selection, f.id);
+  const { selected, vector } = useLayoutInk(selection, f.id);
   if (!layers.footprints) return null;
   const pcb = { layers: copperLayers };
   const visibleLayer = (name: string) =>
@@ -141,6 +141,7 @@ export const LayoutFootprintGraphic = memo(function LayoutFootprintGraphic({
   return (
     <g
       key={f.id}
+      ref={selection.attach}
       data-selection-id={f.id}
       className={`layout-footprint${selected ? ' selected' : ''}${placement ? ' is-placement' : ''}`}
     >
@@ -167,7 +168,10 @@ export const LayoutFootprintGraphic = memo(function LayoutFootprintGraphic({
             locked={f.locked || g.locked}
           >
             {(color) => (
-              <g data-footprint-graphic={g.id} data-vector-ink={acceleratedGraphic(g) || undefined}>
+              <g
+                data-footprint-graphic={g.id}
+                data-vector-ink={(!vector && acceleratedGraphic(g)) || undefined}
+              >
                 <PCBGraphic
                   graphic={resolvePCBGraphic(
                     g,
@@ -208,7 +212,8 @@ export const LayoutFootprintGraphic = memo(function LayoutFootprintGraphic({
         const p = padPosition(f, pad);
         const padSelected = selected || inspectedPadId === pad.id;
         const fill = silkscreen ? layerColor(displayedLayer) : padInk(pad, displayedLayer);
-        const vectorInk = !silkscreen && displayedLayer.endsWith('.Cu') && acceleratedPad(pad);
+        const vectorInk =
+          !vector && !silkscreen && displayedLayer.endsWith('.Cu') && acceleratedPad(pad);
         const labels = silkscreen
           ? undefined
           : pcbPadLabels(
@@ -358,7 +363,12 @@ export const LayoutFootprintDrills = memo(function LayoutFootprintDrills({
   const pads = visibleDrillPads({ layers: copperLayers }, f, layers);
   if (!pads.length) return null;
   return (
-    <g data-footprint-drills={f.id} pointerEvents="none" opacity={placement ? 0.65 : undefined}>
+    <g
+      ref={selection.attach}
+      data-footprint-drills={f.id}
+      pointerEvents="none"
+      opacity={placement ? 0.65 : undefined}
+    >
       {pads.map((pad) => {
         const at = padPosition(f, pad);
         const padSelected = selected || inspectedPadId === pad.id;
@@ -415,6 +425,7 @@ export const LayoutFootprintCaptions = memo(function LayoutFootprintCaptions({
   return (
     <g
       key={f.id}
+      ref={selection.attach}
       data-footprint-captions={f.id}
       transform={`translate(${f.x} ${f.y}) rotate(${-f.rotation})`}
       pointerEvents={placement ? 'none' : undefined}

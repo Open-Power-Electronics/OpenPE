@@ -215,8 +215,13 @@ async function checkPackagedModules({ resources, host }) {
       recursive: true,
       withFileTypes: true,
     });
-    if (files.some((entry) => entry.isFile() && excluded.test(entry.name)))
-      throw new Error(`Packaged ${directory} contains vendor reference assets.`);
+    for (const entry of files) {
+      if (!entry.isFile()) continue;
+      if (excluded.test(entry.name))
+        throw new Error(`Packaged ${directory} contains vendor reference assets.`);
+      if (/^(?:~.*\.lck|_autosave-.*\.kicad_(?:sch|pcb))$|\.(?:kicad_prl|fcbak)$/i.test(entry.name))
+        throw new Error(`Packaged ${directory} contains a local editor file: ${entry.name}`);
+    }
   }
   const libraryModels = readdirSync(path.join(resources, 'kicad', '10.0.0', 'models'), {
     recursive: true,

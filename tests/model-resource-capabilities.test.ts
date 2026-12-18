@@ -231,6 +231,30 @@ test('component STEP drawing shares validated GUI and Agent assignment, preservi
     { footprintId: uid() },
   ])
     await assert.rejects(agent.host.execute(command, { ...args, ...invalid }, { actor: 'agent' }));
+  const polygon = {
+    kind: 'polygon',
+    points: Array.from({ length: 16 }, (_, index) => {
+      const angle = (index * Math.PI) / 8;
+      return { x: Math.cos(angle), y: Math.sin(angle) };
+    }),
+  };
+  const copies = Array.from({ length: 64 }, (_, index) => ({
+    kind: 'extrusion',
+    profile: polygon,
+    size: { x: 2, y: 2, z: 1 },
+    rotation: 0,
+    position: { x: index * 3, y: 0, z: 0.5 },
+  }));
+  for (const [actor, target] of [
+    ['human', gui],
+    ['agent', agent],
+  ] as const) {
+    await assert.rejects(
+      target.host.execute(command, { ...args, bodies: copies }, { actor, expectedRevision: '0' }),
+      /32 KiB STEP request limit/,
+    );
+    assert.deepEqual(target.core.getNativeFiles(), before);
+  }
   assert.equal(calls, 0);
   await gui.host.execute(command, args, { actor: 'human', expectedRevision: '0' });
   await agent.host.execute(command, args, { actor: 'agent' });

@@ -46,6 +46,17 @@ import { ungroupProjectSchematic } from './project-objects';
 export { schematicDocumentItems, projectDocumentFootprints } from './project-objects';
 export { projectFootprintSource, projectPackageModelPaths } from './library-project-assets';
 export { footprintModels } from './pcb-models';
+export { freeCadModel } from './freecad-model';
+export { assemblyFeatures } from './freecad-features';
+export {
+  assemblyDocument,
+  assemblyArchive,
+  assemblyModel,
+  isAssemblyArchive,
+  maxAssemblyBytes,
+  placeAssemblyShape,
+  readAssemblyArchive,
+} from './assembly-fcstd';
 export {
   projectNativeFiles,
   projectFromNativeFiles,
@@ -66,13 +77,14 @@ import { controllerModelSources } from './reference-models';
 import {
   isOwnedCircuit,
   isOwnedPCB,
+  isOwnedPointList,
   isOwnedProject,
   isOwnedProjectNode,
   ownProjectData,
 } from './immutable-project';
 import {
   validateNativeSourceFiles,
-  projectNativeFilesSnapshot,
+  prepareNativeFilesSnapshot,
   projectSchematicPages,
   projectSchematicSymbols,
   withEditedNativeSchematic,
@@ -103,7 +115,7 @@ export type Project = {
   extensions: Record<string, unknown>;
   simulationModels?: SimulationModelReference[];
   /** Native source files retained for lossless saving; never renderer paths. */
-  nativeFiles?: { entry: string; files: { name: string; source: string; encoding?: 'latin1' }[] };
+  nativeFiles?: import('./kicad-project').KiCadProjectFiles;
 };
 export {
   MAX_NATIVE_PCB_SNAPSHOT_BYTES,
@@ -200,6 +212,13 @@ function bounded(value: unknown, depth: number, budget: { nodes: number; limit: 
     fail('document nesting or object count exceeds the supported limit.');
   if (typeof value === 'number' && !Number.isFinite(value)) fail('numbers must be finite.');
   if (value && typeof value === 'object') {
+    if (isOwnedPointList(value)) {
+      // The decoder constructs one object and two finite numbers per point.
+      budget.nodes += 3 * value.length;
+      if (depth + 2 > 80 || budget.nodes > budget.limit)
+        fail('document nesting or object count exceeds the supported limit.');
+      return 2;
+    }
     const owned = isOwnedProjectNode(value);
     const cached = owned ? ownedBounds.get(value) : undefined;
     if (cached) {
@@ -1022,7 +1041,7 @@ export function* prepareProjectSource(project: Project): Generator<void, string>
   // The working model may still retain the pre-edit native backing files, while
   // the private object format omits redundant native defaults and raw ordering.
   if (project.nativeFiles) {
-    document.nativeFiles = projectNativeFilesSnapshot(project);
+    document.nativeFiles = yield* prepareNativeFilesSnapshot(project);
     if (owned) yield;
   }
   validateFileDocument(document, true);

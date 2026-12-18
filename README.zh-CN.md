@@ -31,7 +31,9 @@ OpenPE 是面向电力电子工程师的开源 AI 原生桌面工作台，基于
 
 ## 与 Agent 协作
 
-OpenPE 可连接你单独安装的 Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity CLI 运行时。兼容的运行时可以通过限定范围的工具查看当前工程、提出原理图、PCB 和 Assembly 编辑建议，或运行受支持的仿真。在 Review（审阅）模式下，由你决定应用哪些编辑。详见 [Agent tools](docs/API.md#agent-tools)。
+OpenPE 会自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity CLI，也支持部分桌面应用自带的 CLI。在 **Settings → Agents** 中，你可以查看检测到的路径，点击文件夹按钮选择可信的 CLI，或恢复自动检测。OpenPE 会在本机分别保存每个 Agent 的选择。请在对应的服务商应用或 CLI 中登录。
+
+兼容的运行时可以通过限定范围的工具查看当前工程、提出原理图、PCB 和 Assembly 编辑建议，或运行受支持的仿真。在 Review（审阅）模式下，由你决定应用哪些编辑。详见 [Agent tools](docs/API.md#agent-tools)。
 
 在工作台对话中，点击 **Attach files**（添加文件）、将文件拖入输入框，或直接粘贴截图。发送前可预览图片、从 PDF 提取的文字和受支持的 UTF-8 文本文件。详见[附件限制](docs/API.md#chat-attachments)。
 
@@ -53,7 +55,7 @@ OpenPE 可连接你单独安装的 Codex、Claude Code、DeepSeek Harness、Pi �
     </td>
     <td width="33%" valign="top">
       <img src="assets/readme/model-cad.jpg" alt="OpenPE 的 Assembly 视图中，外壳盖板抬起，下方是装配好的电路板">
-      <p><b>Assembly（整板装配）。</b>查看装好元器件的三维电路板，将 CAD 实体关联到 PCB 封装。手动或由 Agent 建出 <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">EMC Flyback 外壳</a>，并导出 STEP 文件。</p>
+      <p><b>Assembly（整板装配）。</b>查看装好元器件的三维电路板，将实体关联到 PCB 封装，手动或借助 Agent 构建 <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">EMC Flyback 外壳</a>。</p>
     </td>
   </tr>
 </table>
@@ -61,12 +63,13 @@ OpenPE 可连接你单独安装的 Codex、Claude Code、DeepSeek Harness、Pi �
 ## 功能
 
 - **KiCad 10 原生文件。**在 Source 中编辑 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb`，保存包含配套资源的可移植工程。保存会逐字节保留未修改的原生文件。
+- **装配文件。**将同名的 `.FCStd` 与 KiCad 工程放在一起，也可将几何模型导出为 STEP。在 OpenPE、KiCad 和 [FreeCAD](docs/EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly) 之间切换前，请先保存并关闭当前工程。
 - **元件标签与网络。**在 **Properties → Setup** 中分配标签，再到 **Visualization → Tags** 选择标签，即可在三个编辑器中追踪导线、[PCB 走线和铺铜](docs/LAYOUT.md#tag-connections)。在 **Visualization → Nets** 中选择网络，可查看该网络的所有分支。[高亮操作说明](DESIGN.md#properties-visualization-and-selection)
 - **装配检查。**查看[焊盘与连接](docs/LAYOUT.md#assembly-tag-inspection)，调整高亮透明度，或在[爆炸视图](docs/LAYOUT.md#exploded-presentation)中分开查看各层和元件。设计中的位置保持不变。
 - **本地检查和制造文件。**无需安装 KiCad，即可运行只读 ERC、DRC 和装配规则检查（ARC），或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
 - **层级原理图。**通过图页引脚连接各页，使用图页路径或层级树切换页面，并将各页的封装和网络同步到 Layout。[原生层级支持范围](docs/FORMAT.md#schematic-hierarchy)
-- **绘制元器件。**在 Draw component 中，用 Symbol 绘制原理图符号，用 Footprint 绘制焊盘和封装图形，用 Model 绘制元器件的 STEP 模型。在 Assembly 中查看整板装配。
-- **[装配渲染](docs/LAYOUT.md#assembly-rendering-and-lifetime)。**在 Settings → Render 中调整背景和地面颜色、布光、分辨率与采样次数，将完成的画面导出为 PNG。
+- **绘制元器件。**在 Draw component 中，用 Symbol 绘制原理图符号，用 Footprint 绘制焊盘和封装图形，用 Model 绘制元器件的 STEP 模型。Model 与 Assembly 共用[二维草图、三维拉伸、切削与边角处理](docs/LAYOUT.md#model-cad)工具。在 Assembly 中查看整板装配。
+- **[装配渲染](docs/LAYOUT.md#assembly-rendering-and-lifetime)。**在 Views 中开启 Render，可直接调整采样次数、分辨率倍率和灯光角度。Settings → Render 还可设置背景和地面颜色、灯光颜色及强度。渲染完成后可导出 PNG。
 - **默认本地。**管理相互独立的工程与对话，恢复设计草稿，比较本地 Git 历史。
 
 ## 内置插件
@@ -84,11 +87,13 @@ OpenPE 可连接你单独安装的 Codex、Claude Code、DeepSeek Harness、Pi �
 
 ## 安装
 
+> **升级至 v0.3.0 前请先备份工程。** 内嵌 `OPENPE_MODEL_CAD` 的工程仍需使用原版本打开。请先阅读[发布说明](docs/releases/v0.3.0.md#before-upgrading)。
+
 请从 [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases) 下载 Windows x64、macOS arm64 或 Linux x64 安装包。安装包格式、系统要求和首次启动步骤见[安装指南](docs/DEVELOPMENT.md#install-the-app)。
 
 ### 从源码运行
 
-按[源码配置指南](docs/DEVELOPMENT.md#run-from-source)安装依赖、准备平台资源并启动开发环境。
+按[源码配置指南](docs/DEVELOPMENT.md#run-from-source)安装 Node.js 和 Rust 的 WebAssembly 编译目标，准备平台资源并启动开发环境。安装包已包含编译好的 PCB 几何计算模块。
 
 ## 文档
 

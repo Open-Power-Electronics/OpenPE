@@ -175,6 +175,10 @@ export default function SymbolPreview({
       else if (svg.getAttribute('viewBox') !== value) svg.setAttribute('viewBox', value);
     };
     const measure = () => {
+      // Retained inspector thumbnails receive the hide mutation too. Reading
+      // computed styles then would flush the entire editor during pickup.
+      // Revealing the ancestor delivers another mutation and resize.
+      if (!interactive && svg.closest('[hidden]')) return;
       const styles = stylesheetEpoch(svg.ownerDocument);
       const scope = JSON.stringify([
         unit,

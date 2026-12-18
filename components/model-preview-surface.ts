@@ -93,6 +93,10 @@ export function createModelPreviewSurface(
   void start().catch(stop);
   return {
     render: schedule,
+    setCamera(view: THREE.Camera) {
+      camera = view;
+      schedule();
+    },
     setActive(value: boolean) {
       active = value;
       if (active) schedule();

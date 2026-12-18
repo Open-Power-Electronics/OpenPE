@@ -78,7 +78,7 @@ function Fixture(){
  window.showBoard=()=>setBoard(board);
  window.activate=setActive;
  return <ComponentTagProvider tags={groups} parts={schematic.parts}>
-   <Preview board={pcb} schematic={schematic} active={active} visible={active} grid={false} viewState={view} errorTarget={null} onRenderSettings={()=>window.settingsRequested=true} onModelChecksChange={report=>window.report=report}/>
+   <Preview board={pcb} schematic={schematic} active={active} visible={active} grid={false} viewState={view} onModelChecksChange={report=>window.report=report}/>
    {settings && <div style={{position:'fixed',bottom:0,left:0,width:500,zIndex:200,background:'var(--surface)',padding:12}}>
      <ModelTransparencySettings/>
    </div>}
@@ -152,22 +152,22 @@ async function check(browser) {
   const drawing = page.locator('.model-tag-drawing');
   const top = drawing.locator('[data-tag-route-layer="F.Cu"]');
   const bottom = drawing.locator('[data-tag-route-layer="B.Cu"]');
-  const checkNetInk = async () => {
+  const checkNetInk = async ({ poursOnly = false } = {}) => {
     assert.equal(await drawing.locator('[data-tag-color]').count(), 0);
     const copper = await drawing.evaluate((el) => getComputedStyle(el).color);
     const strokes = drawing.locator(
       '[data-tag-overlay] [data-tag-connection] path, [data-tag-pin] path',
     );
     const lands = drawing.locator('[data-tag-pad], [data-tag-via], [data-tag-pour] rect');
-    for (const [items, key] of [
-      [strokes, 'stroke'],
-      [lands, 'fill'],
+    for (const [items, key, expected] of [
+      [strokes, 'stroke', poursOnly ? [] : [copper]],
+      [lands, 'fill', [copper]],
     ]) {
       const inks = await items.evaluateAll(
         (nodes, key) => [...new Set(nodes.map((el) => getComputedStyle(el)[key]))],
         key,
       );
-      assert.deepEqual(inks, [copper]);
+      assert.deepEqual(inks, expected);
     }
     assert.ok(
       await drawing.locator('[data-tag-barrel]').evaluateAll(
@@ -195,6 +195,7 @@ async function check(browser) {
     await tab('Tags');
     await toggle('Primary loop');
     assert.equal(await button('Highlight tag Default').count(), 0);
+    assert.equal(await button('Highlight tag Gate charge').getAttribute('aria-pressed'), 'false');
     await ready();
     assert.equal(
       await viewport.getAttribute('data-model-import'),
@@ -231,8 +232,9 @@ async function check(browser) {
     );
     for (const tag of tags.slice(1)) {
       await toggle(tag.name);
-      await top.locator('[data-tag-pour]').waitFor({ state: 'attached' });
-      assert.equal(await drawing.locator('[data-tag-ref]').count(), tag.componentIds.length);
+      await top.locator('[data-tag-pour]').first().waitFor({ state: 'attached' });
+      const members = board.footprints.filter((f) => tag.componentIds.includes(f.symbolId));
+      assert.equal(await drawing.locator('[data-tag-ref]').count(), members.length > 32 ? 0 : members.length);
       assert.equal(await drawing.locator('[data-tag-airwire]').count(), 0);
       assert.equal(await drawer.locator('.tag-visualization [aria-pressed=true]').count(), 1);
       assert.equal(await drawer.locator('[role=alert]').count(), 0);
@@ -431,34 +433,41 @@ async function check(browser) {
     };
     const slider = page.getByRole('slider', { name: 'Explosion distance' });
     const explosion = button('Explosion');
-    const verifySwitches = async () => {
-      const positions = await drawer.locator('.model-view-switch').evaluateAll((switches) =>
-        switches.map((el) => {
-          const { x, y, width, height } = el.getBoundingClientRect();
-          return { x, y, width, height };
-        }),
-      );
+    const verifyViewButtons = async () => {
+      const positions = await drawer
+        .locator('.model-projection-controls [aria-pressed]')
+        .evaluateAll((buttons) =>
+          buttons.map((el) => {
+            const { x, y, width, height } = el.getBoundingClientRect();
+            return { x, y, width, height };
+          }),
+        );
       assert.equal(positions.length, 3);
       assert.ok(
         positions.every(
           (r) =>
-            r.x === positions[0].x &&
-            r.width === positions[0].width &&
+            r.y === positions[0].y &&
+            Math.abs(r.width - positions[0].width) < 1 &&
             r.height === positions[0].height,
         ),
       );
-      assert.equal(positions[1].y - positions[0].y, positions[2].y - positions[1].y);
+      assert.ok(positions[1].x >= positions[0].x + positions[0].width);
+      assert.ok(positions[2].x >= positions[1].x + positions[1].width);
+      assert.ok(
+        await drawer
+          .locator('.model-projection-controls span')
+          .evaluateAll((labels) => labels.every((el) => el.scrollWidth <= el.clientWidth)),
+      );
     };
-    await verifySwitches();
+    await verifyViewButtons();
     assert.equal(await explosion.getAttribute('aria-pressed'), 'false');
     assert.equal(await explosion.getAttribute('aria-expanded'), 'false');
     assert.equal(await slider.count(), 0);
     assert.equal(await distance.isVisible(), false);
-    assert.equal(await button('Radial').count(), 0);
     await page.mouse.move(3, 3);
     await drawer.screenshot({ path: dir + '/assembly-views-collapsed.png' });
-    await button('Render settings').click();
-    assert.equal(await page.evaluate(() => window.settingsRequested), true);
+    assert.equal(await button('Render settings').count(), 0);
+    assert.equal(await button('Render').getAttribute('aria-expanded'), 'false');
     await explosion.press('Enter');
     assert.equal(await explosion.getAttribute('aria-pressed'), 'true');
     assert.equal(await explosion.getAttribute('aria-expanded'), 'true');
@@ -476,8 +485,7 @@ async function check(browser) {
     assert.equal(await distance.inputValue(), '1001');
     assert.equal(await distance.getAttribute('aria-invalid'), 'true');
     await distance.press('Escape');
-    await button('Radial').click();
-    assert.equal(await button('Radial').getAttribute('aria-pressed'), 'true');
+    assert.equal(await drawer.getByRole('group', { name: 'Explosion direction' }).count(), 0);
     await slider.press('ArrowRight');
     const adjusted = Number(await distance.inputValue());
     assert.ok(adjusted > 2);
@@ -485,15 +493,47 @@ async function check(browser) {
     assert.equal(await slider.count(), 0);
     await explosion.click();
     assert.equal(Number(await distance.inputValue()), adjusted);
-    assert.equal(await button('Radial').getAttribute('aria-pressed'), 'true');
+    const distanceTrack = await slider.boundingBox();
+    const trackY = distanceTrack.y + distanceTrack.height / 2;
+    await page.mouse.move(distanceTrack.x + distanceTrack.width / 4, trackY);
+    await page.mouse.down();
+    await page.mouse.move(distanceTrack.x + 1, trackY);
+    assert.equal(await slider.getAttribute('aria-valuetext'), '0 mm');
+    assert.ok(await slider.isVisible());
+    await page.mouse.move(distanceTrack.x + distanceTrack.width / 4, trackY);
+    await page.mouse.up();
+    assert.ok(Number(await distance.inputValue()) > 0);
+    await slider.press('End');
+    assert.equal(await slider.getAttribute('aria-valuetext'), '1000 mm');
+    for (const mm of [1000, 999.99]) {
+      if (mm !== 1000) {
+        await setDistance(mm);
+        await slider.focus();
+      }
+      assert.equal(await distance.inputValue(), String(mm));
+      const [width, content] = await distance.evaluate((node) => [
+        node.clientWidth,
+        node.scrollWidth,
+      ]);
+      assert.ok(content <= width, `${mm} mm needs ${content}px in a ${width}px readout.`);
+    }
+    await slider.press('Home');
+    assert.equal(await slider.getAttribute('aria-valuetext'), '0 mm');
+    assert.equal(await explosion.getAttribute('aria-expanded'), 'true');
+    assert.equal(await drawing.locator('[data-tag-pin]').count(), 0);
+    assert.ok(await slider.evaluate((node) => document.activeElement === node));
+    await slider.press('ArrowRight');
+    assert.ok(Number(await distance.inputValue()) > 0);
     await distance.fill('0');
     await distance.press('Enter');
-    assert.equal(await explosion.getAttribute('aria-pressed'), 'false');
+    assert.equal(await explosion.getAttribute('aria-pressed'), 'true');
+    assert.ok(await slider.isVisible());
+    await drawer.screenshot({ path: dir + '/assembly-explosion-zero.png' });
+    await explosion.click();
     assert.equal(await slider.count(), 0);
     await explosion.click();
-    assert.equal(Number(await distance.inputValue()), 2);
-    await button('Vertical').click();
-    for (const control of [explosion, slider, button('Radial'), button('Top view')]) {
+    assert.equal(Number(await distance.inputValue()), 0);
+    for (const control of [explosion, slider, button('Top view')]) {
       for (const flags of [{ isComposing: true }, { keyCode: 229 }])
         assert.equal(
           await control.evaluate(
@@ -568,13 +608,10 @@ async function check(browser) {
     await setDistance(3);
     await shoot('vertical');
     await checkGuides();
-    await button('Radial').click();
-    await shoot('radial');
-    await checkGuides();
     assert.equal(await drawing.locator('[data-tag-pin]').count(), 4);
-    const radial = await matrix(bottom);
+    const vertical = await matrix(bottom);
     await button('Orthographic projection').click();
-    await changed(radial);
+    await changed(vertical);
     await checkGuides();
     await button('Orthographic projection').click();
     await tab('Objects');
@@ -608,8 +645,14 @@ async function check(browser) {
     await drawer.screenshot({ path: dir + '/assembly-nets-panel.png' });
     await search.fill('clamp');
     const clampNet = button('Highlight CLAMP');
+    const dot = () => clampNet.evaluate((el) => getComputedStyle(el, '::before').backgroundColor);
+    const normalDot = await dot();
     await clampNet.click();
-    await page.locator('.model-net-result span').waitFor();
+    assert.notEqual(await dot(), normalDot);
+    await drawing
+      .locator('[data-tag-connection="CLAMP"] [data-tag-track]')
+      .first()
+      .waitFor({ state: 'attached' });
     assert.equal(await clampNet.getAttribute('aria-pressed'), 'true');
     assert.ok((await drawing.locator('[data-tag-ref]').count()) > 2);
     assert.ok((await drawing.locator('[data-tag-track]').count()) > 0);
@@ -637,7 +680,10 @@ async function check(browser) {
     );
     await tab('Nets');
     await clampNet.click();
-    await page.locator('.model-net-result span').waitFor();
+    await drawing
+      .locator('[data-tag-connection="CLAMP"] [data-tag-track]')
+      .first()
+      .waitFor({ state: 'attached' });
     await tab('Tags');
     assert.equal(await drawer.locator('.tag-visualization [aria-pressed=true]').count(), 0);
     await checkNetInk();
@@ -683,15 +729,16 @@ async function check(browser) {
     await top.locator('[data-tag-track]').first().waitFor({ state: 'attached' });
     await tab('Nets');
     await swRow.click();
-    const summary = page.locator('.model-net-result span');
-    await summary.waitFor();
-    assert.equal(await summary.textContent(), '5 copper paths · 0 airwires');
+    await drawing.locator('[data-tag-connection="SW"]').first().waitFor({ state: 'attached' });
+    assert.equal(await drawing.locator('[data-tag-airwire]').count(), 0);
+    assert.equal(await drawer.getByRole('region', { name: 'Net connections' }).count(), 0);
     await checkNetInk();
     await shoot('connected-net');
     await search.fill('pgnd');
     await button('Highlight PGND').click();
     await drawing.locator('[data-tag-pour]').first().waitFor({ state: 'attached' });
-    await checkNetInk();
+    assert.equal(await drawing.locator('[data-tag-pour]').count(), 4);
+    await checkNetInk({ poursOnly: true });
     await shoot('pgnd-net');
     await search.fill('sw');
     const connectedLoads = pathLoads;
@@ -709,7 +756,7 @@ async function check(browser) {
     await swRow.click();
     await drawing.locator('[data-tag-airwire]').first().waitFor({ state: 'attached' });
     assert.equal(await drawing.locator('[data-tag-airwire]').count(), 1);
-    assert.equal(await summary.textContent(), '4 copper paths · 1 airwire');
+    assert.equal(await drawer.locator('.model-net-list .layout-tag-summary').count(), 0);
     await checkNetInk();
     assert.equal(
       await drawing.locator('[data-tag-airwire]').getAttribute('stroke'),
@@ -748,7 +795,7 @@ async function check(browser) {
     });
     const controls = page.locator('.model-display-panel .editor-visualization-drawer');
     await page.mouse.move(3, 3);
-    await verifySwitches();
+    await verifyViewButtons();
     await controls.screenshot({ path: dir + '/assembly-controls-light.png' });
     assert.ok(
       await controls
@@ -785,7 +832,6 @@ async function check(browser) {
     await tab('Views');
     await button('Isometric view').click();
     await explosion.click();
-    await button('Vertical').click();
     await setDistance(1);
     await tab('Tags');
     const centerWalls = async (

@@ -2,6 +2,7 @@ import { uid, type Point } from './circuit';
 import type { PCB } from './pcb';
 import { pcbPadCopperClearance } from './pcb-zone-settings';
 import { ownProjectData } from './immutable-project';
+import { pcbGeometry } from './pcb-geometry-kernel';
 import { insidePolygon, squaredDistance, trackTouchesPolygon } from './pcb-collision';
 import {
   createIncrementalPCBRoutingPartition,
@@ -62,6 +63,24 @@ function padAtTrackEnd(
   });
 }
 
+function footprintLeads(
+  tracks: Track[],
+  padsByNet: ReadonlyMap<string, PCBTrackAnchor[]>,
+  spend: (units?: number) => void,
+) {
+  if (pcbGeometry) return pcbGeometry.leads(tracks, padsByNet, spend, limitMessage);
+  const bounded = new Map(
+    [...padsByNet].map(([net, pads]) => [net, pads.map(boundPCBTrackAnchor)] as const),
+  );
+  return tracks.flatMap((track) => {
+    const pads = bounded.get(track.netId);
+    if (!pads || track.locked) return [];
+    const start = padAtTrackEnd(track, track.start, pads, spend);
+    const end = padAtTrackEnd(track, track.end, pads, spend);
+    return start || end ? [{ track, start, end, extraIds: [] as string[] }] : [];
+  });
+}
+
 /** Translate selected packages, reconnecting their native track ends while
  * preserving existing contacts between tracks, pads and fixed through vias. */
 export function createPCBFootprintDrag(
@@ -109,20 +128,14 @@ export function createPCBFootprintDrag(
       selected.flatMap((footprint) => footprint.pads.map(({ id }) => [id, footprint] as const)),
     );
     const originalAnchors = borrowPCBTrackAnchors(board, { limitMessage });
-    const movedPads = new Map<string, BoundedPCBTrackAnchor[]>();
+    const movedPads = new Map<string, PCBTrackAnchor[]>();
     for (const anchor of originalAnchors) {
       if (!padOwners.has(anchor.id)) continue;
       const pads = movedPads.get(anchor.netId) ?? [];
-      pads.push(boundPCBTrackAnchor(anchor));
+      pads.push(anchor);
       movedPads.set(anchor.netId, pads);
     }
-    const leads = board.tracks.flatMap((track) => {
-      const pads = movedPads.get(track.netId);
-      if (!pads || track.locked) return [];
-      const start = padAtTrackEnd(track, track.start, pads, spend);
-      const end = padAtTrackEnd(track, track.end, pads, spend);
-      return start || end ? [{ track, start, end, extraIds: [] as string[] }] : [];
-    });
+    const leads = footprintLeads(board.tracks, movedPads, spend);
     if (leads.length > 256) throw new Error(limitMessage);
     const leadIds = new Set(leads.map(({ track }) => track.id));
     const stationaryTracks = board.tracks.filter(({ id }) => !leadIds.has(id));

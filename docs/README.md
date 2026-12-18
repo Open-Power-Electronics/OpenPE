@@ -2,6 +2,8 @@
 
 ## Using OpenPE
 
+Read the [v0.3.0 upgrade notes](releases/v0.3.0.md#before-upgrading) before opening older projects with Assembly data.
+
 <!-- prettier-ignore -->
 | Work | Read |
 | --- | --- |
@@ -14,7 +16,7 @@
 
 ## Developing OpenPE
 
-- [Run from source](DEVELOPMENT.md#run-from-source), [run checks](DEVELOPMENT.md#checks-and-generation) or [build an installer](DEVELOPMENT.md#packaging).
+- [Run from source](DEVELOPMENT.md#run-from-source), [run checks](DEVELOPMENT.md#checks-and-generation), [build locally](DEVELOPMENT.md#packaging) or [prepare a release on GitHub](DEVELOPMENT.md#release-candidates).
 - Find [focused tests](ARCHITECTURE.md#verification) and [regression fixtures](../tests/fixtures/README.md).
 - Read [Architecture](ARCHITECTURE.md), [Core](CORE.md), [API](API.md) and [Plugins](PLUGINS.md) before extending the workbench.
 - See [Contributing](../CONTRIBUTING.md) to report issues or submit changes.

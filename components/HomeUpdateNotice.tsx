@@ -4,19 +4,25 @@ import { useEffect, useId, useState } from 'react';
 import { ArrowUpRight, Sparkles, X } from 'lucide-react';
 import styles from './HomeUpdateNotice.module.css';
 
-const highlightsByVersion: Readonly<Record<string, readonly { title: string; detail: string }[]>> = {
-  '0.2.2': [
-    { title: 'Schematic hierarchy', detail: 'Create subsheets and edit their pins and connections.' },
-    {
-      title: 'Schematic Agent actions',
-      detail: 'Right-click the sheet to organize it or assign tags with an optional prompt.',
-    },
-    {
-      title: 'Rule checks',
-      detail: 'Review schematic, PCB and assembly findings in the updated panels.',
-    },
-  ],
-};
+const highlightsByVersion: Readonly<Record<string, readonly { title: string; detail: string }[]>> =
+  {
+    '0.3.0': [
+      {
+        title: 'Assembly and FreeCAD',
+        detail:
+          'Save solids in a companion .FCStd file. Close the project before switching editors.',
+      },
+      {
+        title: 'Tags and nets',
+        detail:
+          'Follow a tagged connection from the schematic to PCB traces, vias and copper pours.',
+      },
+      {
+        title: 'Agent setup',
+        detail: 'Choose a local CLI in Settings → Agents or use automatic detection.',
+      },
+    ],
+  };
 
 export default function HomeUpdateNotice() {
   const [version, setVersion] = useState<string | null>(null);

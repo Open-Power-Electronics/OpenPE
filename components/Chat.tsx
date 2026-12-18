@@ -69,6 +69,7 @@ export type Agent = {
   version?: string;
   error?: string;
   path?: string;
+  custom?: boolean;
   supportsEffort?: boolean;
   supportsCapabilities?: boolean;
 };

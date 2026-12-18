@@ -26,6 +26,16 @@ export function copyDrawingStyle(node: SVGElement, copy: SVGElement, properties:
   }
 }
 
+/** The gesture viewport only isolates browser layout. Its inner SVG already
+ * uses the board's world coordinates. Keep those vectors in the same paint
+ * order without embedding a foreignObject in the exported image. */
+export function unwrapLayoutMotion(copy: SVGSVGElement) {
+  for (const viewport of copy.querySelectorAll('[data-layout-motion-viewport]')) {
+    const drawing = viewport.firstElementChild;
+    if (drawing) viewport.replaceWith(...drawing.children);
+  }
+}
+
 /** Fit board bounds independently of the interactive camera; keep visible layers. */
 export async function captureLayoutPNG(svg: SVGSVGElement, bounds: PCBBounds): Promise<DrawingPNG> {
   flushLayoutCamera(svg);
@@ -121,6 +131,7 @@ async function captureSVGPNG(
     copies[i].removeAttribute('data-export-opacity');
     copies[i].removeAttribute('tabindex');
   });
+  if (surface === 'layout') unwrapLayoutMotion(copy);
   copy
     .querySelectorAll('[data-annotation-overlay], [data-export-exclude], [data-selection-only]')
     .forEach((node) => node.remove());

@@ -1,9 +1,16 @@
 import * as THREE from 'three';
-import type { ModelCadObject, ModelCadPoint, ModelCadVector } from '../lib/model-cad';
+import {
+  modelCadSelectableEdges,
+  type ModelCadObject,
+  type ModelCadPoint,
+  type ModelCadVector,
+} from '../lib/model-cad';
 import { modelCadSelectableFaceIds } from '../lib/model-cad-selection';
+import type { ModelCadSurface } from './model-cad-boundaries';
 import { setModelCadPose } from './model-cad-mesh';
 
-type ModelCadSelectableFace =
+export type ModelCadSelectableFace =
+  | { id: string; label: string; kind: 'sphere'; radiusMm: number }
   | { id: string; label: string; kind: 'cap'; side: 'top' | 'bottom' }
   | {
       id: string;
@@ -16,7 +23,7 @@ type ModelCadSelectableFace =
   | {
       id: string;
       label: string;
-      kind: 'cylinder';
+      kind: 'cylinder' | 'cone';
       center: ModelCadPoint;
       radiusMm: number;
     };
@@ -33,15 +40,22 @@ function profilePoints(object: ModelCadObject): ModelCadPoint[] {
 }
 
 function circular(object: ModelCadObject) {
-  return (
-    object.kind === 'cylinder' || (object.kind === 'extrusion' && object.profile?.kind === 'circle')
-  );
+  return object.kind === 'cylinder' || object.kind === 'cone' || object.profile?.kind === 'circle';
 }
 
-/** Base analytic faces have stable semantic names; treated/Boolean topology stays body-selectable. */
+/** Untreated analytic faces have stable semantic names. */
 export function modelCadSelectableFaces(object: ModelCadObject): ModelCadSelectableFace[] {
   const ids = modelCadSelectableFaceIds(object);
   if (!ids.length) return [];
+  if (object.kind === 'sphere')
+    return [
+      {
+        id: 'sphere:surface',
+        label: 'Spherical face',
+        kind: 'sphere',
+        radiusMm: object.size.x / 2,
+      },
+    ];
   const faces: ModelCadSelectableFace[] = [
     { id: 'profile:top', label: 'Top face', kind: 'cap', side: 'top' },
     { id: 'profile:bottom', label: 'Bottom face', kind: 'cap', side: 'bottom' },
@@ -49,8 +63,8 @@ export function modelCadSelectableFaces(object: ModelCadObject): ModelCadSelecta
   if (circular(object))
     faces.push({
       id: 'profile:wall',
-      label: 'Outer wall',
-      kind: 'cylinder',
+      label: object.kind === 'cone' ? 'Conical face' : 'Outer wall',
+      kind: object.kind === 'cone' ? 'cone' : 'cylinder',
       center: { x: 0, y: 0 },
       radiusMm: object.size.x / 2,
     });
@@ -79,6 +93,30 @@ export function modelCadSelectableFaces(object: ModelCadObject): ModelCadSelecta
     }
   }
   return faces.filter((face) => ids.includes(face.id));
+}
+
+/** Semantic edges for primitives, or the installed OCC face's exterior wire. */
+export function modelCadFaceEdgeIds(
+  object: ModelCadObject,
+  faceId: string,
+  surfaces: readonly ModelCadSurface[] = [],
+): string[] {
+  if (faceId.startsWith('surface:')) {
+    return surfaces.find((face) => face.id === faceId)?.edgeIds ?? [];
+  }
+  const face = modelCadSelectableFaces(object).find((face) => face.id === faceId);
+  if (!face) return [];
+  if (face.kind === 'wall') {
+    const index = Number(faceId.slice('side:'.length));
+    const next = (index + 1) % profilePoints(object).length;
+    return [faceId, 'profile:top:' + index, 'side:' + next, 'profile:bottom:' + index];
+  }
+  return modelCadSelectableEdges(object)
+    .filter(
+      (edge) =>
+        face.kind === 'cylinder' || face.kind === 'cone' || edge.id.startsWith(faceId + ':'),
+    )
+    .map((edge) => edge.id);
 }
 
 function segmentDistance(point: ModelCadPoint, a: ModelCadPoint, b: ModelCadPoint) {
@@ -135,11 +173,22 @@ export function modelCadFaceAtPoint(
     } else if (face.kind === 'wall') {
       distance = segmentDistance(point, face.start, face.end);
       expected = new THREE.Vector3(face.normal.x, face.normal.y, 0);
+    } else if (face.kind === 'sphere') {
+      expected = new THREE.Vector3(point.x, point.y, point.z);
+      distance = Math.abs(expected.length() - face.radiusMm);
+      expected.normalize();
+      // The hit lies on a triangle chord of the rendered sphere.
+      if (distance > face.radiusMm * 0.002) continue;
+      distance = 0;
     } else {
       const dx = point.x - face.center.x;
       const dy = point.y - face.center.y;
-      distance = Math.abs(Math.hypot(dx, dy) - face.radiusMm);
+      const slope = face.kind === 'cone' ? face.radiusMm / object.size.z : 0;
+      const radius = face.radiusMm - slope * (point.z + object.size.z / 2);
+      distance = Math.abs(Math.hypot(dx, dy) - radius) / Math.hypot(1, slope);
       expected = new THREE.Vector3(dx, dy, 0).normalize();
+      expected.z = slope;
+      expected.normalize();
     }
     const alignment = direction ? direction.dot(expected) : 0;
     if (distance <= tolerance && (!direction || alignment > 0.5))
@@ -169,11 +218,14 @@ export function createModelCadFaceHighlight(
   object: ModelCadObject,
   faceIds: readonly string[],
   color: THREE.ColorRepresentation = 0x66b3ff,
+  surfaces: readonly ModelCadSurface[] = [],
 ): THREE.Group {
   const group = new THREE.Group();
   group.userData.modelCadFaceOverlay = true;
   const selected = new Set(faceIds);
-  const faces = modelCadSelectableFaces(object).filter((face) => selected.has(face.id));
+  const faces = [...modelCadSelectableFaces(object), ...surfaces].filter((face) =>
+    selected.has(face.id),
+  );
   if (faces.length) {
     const material = new THREE.MeshBasicMaterial({
       color,
@@ -188,7 +240,21 @@ export function createModelCadFaceHighlight(
     });
     for (const face of faces) {
       let geometry: THREE.BufferGeometry;
-      if (face.kind === 'cap') {
+      if (face.kind === 'surface') {
+        // Paint just the installed face triangles, preserving holes, slots and curvature.
+        const vertices = face.mesh.attributes.position.array;
+        const indices = face.mesh.index.array;
+        const positions = new Float32Array((face.last - face.first + 1) * 9);
+        let cursor = 0;
+        for (let i = face.first * 3; i < (face.last + 1) * 3; i++) {
+          const index = indices[i] * 3;
+          positions[cursor++] = vertices[index];
+          positions[cursor++] = -vertices[index + 1];
+          positions[cursor++] = vertices[index + 2];
+        }
+        geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      } else if (face.kind === 'cap') {
         geometry = capGeometry(object);
         geometry.translate(0, 0, ((face.side === 'top' ? 1 : -1) * object.size.z) / 2);
       } else if (face.kind === 'wall') {
@@ -204,9 +270,11 @@ export function createModelCadFaceHighlight(
         );
         geometry.setIndex([0, 1, 2, 0, 2, 3]);
         geometry.computeVertexNormals();
+      } else if (face.kind === 'sphere') {
+        geometry = new THREE.SphereGeometry(face.radiusMm, 96, 48);
       } else {
         geometry = new THREE.CylinderGeometry(
-          face.radiusMm,
+          face.kind === 'cone' ? 0 : face.radiusMm,
           face.radiusMm,
           object.size.z,
           96,

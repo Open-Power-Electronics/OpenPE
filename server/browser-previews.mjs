@@ -4,13 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { createModelCadPreviewService } from './model-cad-kernel.mjs';
+import { createAssemblyArchive, createModelCadPreviewService } from './model-cad-kernel.mjs';
 import { createLibraryService, createStepParserPool } from './libraries.mjs';
 import { libraryAssetFailure } from './library-asset-error.mjs';
 import { registerLibraryDatasheetPreview } from './library-datasheets.mjs';
 import { isLibraryPriceRequest } from './library-prices.mjs';
 import { createWorkbenchPlugins, registerWorkbenchPlugins } from './workbench-plugins.mjs';
-import { MAX_PROJECT_REQUEST_BYTES } from './project-format.mjs';
+import { MAX_PROJECT_REQUEST_BYTES, maxAssemblyBytes } from './project-format.mjs';
+import { importAssemblyArchive } from './freecad-reader.mjs';
 
 import {
   createPcbDesignGuidance,
@@ -19,6 +20,8 @@ import {
 import { registerSpice, spiceAnalysisRoutes } from '../plugins/spice-simulation/host/spice.mjs';
 import { registerThermal } from '../plugins/layout-thermal/host/thermal.mjs';
 import { createPluginService, registerPlugins } from './plugins.mjs';
+
+export { maxAssemblyBytes };
 
 function browserProviderPlugins() {
   const appData =
@@ -190,6 +193,51 @@ export async function startBrowserPreviewServer({
     )
       return res.status(401).json({ error: 'Browser preview session expired. Retry the preview.' });
     next();
+  });
+  let preparingAssembly = false;
+  app.post(
+    '/api/browser-preview/read-fcstd',
+    express.raw({
+      type: 'application/octet-stream',
+      limit: maxAssemblyBytes,
+      inflate: false,
+    }),
+    async (req, res) => {
+      if (!Buffer.isBuffer(req.body) || !req.body.length)
+        return res.status(400).json({ error: 'Choose a FreeCAD Assembly document.' });
+      if (preparingAssembly)
+        return res.status(429).json({ error: 'An Assembly file is already in use.' });
+      preparingAssembly = true;
+      try {
+        const source = await importAssemblyArchive(req.body, requestSignal(res));
+        if (!res.destroyed) res.type('application/xml').send(source);
+      } catch (error) {
+        if (!res.destroyed) res.status(422).json({ error: String(error.message).slice(0, 400) });
+      } finally {
+        preparingAssembly = false;
+      }
+    },
+  );
+  app.post('/api/browser-preview/fcstd', express.json({ limit: '1mb' }), async (req, res) => {
+    if (
+      !req.body ||
+      typeof req.body !== 'object' ||
+      Array.isArray(req.body) ||
+      Object.keys(req.body).length !== 1 ||
+      !Object.hasOwn(req.body, 'model')
+    )
+      return res.status(400).json({ error: 'Send one Assembly model.' });
+    if (preparingAssembly)
+      return res.status(429).json({ error: 'An Assembly save is in progress.' });
+    preparingAssembly = true;
+    try {
+      const archive = await createAssemblyArchive(req.body.model, requestSignal(res));
+      if (!res.destroyed) res.type('application/x-extension-fcstd').send(Buffer.from(archive));
+    } catch (error) {
+      if (!res.destroyed) res.status(422).json({ error: String(error.message).slice(0, 4000) });
+    } finally {
+      preparingAssembly = false;
+    }
   });
   app.post('/api/browser-preview/cad', express.json({ limit: '512kb' }), async (req, res) => {
     if (

@@ -11,7 +11,7 @@ import {
 import {
   Eye,
   EyeOff,
-  List,
+  Hourglass,
   MousePointer2,
   Pencil,
   Scan,
@@ -99,7 +99,6 @@ const CanvasAnnotations = forwardRef<CanvasAnnotationsHandle, Props>(
       active && !hidden && objectView === undefined,
       view,
     );
-    const [listed, setListed] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const input = useRef<HTMLTextAreaElement>(null);
@@ -173,7 +172,6 @@ const CanvasAnnotations = forwardRef<CanvasAnnotationsHandle, Props>(
         capturing.current = true;
         setBusy(true);
         setHidden(false);
-        setListed(false);
         try {
           const snapshot = board
             ? capturePCBAnnotationSelection(
@@ -230,7 +228,6 @@ const CanvasAnnotations = forwardRef<CanvasAnnotationsHandle, Props>(
       if (!closeEditor()) return;
       setDraft({ annotation, sessionId, saved: annotations.some((a) => a.id === annotation.id) });
       setHidden(false);
-      setListed(false);
       if (matchesSnapshot(annotation))
         onSelection(
           annotation.elements
@@ -432,41 +429,19 @@ const CanvasAnnotations = forwardRef<CanvasAnnotationsHandle, Props>(
             </button>
           </div>
         )}
-        {listed && (
-          <div className="annotation-list" role="region" aria-label="Canvas annotations">
-            {annotations.length === 0 && <span>No annotations</span>}
-            {annotations.map((a, index) => (
-              <div key={a.id}>
-                <button onClick={() => edit(a)}>
-                  <b>{index + 1}</b>
-                  <span>
-                    {a.comment}
-                    {!matchesSnapshot(a) && (
-                      <small>
-                        {!matchesSurface(a)
-                          ? a.title
-                          : a.basis !== basis
-                            ? 'Captured before latest edits'
-                            : 'Captured from another view'}
-                      </small>
-                    )}
-                  </span>
-                </button>
-                {iconButton(`Delete canvas annotation ${index + 1}`, <Trash2 size={15} />, () =>
-                  remove(a.id),
-                )}
-              </div>
-            ))}
-          </div>
-        )}
         {error && (
           <div className="annotation-error" role="alert">
             {error}
             {iconButton('Dismiss annotation error', <X size={14} />, () => setError(''))}
           </div>
         )}
-        <div className="annotation-toolbar" role="toolbar" aria-label="Annotation tools">
-          <span role="status">{busy ? 'Capturing…' : `Annotating · ${annotations.length}`}</span>
+        <div
+          className="annotation-toolbar"
+          role="toolbar"
+          aria-label="Annotation tools"
+          aria-busy={busy}
+        >
+          {busy && <Hourglass size={16} role="status" aria-label="Capturing annotation" />}
           {iconButton(
             'Select elements',
             <MousePointer2 size={17} />,
@@ -485,14 +460,13 @@ const CanvasAnnotations = forwardRef<CanvasAnnotationsHandle, Props>(
             () => onMode('freehand'),
             mode === 'freehand',
           )}
-          <i />
+          <i aria-hidden />
           {iconButton(
             hidden ? 'Show annotations' : 'Hide annotations',
             hidden ? <EyeOff size={17} /> : <Eye size={17} />,
             () => setHidden(!hidden),
             !hidden,
           )}
-          {iconButton('View annotations', <List size={17} />, () => setListed(!listed), listed)}
           {iconButton(
             'Clear annotations',
             <Trash2 size={17} />,

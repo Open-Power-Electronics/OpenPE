@@ -563,10 +563,17 @@ export default function ComponentDrawingEditor({
   }, [drawings.footprint, importedFootprint, footprintName]);
   const step = useComponentStepDrawing({
     notice,
+    stepName,
     project: basis.project,
     fileId,
     draftPackage,
     active: visible && stepMode,
+    sidebarVisible: propertiesVisible,
+    onShowSidebar: () => {
+      if (propertiesVisible) return;
+      if (sidebar) sidebar.onToggle();
+      else setLocalPropertiesVisible(true);
+    },
     gridSettings: drawingGrid,
     presentation: presentation.step,
     onPresentationChange: (options) => changePresentation('step', options),
@@ -1632,6 +1639,7 @@ export default function ComponentDrawingEditor({
     if ((plan.includes('symbol') && !symbolHasGeometry) || (savesFootprint && !footprintHasGeometry))
       throw new Error('Complete the symbol and footprint geometry before saving.');
     if (plan.includes('step')) {
+      if (step.requestError) throw new Error(step.requestError);
       if (!step.canSave) throw new Error('Complete the model drawing in the desktop app before saving.');
       if (step.target ? !modelFootprint || modelFootprint.locked : !savesFootprint)
         throw new Error('Load an unlocked project footprint in Model or draw a footprint to save with it.');
@@ -1800,6 +1808,7 @@ export default function ComponentDrawingEditor({
         return;
       if (stepMode) {
         if (
+          !step.measuring &&
           event.target instanceof HTMLCanvasElement &&
           event.key === 'Enter' &&
           !event.repeat &&
@@ -1880,12 +1889,17 @@ export default function ComponentDrawingEditor({
       {stepMode &&
         typeof window !== 'undefined' &&
         (!window.openpe || (modelDirty && !step.target)) && (
-          <span className={styles.desktopNote}>
-            {!window.openpe
-              ? 'Preview only · Save models in the desktop app'
-              : draftPackage
-                ? 'Project Save includes the footprint and model'
-                : 'Load a project footprint or draw one for this model'}
+          <span
+            className={styles.desktopNote}
+            title={
+              !window.openpe
+                ? 'Save models in the desktop app'
+                : draftPackage
+                  ? 'Project Save includes the footprint and model'
+                  : 'Load a project footprint or draw one for this model'
+            }
+          >
+            {!window.openpe ? 'Preview only' : draftPackage ? 'With footprint' : 'Link a footprint'}
           </span>
         )}
       {!stepMode && !currentTarget && hasGeometry && (
@@ -2238,7 +2252,7 @@ export default function ComponentDrawingEditor({
           <SidebarToggle
             visible={propertiesVisible}
             onToggle={() => {
-              if (gesture.current || step.gesture || composing) return;
+              if (gesture.current || step.dragging || composing) return;
               if (sidebar) sidebar.onToggle();
               else setLocalPropertiesVisible((visible) => !visible);
             }}
@@ -2404,20 +2418,10 @@ export default function ComponentDrawingEditor({
                       </button>
                     )}
                     {terminal && (
-                      <details
-                        className={styles.array}
-                        onToggle={(event) => {
-                          if (
-                            Object.keys(invalid).some(
-                              (label) => label === 'Copies' || label.startsWith('Spacing '),
-                            )
-                          )
-                            event.currentTarget.open = true;
-                        }}
-                      >
-                        <summary>Linear array</summary>
+                      <section className={styles.array}>
+                        <h3>Linear array</h3>
                         <div className={styles.arrayFields}>
-                        {number(
+                          {number(
                             'Copies',
                             copies,
                             (copies) => updatePlanar({ copies }),
@@ -2435,7 +2439,7 @@ export default function ComponentDrawingEditor({
                             Add copies
                           </button>
                         </div>
-                      </details>
+                      </section>
                     )}
                   </div>
                 )

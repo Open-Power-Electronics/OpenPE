@@ -268,6 +268,7 @@ const workers = await build({
     'components/pcbDisplay.worker.ts',
     'components/pcbFill.worker.ts',
     'components/pcbCommitFill.worker.ts',
+    'components/pcbZoneClip.worker.ts',
   ],
   bundle: true,
   write: false,

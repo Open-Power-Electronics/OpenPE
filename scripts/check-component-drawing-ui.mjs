@@ -9,7 +9,8 @@ import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { assertIconAction } from './footer-test-helpers.mjs';
 
 // Isolated renderer with actual Core/capability/native-file implementations.
-// No Electron, kernel or service runs.
+// The optional Model workflow uses the local CAD service. Neither path launches Electron.
+const modelCad = process.argv.includes('--model-cad');
 const bundle = await build({
   stdin: {
     contents: `import React,{useRef,useState,useSyncExternalStore}from'react';
@@ -24,7 +25,9 @@ import{createCapabilityHost}from'./api/capabilities';
 import{createProject,projectNativeFiles,projectFromNativeFiles}from'./lib/project';
 import{createEmptyPCB}from'./lib/pcb-layout';
 import{readFootprintDrawing}from'./lib/footprint-drawing';
-let project=createProject();project.pcb=createEmptyPCB();
+let project;
+if(window.componentFixture) project=projectFromNativeFiles(window.componentFixture.native);
+else {project=createProject();project.pcb=createEmptyPCB();}
 const core=new ProjectCore(project),host=createCapabilityHost({revision:()=>String(core.getSnapshot().revision)});
 registerProjectCapabilities(host,core);
 window.openpe={connection:async()=>({base:'http://localhost',token:'fixture'})};
@@ -42,7 +45,7 @@ change:()=>core.execute('project.rename',{name:'External change'}),
 changeTarget:()=>{const board=core.getSnapshot().project.pcb,target=board.footprints[0],drawing=readFootprintDrawing(target);
 drawing.graphics[0].width=0.23;return core.execute('layout.footprint.draw',{boardId:board.id,footprintId:target.id,name:'Existing',drawing});},
 applied:window.componentDrawing?.applied??[]};
-return shown?<Editor ref={drawingEditor} key={opened.key} project={snapshot.project} schematic={snapshot.project.schematic}
+return shown?<Editor fileId={window.componentFixture?.fileId} ref={drawingEditor} key={opened.key} project={snapshot.project} schematic={snapshot.project.schematic}
 capabilityHost={host} revision={String(snapshot.revision)} initialTab={opened.tab}
 onSaveProject={()=>drawingEditor.current.prepareProjectSave()}
 gridSettings={{canvas:grid('canvas'),layout:grid('layout'),'3d':grid('3d')}}
@@ -64,7 +67,7 @@ const browser = await chromium.launch({
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
 });
-try {
+checks: try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
   page.setDefaultTimeout(15000);
   const errors = [];
@@ -163,6 +166,7 @@ try {
   });
   await page.addInitScript(observeGraphicsContexts);
   await page.goto('http://localhost');
+  if (modelCad) await (await import('./component-cad-ui.mjs')).loadModelExample(page);
   for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
@@ -649,6 +653,29 @@ try {
   };
   await drawing.waitFor();
   const initialState = await state();
+  if (modelCad) {
+    await (
+      await import('./component-cad-ui.mjs')
+    ).verifyComponentCad({
+      page,
+      drawing,
+      button,
+      combo,
+      selected,
+      typeTab,
+      choose,
+      drawingName,
+      loadModelFootprint,
+      clickDrawing,
+      open,
+      apply,
+      state,
+      initialState,
+      errors,
+    });
+    await verifyGraphicsContexts(page);
+    break checks;
+  }
   assert.equal(await drawing.locator('header').getByRole('tab').count(), 3);
   await activeDrawingTab('Symbol').waitFor();
   const drawingActions = async () => {
@@ -840,7 +867,7 @@ try {
   assert.equal(await button('Place drawing').isDisabled(), true);
   await openFootprintFromModel();
   await typeTab('Footprint').press('ArrowRight');
-  assert.equal(await selected('Selected solid'), 'Box 1');
+  assert.equal(await selected('Selected solid'), 'Box');
   await reopen('step');
   assert.deepEqual(await state(), initialState);
   await typeTab('Model').press('ArrowRight');
@@ -1115,7 +1142,7 @@ try {
   assert.equal(Number(await drawing.getByLabel('Pin Y', { exact: true }).inputValue()), -1.27);
   await canvas.dispatchEvent('keydown', { key: 'r', keyCode: 229, isComposing: true });
   assert.equal(await selected('Pin direction (°)'), '90°');
-  await inspector.getByText('Linear array', { exact: true }).click();
+  await inspector.getByRole('heading', { name: 'Linear array', exact: true }).waitFor();
   const copyCount = inspector.getByLabel('Copies', { exact: true });
   await copyCount.fill('1.5');
   assert.equal(await button('Add copies').isDisabled(), true);
@@ -1371,7 +1398,7 @@ try {
   await offsetX.blur();
   assert.equal(Number(await offsetX.inputValue()), 0.025);
   await offsetX.fill('0');
-  await inspector.getByText('Linear array', { exact: true }).click();
+  await inspector.getByRole('heading', { name: 'Linear array', exact: true }).waitFor();
   await inspector.getByLabel('Spacing X', { exact: true }).fill('5');
   await canvas.press('Control+d');
   assert.equal(await objects('pad').count(), 2);
@@ -1723,7 +1750,7 @@ try {
   assert.equal(await drawing.getByLabel('Height', { exact: true }).inputValue(),'3.25');
   assert.equal(await button('Place drawing').isDisabled(), true);
   await loadModelFootprint(/UIPackage/);
-  assert.equal(await selected('Selected solid'), 'Cylinder 1');
+  assert.equal(await selected('Selected solid'), 'Cylinder');
   assert.equal(Number(await drawing.getByLabel('Height', { exact: true }).inputValue()), 3.25);
   assert.equal(await button('Place drawing').isEnabled(), true);
   await button('Undo drawing').click();
@@ -1742,7 +1769,7 @@ try {
   assert.equal(await button('Place drawing').isEnabled(), true);
   assert.notDeepEqual(await preview.screenshot(), visibleModel);
   await visibility('Solids').check();
-  await choose('Selected solid', 'Box 1');
+  await choose('Selected solid', 'Box');
   assert.deepEqual(await preview.screenshot(), visibleModel);
   await typeTab('Objects').press('ArrowLeft');
   assert.equal(Number(await drawing.getByLabel('Width', { exact: true }).inputValue()), 5);
@@ -1808,7 +1835,7 @@ try {
   await button('Seat on Z = 0').click();
   assert.ok(Number(await solidField('Center Z').inputValue()) < 1.2);
   await button('Undo drawing').click();
-  await drawing.getByText('Linear array', { exact: true }).click();
+  await drawing.getByRole('heading', { name: 'Linear array', exact: true }).waitFor();
   await solidField('Copies').fill('2');
   await solidField('Spacing X').fill('-1.5');
   await solidField('Spacing Z').fill('0.125');
@@ -1856,7 +1883,7 @@ try {
   await saveDrawing();
   await typeTab('Model').click();
   await preview.waitFor();
-  assert.equal(await selected('Selected solid'), 'Box 1');
+  assert.equal(await selected('Selected solid'), 'Box');
   const modelParent = (await state()).project.pcb.footprints.find((f) => f.libraryId === 'OpenPE:ModelParent');
   assert.equal(modelParent.models.length, 1, 'Project Save attaches the model to the new footprint.');
   await leaveDrawing();

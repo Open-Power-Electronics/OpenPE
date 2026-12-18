@@ -108,8 +108,8 @@ import {
   type BoardLayer,
 } from '@/lib/pcb';
 import { padCopperLayers, type Airwire } from '@/lib/pcb-connectivity';
-import { isOwnedPCB, ownProjectData } from '@/lib/immutable-project';
-import { MAX_NATIVE_PCB_NODES } from '@/lib/project-size-limits';
+import { isOwnedPCB, isOwnedProjectNode, ownProjectData } from '@/lib/immutable-project';
+import { MAX_NATIVE_PCB_NODES, MAX_PROJECT_BYTES } from '@/lib/project-size-limits';
 import { createPCBRouter } from '@/lib/pcb-routing';
 import { pcbRouteIssue, preparePCBRoute } from '@/lib/pcb-route-edit';
 import { createPCBViaValidator } from '@/lib/pcb-via-routing';
@@ -214,6 +214,7 @@ import {
   zoomLayoutView,
   LayoutCameraRender,
   LayoutCameraScaleRender,
+  LayoutMotionViewport,
   layoutCanvasPoint,
   rebaseLayoutCameraPoint,
   type LayoutCameraPanLease,
@@ -221,7 +222,12 @@ import {
 import { createLayoutSelection } from './LayoutSelection';
 import { createLayoutNetEdges, type LayoutNetEdges } from './layoutNetEdges';
 import useRetainedElements from './useRetainedElements';
-import { layoutFootprintLayerPasses } from './layoutLayerPasses';
+import {
+  layoutFootprintInk,
+  layoutFootprintLayerPasses,
+  layoutMotionTracks,
+  layoutPickupInk,
+} from './layoutLayerPasses';
 import {
   DrawingGrid,
   DrawingPasses,
@@ -236,15 +242,16 @@ import { useLayoutDrawingPasses } from './drawing/useLayoutDrawingPasses';
 import useRetainedElementBatches from './useRetainedElementBatches';
 import {
   createPCBPresentationAnalysis,
+  copperDisplayKey,
   displayedCopperPath,
   exceedsCopperDisplayLimit,
   preparePCBTrackCandidate,
   preparePCBTrackPresentation,
   preparePCBZoneOutlinePaths,
+  canPrepareFootprintPickup,
+  preparePickupAirwires,
   preparePickupContours,
-  prepareTrackAirwires,
 } from './pcbPresentationAnalysis';
-import { isOwnedProjectNode } from '@/lib/immutable-project';
 import { useNetHighlight, useTagColors, useTagHighlight } from './TagVisualization';
 import { inactiveNetOpacity } from './PCBSelectionPaint';
 import { LayoutTagDrawing } from './LayoutTagPaths';
@@ -401,6 +408,7 @@ type Props = {
   sidebarVisible?: boolean;
   sidebarSizing?: InspectorSizing;
   onShowSidebar?: () => void;
+  onPreparePosition?: (board: PCB, canRun: () => boolean) => () => void;
   onCommit: (
     board: PCB,
     source: FootprintSource | undefined,
@@ -413,7 +421,6 @@ type Props = {
   getRevision?: () => number;
   onPickRuleTarget?: StartComponentRuleTargetPick;
   ruleTargetPicker?: ComponentRuleTargetPicker;
-  spiceAvailable?: boolean;
   onSavePartProperties?: ComponentProps<typeof LayoutProperties>['onSavePartProperties'];
   onEditFootprintText?: ComponentProps<typeof LayoutProperties>['onEditFootprintText'];
   onRequestSave?: (saveAs: boolean) => void;
@@ -492,6 +499,7 @@ function LayoutEditor({
   sidebarVisible = true,
   sidebarSizing,
   onShowSidebar,
+  onPreparePosition,
   onCommit,
   fileId,
   projectSource,
@@ -499,7 +507,6 @@ function LayoutEditor({
   getRevision,
   onPickRuleTarget,
   ruleTargetPicker,
-  spiceAvailable,
   onSavePartProperties,
   onEditFootprintText,
   onRequestSave,
@@ -560,6 +567,10 @@ function LayoutEditor({
   const svg = useRef<SVGSVGElement>(null);
   const drawingSurface = useDrawingSurface(svg, active && visible);
   const focusCanvas = useCallback(() => svg.current?.focus({ preventScroll: true }), []);
+  const snap = useCallback(
+    (value: number) => Number((Math.round(value / gridSpacing) * gridSpacing).toFixed(4)),
+    [gridSpacing],
+  );
   const host = useRef<HTMLDivElement>(null);
   const controller = useRef<CanvasAnnotationsHandle>(null);
   const pattern = useId().replaceAll(':', '');
@@ -577,6 +588,7 @@ function LayoutEditor({
   const [trackDrag, setTrackDrag] = useState<{
     mode: 'connected' | 'corner';
     pointer?: boolean;
+    prepared?: ReturnType<typeof createPCBInteractiveDrag>;
     start: Point;
     current: Point;
     pickup: Point;
@@ -608,7 +620,7 @@ function LayoutEditor({
       if (epoch !== trackDragEpoch.current) return;
       const next = pendingTrackDragPoint.current;
       pendingTrackDragPoint.current = null;
-      if (!next) return;
+      if (!next || (next.x === point.x && next.y === point.y)) return;
       setTrackDrag((current) =>
         current && (current.current.x !== next.x || current.current.y !== next.y)
           ? { ...current, current: next }
@@ -751,7 +763,9 @@ function LayoutEditor({
     if (next) setInspectorMounted(true);
     writeInspector(next);
   }, []);
-  const propertiesShown = inspector && tool !== 'annotate';
+  // A connected placement still shows the motion drawing until acceptance.
+  // Revealing the old inspector for its pending frame forces two layouts.
+  const propertiesShown = inspector && !footprintDrag && tool !== 'annotate';
   const propertiesActive =
     propertiesShown && propertiesExpanded && sidebarVisible && visible && active;
   const propertiesPanel = useRef<HTMLElement>(null);
@@ -1169,7 +1183,7 @@ function LayoutEditor({
   const dragSetup = trackDrag ?? armedPointer;
   const prepareDrag = useMemo(() => {
     if (!dragSetup || dragSetup.basis !== pcb) return null;
-    let prepared: ReturnType<typeof createPCBInteractiveDrag> | undefined;
+    let prepared = trackDrag?.prepared;
     return () =>
       (prepared ??= createPCBInteractiveDrag(pcb, dragSetup.ids, {
         mode: dragSetup.mode,
@@ -1186,13 +1200,21 @@ function LayoutEditor({
     dragSetup?.mode,
     dragSetup?.pickup,
     dragSetup?.endpointTolerance,
+    trackDrag?.prepared,
     routeClearance,
     dragObstacleMode,
     footprintDrag,
   ]);
   const draggingTrack = !!trackDrag;
   const armedTrack = !!dragSetup;
-  const selectedPackage = !!selectedFootprint && !drag && !committing;
+  const selectedPackage =
+    !drag && !committing && !selectedFootprint?.locked ? selectedFootprint : undefined;
+  const preparedPackage = useRef<{
+    basis: PCB;
+    footprint: Footprint;
+    clearance: number;
+    engine: ReturnType<typeof createPCBInteractiveDrag>;
+  } | null>(null);
   useEffect(() => {
     const root = svg.current;
     const hoverTrack = filters.track && dragObstacleMode === 'shove';
@@ -1210,12 +1232,47 @@ function LayoutEditor({
       return;
     const prepare = (kind: 'move' | 'shove') => {
       const work = preparePickupContours(pcb, kind);
+      function defer(minimum: number, run: () => void, attempts = 4) {
+        idle = window.requestIdleCallback((deadline) => {
+          if (root?.hasAttribute('data-layout-camera-view')) return;
+          if (deadline.timeRemaining() < minimum) {
+            if (attempts > 1) defer(minimum, run, attempts - 1);
+            return;
+          }
+          try {
+            run();
+          } catch {
+            // An idle failure must never block a checked gesture.
+          }
+        });
+      }
+      function preparePackage() {
+        if (!selectedPackage || !canPrepareFootprintPickup(pcb)) return;
+        // Only the next matching connected gesture may take this engine.
+        // Footprint drag does not depend on a track pickup or endpoint tolerance.
+        const engine = createPCBInteractiveDrag(
+          pcb,
+          [{ kind: 'footprint', id: selectedPackage.id }],
+          { mode: 'connected', clearance: routeClearance, footprintPlacement: 'free' },
+        );
+        if ('leadIds' in engine && engine.leadIds)
+          preparedPackage.current = {
+            basis: pcb,
+            footprint: selectedPackage,
+            clearance: routeClearance,
+            engine,
+          };
+        defer(16, () => preparePickupAirwires(pcb));
+      }
       function step(deadline: IdleDeadline) {
         if (root?.hasAttribute('data-layout-camera-view')) return;
         try {
           const end = performance.now() + 3;
           while (deadline.timeRemaining() > 1 && performance.now() < end)
-            if (work.next().done) return;
+            if (work.next().done) {
+              if (kind === 'move') defer(12, preparePackage);
+              return;
+            }
           idle = window.requestIdleCallback(step);
         } catch {
           // Speculation cannot reject a subsequent checked gesture.
@@ -1237,6 +1294,7 @@ function LayoutEditor({
     return () => {
       root.removeEventListener('pointerover', hover);
       cancel?.();
+      preparedPackage.current = null;
     };
   }, [
     active,
@@ -1249,6 +1307,7 @@ function LayoutEditor({
     fillBusy,
     dragObstacleMode,
     selectedPackage,
+    routeClearance,
   ]);
   const trackDragEngine = useMemo(() => {
     if (!draggingTrack || !prepareDrag) return { engine: null, error: '' };
@@ -1276,7 +1335,7 @@ function LayoutEditor({
       }
       idle = window.requestIdleCallback(() => {
         try {
-          prepareTrackAirwires(pcb);
+          preparePickupAirwires(pcb);
         } catch {
           // A speculative partition cannot reject a gesture.
         }
@@ -1406,7 +1465,7 @@ function LayoutEditor({
     ],
   );
   const routeHead = routeAnchor.point;
-  const placed = useMemo(
+  const proposalBoard = useMemo(
     () =>
       pendingPose?.basis === pcb
         ? pendingPose.board
@@ -1443,9 +1502,46 @@ function LayoutEditor({
       return;
     return drag.ids;
   }, [pcb, drag?.basis, drag?.preview, drag?.ids, positioning, pendingPose?.moveIds]);
+  // Speculation is limited to ordinary-size documents. Use the same detached
+  // board for drawing and clicking, even if preparation only ran one step.
+  const preparePosition =
+    active &&
+    visible &&
+    !committing &&
+    !analysisPicking &&
+    (footprintDrag || !!moveIds) &&
+    !trackDragPreview?.error &&
+    (projectSource?.length ?? 0) <= MAX_PROJECT_BYTES &&
+    isOwnedPCB(pcb)
+      ? onPreparePosition
+      : undefined;
+  const placed = useMemo(() => {
+    if (!preparePosition || proposalBoard === pcb) return proposalBoard;
+    try {
+      return ownProjectData(proposalBoard, pcb, MAX_NATIVE_PCB_NODES);
+    } catch {
+      // Keep invalid poses retryable. Commit will report the exact error.
+      return proposalBoard;
+    }
+  }, [proposalBoard, pcb, preparePosition]);
+  const poseRevision = getRevision?.();
+  useLayoutEffect(() => {
+    if (!preparePosition || placed === pcb || !isOwnedPCB(placed)) return;
+    return preparePosition(
+      placed,
+      () =>
+        latestBoard.current === pcb &&
+        !pendingCommit.current &&
+        !!svg.current &&
+        !svg.current.hasAttribute('data-layout-camera-view'),
+    );
+  }, [preparePosition, placed, pcb, poseRevision]);
+  // D and M have an explicit pickup. Split the drawing once when the tool
+  // starts, including at the original position. A mouse press still has to
+  // cross the selection threshold before it can move anything.
   const showFootprintMotion = footprintDrag
-    ? !!trackDragPreview && !trackDragPreview.error && trackDragPreview.board !== pcb
-    : !!moveIds && placed !== pcb;
+    ? !!trackDragPreview && !trackDragPreview.error
+    : !!moveIds && (drag?.mode === 'move' || placed !== pcb);
   const motionBoard = showFootprintMotion ? pcb : placed;
   const footprintPositionEdit =
     positioning || footprintDrag || drag?.ids.some(({ kind }) => kind === 'footprint')
@@ -1458,36 +1554,17 @@ function LayoutEditor({
     const engine = footprintDrag && trackDragEngine.engine;
     const leads =
       engine && 'leadIds' in engine && Array.isArray(engine.leadIds) ? engine.leadIds : [];
-    const padIds = new Set<string>();
+    const padOwners = new Map<string, Footprint>();
     const footprints = new Set(ids.map(({ id }) => id));
     for (const footprint of pcb.footprints)
-      if (footprints.has(footprint.id)) for (const pad of footprint.pads) padIds.add(pad.id);
-    return { footprints, leads: new Set(leads), padIds };
+      if (footprints.has(footprint.id))
+        for (const pad of footprint.pads) padOwners.set(pad.id, footprint);
+    return { footprints, leads: new Set(leads), padOwners };
   }, [footprintDrag, trackDrag?.ids, moveIds, trackDragEngine.engine, pcb.footprints]);
   useLayoutEffect(() => {
-    const svgNode = svg.current;
-    if (!svgNode || !showFootprintMotion || !footprintMotionIds) return;
-    // Visit the drawing once even for a group with many attached tracks.
-    const { footprints, leads } = footprintMotionIds;
-    const hidden: SVGElement[] = [];
-    for (const node of svgNode.querySelectorAll<SVGElement>(
-      '[data-selection-id],[data-footprint-drills],[data-footprint-captions],[data-footprint-body]',
-    )) {
-      const selected = node.getAttribute('data-selection-id');
-      const owner =
-        selected ??
-        node.getAttribute('data-footprint-drills') ??
-        node.getAttribute('data-footprint-captions') ??
-        (footprintDrag ? node.getAttribute('data-footprint-body') : null);
-      if (!owner || !(footprints.has(owner) || (selected && leads.has(selected)))) continue;
-      if (node.closest('[data-footprint-motion]')) continue;
-      node.setAttribute('data-footprint-motion-hidden', '');
-      hidden.push(node);
-    }
-    return () => {
-      for (const node of hidden) node.removeAttribute('data-footprint-motion-hidden');
-    };
-  }, [showFootprintMotion, footprintMotionIds, footprintDrag]);
+    if (!showFootprintMotion || !footprintMotionIds) return;
+    return selectionPaint.hide(footprintMotionIds.footprints, footprintMotionIds.leads);
+  }, [selectionPaint, showFootprintMotion, footprintMotionIds]);
   const displayBoard = useMemo(
     () =>
       placement && !committing
@@ -1498,10 +1575,21 @@ function LayoutEditor({
   // Positioning footprints displays saved copper without running the worker or masks.
   // Move can detach the old tracks. Keep its exact airwires on every pose.
   const connectivityBoard = moveIds ? placed : motionBoard;
-  const presentationBoard = useMemo(
-    () => invalidatePCBFill(pcb, connectivityBoard),
-    [pcb, connectivityBoard],
-  );
+  // Detach stale fills only for airwires. Replayed analysis of this exact
+  // pose can share its owned input. Placement keeps the saved copper.
+  const presentation = useMemo(() => {
+    try {
+      const board = invalidatePCBFill(pcb, connectivityBoard);
+      return {
+        board:
+          moveIds && board !== pcb && isOwnedPCB(pcb)
+            ? ownProjectData(board, pcb, MAX_NATIVE_PCB_NODES)
+            : board,
+      };
+    } catch (error) {
+      return { error: (error as Error).message };
+    }
+  }, [pcb, connectivityBoard, moveIds]);
   const acceptedFillPreview = useMemo(() => {
     try {
       return { ...preparePCBFillPreview(pcb, fillMotionBoard, fillRules), error: '' };
@@ -1556,19 +1644,15 @@ function LayoutEditor({
     }
   }, [pcb]);
   const connectivity = useMemo(() => {
-    if (presentationBoard === pcb) return baselineConnectivity;
+    if (presentation.board === pcb) return baselineConnectivity;
+    if (!presentation.board)
+      return { edges: [], padCount: 0, warnings: [], error: presentation.error };
     try {
-      // Only the airwire calculation sees this detached, fill-invalidated pose.
-      // The exact placement with its retained saved copper is still committed.
-      const inputs =
-        moveIds && isOwnedPCB(pcb)
-          ? ownProjectData(presentationBoard, pcb, MAX_NATIVE_PCB_NODES)
-          : presentationBoard;
-      return { ...presentationAnalysis.connectivity(inputs), error: '' };
+      return { ...presentationAnalysis.connectivity(presentation.board), error: '' };
     } catch (e) {
       return { edges: [], padCount: 0, warnings: [], error: (e as Error).message };
     }
-  }, [presentationBoard, pcb, baselineConnectivity, moveIds]);
+  }, [presentation, pcb, baselineConnectivity]);
   const boardRegions = useMemo(() => {
     try {
       return boardPolygons(motionBoard);
@@ -1681,7 +1765,10 @@ function LayoutEditor({
     [routers, lockedViaValidators],
   );
   const netNames = useMemo(() => new Map(pcb.nets.map((n) => [n.id, n.name])), [pcb.nets]);
-  const nativeZones = useMemo(() => worldZones(pcb), [pcb.footprints, pcb.zones]);
+  // Keep the display maps and the GPU batch itself when only a package
+  // without local copper moves. The selection and editing model uses pcb.
+  const copperKey = useMemo(() => copperDisplayKey(pcb), [pcb]);
+  const nativeZones = useMemo(() => worldZones(pcb), [copperKey]);
   const exceedsFillAnalysis = useMemo(() => exceedsCopperDisplayLimit(nativeZones), [nativeZones]);
   const [emptyCopper] = useState(() => ({ fills: new Map<string, Polygon[]>(), error: '' }));
   const baselineCopper = useMemo(() => {
@@ -1692,7 +1779,7 @@ function LayoutEditor({
     } catch (e) {
       return { fills: new Map<string, Polygon[]>(), error: (e as Error).message };
     }
-  }, [pcb, layers.copper, emptyCopper, exceedsFillAnalysis]);
+  }, [copperKey, layers.copper, emptyCopper, exceedsFillAnalysis]);
   const baselineCopperPaths = useMemo(
     () =>
       exceedsFillAnalysis
@@ -1888,22 +1975,20 @@ function LayoutEditor({
     onAnalysisComponentChange?.(inspectedAnalysisFootprint);
     return () => onAnalysisComponentChange?.(null);
   }, [onAnalysisComponentChange, inspectedAnalysisFootprint]);
-  const zoneOwners = useMemo(
-    () =>
-      new Map(
-        motionBoard.footprints.flatMap((f) => (f.zones ?? []).map((z) => [z.id, f.id] as const)),
-      ),
+  const zoneFootprints = useMemo(
+    () => (motionBoard.footprints.some((f) => f.zones?.length) ? motionBoard.footprints : null),
     [motionBoard.footprints],
   );
-  const lockedFootprintZones = useMemo(
-    () =>
-      new Set(
-        motionBoard.footprints.flatMap((owner) =>
-          owner.locked ? (owner.zones ?? []).map((zone) => zone.id) : [],
-        ),
-      ),
-    [motionBoard.footprints],
-  );
+  const { zoneOwners, lockedFootprintZones } = useMemo(() => {
+    const zoneOwners = new Map<string, string>();
+    const lockedFootprintZones = new Set<string>();
+    for (const owner of zoneFootprints ?? [])
+      for (const zone of owner.zones ?? []) {
+        zoneOwners.set(zone.id, owner.id);
+        if (owner.locked) lockedFootprintZones.add(zone.id);
+      }
+    return { zoneOwners, lockedFootprintZones };
+  }, [zoneFootprints]);
   const committedZonePaths = useRef<ReturnType<typeof preparePCBZoneOutlinePaths>['cache']>(
     new Map(),
   );
@@ -1954,11 +2039,32 @@ function LayoutEditor({
       ),
     [analysisPicking, tool === 'annotate', tool === 'annotate' ? annotationIds : selection],
   );
+  const pickupInk = useMemo(() => {
+    if (
+      tool !== 'select' ||
+      !selectedFootprint ||
+      selectedFootprint.locked ||
+      !selectedIds.has(selectedFootprint.id)
+    )
+      return null;
+    const bounds = footprintBounds.get(selectedFootprint.id);
+    return bounds ? layoutPickupInk(selectedFootprint, bounds, pcb.tracks) : null;
+  }, [tool, selectedFootprint, selectedIds, footprintBounds, pcb.tracks]);
+  // During package translation every changed ID belongs to the moving
+  // overlay. Its own selection paint still follows the exact preview. Passing
+  // a new Set to the stationary GPU layers would repaint them on every pose.
+  const drawingSelection = useMemo(
+    () =>
+      !showFootprintMotion && trackDragChangedIds.size
+        ? new Set([...selectedIds, ...trackDragChangedIds])
+        : selectedIds,
+    [selectedIds, trackDragChangedIds, showFootprintMotion],
+  );
   // Publish only committed selection state. Abandoned/concurrent renders cannot
   // change the retained drawing, and layout effects update paint before display.
   useLayoutEffect(() => {
-    selectionPaint.update(selectedIds, trackDragChangedIds);
-  }, [selectionPaint, selectedIds, trackDragChangedIds]);
+    selectionPaint.update(drawingSelection, pickupInk?.vectors);
+  }, [selectionPaint, drawingSelection, pickupInk]);
   useLayoutEffect(() => {
     if (!analysisNetSelectionRef) return;
     const readSelection = () => {
@@ -2786,9 +2892,6 @@ function LayoutEditor({
     if (preview)
       setCursor((previous) => (previous.x === next.x && previous.y === next.y ? previous : next));
   }
-  function snap(value: number) {
-    return Number((Math.round(value / gridSpacing) * gridSpacing).toFixed(4));
-  }
   function routeFreePoint(point: Point): Point {
     return { x: Number(point.x.toFixed(6)), y: Number(point.y.toFixed(6)) };
   }
@@ -3453,8 +3556,18 @@ function LayoutEditor({
     setSelection(ids);
     setInspectedPadId('');
     setInspector(false);
+    const ready = preparedPackage.current;
+    preparedPackage.current = null;
     setTrackDrag({
       mode,
+      prepared:
+        ready?.basis === pcb &&
+        ready.clearance === routeClearance &&
+        kind === 'footprint' &&
+        ids.length === 1 &&
+        ids[0].id === ready.footprint.id
+          ? ready.engine
+          : undefined,
       start: at,
       current: at,
       pickup,
@@ -3484,9 +3597,11 @@ function LayoutEditor({
         ? interactiveTrackDragPreview(requestedDelta)
         : trackDragPreview;
     const proposal =
-      footprintDrag || preview === trackDragPreview
-        ? preview
-        : preparePCBTrackPresentation(pcb, preview);
+      footprintDrag && preview === trackDragPreview && placed !== preview.board
+        ? { ...preview, board: placed }
+        : footprintDrag || preview === trackDragPreview
+          ? preview
+          : preparePCBTrackPresentation(pcb, preview);
     if (!proposal || proposal.error) {
       setError(proposal?.error || trackDragEngine.error);
       if (trackDrag.pointer) setTrackDrag(null);
@@ -3799,6 +3914,15 @@ function LayoutEditor({
     if (JSON.stringify(next) === JSON.stringify(selectedFootprint)) return true;
     return commit({ ...pcb, footprints: pcb.footprints.map((f) => (f.id === next.id ? next : f)) });
   }
+  // Property edits target the committed component, never the transient Move
+  // pose. Capture a new handler when its document, gate or host changes.
+  const editFootprint = useCallback(updateFootprint, [
+    pcb,
+    selectedFootprint,
+    active,
+    analysisPicking,
+    onCommit,
+  ]);
   function setOutline(point: Point | null) {
     writeOutline(point);
     outlineBasis.current = point ? pcb : null;
@@ -5081,6 +5205,7 @@ function LayoutEditor({
     return (
       <rect
         key={f.id}
+        ref={selectionPaint.attach}
         data-footprint-body={f.id}
         data-layout-body-bounds={`${bounds.minX} ${bounds.minY} ${bounds.maxX} ${bounds.maxY}`}
         transform={`translate(${f.x} ${f.y}) rotate(${-f.rotation})`}
@@ -5095,7 +5220,7 @@ function LayoutEditor({
   }
   // Camera subscribers update these exact targets directly. Selection retains
   // their virtual attributes, avoiding a redundant replay of camera mutations.
-  const bodyFootprints = moveIds ? placed.footprints : displayBoard.footprints;
+  const bodyFootprints = displayBoard.footprints;
   const visualizationColors = useTagColors();
   const highlight = useTagHighlight();
   const tagPaths = useLayoutTagPaths(active && visible ? pcb : undefined, highlight);
@@ -5129,9 +5254,18 @@ function LayoutEditor({
       showTagDrawing,
     ],
   );
-  const footprintBodyDrawing = useMemo(
+  const stationaryBodies = useMemo(
     () => bodyFootprints.map(footprintBody),
     [bodyFootprints, footprintBounds, bodyTargetsInteractive, frame.width, size.width],
+  );
+  const footprintBodyDrawing = useMemo(
+    () =>
+      moveIds && placed.footprints !== bodyFootprints
+        ? placed.footprints.map((footprint, i) =>
+            footprint === bodyFootprints[i] ? stationaryBodies[i] : footprintBody(footprint),
+          )
+        : stationaryBodies,
+    [moveIds, placed.footprints, bodyFootprints, stationaryBodies],
   );
   // A preview changes a small subset of records. Retain their JSX as well as
   // memoized component drawings so unchanged objects do no reconciliation work.
@@ -5200,10 +5334,18 @@ function LayoutEditor({
     netNames,
   ];
   const graphicInputs = [motionBoard.graphics, layers, selectionPaint];
-  const drillFootprints = useMemo(
-    () => displayBoard.footprints.filter((footprint) => footprint.pads.some((pad) => pad.drill)),
-    [displayBoard.footprints],
-  );
+  const committedDrills = useRef<Footprint[]>([]);
+  const drillFootprints = useMemo(() => {
+    const drills = displayBoard.footprints.filter((fp) => fp.pads.some((pad) => pad.drill));
+    const previous = committedDrills.current;
+    return previous.length === drills.length &&
+      drills.every((fp, i) => fp === previous[i] && isOwnedProjectNode(fp))
+      ? previous
+      : drills;
+  }, [displayBoard.footprints]);
+  useLayoutEffect(() => {
+    committedDrills.current = drillFootprints;
+  }, [drillFootprints]);
   const drillInputs = [
     drillFootprints,
     copperLayers,
@@ -5335,7 +5477,9 @@ function LayoutEditor({
           layer,
           [...motionBoard.tracks, ...(motionBoard.arcTracks ?? [])]
             .filter((track) => track.maskLayer === layer)
-            .map((track) => <LayoutTrackMaskDrawing key={track.id} track={track} />),
+            .map((track) => (
+              <LayoutTrackMaskDrawing key={track.id} track={track} selection={selectionPaint} />
+            )),
         );
     return result;
   }, copperInputs);
@@ -5359,39 +5503,36 @@ function LayoutEditor({
     }
     return result;
   }, [copperLayers, trackDrawing, copperFillDrawing, copperOutlineDrawing]);
-  const footprintDrawing = useMemo(() => {
-    const drawings = new Map<BoardLayer, ReactNode[]>();
-    for (const pass of footprintPasses.graphics) {
-      const { footprint } = pass;
-      const drawing = retainFootprint(
-        {
-          key: pass.id,
-          copperLayers: pcb.layers,
-          footprint,
-          reference: partsById.get(footprint.symbolId ?? '')?.ref,
-          value: partsById.get(footprint.symbolId ?? '')?.value,
-          layers,
-          selection: selectionPaint,
-          placement: footprint.id === placement?.id,
-          layer,
-          onlyLayer: pass.layer,
-          padLayerOrder: paintLayerOrder,
-          deferDrills: true,
-          inspectedPadId:
-            paintedPadId && footprint.pads.some((pad) => pad.id === paintedPadId)
-              ? paintedPadId
-              : '',
-          netNames,
-          highlightNets,
-        },
-        ({ key, ...props }) => <LayoutFootprintGraphic key={key} {...props} />,
-      );
-      const current = drawings.get(pass.layer);
-      if (current) current.push(drawing);
-      else drawings.set(pass.layer, [drawing]);
-    }
-    return drawings;
-  }, footprintInputs);
+  const footprintDrawing = useMemo(
+    () =>
+      layoutFootprintInk(footprintPasses.graphics, (pass) => {
+        const { footprint } = pass;
+        return retainFootprint(
+          {
+            key: pass.id,
+            copperLayers: pcb.layers,
+            footprint,
+            reference: partsById.get(footprint.symbolId ?? '')?.ref,
+            value: partsById.get(footprint.symbolId ?? '')?.value,
+            layers,
+            selection: selectionPaint,
+            placement: footprint.id === placement?.id,
+            layer,
+            onlyLayer: pass.layer,
+            padLayerOrder: paintLayerOrder,
+            deferDrills: true,
+            inspectedPadId:
+              paintedPadId && footprint.pads.some((pad) => pad.id === paintedPadId)
+                ? paintedPadId
+                : '',
+            netNames,
+            highlightNets,
+          },
+          ({ key, ...props }) => <LayoutFootprintGraphic key={key} {...props} />,
+        );
+      }),
+    footprintInputs,
+  );
   const visibleVias = useMemo(
     () => viaPasses(motionBoard.vias, copperLayers, layer, layers),
     [motionBoard.vias, copperLayers, layer, layers],
@@ -5483,9 +5624,20 @@ function LayoutEditor({
   }, [...graphicInputs, barcodes]);
   // Straight airwires retain their world geometry. Only coincident endpoints
   // need a camera subscription for their fixed-size circular marker.
-  // Only a displaced connected drag paints its moving airwires in the overlay.
-  // A pickup keeps the same drawing. Move already provides exact pose airwires.
-  const overlayPads = footprintDrag && showFootprintMotion ? footprintMotionIds?.padIds : null;
+  // Connected drag owns the moving endpoints from pickup through placement.
+  // Move uses the exact connectivity of the current pose instead.
+  const overlayPads = footprintDrag && showFootprintMotion ? footprintMotionIds?.padOwners : null;
+  const airwireInputs = [
+    camera,
+    airwires,
+    size.width,
+    Boolean(route),
+    route?.netId,
+    highlightNets,
+    netNames,
+    overlayPads,
+  ];
+  const retainAirwire = useRetainedElements(airwires, airwireInputs);
   const airwireDrawing = useMemo(() => {
     const wires = overlayPads
       ? airwires.filter(
@@ -5510,14 +5662,16 @@ function LayoutEditor({
           />
         </>
       );
-      return (
+      const dimmed = Boolean(route || highlightNets.size) && !focused;
+      const name = netNames.get(wire.netId) ?? '';
+      const draw = () => (
         <g
           key={wire.id}
           data-airwire={wire.netId}
-          aria-label={`${netNames.get(wire.netId) ?? ''} · Unconnected copper`}
+          aria-label={`${name} · Unconnected copper`}
           fill="none"
           pointerEvents="none"
-          opacity={(route || highlightNets.size > 0) && !focused ? 0.25 : 1}
+          opacity={dimmed ? 0.25 : 1}
         >
           {same(wire.start, wire.end) ? (
             <LayoutCameraScaleRender camera={camera}>
@@ -5537,17 +5691,26 @@ function LayoutEditor({
           )}
         </g>
       );
+      // Moving one pad can change just one edge. Reconcile the fresh solver
+      // output by rendered values, including the scale used for a ring.
+      return retainAirwire(
+        {
+          key: wire.id,
+          net: wire.netId,
+          name,
+          x1: wire.start.x,
+          y1: wire.start.y,
+          x2: wire.end.x,
+          y2: wire.end.y,
+          focused,
+          dimmed,
+          camera,
+          width: size.width,
+        },
+        draw,
+      );
     });
-  }, [
-    camera,
-    airwires,
-    size.width,
-    Boolean(route),
-    route?.netId,
-    highlightNets,
-    netNames,
-    overlayPads,
-  ]);
+  }, airwireInputs);
   const lockMarkers = useMemo(
     () =>
       displayBoard.footprints.flatMap((footprint) => {
@@ -5576,143 +5739,107 @@ function LayoutEditor({
     marquee,
   );
   // Artwork and captions share one pass per native layer, including fallback references.
-  const captionDrawing = useMemo(() => {
-    const drawings = new Map<BoardLayer, ReactNode[]>();
-    for (const pass of footprintPasses.captions) {
-      const { footprint } = pass;
-      const drawing = retainCaption(
-        {
-          key: pass.id,
-          footprint,
-          reference: partsById.get(footprint.symbolId ?? '')?.ref,
-          value: partsById.get(footprint.symbolId ?? '')?.value,
-          layers,
-          selection: selectionPaint,
-          placement: footprint.id === placement?.id,
-          onlyLayer: pass.layer,
-        },
-        ({ key, ...props }) => <LayoutFootprintCaptions key={key} {...props} />,
-      );
-      const current = drawings.get(pass.layer);
-      if (current) current.push(drawing);
-      else drawings.set(pass.layer, [drawing]);
-    }
-    return drawings;
-  }, captionInputs);
-  const footprintMotionDrawing = useMemo(() => {
+  const captionDrawing = useMemo(
+    () =>
+      layoutFootprintInk(footprintPasses.captions, (pass) => {
+        const { footprint } = pass;
+        return retainCaption(
+          {
+            key: pass.id,
+            footprint,
+            reference: partsById.get(footprint.symbolId ?? '')?.ref,
+            value: partsById.get(footprint.symbolId ?? '')?.value,
+            layers,
+            selection: selectionPaint,
+            placement: footprint.id === placement?.id,
+            onlyLayer: pass.layer,
+          },
+          ({ key, ...props }) => <LayoutFootprintCaptions key={key} {...props} />,
+        );
+      }),
+    captionInputs,
+  );
+  const movingInk = useMemo(() => {
     if (!showFootprintMotion || !footprintMotionIds) return null;
+    const ids = footprintMotionIds.footprints;
+    return {
+      graphics: footprintDrawing.moving(ids),
+      captions: captionDrawing.moving(ids),
+      drills: drillFootprints.flatMap((footprint, i) =>
+        ids.has(footprint.id) ? [{ footprint, element: footprintDrillDrawing[i] }] : [],
+      ),
+    };
+  }, [
+    showFootprintMotion,
+    footprintMotionIds,
+    footprintDrawing,
+    captionDrawing,
+    drillFootprints,
+    footprintDrillDrawing,
+  ]);
+  const footprintMotionDrawing = useMemo(() => {
+    if (!movingInk || !footprintMotionIds) return null;
     const poses = new Map(placed.footprints.map((footprint) => [footprint.id, footprint]));
-    const shiftOf = (id: string, x: number, y: number) => {
-      const pose = poses.get(id);
-      return pose ? `translate(${pose.x - x} ${pose.y - y})` : undefined;
+    const shifted = ({ footprint, element }: { footprint: Footprint; element: ReactNode }) => {
+      const pose = poses.get(footprint.id)!;
+      return (
+        <g
+          key={footprint.id}
+          transform={`translate(${pose.x - footprint.x} ${pose.y - footprint.y})`}
+        >
+          {element}
+        </g>
+      );
     };
     const movedTracks = trackDragPreview
-      ? trackDragPreview.changedIds.flatMap((id) => {
-          const track = trackDragPreview.board.tracks.find((item) => item.id === id);
-          return track ? [track] : [];
-        })
-      : [];
+      ? layoutMotionTracks(
+          trackDragPreview.board.tracks,
+          trackDragPreview.board === pcb ? footprintMotionIds.leads : trackDragChangedIds,
+          layers,
+        )
+      : null;
     const padDelta = (padId: string) => {
-      for (const footprint of pcb.footprints) {
-        if (!footprintMotionIds.footprints.has(footprint.id)) continue;
-        if (!footprint.pads.some((pad) => pad.id === padId)) continue;
-        const pose = poses.get(footprint.id);
-        return pose ? { x: pose.x - footprint.x, y: pose.y - footprint.y } : undefined;
-      }
+      const owner = footprintMotionIds.padOwners.get(padId);
+      if (!owner) return;
+      const pose = poses.get(owner.id)!;
+      return { x: pose.x - owner.x, y: pose.y - owner.y };
     };
     return (
       <g data-footprint-motion pointerEvents="none">
-        {paintLayerOrder.map((name) => (
-          <g key={name} data-layout-layer={name}>
-            {movedTracks
-              .filter((track) => track.layer === name)
-              .map((track) => (
-                <LayoutTrackDrawing
-                  key={track.id}
-                  track={track}
-                  targets={cameraTrackTargets}
-                  netName={netNames.get(track.netId)}
-                  selection={selectionPaint}
-                  highlightNets={highlightNets}
-                />
-              ))}
-            {footprintPasses.graphics
-              .filter(
-                (pass) =>
-                  pass.layer === name && footprintMotionIds.footprints.has(pass.footprint.id),
-              )
-              .map((pass) => (
-                <g
-                  key={pass.id}
-                  transform={shiftOf(pass.footprint.id, pass.footprint.x, pass.footprint.y)}
-                >
-                  <LayoutFootprintGraphic
-                    copperLayers={pcb.layers}
-                    footprint={pass.footprint}
-                    reference={partsById.get(pass.footprint.symbolId ?? '')?.ref}
-                    value={partsById.get(pass.footprint.symbolId ?? '')?.value}
-                    layers={layers}
+        {paintLayerOrder.map((name) => {
+          const tracks = movedTracks?.get(name);
+          const graphics = movingInk.graphics.get(name);
+          const captions = movingInk.captions.get(name);
+          if (!tracks && !graphics && !captions) return null;
+          return (
+            <g key={name} data-layout-layer={name}>
+              {tracks?.map((track) =>
+                track.maskLayer === name ? (
+                  <LayoutTrackMaskDrawing key={track.id} track={track} />
+                ) : (
+                  <LayoutTrackDrawing
+                    key={track.id}
+                    track={track}
+                    preview={trackDragChangedIds.has(track.id)}
+                    targets={cameraTrackTargets}
+                    netName={netNames.get(track.netId)}
                     selection={selectionPaint}
-                    placement={false}
-                    layer={layer}
-                    onlyLayer={pass.layer}
-                    padLayerOrder={paintLayerOrder}
-                    deferDrills
-                    inspectedPadId=""
-                    netNames={netNames}
                     highlightNets={highlightNets}
                   />
-                </g>
-              ))}
-            {footprintPasses.captions
-              .filter(
-                (pass) =>
-                  pass.layer === name && footprintMotionIds.footprints.has(pass.footprint.id),
-              )
-              .map((pass) => (
-                <g
-                  key={pass.id}
-                  transform={shiftOf(pass.footprint.id, pass.footprint.x, pass.footprint.y)}
-                >
-                  <LayoutFootprintCaptions
-                    footprint={pass.footprint}
-                    reference={partsById.get(pass.footprint.symbolId ?? '')?.ref}
-                    value={partsById.get(pass.footprint.symbolId ?? '')?.value}
-                    layers={layers}
-                    selection={selectionPaint}
-                    placement={false}
-                    onlyLayer={pass.layer}
-                  />
-                </g>
-              ))}
-          </g>
-        ))}
+                ),
+              )}
+              {graphics?.map(shifted)}
+              {captions?.map(shifted)}
+            </g>
+          );
+        })}
         <g data-layout-drills pointerEvents="none">
-          {drillFootprints
-            .filter((footprint) => footprintMotionIds.footprints.has(footprint.id))
-            .map((footprint) => (
-              <g key={footprint.id} transform={shiftOf(footprint.id, footprint.x, footprint.y)}>
-                <LayoutFootprintDrills
-                  copperLayers={pcb.layers}
-                  footprint={footprint}
-                  layer={layer}
-                  layers={layers}
-                  selection={selectionPaint}
-                  placement={false}
-                  inspectedPadId=""
-                  highlightNets={highlightNets}
-                />
-              </g>
-            ))}
+          {movingInk.drills.map(shifted)}
         </g>
         {footprintDrag &&
           baselineConnectivity.edges.flatMap((wire) => {
-            const start = footprintMotionIds.padIds.has(wire.startPadId)
-              ? padDelta(wire.startPadId)
-              : undefined;
-            const end = footprintMotionIds.padIds.has(wire.endPadId)
-              ? padDelta(wire.endPadId)
-              : undefined;
+            const start = padDelta(wire.startPadId);
+            const end = padDelta(wire.endPadId);
             if (!start && !end) return [];
             if (hiddenNets.has(wire.netId) || !layers.airwires) return [];
             const from = start
@@ -5739,33 +5866,23 @@ function LayoutEditor({
       </g>
     );
   }, [
-    showFootprintMotion,
+    movingInk,
     footprintMotionIds,
     cameraTrackTargets,
     trackDragPreview,
+    trackDragChangedIds,
     placed.footprints,
     footprintDrag,
-    pcb.footprints,
-    pcb.layers,
+    pcb,
     paintLayerOrder,
-    footprintPasses.graphics,
-    footprintPasses.captions,
-    drillFootprints,
-    partsById,
     layers,
     selectionPaint,
-    layer,
     netNames,
     highlightNets,
     baselineConnectivity.edges,
     hiddenNets,
   ]);
   const viaLayer = paintLayerOrder.findLast((name) => copperLayers.includes(name as CopperLayer));
-  const drawingSelection = useMemo(
-    () =>
-      trackDragChangedIds.size ? new Set([...selectedIds, ...trackDragChangedIds]) : selectedIds,
-    [selectedIds, trackDragChangedIds],
-  );
   const drawingPasses = useLayoutDrawingPasses({
     layers,
     copper: copperLayers,
@@ -5789,11 +5906,16 @@ function LayoutEditor({
     trackMasks,
     selected: drawingSelection,
     highlighted: highlightNets,
+    pickup: pickupInk,
     hidden: showFootprintMotion ? footprintMotionIds : null,
   });
+  const movingAirwires = showFootprintMotion && moveIds ? airwireDrawing : null;
+  const stationaryAirwires = movingAirwires ? null : airwireDrawing;
+  // Airwires can switch viewports during pickup. Keep the stationary plane
+  // tree intact across that handoff, including all WebGPU surface bindings.
   const detailDrawing = useMemo(
     () => (
-      <g>
+      <>
         {paintLayerOrder.map((name) => (
           <g
             key={name}
@@ -5804,14 +5926,14 @@ function LayoutEditor({
             {copperLayers.includes(name as CopperLayer) ? (
               <>
                 <DrawingPlane name={`pads-${name}`}>
-                  {footprintDrawing.get(name)}
+                  {footprintDrawing.layers.get(name)}
                   {name === viaLayer && viaDrawing}
                 </DrawingPlane>
                 {graphicDrawing.get(name)}
               </>
             ) : (
               <DrawingPlane name={`art-${name}`}>
-                {footprintDrawing.get(name)}
+                {footprintDrawing.layers.get(name)}
                 {graphicDrawing.get(name)}
               </DrawingPlane>
             )}
@@ -5832,10 +5954,10 @@ function LayoutEditor({
                   fillRule="evenodd"
                 />
               ))}
-            {(captionDrawing.has(name) || boardCaptionDrawing.has(name)) && (
+            {(captionDrawing.layers.has(name) || boardCaptionDrawing.has(name)) && (
               <DrawingPlane name={`captions-${name}`} zoomOnly>
                 {boardCaptionDrawing.get(name)}
-                {captionDrawing.get(name)}
+                {captionDrawing.layers.get(name)}
               </DrawingPlane>
             )}
           </g>
@@ -5846,8 +5968,7 @@ function LayoutEditor({
             {viaDrillDrawing}
           </DrawingPlane>
         </g>
-        {airwireDrawing}
-      </g>
+      </>
     ),
     [
       footprintDrawing,
@@ -5856,7 +5977,6 @@ function LayoutEditor({
       boardCaptionDrawing,
       barcodes,
       technicalZoneDrawing,
-      airwireDrawing,
       captionDrawing,
       priorityLayer,
       paintLayerOrder,
@@ -6123,6 +6243,8 @@ function LayoutEditor({
       });
   }
   const currentToolbarActions = {
+    fillZone,
+    remove,
     activate,
     openPlacement,
     connect(value: Tool) {
@@ -6194,6 +6316,54 @@ function LayoutEditor({
     ),
     [tool, viaTarget, connectionSettingsVisible, toolSettingsId, choosing, analysisPicking],
   );
+  const layoutToolbar = useMemo(
+    () => (
+      <div
+        ref={bindToolbarWheel}
+        className="editor-toolbar layout-toolbar"
+        role="group"
+        aria-label="Layout tools"
+      >
+        <div className="editor-primary-actions">
+          <div className="editor-tool-group" role="group" aria-label="Place and connect">
+            {connectToolButtons}
+          </div>
+          <div className="editor-tool-group" role="group" aria-label="Measurement">
+            <button
+              type="button"
+              className={`tool-button${tool === 'measure' ? ' active' : ''}`}
+              aria-label="Measure distance"
+              title="Measure distance"
+              aria-pressed={tool === 'measure'}
+              disabled={analysisPicking}
+              onClick={() =>
+                toolbarActions.current.activate(tool === 'measure' ? 'select' : 'measure')
+              }
+            >
+              <Ruler size={17} />
+            </button>
+          </div>
+          <div
+            className="editor-tool-group editor-history-actions"
+            role="group"
+            aria-label="History"
+          >
+            {undoAction}
+          </div>
+        </div>
+        {analysisAction && (
+          <div
+            className="editor-tool-group editor-plugin-actions"
+            role="group"
+            aria-label="Plugins"
+          >
+            {analysisAction}
+          </div>
+        )}
+      </div>
+    ),
+    [connectToolButtons, tool, analysisPicking, undoAction, analysisAction],
+  );
   const moving = Boolean(
     outlineResize ||
     (drag &&
@@ -6244,47 +6414,41 @@ function LayoutEditor({
       clear();
     };
   }, [camera, powerIntegrityProbeReady, setPowerIntegrityProbe]);
-  const propertiesActions = !inspectedPad && selection.length > 0 && (
-    <>
-      {selectedZone && copperPour(selectedZone) && (
-        <button
-          type="button"
-          className="tool-button property-fill-action"
-          data-edit-action
-          disabled={
-            !propertiesActive || fillBusy || tool !== 'select' || !!drag || !!trackDrag || !!marquee
-          }
-          aria-label={
-            selectedZone.fillEnabled !== false && selectedZone.filledPolygons !== undefined
-              ? 'Refill zone'
-              : 'Fill zone'
-          }
-          title={
-            fillBusy
-              ? 'Filling zone…'
-              : selectedZone.fillEnabled !== false && selectedZone.filledPolygons !== undefined
-                ? 'Refill zone'
-                : 'Fill zone'
-          }
-          aria-busy={fillBusy}
-          onClick={() => fillZone(selectedZone.id)}
-        >
-          <PaintBucket size={16} aria-hidden />
-        </button>
-      )}
-      <PropertyDeleteButton
-        disabled={
-          !propertiesActive ||
-          selection.some((item) => pcbLockObject(pcb, item)?.locked) ||
-          fillBusy ||
-          tool !== 'select' ||
-          !!drag ||
-          !!trackDrag ||
-          !!marquee
-        }
-        onClick={() => remove(selection)}
-      />
-    </>
+  const propertiesDisabled =
+    !propertiesActive || fillBusy || tool !== 'select' || !!drag || !!trackDrag || !!marquee;
+  const deleteDisabled =
+    propertiesDisabled || selection.some((item) => pcbLockObject(pcb, item)?.locked);
+  const pourId = selectedZone && copperPour(selectedZone) ? selectedZone.id : undefined;
+  const pourLabel =
+    selectedZone?.fillEnabled !== false && selectedZone?.filledPolygons !== undefined
+      ? 'Refill zone'
+      : 'Fill zone';
+  const propertiesActions = useMemo(
+    () =>
+      !inspectedPad &&
+      selection.length > 0 && (
+        <>
+          {pourId !== undefined && (
+            <button
+              type="button"
+              className="tool-button property-fill-action"
+              data-edit-action
+              disabled={propertiesDisabled}
+              aria-label={pourLabel}
+              title={fillBusy ? 'Filling zone…' : pourLabel}
+              aria-busy={fillBusy}
+              onClick={() => toolbarActions.current.fillZone(pourId)}
+            >
+              <PaintBucket size={16} aria-hidden />
+            </button>
+          )}
+          <PropertyDeleteButton
+            disabled={deleteDisabled}
+            onClick={() => toolbarActions.current.remove(selection)}
+          />
+        </>
+      ),
+    [inspectedPad, selection, pourId, pourLabel, propertiesDisabled, deleteDisabled, fillBusy],
   );
   return (
     <div className="layout-editor" data-layout-editor data-pcb-theme={darkBoard ? 'dark' : 'light'}>
@@ -6298,47 +6462,7 @@ function LayoutEditor({
         }
       >
         <div className="layout-drawing-region editor-drawing-region">
-          <div
-            ref={bindToolbarWheel}
-            className="editor-toolbar layout-toolbar"
-            role="group"
-            aria-label="Layout tools"
-          >
-            <div className="editor-primary-actions">
-              <div className="editor-tool-group" role="group" aria-label="Place and connect">
-                {connectToolButtons}
-              </div>
-              <div className="editor-tool-group" role="group" aria-label="Measurement">
-                <button
-                  type="button"
-                  className={`tool-button${tool === 'measure' ? ' active' : ''}`}
-                  aria-label="Measure distance"
-                  title="Measure distance"
-                  aria-pressed={tool === 'measure'}
-                  disabled={analysisPicking}
-                  onClick={() => activate(tool === 'measure' ? 'select' : 'measure')}
-                >
-                  <Ruler size={17} />
-                </button>
-              </div>
-              <div
-                className="editor-tool-group editor-history-actions"
-                role="group"
-                aria-label="History"
-              >
-                {undoAction}
-              </div>
-            </div>
-            {analysisAction && (
-              <div
-                className="editor-tool-group editor-plugin-actions"
-                role="group"
-                aria-label="Plugins"
-              >
-                {analysisAction}
-              </div>
-            )}
-          </div>
+          {layoutToolbar}
           {pcb && hasNativePCBPadPruning(pcb) && (
             <div className="layout-sync-status" role="status">
               Connection-dependent pads show the rings confirmed by native settings. KiCad resolves
@@ -6391,6 +6515,7 @@ function LayoutEditor({
               data-testid="layout-canvas"
               data-copper-pending={(committing && !positioning) || undefined}
               data-motion-pending={positioning || undefined}
+              data-layout-motion-active={showFootprintMotion || undefined}
               data-layout-active={active ? 'true' : 'false'}
               data-rule-target-pick={pickingRuleTarget || undefined}
               data-layout-net-pick={analysisPickMode === 'net' ? 'true' : undefined}
@@ -6539,7 +6664,10 @@ function LayoutEditor({
                   {footprintBodyDrawing}
                   <DrawingSurface.Provider value={drawingSurface}>
                     <DrawingPasses.Provider value={drawingPasses}>
-                      {detailDrawing}
+                      <g>
+                        {detailDrawing}
+                        {stationaryAirwires}
+                      </g>
                     </DrawingPasses.Provider>
                   </DrawingSurface.Provider>
                   {nativeTables
@@ -6562,7 +6690,12 @@ function LayoutEditor({
                         ))}
                       </g>
                     ))}
-                  {footprintMotionDrawing}
+                  {footprintMotionDrawing && (
+                    <LayoutMotionViewport camera={camera} size={size}>
+                      {movingAirwires}
+                      {footprintMotionDrawing}
+                    </LayoutMotionViewport>
+                  )}
                 </g>
               )}
               {measured && tagDrawing}
@@ -7344,13 +7477,13 @@ function LayoutEditor({
                   : []),
               ]}
             />
-            {visible && canvasModes && modeToolGroup}
           </div>
           {rulePanel}
           <EditorStatusBar
             className="layout-status"
             active={active && visible}
             ruleStatus={ruleStatus}
+            modeActions={visible && canvasModes && modeToolGroup}
             center={suggestion ? <span role="status">Tab to apply placement</span> : undefined}
             centerCoordinates
             mode={
@@ -7486,12 +7619,15 @@ function LayoutEditor({
                         showEmptyState={tool === 'select' || tool === 'hand'}
                         snap={snap}
                         onCommit={commit}
-                        onFootprint={updateFootprint}
+                        onFootprint={
+                          isOwnedPCB(pcb) && isOwnedProjectNode(schematic)
+                            ? editFootprint
+                            : updateFootprint
+                        }
                         fileId={fileId}
                         projectSource={projectSource}
                         getRevision={getRevision}
                         onPickRuleTarget={canPickRuleTarget ? onPickRuleTarget : undefined}
-                        spiceAvailable={spiceAvailable}
                         onSavePartProperties={onSavePartProperties}
                         onEditFootprintText={onEditFootprintText}
                         onRequestSave={onRequestSave}

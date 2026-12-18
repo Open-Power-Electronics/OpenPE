@@ -5451,8 +5451,22 @@ function decodeKiCadString(value) {
   return decoded;
 }
 var atom = (v) => typeof v === "string" ? v.startsWith('"') ? decodeKiCadString(v) : v : "";
-var children = (n, name) => n.filter((x) => Array.isArray(x) && x[0] === name);
-var child = (n, name) => n.find((value) => Array.isArray(value) && value[0] === name);
+function children(n, name) {
+  if (!Array.isArray(n)) throw new TypeError("Expected an S-expression list.");
+  const result = [];
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) result.push(node);
+  }
+  return result;
+}
+function child(n, name) {
+  if (!Array.isArray(n)) throw new TypeError("Expected an S-expression list.");
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) return node;
+  }
+}
 var val = (n, i = 1) => n ? atom(n[i]) : "";
 
 // lib/pcb-collision.ts

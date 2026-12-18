@@ -1,4 +1,5 @@
 import type { HistoryPage } from './project-history';
+import type { agentProviderIds } from './agent-providers';
 import type { ProjectExportFormat } from './export-formats';
 import type { Circuit } from './circuit';
 export type DiscoveredExample = {
@@ -35,6 +36,10 @@ declare global {
       readonly titleBarOverlay: boolean;
       readonly titleBarInset: boolean;
       installPlugin(): Promise<{ id: string } | null>;
+      configureAgentCli(
+        provider: (typeof agentProviderIds)[number],
+        action: 'choose' | 'automatic',
+      ): Promise<boolean>;
       connection(): Promise<{ base: string; token: string }>;
       updateStatus(): Promise<DesktopUpdate | null>;
       updateNotice(): Promise<string | null>;
@@ -154,6 +159,12 @@ async function browserPreviewRequest(route: string, options: RequestInit) {
   } else if (route === 'model-cad/preview' && options.method === 'POST') {
     endpoint = 'cad';
     body = options.body;
+  } else if (route === 'model-cad/read-fcstd' && method === 'POST') {
+    endpoint = 'read-fcstd';
+    body = options.body;
+  } else if (route === 'model-cad/fcstd' && options.method === 'POST') {
+    endpoint = 'fcstd';
+    body = options.body;
   } else if (route === 'library-datasheet' && method === 'POST') {
     endpoint = 'datasheet';
     body = options.body;
@@ -215,7 +226,7 @@ async function browserPreviewRequest(route: string, options: RequestInit) {
     body,
     headers: {
       ...options.headers,
-      'Content-Type': 'application/json',
+      'Content-Type': endpoint === 'read-fcstd' ? 'application/octet-stream' : 'application/json',
       'X-OpenPE-Browser': 'preview',
       'X-OpenPE-Token': token,
     },

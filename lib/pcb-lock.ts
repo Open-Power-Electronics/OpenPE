@@ -1,4 +1,5 @@
 import type { PCB } from './pcb';
+import { isOwnedProjectNode } from './immutable-project';
 import { findPCBGraphic, flipPCBFootprint, type PCBSelection } from './pcb-layout';
 
 export type PCBLockTarget = PCBSelection | { kind: 'pad'; id: string };
@@ -137,19 +138,26 @@ export function assertPCBLockedEdits(before: PCB, after: PCB): void {
       key === 'filledPolygons' || key === 'locked' ? undefined : value,
     );
   for (const key of ['footprints', 'tracks', 'vias', 'graphics', 'zones'] as const) {
+    if (before[key] === after[key] && isOwnedProjectNode(before[key])) continue;
+    if (!before[key].some((item) => item.locked)) continue;
     const candidates = new Map(after[key].map((item) => [item.id, item] as const));
     for (const item of before[key]) {
+      if (!item.locked) continue;
       const next = candidates.get(item.id);
-      if (item.locked && (!next || (next.locked && value(item) !== value(next))))
+      if (item === next && isOwnedProjectNode(item)) continue;
+      if (!next || (next.locked && value(item) !== value(next)))
         throw new Error('Unlock the selected object before editing.');
     }
   }
+  if (before.footprints === after.footprints && isOwnedProjectNode(before.footprints)) return;
+  const footprints = new Map(after.footprints.map((item) => [item.id, item]));
   for (const f of before.footprints) {
-    const next = after.footprints.find((item) => item.id === f.id);
-    if (!next) continue;
+    const next = footprints.get(f.id);
+    if (!next || (f === next && isOwnedProjectNode(f))) continue;
     for (const pad of f.pads) {
+      if (!pad.locked) continue;
       const candidate = next.pads.find((item) => item.id === pad.id);
-      if (pad.locked && (!candidate || (candidate.locked && value(pad) !== value(candidate))))
+      if (!candidate || (candidate.locked && value(pad) !== value(candidate)))
         throw new Error('Unlock the pad before editing.');
     }
     for (const graphic of f.graphics) {

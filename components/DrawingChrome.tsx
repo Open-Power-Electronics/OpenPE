@@ -18,6 +18,7 @@ export function DrawingWorkspace({
   inspector,
   label,
   header,
+  propertyContext,
   toolbar,
   toolbarNotice,
   actions,
@@ -29,11 +30,15 @@ export function DrawingWorkspace({
   drawers,
   onDrawerChange,
   visualization,
+  featureTools,
+  sketchDetails,
+  sketching = false,
 }: {
   children: ReactNode;
   notice: ReactNode;
   inspector?: ReactNode;
   header?: ReactNode;
+  propertyContext?: ReactNode;
   label: string;
   toolbar: ReactNode;
   toolbarNotice?: ReactNode;
@@ -46,6 +51,9 @@ export function DrawingWorkspace({
   drawers: DrawingDrawers;
   onDrawerChange: (drawer: keyof DrawingDrawers, open: boolean) => void;
   visualization: ReactNode;
+  featureTools?: boolean;
+  sketchDetails?: ReactNode;
+  sketching?: boolean;
 }) {
   const workspace = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLElement>(null);
@@ -61,13 +69,27 @@ export function DrawingWorkspace({
       data-properties-visible={propertiesVisible}
       data-shared-properties={dockSizing ? true : undefined}
     >
-      <div className={`editor-drawing-region ${styles.drawingRegion}`}>
-        <div className={`editor-toolbar ${styles.toolbarRegion}`} data-drawing-toolbar>
-          {toolbarNotice && <div className={styles.toolbarNotice}>{toolbarNotice}</div>}
-          <div ref={bindToolbarWheel} className="editor-tool-scroll">
-            <div className={styles.toolbar}>{toolbar}</div>
+      <div
+        className={`editor-drawing-region ${styles.drawingRegion}${featureTools ? ' model-drawing-region' : ''}`}
+      >
+        {featureTools ? (
+          <div
+            className="editor-toolbar pcb-object-toolbar"
+            data-sketch-tools={sketching || undefined}
+            data-feature-tools={!sketching || undefined}
+            role="group"
+            aria-label="3D model tools"
+          >
+            {toolbar}
           </div>
-        </div>
+        ) : (
+          <div className={`editor-toolbar ${styles.toolbarRegion}`} data-drawing-toolbar>
+            {toolbarNotice && <div className={styles.toolbarNotice}>{toolbarNotice}</div>}
+            <div ref={bindToolbarWheel} className="editor-tool-scroll">
+              <div className={styles.toolbar}>{toolbar}</div>
+            </div>
+          </div>
+        )}
         <div ref={canvasFrame} className={styles.canvasFrame}>
           {children}
           {notice}
@@ -108,6 +130,7 @@ export function DrawingWorkspace({
             <EditorDisplayDrawer
               label="Properties"
               className="editor-properties-drawer"
+              headerActions={propertyContext}
               open={drawers.properties}
               onOpenChange={(open) => onDrawerChange('properties', open)}
             >
@@ -122,16 +145,19 @@ export function DrawingWorkspace({
                 )}
               </div>
             </EditorDisplayDrawer>
-            <div className="editor-display-drawers model-display-panel">
-              <EditorDisplayDrawer
-                label="Visualization"
-                className="editor-visualization-drawer"
-                open={drawers.visualization}
-                onOpenChange={(open) => onDrawerChange('visualization', open)}
-              >
-                {visualization}
-              </EditorDisplayDrawer>
-            </div>
+            {sketchDetails}
+            {!sketching && (
+              <div className="editor-display-drawers model-display-panel">
+                <EditorDisplayDrawer
+                  label="Visualization"
+                  className="editor-visualization-drawer"
+                  open={drawers.visualization}
+                  onOpenChange={(open) => onDrawerChange('visualization', open)}
+                >
+                  {visualization}
+                </EditorDisplayDrawer>
+              </div>
+            )}
           </aside>
         </div>
       </div>

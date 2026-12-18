@@ -9,9 +9,17 @@ import { hostSolverPlatform } from './solver-platform.mjs';
 import { createStepParserPool } from './libraries.mjs';
 import { validateComponentStepBodies } from './component-step-format.mjs';
 import {
+  assemblyArchive,
+  assemblyFeatures,
+  maxAssemblyBytes,
+  placeAssemblyShape,
+} from './project-format.mjs';
+import {
   modelCadGeometryKey,
+  modelCadRequiresPreparation,
   modelCadSelectableEdges,
   modelCadShape,
+  validateModelCad,
   validateModelCadObject,
   validateModelCadShape,
 } from './model-cad-format.mjs';
@@ -38,8 +46,10 @@ export function appendModelCadPose(lines, volumes, position, rotation) {
 // than the minimum dimension of a project-level mechanical CAD object.
 function appendPrimitive(lines, tag, result, { kind, size, topDiameterMm }) {
   lines.push(
-    topDiameterMm !== undefined
-      ? `Cone(${tag}) = {0,0,${-size.z / 2},0,0,${size.z},${size.x / 2},${topDiameterMm / 2},2*Pi};`
+    kind === 'cone' || topDiameterMm !== undefined
+      ? `Cone(${tag}) = {0,0,${-size.z / 2},0,0,${size.z},${size.x / 2},${kind === 'cone' ? 0 : topDiameterMm / 2},2*Pi};`
+      : kind === 'sphere'
+        ? `Sphere(${tag}) = {0,0,0,${size.x / 2}};`
       : kind === 'cylinder'
         ? `Cylinder(${tag}) = {0,0,${-size.z / 2},0,0,${size.z},${size.x / 2},2*Pi};`
         : `Box(${tag}) = {${[-size.x / 2, -size.y / 2, -size.z / 2, size.x, size.y, size.z].join(',')}};`,
@@ -52,14 +62,18 @@ export function componentStepGeometry(input) {
   const bodies = validateComponentStepBodies(input);
   const lines = ['SetFactory("OpenCASCADE");'];
   for (const [index, body] of bodies.entries()) {
-    const tag = `volume${index}`,
-      result = `solid${index}`;
-    lines.push(`${tag} = newv;`);
-    appendPrimitive(lines, tag, result, body);
-    let posed = result;
+    let posed = `solid${index}`;
+    if (modelCadRequiresPreparation(body)) {
+      posed = appendModelCadShape(lines, modelCadShape(body), `part${index}`);
+    } else {
+      const tag = `volume${index}`;
+      lines.push(`${tag} = newv;`);
+      appendPrimitive(lines, tag, posed, body);
+    }
     if (body.bore !== undefined) {
       // Overrun each end face so the through cut never depends on a coincident cap.
       const tool = `tool${index}`;
+      const result = posed;
       posed = `ring${index}`;
       lines.push(
         `${tool} = newv;`,
@@ -104,16 +118,9 @@ export function appendModelCadShape(lines, input, prefix = 'cad') {
       'EndFor',
     );
   };
-  const selectedEdges = (result, body) => {
-    const treatment = body.edgeTreatment;
+  const baseBounds = (body) => {
     const catalog = modelCadSelectableEdges(body);
-    const stem = name('selectedEdges');
-    lines.push(
-      `${stem}_faces() = Boundary{ Volume{${result}()}; };`,
-      `${stem}_curves() = {};`,
-      `${stem}_surfaces() = {};`,
-    );
-    for (const identity of treatment.edges) {
+    return body.edgeTreatment.edges.map(identity => {
       const edge = catalog.find((candidate) => candidate.id === identity);
       if (!edge) throw failure('A selected edge is unavailable on this base shape.');
       const min =
@@ -140,6 +147,17 @@ export function appendModelCadShape(lines, input, prefix = 'cad') {
               y: edge.center.y + edge.radiusMm,
               z: edge.center.z,
             };
+      return {min,max};
+    });
+  };
+  const selectedEdges = (result, treatment, boundaries) => {
+    const stem = name('selectedEdges');
+    lines.push(
+      `${stem}_faces() = Boundary{ Volume{${result}()}; };`,
+      `${stem}_curves() = {};`,
+      `${stem}_surfaces() = {};`,
+    );
+    for (const {min,max,lengthMm} of boundaries) {
       const expected = [min.x, min.y, min.z, max.x, max.y, max.z];
       lines.push(
         `${stem}_match = -1;`,
@@ -151,7 +169,8 @@ export function appendModelCadShape(lines, input, prefix = 'cad') {
         `  For ${stem}_j In {0:#${stem}_edges()-1}`,
         `    ${stem}_curve = Fabs(${stem}_edges(${stem}_j));`,
         `    ${stem}_box() = BoundingBox Curve{${stem}_curve};`,
-        `    If (${expected.map((value, index) => `Fabs(${stem}_box(${index})-(${value}))<1e-5`).join(' && ')})`,
+        ...(lengthMm === undefined ? [] : [`    ${stem}_length() = Mass Curve{${stem}_curve};`]),
+        `    If (${expected.map((value, index) => `Fabs(${stem}_box(${index})-(${value}))<1e-5`).join(' && ')}${lengthMm === undefined ? '' : ` && Fabs(${stem}_length(0)-(${lengthMm}))<1e-5`})`,
         `      If (${stem}_match == -1)`,
         `        ${stem}_match = ${stem}_curve;`,
         `        ${stem}_surface = ${stem}_face;`,
@@ -231,7 +250,8 @@ export function appendModelCadShape(lines, input, prefix = 'cad') {
       appendPrimitive(lines, allocate('volume', 'newv'), result, body);
     }
     ensureVolume(result);
-    if (body.edgeTreatment) result = selectedEdges(result, body);
+    if (body.edgeTreatment) result = selectedEdges(result, body.edgeTreatment, baseBounds(body));
+    for (const finish of body.finishes ?? []) result = selectedEdges(result, finish, finish.edges);
     return result;
   };
   return build(shape);
@@ -271,7 +291,7 @@ function modelCadEnvironment(runtime, stage) {
   };
 }
 
-export async function runModelCadStep(source, signal = new AbortController().signal, resourceRoot) {
+async function runCadGeometry(source, signal, resourceRoot, collect) {
   const runtime = await engineeringResources(signal, resourceRoot);
   signal.throwIfAborted();
   const stage = await mkdtemp(path.join(tmpdir(), 'openpe-model-cad-'));
@@ -314,23 +334,22 @@ export async function runModelCadStep(source, signal = new AbortController().sig
       });
     });
     signal.throwIfAborted();
-    const file = path.join(stage, 'enclosure.step');
-    const info = await lstat(file);
-    if (
-      !info.isFile() ||
-      info.isSymbolicLink() ||
-      info.size < 100 ||
-      info.size > 30_000_000 ||
-      !logicalSuffixOfCanonical(path.resolve(file), await realpath(file))
-    )
-      throw failure('The STEP artifact is not a bounded regular file.');
-    const bytes = await readFile(file);
-    if (
-      !bytes.subarray(0, 100).toString('ascii').includes('ISO-10303-21;') ||
-      !bytes.subarray(-100).toString('ascii').includes('END-ISO-10303-21;')
-    )
-      throw failure('Geometry preparation did not produce a complete STEP artifact.');
-    return bytes;
+    return await collect(async (name, budget) => {
+      signal.throwIfAborted();
+      const file = path.join(stage, name);
+      const info = await lstat(file);
+      if (
+        !info.isFile() ||
+        info.isSymbolicLink() ||
+        info.size < 100 ||
+        info.size > budget ||
+        !logicalSuffixOfCanonical(path.resolve(file), await realpath(file))
+      )
+        throw failure('The CAD artifact is not a bounded regular file.');
+      const bytes = await readFile(file, { signal });
+      if (bytes.length !== info.size) throw failure('The CAD artifact changed during preparation.');
+      return bytes;
+    });
   } finally {
     const owned = path.resolve(stage);
     if (
@@ -340,6 +359,60 @@ export async function runModelCadStep(source, signal = new AbortController().sig
       throw failure('Invalid CAD work directory.');
     await rm(owned, { recursive: true, force: true });
   }
+}
+
+export async function runModelCadStep(source, signal = new AbortController().signal, resourceRoot) {
+  return runCadGeometry(source, signal, resourceRoot, async (read) => {
+    const bytes = await read('enclosure.step', 30_000_000);
+    if (
+      !bytes.subarray(0, 100).toString('ascii').includes('ISO-10303-21;') ||
+      !bytes.subarray(-100).toString('ascii').includes('END-ISO-10303-21;')
+    )
+      throw failure('Geometry preparation did not produce a complete STEP artifact.');
+    return bytes;
+  });
+}
+
+/** FreeCAD needs one independent BRep per feature. Construct each distinct
+ * local shape once with exactly the preview/STEP operations. Reset the OCC
+ * model between shapes so overlapping bodies cannot fuse or leak across files. */
+export async function createAssemblyArchive(
+  input,
+  signal = new AbortController().signal,
+  resourceRoot,
+) {
+  signal.throwIfAborted();
+  const model = validateModelCad(structuredClone(input));
+  if (!model.objects.length) return assemblyArchive(model, []);
+  const features = assemblyFeatures(model);
+  const lines = [];
+  const shapes = new Map();
+  const files = features.map(({ shape, offset }) => {
+    const key = JSON.stringify([modelCadGeometryKey(shape), offset]);
+    if (shapes.has(key)) return shapes.get(key);
+    if (shapes.size) lines.push('Delete Model;');
+    lines.push('SetFactory("OpenCASCADE");');
+    const volumes = appendModelCadShape(lines, shape, `solid${shapes.size}`);
+    if (offset.x || offset.y || offset.z)
+      appendModelCadPose(lines, volumes, offset, { x: 0, y: 0, z: 0 });
+    const file = `solid${shapes.size}.brep`;
+    lines.push(`Save "${file}";`);
+    shapes.set(key, file);
+    return file;
+  });
+  return runCadGeometry(lines.join('\n') + '\n', signal, resourceRoot, async (read) => {
+    const results = new Map();
+    const parts = [];
+    let remaining = maxAssemblyBytes;
+    for (const [i, file] of files.entries()) {
+      if (!results.has(file)) results.set(file, (await read(file, remaining)).toString('utf8'));
+      const shape = placeAssemblyShape(results.get(file), features[i].pose);
+      remaining -= shape.length;
+      if (remaining < 0) throw failure('Assembly .FCStd exceeds 32 MB.');
+      parts.push(shape);
+    }
+    return assemblyArchive(model, parts);
+  });
 }
 
 function previewMeshes(input) {

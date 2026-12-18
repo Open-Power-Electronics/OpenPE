@@ -281,7 +281,7 @@ function Harness(){const [active,setActive]=useState(true),[sidebar,setSidebar]=
  const[host]=useState(()=>({...createCapabilityHost(),execute:async()=>{window.renderCommits++;throw Error('Rendering cannot edit this fixture.')}}));
  window.setRenderActive=setActive;window.setRenderSidebar=setSidebar;window.setRenderMounted=setMounted;window.setRenderCad=setModelCad;
  return mounted?<div style={{height:'100vh'}}><Preview board={window.initialFixture.board} modelCad={modelCad}
- viewState={view} active={active} visible={active} sidebarVisible={sidebar} capabilityHost={host} errorTarget={null} statusBar={<Footer/>}/></div>:null;}
+ viewState={view} active={active} visible={active} sidebarVisible={sidebar} capabilityHost={host} statusBar={<Footer/>}/></div>:null;}
 createRoot(document.getElementById('root')).render(<Harness/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -420,6 +420,8 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
         });
         plugin.onLoad({ filter: /[\\/]PCBModelPreview\.tsx$/ }, async ({ path: filename }) => {
           let source = await readFile(filename, 'utf8');
+          // Keep the progress target in sync with this fixture's one-sample renderer.
+          if (lifecycleOnly) source = source.replaceAll('target: studioSettings.samples', 'target: 1');
           const replacements = [
             [
               '          studio = createModelStudioRenderer(renderer, scene, group, [groundGroup], studioSettings);',
@@ -458,7 +460,7 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({
     // Keep the measured canvas at 906 × 747 CSS pixels with the current sidebar.
-    viewport: { width: 1216, height: 820 },
+    viewport: { width: 1216, height: 819 },
     deviceScaleFactor: highDpi ? 2 : 1,
   });
   const errors = [];
@@ -579,13 +581,42 @@ try {
 
   const button = page.getByRole('button', { name: 'Render', exact: true });
   const canvasHost = page.locator('.pcb-model-canvas');
+  const settings = page.getByRole('group', { name: 'Render settings', exact: true });
+  const slider = (name) => settings.getByRole('slider', { name, exact: true });
+  const dragRender = async (name, index, value, cancel = false) => {
+    const field = slider(name);
+    await field.scrollIntoViewIfNeeded();
+    const box = await field.boundingBox();
+    const steps = Number(await field.getAttribute('max'));
+    const original = await field.getAttribute('aria-valuetext');
+    const saved = () => page.evaluate(() => localStorage.getItem('openpe.model-render-settings'));
+    const before = await saved();
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + Math.max(1, (index / steps) * box.width), y, { steps: 4 });
+    assert.equal(await field.getAttribute('aria-valuetext'), value);
+    assert.equal(await saved(), before, 'Dragging a ruler keeps the active render intact.');
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.equal(await field.getAttribute('aria-valuetext'), cancel ? original : value);
+    if (cancel) assert.equal(await saved(), before);
+  };
   await button.waitFor();
+  assert.equal(await settings.isVisible(), false);
   await page.waitForFunction(() => typeof window.releaseRenderBuild === 'function');
   assert.equal(await button.isDisabled(), true, 'Render stays disabled until the scene is ready.');
   await page.evaluate(() => window.releaseRenderBuild());
   await page.waitForFunction(() =>
     document.querySelector('.pcb-model-status')?.textContent.includes('Loading components'),
   );
+  const statusBar = await page.locator('.status-bar:visible').boundingBox();
+  const rowHeights = await page
+    .locator('.editor-toolbar:visible, .editor-display-drawer-header:visible')
+    .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  assert.equal(rowHeights.length, 4);
+  for (const height of rowHeights) assert.ok(Math.abs(height - statusBar.height) < 1);
+  const beforeRender = await canvasHost.boundingBox();
   await button.click();
   await page.waitForFunction(() =>
     document
@@ -594,6 +625,67 @@ try {
   );
   assert.equal(await button.getAttribute('aria-pressed'), 'true', 'Import queues Render.');
   assert.equal(await button.getAttribute('aria-busy'), 'true', 'Import reports pending work.');
+  assert.equal(await button.getAttribute('aria-expanded'), 'true');
+  await settings.waitFor();
+  assert.deepEqual(await canvasHost.boundingBox(), beforeRender, 'Render keeps the canvas bounds.');
+  assert.equal(await settings.getByRole('slider').count(), 3);
+  assert.equal(await settings.getByRole('combobox').count(), 0);
+  const scale = slider('Resolution scale');
+  await scale.dispatchEvent('keydown', { key: 'ArrowRight', keyCode: 229 });
+  assert.equal(await scale.getAttribute('aria-valuetext'), '2×');
+  await scale.press('ArrowLeft');
+  assert.equal(await scale.getAttribute('aria-valuetext'), '1.75×');
+  for (const name of ['Samples per pixel', 'Resolution scale', 'Light rotation']) {
+    const ruler = slider(name);
+    await ruler.hover();
+    assert.equal(await ruler.evaluate(input => getComputedStyle(input).cursor), 'pointer', name);
+  }
+  await dragRender('Resolution scale', 2, '1.25×');
+  await dragRender('Light rotation', 6, '90°', true);
+  await dragRender('Light rotation', 6, '90°');
+  await page.mouse.move(2, 2);
+  await page.locator('.model-display-panel .editor-visualization-drawer').screenshot({
+    path: `${outputDirectory}/render-controls.png`,
+    animations: 'disabled',
+  });
+  await dragRender('Resolution scale', 5, '2×');
+  await slider('Light rotation').press('Home');
+  assert.equal(await slider('Light rotation').getAttribute('aria-valuetext'), '0°');
+  const initialScale = await scale.boundingBox();
+  const explosion = page.getByRole('button', { name: 'Explosion', exact: true });
+  await explosion.click();
+  const panel = page.getByRole('tabpanel', { name: 'Views', exact: true });
+  assert.ok(
+    await panel.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop < 1),
+    'Expanding both groups reveals the distance control in the same drawer.',
+  );
+  assert.ok(await settings.isVisible());
+  const rulers = await panel.getByRole('slider').evaluateAll((fields) =>
+    fields.map((field) => {
+      const { x, width, height } = field.getBoundingClientRect();
+      return { x, width, height };
+    }),
+  );
+  assert.equal(rulers.length, 4);
+  assert.equal(rulers[0].width, initialScale.width);
+  assert.equal(rulers[0].x, initialScale.x);
+  for (const ruler of rulers) assert.deepEqual(ruler, rulers[0]);
+  await page.locator('.model-display-panel .editor-visualization-drawer').screenshot({
+    path: `${outputDirectory}/render-explosion-controls.png`,
+    animations: 'disabled',
+  });
+  const distance = page.getByLabel('Distance (mm)', { exact: true });
+  await distance.fill('3.2');
+  await distance.press('Enter');
+  await explosion.focus();
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+  await page.locator('.model-display-panel .editor-visualization-drawer').screenshot({
+    path: `${outputDirectory}/render-explosion-dark.png`,
+    animations: 'disabled',
+  });
+  await page.evaluate(() => delete document.documentElement.dataset.theme);
+  await explosion.click();
+  assert.deepEqual(await canvasHost.boundingBox(), beforeRender);
   assert.match(
     await page.locator('[data-model-render-status]').textContent(),
     /components · 0\/2 · J1/,
@@ -619,6 +711,7 @@ try {
   await beginImportExport();
   await button.click();
   await assertImportExportCancelled('Stopping queued Render cancels its pending export.');
+  assert.equal(await settings.isVisible(), false);
   await button.click();
   await beginImportExport();
   await page.evaluate(() => window.setRenderActive(false));
@@ -816,11 +909,9 @@ try {
       0,
       'Path tracing prepares successfully.',
     );
-    assert.equal(
-      await page.locator('footer [data-model-render-status]').count(),
-      0,
-      'Completed rendering clears the bottom status text while retaining the image.',
-    );
+    // The sample counter is updated on the rendering frame. React removes
+    // the progress text on its following commit.
+    await page.locator('footer [data-model-render-status]').waitFor({state:'detached',timeout:5000});
     studioPNG = await exportImage();
   } finally {
     clearInterval(renderDiagnostic);
@@ -1198,7 +1289,12 @@ try {
     releaseCadImport = resolve;
   });
   failCadImport = false;
-  await page.getByRole('button', { name: 'Retry CAD geometry', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Retry CAD geometry', exact: true }).count(), 0);
+  await page.evaluate(() => window.setRenderActive(false));
+  await page.evaluate(async () => {
+    for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+  });
+  await page.evaluate(() => window.setRenderActive(true));
   await page.waitForFunction(() =>
     document
       .querySelector('[data-model-render-status]')
@@ -1288,7 +1384,7 @@ try {
       });
     const pose = await cameraPose();
     for (const [index, samples] of [8, 128].entries()) {
-      await page.evaluate((settings) => window.saveRenderSettings(settings), {
+      const expected = {
         ...defaultRenderSettings,
         samples,
         scale: 0.75,
@@ -1296,7 +1392,18 @@ try {
         floor: '#887766',
         key: 150,
         rotation: 90,
-      });
+      };
+      if (!index) await page.evaluate((settings) => window.saveRenderSettings(settings), expected);
+      else {
+        await dragRender('Samples per pixel', 4, String(samples));
+        assert.deepEqual(
+          await page.evaluate(() =>
+            JSON.parse(localStorage.getItem('openpe.model-render-settings')),
+          ),
+          expected,
+          'Quick settings preserve studio colors and lighting.',
+        );
+      }
       await page.waitForFunction(
         (target) => {
           const view = document.querySelector('.pcb-model-canvas')?.dataset;
@@ -1309,11 +1416,7 @@ try {
         await page.evaluate(() => window.renderBackendStarts),
         backendStarts + 3 + index,
       );
-      assert.deepEqual(
-        await cameraPose(),
-        pose,
-        'Render settings preserve the live camera.',
-      );
+      assert.deepEqual(await cameraPose(), pose, 'Render settings preserve the live camera.');
       const refreshed = await page.evaluate(() => window.inspectPathTracer().quality);
       assert.equal(refreshed.samples, samples);
       const programs = await page.evaluate(() => ({

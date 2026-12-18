@@ -5446,8 +5446,22 @@ function decodeKiCadString(value2) {
   return decoded;
 }
 var atom = (v) => typeof v === "string" ? v.startsWith('"') ? decodeKiCadString(v) : v : "";
-var children = (n, name) => n.filter((x) => Array.isArray(x) && x[0] === name);
-var child = (n, name) => n.find((value2) => Array.isArray(value2) && value2[0] === name);
+function children(n, name) {
+  if (!Array.isArray(n)) throw new TypeError("Expected an S-expression list.");
+  const result = [];
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) result.push(node);
+  }
+  return result;
+}
+function child(n, name) {
+  if (!Array.isArray(n)) throw new TypeError("Expected an S-expression list.");
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) return node;
+  }
+}
 var val = (n, i = 1) => n ? atom(n[i]) : "";
 var num = (n, i = 1) => Number(val(n, i) || 0);
 
@@ -5497,8 +5511,8 @@ var uuid = (node) => {
   if (!sheetIdPattern.test(id)) invalid("every sheet block, pin and port requires a UUID.");
   return id;
 };
-var geometry = (node, fields2) => {
-  if (!node || node.length !== fields2 + 1) return invalid("invalid sheet geometry.");
+var geometry = (node, fields3) => {
+  if (!node || node.length !== fields3 + 1) return invalid("invalid sheet geometry.");
   const coordinates = node.slice(1).map((_, index) => {
     const value2 = val(node, index + 1);
     if (!value2 || !Number.isFinite(Number(value2)) || Math.abs(Number(value2)) > 1e6)
@@ -5508,8 +5522,8 @@ var geometry = (node, fields2) => {
   return coordinates;
 };
 var shapeOf = (value2) => {
-  const shape = sheetPinShapes.find((item) => item === value2);
-  return shape ?? invalid("unsupported sheet pin or port shape.");
+  const shape2 = sheetPinShapes.find((item) => item === value2);
+  return shape2 ?? invalid("unsupported sheet pin or port shape.");
 };
 var labelName = (name) => {
   if (!name.trim() || name.length > 128 || /[\u0000-\u001f]/u.test(name))
@@ -6549,13 +6563,13 @@ function compileCapabilitySchema(schema) {
         if (constant !== void 0 && constant !== canonical(value2))
           return error("must match its fixed value");
         if (all.length)
-          for (const check2 of all) {
-            const result = check2(value2, path, budget);
+          for (const check3 of all) {
+            const result = check3(value2, path, budget);
             if (result) return result;
           }
-        if (any.length && !any.some((check2) => !check2(value2, path, budget)))
+        if (any.length && !any.some((check3) => !check3(value2, path, budget)))
           return error("does not match any supported shape");
-        if (one.length && one.filter((check2) => !check2(value2, path, budget)).length !== 1)
+        if (one.length && one.filter((check3) => !check3(value2, path, budget)).length !== 1)
           return error("must match exactly one supported shape");
         if (not && !not(value2, path, budget)) return error("matches a forbidden shape");
         if (typeof value2 === "number") {
@@ -6604,9 +6618,9 @@ function compileCapabilitySchema(schema) {
               return error("contains a reserved field");
             if (!properties.has(key2) && s.additionalProperties === false)
               return error("must not contain additional properties");
-            const check2 = properties.get(key2) ?? additional;
-            if (check2) {
-              const result = check2(value2[key2], `${path}/${key2.slice(0, 160)}`, budget);
+            const check3 = properties.get(key2) ?? additional;
+            if (check3) {
+              const result = check3(value2[key2], `${path}/${key2.slice(0, 160)}`, budget);
               if (result) return result;
             }
           }
@@ -6617,10 +6631,10 @@ function compileCapabilitySchema(schema) {
       }
     };
   }
-  const check = compile(schema);
+  const check2 = compile(schema);
   return (value2) => {
     try {
-      const error = check(value2, "/", { nodes: 0, depth: 0 });
+      const error = check2(value2, "/", { nodes: 0, depth: 0 });
       return { valid: !error, error };
     } catch (error) {
       return { valid: false, error: error.message };
@@ -6628,7 +6642,7 @@ function compileCapabilitySchema(schema) {
   };
 }
 
-// lib/model-cad.ts
+// lib/model-cad-schema.ts
 var object = (properties, optional = []) => ({
   type: "object",
   properties,
@@ -6671,52 +6685,77 @@ var modelCadEdgeTreatmentSchema = object({
     }
   }
 });
-function shapeSchema(depth) {
+var finishSchema = {
+  type: "array",
+  minItems: 1,
+  maxItems: 16,
+  items: object({
+    kind: { enum: ["chamfer", "fillet"] },
+    distanceMm: number(0.01, 500),
+    edges: {
+      type: "array",
+      minItems: 1,
+      maxItems: 64,
+      uniqueItems: true,
+      items: object({
+        min: vector(-500, 500),
+        max: vector(-500, 500),
+        lengthMm: number(1e-6, 1e4)
+      })
+    }
+  })
+};
+function booleanSchema(depth, drawing) {
+  return object({
+    operation: { enum: ["union", "difference", "intersection"] },
+    operands: {
+      type: "array",
+      minItems: 2,
+      maxItems: 2,
+      items: object({
+        shape: shapeSchema(depth + 1, drawing),
+        position: vector(-1e5, 1e5),
+        rotation: vector(-360, 360)
+      })
+    }
+  });
+}
+function shapeSchema(depth, drawing) {
+  const assembly = drawing === "assembly";
   const common = {
     size: vector(0.5, 1e3),
-    edgeTreatment: modelCadEdgeTreatmentSchema
+    edgeTreatment: modelCadEdgeTreatmentSchema,
+    ...assembly && { finishes: finishSchema }
   };
+  const optional = ["edgeTreatment", "finishes"];
   const alternatives = [
-    object({ kind: { enum: ["box", "cylinder"] }, ...common, topDiameterMm: number(0.5, 1e3) }, [
-      "edgeTreatment",
-      "topDiameterMm"
-    ]),
-    object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, [
-      "edgeTreatment"
-    ])
+    object(
+      {
+        kind: { enum: assembly ? ["box", "cylinder", "sphere", "cone"] : ["box", "cylinder"] },
+        ...common,
+        topDiameterMm: number(0.5, 1e3)
+      },
+      [...optional, "topDiameterMm"]
+    ),
+    object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, optional)
   ];
   if (depth <= 4)
     alternatives.push(
       object(
-        {
-          kind: { const: "boolean" },
-          ...common,
-          boolean: object({
-            operation: { enum: ["union", "difference", "intersection"] },
-            operands: {
-              type: "array",
-              minItems: 2,
-              maxItems: 2,
-              items: object({
-                shape: shapeSchema(depth + 1),
-                position: vector(-1e5, 1e5),
-                rotation: vector(-360, 360)
-              })
-            }
-          })
-        },
-        ["edgeTreatment"]
+        { kind: { const: "boolean" }, ...common, boolean: booleanSchema(depth, drawing) },
+        optional
       )
     );
   return { oneOf: alternatives };
 }
-var modelCadShapeSchema = shapeSchema(0);
+var modelCadShapeSchema = shapeSchema(0, "assembly");
+var componentStepBooleanSchema = booleanSchema(0, "component");
 var modelCadObjectSchema = object(
   {
     id: identity,
     footprintId: identity,
     name: { type: "string", minLength: 1, maxLength: 80, pattern: "^[^\\x00-\\x1f\\x7f]+$" },
-    kind: { enum: ["box", "cylinder", "extrusion", "boolean"] },
+    kind: { enum: ["box", "cylinder", "sphere", "cone", "extrusion", "boolean"] },
     position: vector(-1e5, 1e5),
     rotation: vector(-360, 360),
     size: vector(0.5, 1e3),
@@ -6726,23 +6765,72 @@ var modelCadObjectSchema = object(
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", minLength: 7, maxLength: 7 },
     profile: modelCadProfileSchema,
     edgeTreatment: modelCadEdgeTreatmentSchema,
-    boolean: {
-      type: "object",
-      properties: modelCadShapeSchema.oneOf[2].properties.boolean.properties,
-      required: ["operation", "operands"],
-      additionalProperties: false
-    }
+    finishes: finishSchema,
+    boolean: booleanSchema(0, "assembly")
   },
-  ["profile", "edgeTreatment", "boolean", "color", "topDiameterMm", "footprintId"]
+  ["profile", "edgeTreatment", "finishes", "boolean", "color", "topDiameterMm", "footprintId"]
 );
 var modelCadSchema = object({
   version: { const: 1 },
   objects: { type: "array", maxItems: 64, items: modelCadObjectSchema }
 });
+
+// lib/model-cad.ts
 var checkObject = compileCapabilitySchema(modelCadObjectSchema);
 var checkModel = compileCapabilitySchema(modelCadSchema);
 var checkShape = compileCapabilitySchema(modelCadShapeSchema);
 var checkProfile = compileCapabilitySchema(modelCadProfileSchema);
+
+// lib/model-cad-machining.ts
+var record2 = (properties, optional = []) => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties).filter((key2) => !optional.includes(key2)),
+  additionalProperties: false
+});
+var fields = modelCadObjectSchema.properties;
+var dimension = { type: "number", minimum: 0.5, maximum: 1e3 };
+var edgeTreatment = fields.edgeTreatment;
+var shape = {
+  oneOf: [
+    record2({ kind: { const: "box" }, size: fields.size, edgeTreatment }, ["edgeTreatment"]),
+    record2(
+      {
+        kind: { const: "cylinder" },
+        diameterMm: dimension,
+        heightMm: dimension,
+        topDiameterMm: dimension,
+        edgeTreatment
+      },
+      ["topDiameterMm", "edgeTreatment"]
+    ),
+    record2(
+      { kind: { const: "hexagon" }, acrossFlatsMm: dimension, heightMm: dimension, edgeTreatment },
+      ["edgeTreatment"]
+    )
+  ]
+};
+var blank = { shape, center: fields.position };
+var machiningPartSchema = record2(
+  {
+    id: fields.id,
+    footprintId: fields.footprintId,
+    name: fields.name,
+    material: fields.material,
+    opacity: fields.opacity,
+    color: fields.color,
+    origin: fields.position,
+    rotation: fields.rotation,
+    stock: record2(blank),
+    cuts: { type: "array", maxItems: 31, items: record2({ ...blank, rotation: fields.rotation }) }
+  },
+  ["color", "footprintId"]
+);
+var check = compileCapabilitySchema(machiningPartSchema);
+
+// lib/assembly-fcstd.ts
+var xmlHeader = '<?xml version="1.0" encoding="UTF-8"?>';
+var assemblyStart = xmlHeader + "\n<!-- OpenPE Assembly -->";
 
 // resources/reference-models-lock.json
 var reference_models_lock_default = {
@@ -6975,7 +7063,7 @@ function schematicConnectivity(pages, conflictingReferences, trace) {
   let comparisons = 0;
   const points2 = [];
   const parents = [];
-  const add = (point2) => {
+  const add2 = (point2) => {
     if (points2.length >= 3e4) fail("This schematic exceeds the connectivity update limit.");
     points2.push(point2);
     parents.push(parents.length);
@@ -7011,7 +7099,7 @@ function schematicConnectivity(pages, conflictingReferences, trace) {
   const paths = /* @__PURE__ */ new Map();
   const interfaces = /* @__PURE__ */ new Map();
   const addAnchor = (anchor) => {
-    const index = add(anchor);
+    const index = add2(anchor);
     if (anchors.has(anchor.id)) fail("Duplicate schematic anchor UUID " + anchor.id + ".");
     anchors.set(anchor.id, index);
     return index;
@@ -7028,7 +7116,7 @@ function schematicConnectivity(pages, conflictingReferences, trace) {
     const firstPoint = points2.length;
     const wires = circuit.wires.map((wire) => {
       const a = addAnchor({ ...wire.a, id: wire.id });
-      join(a, add(wire.b));
+      join(a, add2(wire.b));
       return a;
     });
     wireAnchors.push(...wires);
@@ -7066,7 +7154,7 @@ function schematicConnectivity(pages, conflictingReferences, trace) {
       const positions = pinPositions(part, library);
       const power = child(library, "power");
       definitions2.forEach((pin, i) => {
-        const index = add(positions[i]);
+        const index = add2(positions[i]);
         const number2 = val(child(pin, "number"));
         const pinKey = pcbPinKey(
           conflicted ? JSON.stringify([part.ref, part.id]) : part.ref,
@@ -11870,18 +11958,18 @@ var passiveConnectorSymbol = "Connector_Generic:Conn_01x02";
 function isPassiveSimulationModel(value2) {
   return value2 === "R" || value2 === "C" || value2 === "L";
 }
-function activePassiveModel(fields2) {
-  const model = fields2["OpenPE.PassiveModel"];
-  return isPassiveSimulationModel(model) && simulationModelSource(fields2) === "basic" ? model : void 0;
+function activePassiveModel(fields3) {
+  const model = fields3["OpenPE.PassiveModel"];
+  return isPassiveSimulationModel(model) && simulationModelSource(fields3) === "basic" ? model : void 0;
 }
 var definitions = reference_simulation_default.profiles.flatMap(
   (profile) => profile.parts
 );
-function simulationModelSource(fields2) {
-  const mode = fields2["OpenPE.ModelSource"];
+function simulationModelSource(fields3) {
+  const mode = fields3["OpenPE.ModelSource"];
   if (mode !== void 0 && mode !== "basic" && mode !== "external")
     throw new Error("Use basic or external for the simulation model source.");
-  return mode ?? (fields2["Sim.Library"]?.trim() ? "external" : "basic");
+  return mode ?? (fields3["Sim.Library"]?.trim() ? "external" : "basic");
 }
 function basicSimulationKind(part) {
   if (part.libId === "Simulation_SPICE:IPULSE") return "I";
@@ -11915,30 +12003,30 @@ function canSelectPassiveSimulationModel(part, circuit) {
   const pins = library ? unitGraphics(library, 1).flatMap((unit) => children(unit, "pin")) : [];
   return pins.length === 2 && pins.map((pin) => val(child(pin, "number"))).sort().join() === "1,2";
 }
-function assertSimulationModelConfiguration(part, fields2 = partFields(part)) {
-  const explicit = fields2["OpenPE.ModelSource"];
-  simulationModelSource(fields2);
-  const passive2 = fields2["OpenPE.PassiveModel"];
+function assertSimulationModelConfiguration(part, fields3 = partFields(part)) {
+  const explicit = fields3["OpenPE.ModelSource"];
+  simulationModelSource(fields3);
+  const passive2 = fields3["OpenPE.PassiveModel"];
   if (passive2 !== void 0 && (!isPassiveSimulationModel(passive2) || !canSelectPassiveSimulationModel(part)))
     throw new Error(`${part.ref}: choose R, C or L for a supported two-terminal passive symbol.`);
-  if (fields2["OpenPE.SourceType"] !== void 0 && (!["V", "I"].includes(basicSimulationKind(part) || "") || !["DC", "PULSE", "SIN"].includes(fields2["OpenPE.SourceType"])))
+  if (fields3["OpenPE.SourceType"] !== void 0 && (!["V", "I"].includes(basicSimulationKind(part) || "") || !["DC", "PULSE", "SIN"].includes(fields3["OpenPE.SourceType"])))
     throw new Error(`${part.ref}: unsupported source waveform.`);
-  if (explicit === "basic" && !basicSimulationAvailable(part) && !activePassiveModel(fields2))
+  if (explicit === "basic" && !basicSimulationAvailable(part) && !activePassiveModel(fields3))
     throw new Error(`${part.ref}: no basic simulation model is available for this component.`);
-  if (explicit === "external" && (!fields2["Sim.Library"]?.trim() || !fields2["Sim.Name"]?.trim()))
+  if (explicit === "external" && (!fields3["Sim.Library"]?.trim() || !fields3["Sim.Name"]?.trim()))
     throw new Error(`${part.ref}: choose an external model file and model name before running.`);
-  if (explicit === "external" && !["C", "L"].includes(basicSimulationKind(part) ?? "") && (fields2["OpenPE.InitialVoltage"] !== void 0 || fields2["OpenPE.InitialCurrent"] !== void 0))
+  if (explicit === "external" && !["C", "L"].includes(basicSimulationKind(part) ?? "") && (fields3["OpenPE.InitialVoltage"] !== void 0 || fields3["OpenPE.InitialCurrent"] !== void 0))
     throw new Error(
       `${part.ref}: primitive initial conditions are not supported by this external model.`
     );
 }
-function effectiveSimulationModelFields(part, fields2, reviewedDefaults) {
-  simulationModelSource(fields2);
-  const result = { ...fields2 };
-  if (simulationModelSource(fields2) === "basic" && ["V", "I"].includes(basicSimulationKind(part) || "") && fields2["OpenPE.SourceType"])
-    result["Sim.Type"] = fields2["OpenPE.SourceType"];
-  const passive2 = activePassiveModel(fields2);
-  if (fields2["OpenPE.ModelSource"] !== "basic" && !passive2) return result;
+function effectiveSimulationModelFields(part, fields3, reviewedDefaults) {
+  simulationModelSource(fields3);
+  const result = { ...fields3 };
+  if (simulationModelSource(fields3) === "basic" && ["V", "I"].includes(basicSimulationKind(part) || "") && fields3["OpenPE.SourceType"])
+    result["Sim.Type"] = fields3["OpenPE.SourceType"];
+  const passive2 = activePassiveModel(fields3);
+  if (fields3["OpenPE.ModelSource"] !== "basic" && !passive2) return result;
   if (!basicSimulationAvailable(part) && !passive2) return result;
   for (const name of ["Sim.Library", "Sim.Name", "Sim.Device", "Sim.Type", "Sim.Pins"])
     delete result[name];
@@ -11955,8 +12043,8 @@ function effectiveSimulationModelFields(part, fields2, reviewedDefaults) {
     if (passive2 !== "C") delete result["OpenPE.InitialVoltage"];
     if (passive2 !== "L") delete result["OpenPE.InitialCurrent"];
   }
-  if (["V", "I"].includes(kind) && fields2["OpenPE.SourceType"])
-    result["Sim.Type"] = fields2["OpenPE.SourceType"];
+  if (["V", "I"].includes(kind) && fields3["OpenPE.SourceType"])
+    result["Sim.Type"] = fields3["OpenPE.SourceType"];
   return result;
 }
 
@@ -12420,17 +12508,17 @@ function partFields(part) {
   const owned = isOwnedProjectNode(part);
   const cached = owned ? ownedPartFields.get(part) : void 0;
   if (cached) return { ...cached };
-  const fields2 = {
+  const fields3 = {
     ...Object.fromEntries(
       children(part.raw || [], "property").filter((p) => !["Reference", "Value"].includes(val(p))).map((p) => [val(p), val(p, 2)])
     ),
     ...part.fields
   };
   if (owned) {
-    ownedPartFields.set(part, fields2);
-    return { ...fields2 };
+    ownedPartFields.set(part, fields3);
+    return { ...fields3 };
   }
-  return fields2;
+  return fields3;
 }
 function partFootprint(part) {
   return (partFields(part).Footprint ?? "").trim();
@@ -12440,10 +12528,10 @@ function singleSimulationParameter(params) {
   return match ? { prefix: match[1], value: match[2], suffix: match[3] } : null;
 }
 function displayPartValue(part) {
-  const fields2 = partFields(part);
-  const params = fields2["Sim.Params"];
+  const fields3 = partFields(part);
+  const params = fields3["Sim.Params"];
   const value2 = params ? singleSimulationParameter(params)?.value ?? params : "";
-  if (params && ["V", "I"].includes(fields2["Sim.Device"]) && ["PULSE", "SIN"].includes(fields2["Sim.Type"]) && part.value === part.libId.split(":").at(-1) && fields2["OpenPE.ModelSource"] !== "external" && (fields2["OpenPE.ModelSource"] === "basic" || !fields2["Sim.Library"]?.trim()) && !extraSymbolAnnotations(part).some((field) => field.name === "Sim.Params"))
+  if (params && ["V", "I"].includes(fields3["Sim.Device"]) && ["PULSE", "SIN"].includes(fields3["Sim.Type"]) && part.value === part.libId.split(":").at(-1) && fields3["OpenPE.ModelSource"] !== "external" && (fields3["OpenPE.ModelSource"] === "basic" || !fields3["Sim.Library"]?.trim()) && !extraSymbolAnnotations(part).some((field) => field.name === "Sim.Params"))
     return params;
   return value2 ? part.value.replaceAll("${SIM.PARAMS}", value2) : part.value;
 }
@@ -18321,14 +18409,14 @@ function simulationParameterValue(name, text2, reference = "") {
 function initialConditionField(kind) {
   return kind === "C" ? "OpenPE.InitialVoltage" : "OpenPE.InitialCurrent";
 }
-function primitiveInitialCondition(kind, fields2, reference) {
+function primitiveInitialCondition(kind, fields3, reference) {
   const name = initialConditionField(kind);
   const other = initialConditionField(kind === "C" ? "L" : "C");
-  if (fields2[other] !== void 0)
+  if (fields3[other] !== void 0)
     throw new Error(
       `${reference}: use ${kind === "C" ? "initial voltage for a capacitor" : "initial current for an inductor"}.`
     );
-  return fields2[name] === void 0 ? void 0 : simulationParameterValue(name, fields2[name], reference);
+  return fields3[name] === void 0 ? void 0 : simulationParameterValue(name, fields3[name], reference);
 }
 function spiceInitialConditions(conditions, skipOperatingPoint = false) {
   if (skipOperatingPoint || conditions.some(({ kind }) => kind === "L"))
@@ -18456,7 +18544,7 @@ function signature(d, p) {
     ])
   ).sort().join("|");
 }
-function fields(d, p, reviewedDefaults) {
+function fields2(d, p, reviewedDefaults) {
   return effectiveSimulationModelFields(
     p,
     {
@@ -18475,9 +18563,9 @@ function exampleSimulationProfile(d) {
       (profile) => profile.parts.filter((def) => def.kind === "X").map((def) => def.sim["Sim.Library"])
     )
   );
-  const isKnownController = (p, def) => def.kind === "X" && signature(d, p) === def.signature && (fields(d, p)["Sim.Library"] === def.sim["Sim.Library"] || p.libId === def.libId);
+  const isKnownController = (p, def) => def.kind === "X" && signature(d, p) === def.signature && (fields2(d, p)["Sim.Library"] === def.sim["Sim.Library"] || p.libId === def.libId);
   const controller = d.parts.find(
-    (p) => controllerLibraries.has(fields(d, p)["Sim.Library"]) || candidates.some((profile) => profile.parts.some((def) => isKnownController(p, def)))
+    (p) => controllerLibraries.has(fields2(d, p)["Sim.Library"]) || candidates.some((profile) => profile.parts.some((def) => isKnownController(p, def)))
   );
   if (!controller) return void 0;
   const base = candidates.find(
@@ -18500,7 +18588,7 @@ function exampleSimulationProfile(d) {
         modelName: "",
         value: p.value
       };
-    const binding = fields(d, p);
+    const binding = fields2(d, p);
     const definition = known.find(
       (def) => def.signature === actualSignature && (def.kind === "X" ? binding["Sim.Library"] === def.sim["Sim.Library"] && binding["Sim.Name"] === def.sim["Sim.Name"] : def.libId === p.libId)
     );
@@ -18569,7 +18657,7 @@ function modelParameters(text2, expected) {
 function passive(d, p, def) {
   const model = activePassiveModel(partFields(p));
   if (model) return String(passiveValue(displayPartValue(p), model));
-  const text2 = (fields(d, p)["Sim.Params"] || p.value).trim();
+  const text2 = (fields2(d, p)["Sim.Params"] || p.value).trim();
   const load = text2.match(
     new RegExp(
       `^r\\s*=\\s*'time\\s*>\\s*(${simulationNumberLiteral})\\s*\\?\\s*(${simulationNumberLiteral})\\s*:\\s*(${simulationNumberLiteral})'$`,
@@ -18588,12 +18676,12 @@ function passive(d, p, def) {
   return String(input);
 }
 function seriesResistance(d, p) {
-  const text2 = fields(d, p)["OpenPE.SeriesResistance"];
+  const text2 = fields2(d, p)["OpenPE.SeriesResistance"];
   if (text2 === void 0) return 0;
   return simulationParameterValue("OpenPE.SeriesResistance", text2, p.ref);
 }
 function initialVoltage(d, p) {
-  const text2 = fields(d, p)["OpenPE.InitialVoltage"];
+  const text2 = fields2(d, p)["OpenPE.InitialVoltage"];
   if (text2 === void 0) return void 0;
   return simulationParameterValue("OpenPE.InitialVoltage", text2, p.ref);
 }
@@ -18601,13 +18689,13 @@ function magneticValues(d, p) {
   const inductance = String(Number(Number(passive(d, p, { kind: "L" })).toPrecision(15)));
   const coupling = simulationParameterValue(
     "OpenPE.Coupling",
-    fields(d, p)["OpenPE.Coupling"] ?? "",
+    fields2(d, p)["OpenPE.Coupling"] ?? "",
     p.ref
   );
   return { inductance, coupling };
 }
 function source(d, p) {
-  const f = fields(d, p), type = f["Sim.Type"];
+  const f = fields2(d, p), type = f["Sim.Type"];
   return simulationSourceExpression(type, f["Sim.Params"] || "", p.value, p.ref);
 }
 var annotations = (d) => (d.pages?.map(({ circuit }) => circuit) ?? [d]).flatMap(
@@ -18636,7 +18724,7 @@ function validate(d, profile) {
     if (profile.id.startsWith("reference-") && def.kind === "X" && p.value !== def.value)
       throw new Error(`${p.ref}: restore the allowlisted controller identity before simulating.`);
     const defaults = def.sim;
-    const sim = fields(d, p, defaults), expected = partFields(p)["OpenPE.ModelSource"] === "basic" || model ? effectiveSimulationModelFields(
+    const sim = fields2(d, p, defaults), expected = partFields(p)["OpenPE.ModelSource"] === "basic" || model ? effectiveSimulationModelFields(
       p,
       {
         ...defaults,
@@ -18654,7 +18742,7 @@ function validate(d, profile) {
       passive(d, p, def);
       seriesResistance(d, p);
       if (def.kind === "C" || def.kind === "L")
-        primitiveInitialCondition(def.kind, fields(d, p), p.ref);
+        primitiveInitialCondition(def.kind, fields2(d, p), p.ref);
     } else if (def.kind === "V") source(d, p);
     else if (def.kind === "T") magneticValues(d, p);
     else {
@@ -18684,7 +18772,7 @@ function validate(d, profile) {
     if (sourceDefinitions.length !== 1)
       throw new Error("This official chip profile requires one input voltage source.");
     const sourcePart = d.parts.find((p) => p.ref === sourceDefinitions[0].ref);
-    const f = fields(d, sourcePart), type = f["Sim.Type"];
+    const f = fields2(d, sourcePart), type = f["Sim.Type"];
     const values = simulationSourceValues(
       type,
       f["Sim.Params"] || "",
@@ -18824,13 +18912,13 @@ function buildExampleSpice(d, c) {
     if (["R", "C", "L"].includes(def.kind)) body = passiveBody;
     else if (def.kind === "V") body = source(d, p);
     else {
-      const f = fields(d, p), expected2 = def.sim;
+      const f = fields2(d, p), expected2 = def.sim;
       const params = modelParameters(f["Sim.Params"] || "", expected2["Sim.Params"] || "");
       body = def.modelName || (def.kind === "Q" ? `OPENPE_DEFAULT_${f["Sim.Device"]}` : `OPENPE_DEFAULT_${def.kind}`);
       body += " " + Object.entries(params).map(([key2, value2]) => `${key2}=${value2}`).join(" ");
     }
     if (def.kind === "C" || def.kind === "L") {
-      const initial = primitiveInitialCondition(def.kind, fields(d, p), p.ref);
+      const initial = primitiveInitialCondition(def.kind, fields2(d, p), p.ref);
       if (initial !== void 0) {
         body += ` IC=${initial}`;
         initialConditions.push({
@@ -20112,10 +20200,10 @@ function sourceFields(part) {
   return effectiveSimulationModelFields(part, partFields(part));
 }
 function sourceExpression(part) {
-  const fields2 = sourceFields(part);
+  const fields3 = sourceFields(part);
   return simulationSourceExpression(
-    fields2["Sim.Type"],
-    fields2["Sim.Params"] || "",
+    fields3["Sim.Type"],
+    fields3["Sim.Params"] || "",
     part.value,
     part.ref
   );
@@ -20548,11 +20636,11 @@ function simulationSupportError(d) {
   if (isEmcFlyback(d)) return emcFlybackSupportError(d);
   if (exampleSimulationProfile(d)) return exampleSimulationSupportError(d);
   for (const p of simulationParts(d)) {
-    const fields2 = partFields(p);
-    const passive2 = activePassiveModel(fields2);
+    const fields3 = partFields(p);
+    const passive2 = activePassiveModel(fields3);
     if (passive2 && !canSelectPassiveSimulationModel(p, { libraries: { [p.libId]: spiceLibrary(d, p) } }))
       return `${p.ref}: the selected model requires supported terminals 1 and 2.`;
-    const model = effectiveSimulationModelFields(p, fields2, {})["Sim.Library"];
+    const model = effectiveSimulationModelFields(p, fields3, {})["Sim.Library"];
     if (model)
       return `${p.ref}: external model "${model}" is not included or supported. This schematic cannot be simulated here. Use a supported OpenPE simulation circuit.`;
     if (!supported.has(p.libId) && !(passive2 && p.libId === passiveConnectorSymbol))
@@ -20664,7 +20752,7 @@ function spiceNets(d, groundNames = []) {
   if (d.pages) return hierarchicalSpiceNets(d, d.pages, groundNames);
   const points2 = [];
   const parent = [];
-  const add = (p) => {
+  const add2 = (p) => {
     points2.push(p);
     parent.push(parent.length);
     return parent.length - 1;
@@ -20680,7 +20768,7 @@ function spiceNets(d, groundNames = []) {
     parent[root(a)] = root(b);
   };
   const wires = d.wires.map((w) => {
-    const a = add(w.a), b = add(w.b);
+    const a = add2(w.a), b = add2(w.b);
     join(a, b);
     return a;
   });
@@ -20692,11 +20780,11 @@ function spiceNets(d, groundNames = []) {
     const positions = pinPositions(p, d.libraries[p.libId]);
     pins.set(
       p.id,
-      new Map(definitions2.map((pin, i) => [val(child(pin, "number")), add(positions[i])]))
+      new Map(definitions2.map((pin, i) => [val(child(pin, "number")), add2(positions[i])]))
     );
   }
-  const labels = d.labels.map((l) => add(l));
-  d.junctions.forEach(add);
+  const labels = d.labels.map((l) => add2(l));
+  d.junctions.forEach(add2);
   const pointIndex = makeBoundsIndex(
     points2.map((point2, index) => ({
       ...edgeBounds([point2, point2]),
@@ -20799,7 +20887,7 @@ function buildSpiceDeck(d, input) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Invalid transient settings.");
   const c = input;
-  const fields2 = [
+  const fields3 = [
     "inputId",
     "pwmId",
     "outputId",
@@ -20811,7 +20899,7 @@ function buildSpiceDeck(d, input) {
     "stop",
     "step"
   ];
-  if (Object.keys(c).length !== fields2.length || Object.keys(c).some((k) => !fields2.includes(k)))
+  if (Object.keys(c).length !== fields3.length || Object.keys(c).some((k) => !fields3.includes(k)))
     throw new Error("Unknown or missing transient settings.");
   for (const p of simulationParts(d)) assertSimulationModelConfiguration(p);
   if (isEmcFlyback(d)) return buildEmcFlybackSpice(d, c);

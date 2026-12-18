@@ -3,20 +3,18 @@ import { modelCadSelectableEdges, type ModelCadObject } from './model-cad';
 export type ModelCadSelection =
   | { kind: 'body'; objectId: string }
   | { kind: 'face'; objectId: string; faceId: string }
-  | { kind: 'edge' | 'line'; objectId: string; edgeId: string };
+  | { kind: 'edge'; objectId: string; edgeId: string };
 type ModelCadSelectionMode = ModelCadSelection['kind'];
 export type ModelCadSelectionFilters = {
   bodies: boolean;
   faces: boolean;
   edges: boolean;
-  lines: boolean;
 };
 export const DEFAULT_MODEL_CAD_SELECTION_FILTERS: Readonly<ModelCadSelectionFilters> =
   Object.freeze({
     bodies: true,
     faces: true,
     edges: true,
-    lines: true,
   });
 export const MODEL_CAD_SELECTION_LIMIT = 256;
 
@@ -34,15 +32,13 @@ export function modelCadSelectionModeAvailable(
 ): boolean {
   switch (mode) {
     case 'auto':
-      return filters.bodies || filters.faces || filters.edges || filters.lines;
+      return filters.bodies || filters.faces || filters.edges;
     case 'body':
       return filters.bodies;
     case 'face':
       return filters.faces;
     case 'edge':
       return filters.edges;
-    case 'line':
-      return filters.lines;
   }
 }
 
@@ -55,10 +51,16 @@ export function filterModelCadSelection(
     .map((item) => ({ ...item }));
 }
 
+/** Edited, tapered and Boolean bodies use the installed solid's final topology. */
+export function modelCadUsesResultTopology(object: ModelCadObject): boolean {
+  return object.kind === 'boolean' || !!object.edgeTreatment || !!object.finishes || object.topDiameterMm !== undefined;
+}
+
 /** These identities describe untreated analytic topology, never tessellation triangles. */
 export function modelCadSelectableFaceIds(object: ModelCadObject): string[] {
-  if (object.kind === 'boolean' || object.edgeTreatment || object.topDiameterMm !== undefined)
-    return [];
+  if (modelCadUsesResultTopology(object)) return [];
+  if (object.kind === 'cone') return ['profile:bottom', 'profile:wall'];
+  if (object.kind === 'sphere') return ['sphere:surface'];
   const profile = object.kind === 'extrusion' ? object.profile : undefined;
   const circular = object.kind === 'cylinder' || profile?.kind === 'circle';
   const sides = profile?.kind === 'polygon' ? profile.points.length : 4;
@@ -121,7 +123,7 @@ export function pruneModelCadSelection(
 ): ModelCadSelection[] {
   const byId = new Map(objects.map((object) => [object.id, object]));
   const faceIds = new Map<string, Set<string>>();
-  const edgeIds = new Map<string, Map<string, 'line' | 'circle'>>();
+  const edgeIds = new Map<string, Set<string>>();
   return independentUnique(selection).filter((item) => {
     const object = byId.get(item.objectId);
     if (!object) return false;
@@ -136,15 +138,14 @@ export function pruneModelCadSelection(
     }
     let edges = edgeIds.get(item.objectId);
     if (!edges) {
-      edges = new Map(modelCadSelectableEdges(object).map((edge) => [edge.id, edge.kind]));
+      edges = new Set(modelCadSelectableEdges(object).map((edge) => edge.id));
       edgeIds.set(item.objectId, edges);
     }
-    const kind = edges.get(item.edgeId);
-    return kind !== undefined && (item.kind === 'edge' || kind === 'line');
+    return edges.has(item.edgeId);
   });
 }
 
-/** A face/edge/line is never an implicit solid operand. Bodies mode must select it explicitly. */
+/** A face or edge is never an implicit solid operand. Bodies mode must select it explicitly. */
 export function modelCadSelectedBodyIds(selection: readonly ModelCadSelection[]): string[] {
   return [
     ...new Set(selection.filter((item) => item.kind === 'body').map((item) => item.objectId)),

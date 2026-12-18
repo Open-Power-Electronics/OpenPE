@@ -3,6 +3,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { isUtf8 } = require('node:buffer');
 const { nativeName } = require('./native-project.cjs');
+const { designFile } = require('./project-locks.cjs');
 const { assertContainedPath, canonicalDirectory } = require('../server/host-path.cjs');
 const {
   MAX_MODEL_BYTES,
@@ -15,6 +16,7 @@ const previewBytes = 1024 * 1024;
 const pdfPreviewBytes = 32 * 1024 * 1024;
 const privateEntry = (name) =>
   name.startsWith('.') ||
+  /^~.*\.lck$/i.test(name) ||
   /^(?:history\.git|node_modules|cache|simulation-cache)$/i.test(name) ||
   /(?:-backups|\.(?:pem|key|pfx|p12))$/i.test(name);
 const normalize = (file) => (process.platform === 'win32' ? file.toLowerCase() : file);
@@ -89,10 +91,7 @@ function createProjectDirectoryReader(grants) {
           if (depth < maxDepth) await walk(absolute, name, depth + 1);
           else truncated = true;
         } else if (stat.isFile()) {
-          if (
-            grants.owners(absolute).some((owner) => owner !== fileId) &&
-            /\.kicad_(?:pro|sch|pcb)$/i.test(name)
-          )
+          if (designFile(name) && grants.owners(absolute).some((owner) => owner !== fileId))
             continue;
           const id = randomUUID();
           state.paths.set(id, { name, stat });
@@ -136,28 +135,37 @@ function createProjectDirectoryReader(grants) {
       message: 'Linked project files cannot be previewed.',
       kind: 'file',
     });
-    const handle = await fs.open(target, 'r');
+    // A second open would conflict with our own exclusive design handle.
+    // Read only the permitted prefix and never use another project's grant.
     let bytes;
-    try {
-      if (!sameFile(await handle.stat(), before))
-        throw new Error('The file changed. Refresh project files.');
-      const buffer = Buffer.alloc(Math.min(limit, before.size));
-      let count = 0;
-      while (count < buffer.length) {
-        const chunk = await handle.read(buffer, count, buffer.length - count, null);
-        if (!chunk.bytesRead) break;
-        count += chunk.bytesRead;
+    if (designFile(entry.name)) {
+      if (grants.owners(target).some((owner) => owner !== fileId))
+        throw new Error('This file is open in another project. Refresh project files.');
+      bytes = grants.locks(fileId).read(target, before, limit);
+    }
+    if (!bytes) {
+      const handle = await fs.open(target, 'r');
+      try {
+        if (!sameFile(await handle.stat(), before))
+          throw new Error('The file changed. Refresh project files.');
+        const buffer = Buffer.alloc(Math.min(limit, before.size));
+        let count = 0;
+        while (count < buffer.length) {
+          const chunk = await handle.read(buffer, count, buffer.length - count, null);
+          if (!chunk.bytesRead) break;
+          count += chunk.bytesRead;
+        }
+        bytes = buffer.subarray(0, count);
+        const after = await fs.lstat(target);
+        if (
+          !sameFile(await handle.stat(), before) ||
+          !sameFile(after, before) ||
+          after.isSymbolicLink()
+        )
+          throw new Error('The file changed. Refresh project files.');
+      } finally {
+        await handle.close();
       }
-      bytes = buffer.subarray(0, count);
-      const after = await fs.lstat(target);
-      if (
-        !sameFile(await handle.stat(), before) ||
-        !sameFile(after, before) ||
-        after.isSymbolicLink()
-      )
-        throw new Error('The file changed. Refresh project files.');
-    } finally {
-      await handle.close();
     }
     if (location(fileId) !== state.file || listings.get(fileId) !== state)
       throw new Error('This file observation expired. Refresh project files.');
@@ -183,7 +191,8 @@ function createProjectDirectoryReader(grants) {
     const pdfFile = /\.pdf$/i.test(entry.name);
     const pdfHeader = pdfFile && bytes.subarray(0, 5).equals(Buffer.from('%PDF-'));
     const pdf = pdfHeader && before.size <= pdfPreviewBytes;
-    const binary = pdfFile || bytes.includes(0) || (!utf8 && !latin1Text);
+    const binary =
+      pdfFile || /\.fcstd$/i.test(entry.name) || bytes.includes(0) || (!utf8 && !latin1Text);
     return {
       source: pdfHeader
         ? `PDF document\nSize: ${before.size} bytes\n${pdf ? '' : 'Preview supports PDF files up to 32 MiB.\n'}`

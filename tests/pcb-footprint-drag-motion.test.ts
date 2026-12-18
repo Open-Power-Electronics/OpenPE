@@ -269,3 +269,78 @@ test('LMR12010 placement also yields before publishing and can be cancelled with
     '4f756ebc-02a2-48a3-a033-740355f5eeab',
   );
 });
+
+test('only an exact settled footprint pose can resume preparation, once, in the same revision', async () => {
+  const project = projectFromNativeFiles(
+    await readNativeProject('examples/lmr12010-sot236-buck/lmr12010-sot236-buck.kicad_pro'),
+  );
+  let remaining = 0;
+  const core = new ProjectCore(project, {
+    calculateCopper: async () => assert.fail('Unexpected copper refresh.'),
+    scheduleBoardSource: async (advance) => {
+      remaining = 1;
+      while (!advance()) remaining++;
+    },
+  });
+  const initial = core.getSnapshot();
+  const before = core.getNativeFiles();
+  const pcb = initial.project!.pcb!;
+  const selected = [{ kind: 'footprint' as const, id: '4f756ebc-02a2-48a3-a033-740355f5eeab' }];
+  const moved = movePCBSelection(pcb, selected, { x: 0.5, y: 0 });
+  const pose = ownProjectData(moved, pcb);
+  const control = new AbortController();
+  assert.equal(
+    core.prepareFootprintPosition(Object.freeze({ ...moved }), control.signal),
+    undefined,
+  );
+  const publish = async (target = pose, files = initial.project!.nativeFiles) => {
+    const expected = new ProjectCore(project);
+    expected.replaceBoard(target, files, 'footprint-position');
+    const pending = core.replaceBoardWithFill(target, files, 'footprint-position', control.signal);
+    assert.ok(pending instanceof Promise);
+    assert.equal(core.getSnapshot().project, initial.project);
+    assert.equal(core.getSnapshot().undoDepth, 0);
+    assert.equal(await pending, true);
+    assert.equal(core.getSnapshot().source, expected.getSnapshot().source);
+    assert.deepEqual(core.getNativeFiles(), expected.getNativeFiles());
+    assert.equal(core.getSnapshot().undoDepth, 1);
+    assert.ok(core.undo());
+    assert.deepEqual(core.getNativeFiles(), before);
+    return remaining;
+  };
+  const full = await publish();
+  assert.ok(full > 1);
+  const partial = core.prepareFootprintPosition(pose, control.signal)!;
+  assert.equal(partial(), false);
+  assert.equal(await publish(), full - 1);
+  assert.equal(partial(), true);
+  function settle() {
+    const life = new AbortController();
+    const snapshot = core.getSnapshot();
+    const advance = core.prepareFootprintPosition(pose, life.signal)!;
+    while (!advance()) assert.equal(core.getSnapshot(), snapshot);
+    assert.equal(core.getSnapshot(), snapshot);
+    assert.deepEqual(core.getNativeFiles(), before);
+    return life;
+  }
+  settle();
+  assert.equal(await publish(), 1);
+  assert.equal(await publish(), full);
+  settle().abort();
+  assert.equal(await publish(), full);
+  settle();
+  const other = ownProjectData(movePCBSelection(pcb, selected, { x: 1, y: 0 }), pcb);
+  assert.equal(await publish(other), full);
+  settle();
+  assert.equal(await publish(pose, structuredClone(initial.project!.nativeFiles!)), full);
+  settle();
+  core.updateSource('Unapplied input');
+  assert.throws(() => core.prepareFootprintPosition(pose, control.signal), /Source/);
+  core.discardSource();
+  assert.equal(await publish(), full);
+  settle();
+  core.setEditingBlocked('Closing');
+  assert.throws(() => core.prepareFootprintPosition(pose, control.signal), /Closing/);
+  core.setEditingBlocked(null);
+  assert.equal(await publish(), full);
+});

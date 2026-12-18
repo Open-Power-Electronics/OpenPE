@@ -126,14 +126,14 @@ const TagPlaneArea = memo(function TagPlaneArea({
 /** Area steps are drawn once by TagPlanes, with no centerline in either pass. */
 export function TagTraceStrokes({ steps, base = false }: { steps: CopperStep[]; base?: boolean }) {
   return steps.map((step, i) =>
-    step.start ? (
+    step.trackId !== undefined ? (
       <path
         key={i}
         data-tag-copper={base ? step.trackId : undefined}
         data-tag-layer={base ? step.layer : undefined}
         data-tag-track={base ? undefined : step.trackId}
         d={line(step.start, step.end)}
-        strokeWidth={step.trackId === undefined ? 0.4 : step.width}
+        strokeWidth={step.width}
       />
     ) : null,
   );

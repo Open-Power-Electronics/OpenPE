@@ -8,9 +8,9 @@ Each open project has one framework-independent `ProjectCore`. Human edits and A
 
 A successful changed design creates one undo step, including PCB, extensions and model references. No-op or rejected commands leave design and history unchanged. Source drafts are separate from accepted content; applying them validates the complete native file set and commits once. Pending Source blocks conflicting edits, undo/redo and Git creation/restoration. Revisions also advance for draft/barrier changes, protecting newer work from stale preparation. [Source transactions](FORMAT.md#source-transactions) defines file editing.
 
-`previewSource()` validates the Source candidate without changing the draft, error, revision or history. Native application retains project identity and unrelated extensions while reading the explicit native project name and recognized Model CAD settings from current native drafts, including removal. Project renaming is one validated whole-project edit behind the Source and close barriers; undo restores its previous name and native bytes.
+`previewSource()` validates the Source candidate without changing the draft, error, revision or history. Native application retains project identity and unrelated extensions while reading the explicit native project name. Native file drafts cannot add, replace or remove the read-only Assembly member. Whole-project restore validates the complete design. Project renaming is one validated whole-project edit behind the Source and close barriers; undo restores its previous name and native bytes.
 
-`lib/create-blank-project.ts` supplies new-project admission with one empty schematic, PCB and Model CAD document. Core validates this complete candidate as the initial clean baseline; opening Layout or Assembly adds no design transaction. [Format](FORMAT.md#document-ownership) defines the initial native files.
+`lib/create-blank-project.ts` supplies new-project admission with one empty schematic and PCB. The first solid creates the Assembly document. Core validates this complete candidate as the initial clean baseline; opening Layout or Assembly adds no design transaction. [Format](FORMAT.md#document-ownership) defines the initial native files.
 
 Advanced Model CAD uses a pure admission gate. `previewModelCadCommand()` returns an independent validated `{project,input}` candidate, materializing a Boolean result ID without publishing. The host prepares pending advanced shapes through its fixed CAD kernel and admits exact canonical keys with `acceptPreparedModelCadGeometry()`. The per-Core registry owns cloned geometry and is bounded to 64 entries/two million key characters. Central commit/materialization guards compare candidate shapes with current owned geometry or these proofs; direct commands, Source apply and `project.replace` cannot bypass preparation. Metadata/top-level pose and duplicates reuse unchanged shape keys. Native load is structurally validated, rejects obsolete recipes and clears prior proofs; undo/redo restore internally owned accepted snapshots. Preflight rechecks revision, Source and lifecycle state before the exact command commits once.
 
@@ -30,7 +30,8 @@ Caches are private derivations, never alternate document stores:
 - Properties and participation commands copy only matching component units and changed raw-field containers, retaining unrelated owned libraries and geometry through the normal validation/undo gate.
 - Native schematic fingerprints project the canonical sheet directly and normalize equivalent hidden-field syntax in copied field-layout containers; unchanged embedded libraries are never parsed again. Projection and normalization cannot mutate owned or caller data.
 - Bound indentation/destination variants to three. Return independent mutable public file wrappers/containers and never expose cached arrays or nested metadata.
-- Generated schema functions reuse successful checks only for the exact owned node and schema function. Changed data, project UUID/reference/pin associations, file membership/collisions and aggregate bounds still validate. Failed checks are not cached.
+- Generated schema functions reuse successful checks only for the exact owned node and schema function. The private editor validator checks nets, tracks, arc tracks, vias, graphics and zones per record. The exported schema stays unchanged. Changed data, project UUID/reference/pin associations, file membership/collisions and aggregate bounds still validate. Failed checks are never cached.
+- Board synchronization limits its Source-keyed snapshot table to 12 entries of at most 1,000,000 characters each. Larger sources skip both lookup and insertion. Identity-based checks still apply.
 - A board edit may reuse successful Model CAD parameter checks for the exact internally owned extension. Every new project still checks UUIDs and footprint links against its own board. The private parsed native file set retains the original CAD parameters for settings comparisons. Importing the same files again produces independent editable data.
 - An owned footprint retains one successful local validation for the exact schematic symbols, nets, layer stack and native PCB availability. Replacement or changed context rechecks the affected package. The board pass checks symbol links and UUID order and replays charges for custom pads, cached text and saved copper. It publishes these results only after the remaining board checks succeed. Whole-board reuse also requires unchanged native PCB availability.
 - Validator generation rejects unfamiliar/context-dependent transformations and performs no runtime compilation under renderer CSP.
@@ -44,20 +45,27 @@ Save or close inspection can finish a pending schematic motion immediately.
 Only the final transaction changes Source, revision, dirty state or undo.
 
 Workbench uses the same scheduling port for free footprint placement on
-every board. Even a small board may take several frames to validate and
-serialize. After validation the adapter may start read-only display work
-on the exact owned board. Source,
-revision, cancellation and close checks still guard publication. A placement
-retains saved copper and bypasses the fill solver.
+every board. Core can hold one unpublished candidate and its serialization
+steps for a settled position. A new pose, cancellation or any published
+revision discards that preparation. A placement may consume it once, only for
+the identical owned board, unchanged native files and free placement origin.
+Partially completed work resumes at the next check. On a miss, the ordinary
+transaction prepares the submitted board. After validation the adapter may
+start read-only display work. Source, revision, cancellation, lock and close
+checks still guard publication. A placement retains saved copper and bypasses
+the fill solver.
 
 For a checked board edit, Core validates the candidate and determines the
 affected copper layers and target zones. Its calculation port receives an
 independent plan. `lib/pcb-fill-preparation.ts` checks the returned zone
-identities, contour framing, point counts and coordinates. Only the requested
-fill fields can change. Core validates the complete resulting project before
-one publication. Cancellation, a superseding revision, pending Source or an
+identities, contour framing, point counts and coordinates. The decoder builds
+fresh frozen points and arrays without retaining the transfer buffer. Only
+those arrays can use the fixed three-node charge per point during the document
+size check. Only the requested fill fields can change. Core validates the
+complete resulting project before one publication. Cancellation, a
+superseding revision, pending Source or an
 editing barrier invalidates the calculation. A failed attempt can be retried.
-Presentation caches and pointer previews never supply commit data.
+Presentation caches and preview fills never supply accepted copper.
 
 The workspace checks its 12-open-project limit before handing detached validated entries to the first Core mount through exact Source-bound identities. Registration and removal release them. Missing or mismatched entries use ordinary import. Recovery stores Source. Private parsing can certify primitive-source arrays within the applicable structural bounds. Public parsing remains mutable and independent.
 
@@ -192,7 +200,11 @@ second document validator. [API](API.md) owns exact command parameters/results.
 
 Coincident pin endpoints form a native electrical connection through the schematic geometry. A connected drag may join the two existing nets at that destination pin contact. Pulling the pins apart with connected drag routes an orthogonal lead in the same edit, using native wire segments and retaining stationary pin positions.
 
-`modelCad.add/update/remove/duplicate`, `modelCad.sketch.extrude` and `modelCad.boolean` are ordinary whole-project Core transactions. Box, cylinder, extrusion and Boolean bodies live in `org.openpe.model-cad`. Validation checks finite bounded geometry and global UUIDs; duplication allocates fresh body IDs. Model CAD permits up to 64 bodies; sketch extrusion accepts up to six ordered analytic contours and shares the prepared Boolean-solid path. Dedicated local-hole fields are rejected. Identical replacements are clean; read-only CAD queries remain available with pending Source. Rendering and analytical STEP share geometry; CAD adds no electrical/thermal simulation. [Format](FORMAT.md#document-ownership) owns native persistence and complete geometry limits.
+`modelCad.add/update/remove/duplicate`, `modelCad.sketch.extrude` and `modelCad.boolean` are ordinary whole-project Core transactions. Boxes, cylinders, spheres, cones, extrusions and Boolean results live in `org.openpe.model-cad`. Validation checks finite bounded geometry and global UUIDs; duplication allocates fresh body IDs. Model CAD permits up to 64 bodies; sketch extrusion accepts up to six ordered analytic contours and shares the prepared Boolean-solid path. Dedicated local-hole fields are rejected. Identical replacements are clean; read-only CAD queries remain available with pending Source. Rendering and analytical STEP share geometry; CAD adds no electrical/thermal simulation. [Format](FORMAT.md#model-cad-parameters) defines the separate `.FCStd` backing. Removing the last body removes that member in the same transaction.
+
+Opening a [saved companion](FORMAT.md#model-cad-parameters) initializes the
+new project's native baseline. Its supported features participate in ordinary
+Assembly edits and undo. Closing a project ends that undo history.
 
 Solid Properties and `modelCad.update` share footprint link validation.
 Ordinary board deletion and schematic synchronization detach removed
@@ -206,8 +218,12 @@ transaction. The [machining parameters](API.md#model-cad-capabilities) use
 the same pure construction and exact geometry gate for GUI and Agent.
 `modelCad.machining` reads supported operands for editing. A pose or
 appearance edit preserves the existing native recipe when the reconstructed
-shape key matches. The key includes the optional cylinder top diameter at
-any operand depth.
+shape key matches. When a reopened stock stays centered and the cutter
+count is unchanged, updates preserve the exact local operands of each
+unchanged cutter group. A changed group is rebuilt from its ordered cuts.
+Updates to rectangular or circular extrusion stock
+retain its analytic sketch profile when adding cuts. The key includes the
+optional cylinder top diameter at any operand depth.
 
 ### Component drawing transactions
 
@@ -244,7 +260,11 @@ fill validation are shared with ordinary footprint edits.
 `layout.footprint.get` projects the same editable drawing as the inspector.
 Optional contact estimates and the local 3D preview have no document authority.
 The read-only `layout.model.transform` query and the editor use the same pure
-solid operations. Only the editor holds draft history.
+solid operations. Shared Assembly feature tools in Model return an exact
+validated shape to the local drawing. Prepared shapes require the matching
+geometry key before acceptance. A combination consumes just its two operands.
+Only the editor holds drawing IDs, pending fields and local undo. Neither
+sketch completion nor accepting a local extrusion changes the project Assembly.
 After the host prepares a [component STEP](API.md#component-step-models),
 `layout.model.draw` rechecks revision, active project, destination, Source,
 cancellation and close state. One `layout.footprint.properties` transaction
@@ -268,9 +288,20 @@ project tag limits before publishing it. Units share their component's owner.
 Existing tags keep their names, colors and members. A batch that adds nothing
 leaves the revision and history unchanged.
 
-New components and copies start untagged. Removing the last assignment from
-a component leaves it untagged. Only explicit project tags contribute to
-membership counts, highlighting and tagged route analysis.
+New projects start with an empty **Default** tag (`default`, `#0aab86`).
+[Bundled examples](EXAMPLES.md#editing-and-agent-access) omit this initial tag.
+When an edit adds components on any sheet, Core adds them to that tag in
+the same undo step. This includes duplicates, pasted components and virtual
+parts. Copies receive only this initial membership. Adding another unit
+of an existing component preserves its current assignments.
+
+The tag keeps its ID through name and color edits. If that ID is absent,
+Core reuses a tag named **Default** under the normal name comparison rules
+or creates one on the next addition. Removing a membership or deleting the
+tag leaves previous components unassigned to it. Opening a project never
+adds memberships. Only explicit assignments contribute to counts, highlighting
+and tagged route analysis. Exceeding a [tag limit](FORMAT.md#component-tags)
+rejects the whole edit.
 
 A component can belong to several tags. Distinct units of the same symbol
 with a shared reference use the lowest unit number as owner. Ordinary deletion

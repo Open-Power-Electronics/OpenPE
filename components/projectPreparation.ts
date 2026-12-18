@@ -1,6 +1,10 @@
 /** Give the first pending paint an opportunity to render, then keep making
  * progress in small tasks. No background timer or full idle period per step. */
-export function scheduleProjectSteps(advance: () => boolean, settled: (error?: Error) => void) {
+export function scheduleProjectSteps(
+  advance: () => boolean,
+  settled: (error?: Error) => void,
+  startInNextTask = false,
+) {
   const { port1, port2 } = new MessageChannel();
   let idle: number | undefined;
   let closed = false;
@@ -25,8 +29,45 @@ export function scheduleProjectSteps(advance: () => boolean, settled: (error?: E
     }
   }
   port1.onmessage = () => run();
-  idle = window.requestIdleCallback(() => run(), { timeout: 16 });
+  if (startInNextTask) port2.postMessage(null);
+  else idle = window.requestIdleCallback(() => run(), { timeout: 16 });
   return { finish: () => run(true), cancel: () => close() };
+}
+
+/** Idle work is optional. Moving again or leaving the tool cancels it,
+ * including a fully prepared candidate that has not been taken on click. */
+export function prepareSettledPosition(
+  start: (signal: AbortSignal) => (() => boolean) | undefined,
+  afterValidation: () => void,
+  canRun: () => boolean,
+) {
+  const control = new AbortController();
+  // A constantly animated canvas may offer no long idle periods. After the
+  // quiet interval use the same short, cancellable tasks as publication.
+  const timer = window.setTimeout(() => {
+    if (!canRun()) return;
+    try {
+      const advance = start(control.signal);
+      if (advance)
+        void prepareBoardSource(
+          () => {
+            if (!canRun()) control.abort();
+            return control.signal.aborted || advance();
+          },
+          control.signal,
+          () => {
+            if (!control.signal.aborted) afterValidation();
+          },
+        ).catch(() => control.abort());
+    } catch {
+      // The ordinary click path reports any validation error to the editor.
+      control.abort();
+    }
+  }, 80);
+  return () => {
+    window.clearTimeout(timer);
+    control.abort();
+  };
 }
 
 export function prepareBoardSource(
@@ -54,6 +95,8 @@ export function prepareBoardSource(
         else if (error) reject(error);
         else resolve();
       },
+      // A position is already drawn. Don't wait for an idle frame on click.
+      !!afterValidation,
     );
     signal.addEventListener('abort', job.cancel, { once: true });
   });

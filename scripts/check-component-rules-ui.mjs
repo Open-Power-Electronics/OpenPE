@@ -427,10 +427,6 @@ try {
   const rulesRegion = panel.getByRole('region', { name: 'Component rules' });
   assert.equal(await rulesRegion.getByRole('checkbox').count(), 0);
   assert.equal(await panel.getByRole('checkbox', { name: 'Assign tag Default' }).count(), 0);
-  assert.equal(
-    await panel.getByRole('checkbox', { name: /^Assign tag /, checked: true }).count(),
-    0,
-  );
   assert.equal(await panel.getByText(/leave a distance blank/i).count(), 0);
   await openTarget(1);
   await targetSelect(1).press('Escape');

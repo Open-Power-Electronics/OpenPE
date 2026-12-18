@@ -17,6 +17,7 @@ import {
   closeDisplayDrawer,
   openDisplayDrawer,
   selectModelView,
+  selectCanvasMode,
 } from './visualization-test-helpers.mjs';
 // Isolated renderer regression: no Electron, real CLIs, native dialogs or user data.
 await mkdir('test-results', { recursive: true });
@@ -157,32 +158,50 @@ try {
   }
   await mount();
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const modes = page.locator('.editor-drawing-region:visible .canvas-mode-switch');
+  const footer = page.locator('.status-bar:visible');
+  const modes = footer.getByRole('group', { name: 'Canvas modes' });
   const switchView = async (view) => {
     await button(view).click();
     await page.getByRole('group', { name: `${view} tools`, exact: true }).waitFor();
   };
   const checkMode = async (name) => {
-    await modes.locator(`[aria-label="${name} mode"][aria-pressed="true"]`).waitFor();
+    const current = modes.getByRole('button', { name: `${name} mode`, exact: true, pressed: true });
+    const other = modes.getByRole('button', { pressed: false });
+    await current.waitFor();
+    await page.mouse.move(0, 0);
+    await page
+      .getByRole('group', { name: 'Editor view', exact: true })
+      .getByRole('button', { pressed: true })
+      .focus();
+    await other.waitFor();
     assert.equal(await page.getByRole('group', { name: 'Canvas modes' }).count(), 1);
-    assert.equal(
-      await page.locator(':is(.editor-mode-bar, .editor-toolbar, .status-bar) .canvas-mode-switch').count(),
-      0,
-    );
-    const footer = page.locator('.status-bar:visible');
     const bounds = await modes.boundingBox();
     const bar = await footer.boundingBox();
-    assert.ok(Math.abs(bar.x + bar.width - bounds.x - bounds.width - 12) <= 1);
-    assert.ok(Math.abs(bar.y - bounds.y - bounds.height - 12) <= 1);
-    const upper = await button('Interaction mode').boundingBox();
-    const lower = await button('Annotation mode').boundingBox();
-    assert.equal(upper.x, lower.x);
-    assert.equal(upper.y + upper.height, lower.y);
-    assert.equal(bounds.width, 40);
-    assert.equal(bounds.height, 76);
+    const rule = await footer.locator('.rule-status').boundingBox();
+    assert.ok(bounds.x >= bar.x && bounds.x - bar.x < 12);
+    assert.ok(bounds.x + bounds.width <= rule.x && rule.x - bounds.x - bounds.width <= 8);
+    assert.ok(bounds.y >= bar.y && bounds.y + bounds.height <= bar.y + bar.height);
+    const anchor = await current.boundingBox();
+    const neighbor = await other.boundingBox();
+    assert.equal(anchor.y, neighbor.y);
+    assert.ok(Math.abs(anchor.x - neighbor.x) >= anchor.width);
+    for (const control of [current, other]) {
+      await control.hover();
+      assert.equal(await control.evaluate(node => getComputedStyle(node).transitionDuration), '0s');
+      assert.deepEqual(await current.boundingBox(), anchor);
+      assert.deepEqual(await other.boundingBox(), neighbor);
+    }
+    await page.mouse.move(0, 0);
+    assert.deepEqual(await modes.boundingBox(), bounds);
+    assert.equal(await current.getAttribute('aria-pressed'), 'true');
     assert.equal(await footer.getByRole('combobox').count(), 1);
   };
   await checkMode('Interaction');
+  await button('Interaction mode').press('Tab');
+  await button('Annotation mode').waitFor();
+  assert.ok(
+    await button('Annotation mode').evaluate((target) => target === document.activeElement),
+  );
   for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
     const blocked = await button('Annotation mode').evaluate((target, init) => {
       const event = new KeyboardEvent('keydown', {
@@ -208,23 +227,37 @@ try {
     animations: 'disabled',
   });
   const originalViewport = page.viewportSize();
-  await page.setViewportSize({ ...originalViewport, width: 1120 });
+  await page.setViewportSize({ width: 820, height: 781 });
+  await button('Toggle sidebar').click();
+  for (const view of ['Layout', 'Schematic', 'Assembly']) {
+    await switchView(view);
+    await checkMode('Annotation');
+    const tools = page.getByRole('toolbar', { name: 'Annotation tools' });
+    assert.equal((await tools.innerText()).trim(), '');
+    assert.equal(await tools.getByRole('button').count(), 6);
+    assert.equal(await button('View annotations').count(), 0);
+    const toolbarBox = await tools.boundingBox();
+    const modesBox = await modes.boundingBox();
+    assert.ok(toolbarBox.y + toolbarBox.height < modesBox.y);
+    await page.screenshot({path: 'test-results/annotation-status-' + view + '.png'});
+  }
+  await button('Toggle sidebar').click();
   await checkMode('Annotation');
-  const toolbarBox = await page.getByRole('toolbar', { name: 'Annotation tools' }).boundingBox();
-  const modesBox = await modes.boundingBox();
-  assert.ok(toolbarBox.x + toolbarBox.width <= modesBox.x - 8);
+  await page.screenshot({path: 'test-results/annotation-status-narrow.png'});
   await page.setViewportSize(originalViewport);
-  await button('Interaction mode').click();
+  await selectCanvasMode(page, 'Interaction');
   await switchView('Assembly');
   await checkMode('Interaction');
   await switchView('Schematic');
   await checkMode('Interaction');
   await switchView('Assembly');
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   await checkMode('Annotation');
   await switchView('Schematic');
   await checkMode('Annotation');
-  await button('Interaction mode').press('Space');
+  await button('Annotation mode').press('Shift+Tab');
+  await button('Interaction mode').waitFor();
+  await page.keyboard.press('Space');
   await checkMode('Interaction');
   await button('Source').click();
   const nativeBaseline = await readNativeFiles(page);
@@ -250,7 +283,7 @@ try {
   const annotationToolbar = page.getByRole('toolbar', { name: 'Annotation tools', exact: true });
   const openAnnotationMode = async (view) => {
     await switchView(view);
-    await button('Annotation mode').click();
+    await selectCanvasMode(page, 'Annotation');
     await annotationToolbar.waitFor();
   };
   const queuedAnnotations = () => state.documents[0].sessions[0].annotations ?? [];
@@ -348,12 +381,12 @@ try {
     await closeDisplayDrawer(page, 'Selection');
     let interactionPaint;
     if (mode === 'Schematic') {
-      await button('Interaction mode').click();
+      await selectCanvasMode(page, 'Interaction');
       await clickTarget();
       await target.locator('[data-selection-only]').first().waitFor({ state: 'attached' });
       interactionPaint = await selectedGeometryPaint(target);
       assert.ok(interactionPaint.length > 0, 'The symbol has selected geometry paint.');
-      await button('Annotation mode').click();
+      await selectCanvasMode(page, 'Annotation');
       await annotationToolbar.getByRole('button', { name: 'Select elements', exact: true }).click();
     }
     await clickTarget();
@@ -434,7 +467,7 @@ try {
     );
     assert.equal(await page.locator('.annotation-pin:visible').count(), 0);
     await setAll(true);
-    await button('Interaction mode').click();
+    await selectCanvasMode(page, 'Interaction');
   };
   await annotationFilters(
     'Schematic',
@@ -508,7 +541,7 @@ try {
       await runCanvasAction(page, 'Zoom in');
     }
     await waitForLayoutZoom(zoom);
-    await button('Interaction mode').click();
+    await selectCanvasMode(page, 'Interaction');
     const interactionPoint = await nearTrack();
     assert.equal(interactionPoint.directlyHit, false, 'The pointer misses the trace DOM stroke.');
     await page.mouse.click(interactionPoint.x, interactionPoint.y);
@@ -518,7 +551,7 @@ try {
     const trackTarget = layoutCanvas.locator(`[data-selection-id="${track.id}"]`);
     const interactionPaint = await selectedGeometryPaint(trackTarget);
     assert.ok(interactionPaint.length > 0, 'The trace has selected geometry paint.');
-    await button('Annotation mode').click();
+    await selectCanvasMode(page, 'Annotation');
     await annotationToolbar.getByRole('button', { name: 'Select elements', exact: true }).click();
     const annotationPoint = await nearTrack();
     assert.equal(annotationPoint.directlyHit, false);
@@ -590,7 +623,7 @@ try {
   await closeDisplayDrawer(page, 'Selection');
   await layoutCanvas.press('Escape');
   await runCanvasAction(page, 'Fit board to canvas');
-  await button('Interaction mode').click();
+  await selectCanvasMode(page, 'Interaction');
   await button('Source').click();
   assert.deepEqual(await readNativeFiles(page), nativeBaseline);
   await openAnnotationMode('Schematic');
@@ -845,7 +878,7 @@ try {
   assert.ok(Math.abs(movedPin.y - pin.y - 20) < 2);
   await canvas.press('Delete');
   await canvas.press('r');
-  await button('Interaction mode').click();
+  await selectCanvasMode(page, 'Interaction');
   await exportCanvasImage(page);
   await page.waitForFunction(() => window.exportedImages.length === 2);
   const pannedImage = await page.evaluate(() => window.exportedImages[1]);
@@ -939,7 +972,7 @@ try {
   await page.getByRole('menuitem', { name: 'New session', exact: true }).click();
   assert.equal(await page.locator('.annotation-pin').count(), 0);
   await page.locator('.project-navigation .project-session[data-session-id="session-one"]').click();
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   assert.equal(await page.locator('.annotation-pin').count(), 4);
   await page.locator('.nav-rail').getByRole('button', { name: 'New project', exact: true }).click();
   assert.equal(await page.getByLabel('Pending annotations', { exact: true }).count(), 0);
@@ -947,7 +980,7 @@ try {
   await page.getByLabel('Pending annotations', { exact: true }).waitFor();
   await page.waitForTimeout(900);
   await mount();
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   assert.equal(await page.locator('.annotation-pin').count(), 4);
   await button('Source').click();
   const changed = structuredClone(parseProject(source));
@@ -972,15 +1005,14 @@ try {
     assert.equal(await badge.getAttribute('aria-description'), 'Captured before latest edits');
   await openAnnotationMode('Schematic');
   assert.equal(await page.locator('.annotation-pin').count(), 0);
-  await button('Interaction mode').click();
+  await selectCanvasMode(page, 'Interaction');
   await button('Undo').click();
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   assert.equal(await page.locator('.annotation-pin').count(), 4);
   await button('Settings').click();
   await page.getByRole('radio', { name: 'Dark', exact: true }).check();
   await button('Done').click();
   await page.setViewportSize({ width: 1000, height: 680 });
-  await button('View annotations').click();
   await page.screenshot({ path: 'test-results/agent-annotation-compact-dark.png' });
   const toolbar = await page.getByRole('toolbar', { name: 'Annotation tools' }).boundingBox();
   assert.ok(
@@ -989,7 +1021,6 @@ try {
       toolbar.x + toolbar.width <= 1000 &&
       toolbar.y + toolbar.height <= 680,
   );
-  await button('View annotations').click();
   // A single explicit send includes all four immutable image/metadata snapshots.
   await button('Send message').click();
   await page.getByText('Mock response', { exact: true }).waitFor();
@@ -1008,9 +1039,9 @@ try {
   assert.equal(await page.locator('.file-tab .dirty-dot').count(), 0);
   // Cancellation and removal never create another provider request.
   // Resizing preserves drawing scale/origin; bring the test target back inside the compact canvas.
-  await button('Interaction mode').click();
+  await selectCanvasMode(page, 'Interaction');
   await runCanvasAction(page, 'Fit to canvas');
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   await annotationToolbar.getByRole('button', { name: 'Select elements', exact: true }).click();
   await page.getByTestId('part-C1').click();
   await comment.waitFor();
@@ -1068,7 +1099,7 @@ try {
     .getByRole('button', { name: 'Remove annotation 1', exact: true })
     .click();
   await waitQueuedAnnotations((items) => items.length === 0);
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   assert.equal(await page.locator('.annotation-pin').count(), 0);
   assert.equal(await page.getByLabel('Pending annotations', { exact: true }).count(), 0);
   await button('Source').click();
@@ -1098,8 +1129,8 @@ try {
   assert.equal(sent.length, 1);
   // Assembly shares the mode toolbar and comment UI and captures the actual WebGPU canvas.
   await page.setViewportSize({ width: 1440, height: 960 });
-  await button('Interaction mode').click();
-  const schematicModeBox = await button('Annotation mode').boundingBox();
+  await selectCanvasMode(page, 'Interaction');
+  const schematicModeBox = await button('Interaction mode').boundingBox();
   assert.equal(await page.locator('.schematic-drawing .zoom-controls').count(), 0);
   await button('Assembly').click();
   try {
@@ -1122,7 +1153,7 @@ try {
   }
   assert.equal(await page.getByText('3D board', { exact: true }).count(), 0);
   assert.equal(await button('Interaction mode').getAttribute('aria-pressed'), 'true');
-  const objectModeBox = await button('Annotation mode').boundingBox();
+  const objectModeBox = await button('Interaction mode').boundingBox();
   assert.equal(objectModeBox.width, schematicModeBox.width);
   assert.equal(objectModeBox.height, schematicModeBox.height);
   assert.equal(await page.locator('.pcb-model-preview .zoom-controls').count(), 0);
@@ -1144,7 +1175,7 @@ try {
     return expected.above ? scale > expected.above : Math.abs(scale / expected - 1) < 0.001;
   };
   const readModelScale = () => page.evaluate(modelScale);
-  await button('Interaction mode').click();
+  await selectCanvasMode(page, 'Interaction');
   const assemblyMenu = await openCanvasContextMenu(page);
   await assertContextMenuGroups(assemblyMenu, [
     ['Pan 3D view', 'Fit 3D board', 'Actual size (100%)', 'Zoom in', 'Zoom out'],
@@ -1180,7 +1211,7 @@ try {
     0,
   );
   await selectModelView(page, 'Top view');
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   const objectCanvas = page.getByLabel('3D annotation canvas', { exact: true });
   const element = objectCanvas.locator('[data-selection-id]').first();
   await element.waitFor();
@@ -1192,6 +1223,8 @@ try {
   await page.waitForFunction(
     () => document.querySelector('.pcb-model-canvas').dataset.modelsSelectable === 'false',
   );
+  assert.equal(await button('Annotation mode').getAttribute('aria-pressed'), 'true');
+  await element.waitFor({ state: 'detached' });
   assert.equal(
     await objectCanvas.locator('[data-selection-id]').count(),
     0,
@@ -1279,9 +1312,8 @@ try {
   assert.equal(await button('Annotation mode').getAttribute('aria-pressed'), 'true');
   assert.equal(await comment.count(), 0, 'Orbiting does not start a comment.');
   assert.equal(await page.locator('.pcb-object-annotations .annotation-gesture > *').count(), 0);
-  await button('View annotations').click();
-  await page.getByText('Captured from another view', { exact: true }).waitFor();
-  await button('View annotations').click();
+  await savedPin.waitFor({ state: 'hidden' });
+  assert.equal(await pendingAttachments.locator('.annotation-attachment').count(), 1);
   await selectModelView(page, 'Top view');
   await savedPin.waitFor();
   await selectModelView(page, 'Bottom view');
@@ -1297,9 +1329,8 @@ try {
   await page.waitForFunction(
     () => !document.querySelector('.pcb-object-annotations .annotation-pin'),
   );
-  await button('View annotations').click();
-  await page.getByText('Captured from another view', { exact: true }).waitFor();
-  await button('View annotations').click();
+  await savedPin.waitFor({ state: 'hidden' });
+  assert.equal(await pendingAttachments.locator('.annotation-attachment').count(), 1);
   await annotationToolbar.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
   const rectanglePose = await page.evaluate(axisPose);
   await page.mouse.move(objectBounds.x + 90, objectBounds.y + 90);
@@ -1358,9 +1389,7 @@ try {
   assert.equal(objectQueued[2].markup.kind, 'freehand');
   await mount();
   await openAnnotationMode('Assembly');
-  await button('View annotations').click();
-  await page.getByText('Check this package in 3D.', { exact: true }).last().waitFor();
-  await button('View annotations').click();
+  assert.equal(await pendingAttachments.locator('.annotation-attachment').count(), 3);
   await button('Send message').click();
   await page.waitForFunction(
     () => !document.querySelector('.annotation-attachments[aria-label="Pending annotations"]'),

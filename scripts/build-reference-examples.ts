@@ -377,8 +377,7 @@ for (const entry of manifest.examples) {
       ]),
     },
   );
-  preparedNativeProject.nativeFiles = native;
-  const reopened = parseProject(serializeProject(preparedNativeProject));
+  const reopened = parseProject(serializeProject({ ...preparedNativeProject, nativeFiles: native }));
   const canonical = serializeProject(reopened);
   const erc = runSchematicERC(reopened.schematic);
   if (!erc.complete || erc.issues.length)

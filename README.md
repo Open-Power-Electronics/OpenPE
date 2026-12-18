@@ -29,7 +29,9 @@ OpenPE is an AI-native desktop workbench for power electronics engineers, built 
 
 ## Work with an Agent
 
-OpenPE connects to Codex, Claude Code, DeepSeek Harness, Pi and Antigravity CLI runtimes you install separately. Compatible runtimes use scoped tools to inspect the open project and propose schematic, PCB and Assembly edits or run supported simulations. In Review mode you decide which proposed edits to apply. See [Agent tools](docs/API.md#agent-tools).
+OpenPE detects local CLIs for Codex, Claude Code, DeepSeek Harness, Pi and Antigravity, including selected desktop installations. In **Settings → Agents**, check the detected path, choose a trusted CLI with the folder button or restore automatic detection. OpenPE remembers each selection on this computer. Sign in through the provider.
+
+Compatible runtimes use scoped tools to inspect the open project and propose schematic, PCB and Assembly edits or run supported simulations. In Review mode you decide which proposed edits to apply. See [Agent tools](docs/API.md#agent-tools).
 
 In Workbench chat, select **Attach files**, drop files into the composer or paste a screenshot. Preview images, extracted PDF text and supported UTF-8 files before sending. [Attachment limits](docs/API.md#chat-attachments) apply.
 
@@ -51,7 +53,7 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
     </td>
     <td width="33%" valign="top">
       <img src="assets/readme/model-cad.jpg" alt="OpenPE Assembly view of an enclosure with its lid raised over a populated board">
-      <p><b>Assembly.</b> Inspect the populated board in 3D and link CAD solids to PCB footprints. Build the <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">EMC Flyback enclosure</a> manually or with the Agent and export STEP.</p>
+      <p><b>Assembly.</b> Inspect the populated board in 3D, link solids to footprints and build the <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">EMC Flyback enclosure</a> manually or with an Agent.</p>
     </td>
   </tr>
 </table>
@@ -59,12 +61,13 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
 ## Features
 
 - **Native KiCad 10 files.** Edit `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` in Source and save a portable project with its supporting assets. Save retains the bytes of unchanged native files.
+- **Assembly files.** Keep the matching `.FCStd` beside the KiCad project, or export geometry as STEP. Save and close the project before switching between OpenPE, KiCad and [FreeCAD](docs/EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly).
 - **Tags and nets.** Assign tags in **Properties → Setup**, then select a tag in **Visualization → Tags** to follow wires, [PCB traces and pours](docs/LAYOUT.md#tag-connections) across all three editors. Select a net in **Visualization → Nets** to inspect all its branches. [Highlight controls](DESIGN.md#properties-visualization-and-selection)
 - **Assembly inspection.** Inspect [pads and connections](docs/LAYOUT.md#assembly-tag-inspection), adjust highlight transparency or [separate the layers and components](docs/LAYOUT.md#exploded-presentation) without moving the design.
 - **Local checks and fabrication files.** Run read-only ERC, DRC and Assembly Rule Check (ARC) and export supported Gerber X2, Excellon and board-outline DXF files without installing KiCad. See the [design rules](docs/DESIGN-RULES.md) and [export coverage](docs/FORMAT.md#manufacturing-export).
 - **Hierarchical schematics.** Connect pages with sheet pins, navigate using the sheet path or tree, and synchronize packages and nets across sheets into Layout. [Native hierarchy limits](docs/FORMAT.md#schematic-hierarchy)
-- **Draw component.** Use Symbol for the schematic symbol, Footprint for pads and artwork, and Model for the component’s STEP geometry. Inspect the populated board in Assembly.
-- **[Assembly rendering](docs/LAYOUT.md#assembly-rendering-and-lifetime).** Adjust studio colours, lighting, resolution and sampling in Settings → Render. Export the finished view as a PNG.
+- **Draw component.** Use Symbol for the schematic symbol, Footprint for pads and artwork, and Model for the component’s STEP geometry. Model and Assembly share [2D sketching, 3D extrusion, cuts and edge treatments](docs/LAYOUT.md#model-cad). Inspect the populated board in Assembly.
+- **[Assembly rendering](docs/LAYOUT.md#assembly-rendering-and-lifetime).** Turn on Render in Views to adjust samples, resolution scale and light rotation. Settings → Render also controls studio colours and light intensity. Export the finished view as a PNG.
 - **Local by default.** Manage independent projects and conversations, recover design drafts and compare local Git history.
 
 ## Built-in plugins
@@ -82,11 +85,13 @@ You can also install a local JavaScript plugin with declared inputs and optional
 
 ## Install
 
+> **Upgrading to v0.3.0?** Back up your projects first. Projects with embedded `OPENPE_MODEL_CAD` require the earlier version. Read the [release notes](docs/releases/v0.3.0.md#before-upgrading) before switching.
+
 Download the Windows x64, macOS arm64 or Linux x64 installer from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). See the [installation guide](docs/DEVELOPMENT.md#install-the-app) for package formats, system requirements and first launch.
 
 ### Run from source
 
-Follow the [source setup](docs/DEVELOPMENT.md#run-from-source) to install dependencies, prepare platform resources and start development.
+Follow the [source setup](docs/DEVELOPMENT.md#run-from-source) to install Node.js and the Rust WebAssembly target, prepare platform resources and start development. Installers include the compiled PCB geometry module.
 
 ## Documentation
 

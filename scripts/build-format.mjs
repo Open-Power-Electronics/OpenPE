@@ -58,6 +58,16 @@ const sharedProject = {
     });
   },
 };
+// Component shapes use the exact same CAD validator as the host kernel.
+const sharedModelCad = {
+  name: 'shared-model-cad-format',
+  setup(builder) {
+    builder.onResolve({ filter: /^\.\/model-cad$/ }, () => ({
+      path: './model-cad-format.mjs',
+      external: true,
+    }));
+  },
+};
 const sharedOwnedValidation = {
   name: 'shared-owned-validation',
   setup(builder) {
@@ -111,7 +121,7 @@ const nativeFiles = object({
       {
         name: { type: 'string', minLength: 1, maxLength: 256 },
         source: { type: 'string', maxLength: MAX_NATIVE_PCB_BYTES },
-        encoding: { const: 'latin1' },
+        encoding: { enum: ['latin1', 'fcstd'] },
       },
       ['encoding'],
     ),
@@ -1183,6 +1193,16 @@ const ajv = new Ajv({
   multipleOfPrecision: 4,
 });
 optimizeStaticMaxLength(ajv);
+// Compile independent functions for records that survive a board edit.
+// Derive them after the ordered document and capability shapes so those
+// formats still see precisely the canonical inline definitions.
+const editorValidation = structuredClone(schema);
+for (const key of ['nets', 'tracks', 'arcTracks', 'vias', 'graphics', 'zones']) {
+  const shape = editorValidation.$defs.pcb.properties[key];
+  const name = `pcb_${key}_item`;
+  editorValidation.$defs[name] = shape.items;
+  shape.items = ref(name);
+}
 const validator = (definition, outfile) =>
   build({
     stdin: {
@@ -1250,7 +1270,7 @@ await Promise.all([
     outfile: 'server/example-models-lock.mjs',
     banner,
   }),
-  validator(schema, 'lib/project-validator.mjs'),
+  validator(editorValidation, 'lib/project-validator.mjs'),
   validator(documentSchema, 'lib/project-document-validator.mjs'),
 ]);
 await Promise.all([
@@ -1282,7 +1302,7 @@ await Promise.all([
     declaration('../domain/thermal'),
   ),
   service('lib/model-cad.ts', 'server/model-cad-format.mjs', [sharedProject]),
-  service('lib/component-step.ts', 'server/component-step-format.mjs'),
+  service('lib/component-step.ts', 'server/component-step-format.mjs', [sharedModelCad]),
   writeGeneratedFile('server/model-cad-format.d.mts', declaration('../lib/model-cad')),
   service('lib/workspace-state.ts', 'server/workspace-format.mjs', [sharedProject]),
   writeGeneratedFile('server/workspace-format.d.mts', declaration('../lib/workspace-state')),

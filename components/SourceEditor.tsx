@@ -174,6 +174,7 @@ function SourceFileList({
               type="button"
               className={`source-editor-file${node.path === activeFile ? ' is-active' : ''}`}
               data-source-file={node.path}
+              data-source-member={!node.observation && /\.fcstd$/i.test(node.path) ? 'Document.xml' : undefined}
               data-agent-private={node.readOnly || node.observation || undefined}
               aria-label={node.path}
               aria-description={node.readOnly ? `${node.path} (read-only)` : node.path}
@@ -293,7 +294,7 @@ function SourceEditor({
   files?: readonly {
     name: string;
     source: string;
-    encoding?: 'latin1';
+    encoding?: 'latin1' | 'fcstd';
     readOnly?: boolean;
     observation?: boolean;
     pdf?: { fileId: string; id: string };
@@ -312,6 +313,8 @@ function SourceEditor({
   const language = sourceLanguageForFile(fileName);
   const format = pdf
     ? 'PDF'
+    : selectedFile?.encoding === 'fcstd'
+      ? 'FreeCAD'
     : language === 'json'
       ? 'JSON'
       : language === 'sexpr'

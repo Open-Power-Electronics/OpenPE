@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { modelCadColor, modelCadRequiresPreparation, type ModelCadObject } from '@/lib/model-cad';
 import type { MeshData } from '@/lib/model-mesh';
 import { disposeModelGroup } from '@/lib/model-mesh';
+import { modelEdgeColors } from '@/lib/model-board-display';
 
 /** Apply the native-axis pose without rebuilding a solid's local geometry. */
 export function setModelCadPose(
@@ -19,8 +20,96 @@ export function setModelCadPose(
 
 export const acrylicOptics = { transmission: 0.92, ior: 1.49 } as const;
 
+type AcrylicMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
+function transparentAcrylic(mesh: THREE.Object3D): mesh is AcrylicMesh {
+  return (
+    mesh instanceof THREE.Mesh &&
+    mesh.material instanceof THREE.MeshPhysicalMaterial &&
+    mesh.material.opacity > 0 &&
+    mesh.material.opacity < 1
+  );
+}
+
+/** Thin editor-only lines on real acrylic creases, including bore and vent rims. */
+export function createModelCadAcrylicRims(...sources: THREE.Group[]) {
+  const group = new THREE.Group();
+  group.visible = false;
+  group.renderOrder = 4;
+  group.userData.modelMeasurementExcluded = true;
+  type Rim = THREE.LineSegments<THREE.EdgesGeometry, THREE.LineBasicMaterial>;
+  const entries = new Map<AcrylicMesh, Rim>();
+  function release(mesh: AcrylicMesh, rim: Rim) {
+    group.remove(rim);
+    rim.geometry.dispose();
+    rim.material.dispose();
+    entries.delete(mesh);
+  }
+  return {
+    group,
+    sync() {
+      const retained = new Set<AcrylicMesh>();
+      for (const source of sources) {
+        for (const body of source.children) {
+          if (body.userData.modelCadMaterial !== 'pmma') continue;
+          body.traverse((mesh) => {
+            if (!transparentAcrylic(mesh)) return;
+            retained.add(mesh);
+            let rim = entries.get(mesh);
+            if (!rim) {
+              rim = new THREE.LineSegments(
+                new THREE.EdgesGeometry(mesh.geometry, 30),
+                new THREE.LineBasicMaterial({ transparent: true, depthWrite: false }),
+              );
+              rim.userData.modelCadAcrylicRim = true;
+              rim.raycast = () => {};
+              rim.matrixAutoUpdate = false;
+              entries.set(mesh, rim);
+              group.add(rim);
+            }
+            mesh.updateWorldMatrix(true, false);
+            rim.matrix.copy(mesh.matrixWorld);
+            rim.matrixWorldNeedsUpdate = true;
+            rim.visible = source.visible && body.visible && mesh.visible;
+          });
+        }
+      }
+      for (const [mesh, rim] of entries) if (!retained.has(mesh)) release(mesh, rim);
+    },
+    draw(dark: boolean, selected: readonly string[], render: () => void) {
+      for (const [mesh, rim] of entries) {
+        const active = selected.includes(mesh.userData.modelCadId);
+        rim.material.color.set(
+          active
+            ? dark
+              ? 0xffffff
+              : 0x202020
+            : dark
+              ? modelEdgeColors.dark
+              : modelEdgeColors.light,
+        );
+        rim.material.opacity = Math.min(
+          active ? 0.9 : 0.6,
+          mesh.material.opacity * (active ? 3 : 2),
+        );
+      }
+      group.visible = entries.size > 0;
+      try {
+        render();
+      } finally {
+        group.visible = false;
+      }
+    },
+    dispose() {
+      for (const [mesh, rim] of entries) release(mesh, rim);
+      group.removeFromParent();
+    },
+  };
+}
+
 function cadMaterial(object: ModelCadObject, preview: boolean) {
-  const opacity = preview ? Math.min(object.opacity, 0.45) : object.opacity;
+  // A finished edge needs its actual surface shading to judge the size.
+  const ghost = preview && !object.finishes && !object.edgeTreatment;
+  const opacity = ghost ? Math.min(object.opacity, 0.45) : object.opacity;
   const acrylic = object.material === 'pmma';
   const surface = {
     color: modelCadColor(object),
@@ -37,11 +126,10 @@ function cadMaterial(object: ModelCadObject, preview: boolean) {
     : new THREE.MeshStandardMaterial(surface);
 }
 
-/** Native PCB axes are reflected across Y for the existing Three scene. */
-export function modelCadMesh(object: ModelCadObject, preview = false) {
-  if (modelCadRequiresPreparation(object))
-    throw new Error('Prepare this CAD feature with the geometry kernel before displaying it.');
+function primitiveGeometry(object: ModelCadObject) {
   const { size } = object;
+  if (object.kind === 'cone') return new THREE.ConeGeometry(size.x / 2, size.z, 96).rotateX(Math.PI / 2);
+  if (object.kind === 'sphere') return new THREE.SphereGeometry(size.x / 2, 96, 48);
   const outline = new THREE.Shape();
   if (object.kind === 'cylinder') outline.absarc(0, 0, size.x / 2, 0, 2 * Math.PI, false);
   else {
@@ -57,8 +145,14 @@ export function modelCadMesh(object: ModelCadObject, preview = false) {
     bevelEnabled: false,
     curveSegments: 48,
   });
-  geometry.translate(0, 0, -size.z / 2);
-  const mesh = new THREE.Mesh(geometry, cadMaterial(object, preview));
+  return geometry.translate(0, 0, -size.z / 2);
+}
+
+/** Native PCB axes are reflected across Y for the existing Three scene. */
+export function modelCadMesh(object: ModelCadObject, preview = false) {
+  if (modelCadRequiresPreparation(object))
+    throw new Error('Prepare this CAD feature with the geometry kernel before displaying it.');
+  const mesh = new THREE.Mesh(primitiveGeometry(object), cadMaterial(object, preview));
   mesh.name = object.name;
   setModelCadPose(mesh, object);
   mesh.userData.modelCadId = object.id;
@@ -75,7 +169,7 @@ export function modelCadKernelMesh(
 ): THREE.Group {
   const group = new THREE.Group();
   try {
-    for (const source of meshes) {
+    for (const [meshIndex,source] of meshes.entries()) {
       const positions = [...source.attributes.position.array];
       const normals = source.attributes.normal ? [...source.attributes.normal.array] : null;
       for (let i = 1; i < positions.length; i += 3) positions[i] = -positions[i];
@@ -90,6 +184,7 @@ export function modelCadKernelMesh(
       else geometry.computeVertexNormals();
       const mesh = new THREE.Mesh(geometry, cadMaterial(object, preview));
       mesh.userData.modelCadId = object.id;
+      mesh.userData.modelCadMeshIndex = meshIndex;
       mesh.userData.modelCadMaterial = object.material;
       mesh.userData.modelCadPreview = preview;
       group.add(mesh);

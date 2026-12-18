@@ -45,7 +45,7 @@ async function verifyStudio(page, entry) {
     () =>
       window.studioTimes?.complete ||
       document.querySelector(
-        '[data-model-render-status][role="alert"],.model-error-status[role="alert"]',
+        '[data-model-render-status][role="alert"],.pcb-object-stage .workbench-operation-notice [role="alert"]',
       ),
     undefined,
     { timeout: 120000 },

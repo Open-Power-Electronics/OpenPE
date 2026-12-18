@@ -4,6 +4,7 @@ import { createCapabilityHost } from '../api/capabilities';
 import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
 import { createPart, emptyCircuit, uid } from '../lib/circuit';
+import { createBlankProject } from '../lib/create-blank-project';
 import {
   assignComponentTags,
   componentTagGroups,
@@ -42,11 +43,68 @@ function fixture() {
   return { project, tags, schematic, first, args, expected };
 }
 
+test('New parts and duplicates join Default once without restoring removed memberships', () => {
+  const core = new ProjectCore(createBlankProject());
+  const baseline = core.getNativeFiles();
+  const sheet = structuredClone(core.getSnapshot().project!.schematic);
+  const first = createPart(sheet, 'R', 25.4, 25.4);
+  sheet.parts.push(first);
+  core.replaceSchematic(sheet);
+  const read = () => projectComponentTags(core.getNativeFiles());
+  const initial = { id: 'default', name: 'Default', color: '#0aab86', componentIds: [first.id] };
+  assert.deepEqual(read(), [initial]);
+  assert.equal(core.getSnapshot().undoDepth, 1);
+  assert.ok(core.undo());
+  assert.deepEqual(core.getNativeFiles(), baseline);
+  assert.ok(core.redo());
+  const edit = { tagId: 'default', partId: first.id };
+  core.execute('part.tags', { ...edit, assigned: true, name: 'All parts', color: '#abcdef' });
+  const duplicate = (x: number) => {
+    const { selection } = core.execute('schematic.duplicate', {
+      schematicId: sheet.id,
+      ids: [first.id],
+      delta: { x, y: 0 },
+    }) as { selection: string[] };
+    return selection[0];
+  };
+  const second = duplicate(25.4);
+  core.execute('part.tags', { ...edit, assigned: false });
+  const third = duplicate(50.8);
+  assert.deepEqual(read(), [
+    { ...initial, name: 'All parts', color: '#abcdef', componentIds: [second, third] },
+  ]);
+  core.execute('project.tags.delete', { tagId: 'default' });
+  const cleared = core.getNativeFiles();
+  assert.deepEqual(projectComponentTags(projectFromNativeFiles(cleared).nativeFiles), []);
+  const fourth = duplicate(76.2);
+  assert.deepEqual(read(), [{ ...initial, componentIds: [fourth] }]);
+  assert.ok(core.undo());
+  assert.deepEqual(core.getNativeFiles(), cleared);
+});
+
+test('Default reuses an existing name and rejects overflow before publishing a component', () => {
+  const { project, tags, schematic } = fixture();
+  const existing = { ...tags[0], name: 'DEFAULT' };
+  const next = structuredClone(schematic);
+  const added = createPart(next, 'R', 76.2, 25.4);
+  next.parts.push(added);
+  const core = new ProjectCore(setProjectComponentTags(project, [existing]));
+  core.replaceSchematic(next);
+  assert.deepEqual(projectComponentTags(core.getNativeFiles()), [
+    { ...existing, componentIds: [...existing.componentIds, added.id] },
+  ]);
+  const full = Array.from({ length: 128 }, (_, i) => ({ ...tags[0], id: String(i), name: 'Tag ' + i }));
+  const limited = new ProjectCore(setProjectComponentTags(project, full));
+  const before = limited.getSnapshot();
+  assert.throws(() => limited.replaceSchematic(next), /at most 128/);
+  assert.equal(limited.getSnapshot(), before);
+});
+
 test('Deleting a whole tag preserves components and other tags, with one GUI or Agent undo', async () => {
   const { project, tags, schematic } = fixture();
   const shared = {
-    id: 'group',
-    name: 'Power stage',
+    id: 'default',
+    name: 'Default',
     color: '#ffc354',
     componentIds: schematic.parts.map(({ id }) => id),
   };
@@ -313,14 +371,12 @@ test('Assigning another component, editing shared color and removing one members
   assert.deepEqual(core.query('part.tags.get', first), expected);
 });
 
-test('Unassigned components and copies have no tag or highlight, including after clearing and undo', () => {
+test('Unassigned components have no implicit tag or highlight, including after clearing and undo', () => {
   const { project, tags, schematic, args, first } = fixture();
   const core = new ProjectCore(project);
   const query = { partId: first.id };
   const read = () => core.query('part.tags.get', query);
   assert.deepEqual(read(), { tags: [] });
-  assert.throws(() => core.execute('part.tags', { ...args, tagId: 'default' }), /reserved/);
-  assert.throws(() => core.execute('part.tags', { ...args, name: 'DeFAult' }), /reserved/);
   assert.equal(core.getSnapshot().undoDepth, 0);
   core.execute('part.tags', args);
   const other = { ...args, name: 'Switches', tagId: uid() };
@@ -374,7 +430,9 @@ test('Tags share multi-unit identity and only the selected tag colors the units'
   const unchanged = [other];
   assert.equal(reconcileComponentTags(parts, [...parts], unchanged), unchanged);
   assert.deepEqual(reconcileComponentTags(parts, [second], tags)[0].componentIds, [second.id]);
-  assert.deepEqual(reconcileComponentTags(parts, [{ ...first, id: uid() }], tags), []);
+  assert.deepEqual(reconcileComponentTags(parts, [], tags), []);
+  assert.deepEqual(reconcileComponentTags([second], parts, []), []);
+  assert.deepEqual(reconcileComponentTags([], parts, [other])[1].componentIds, [first.id]);
   assert.throws(
     () => readComponentTags({ version: 1, tags: [other, { ...other, id: uid(), name: 'SWITCH' }] }),
     /different name/,

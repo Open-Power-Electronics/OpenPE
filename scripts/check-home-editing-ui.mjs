@@ -476,7 +476,9 @@ try {
           byName(beforeSave),
           'Saving retains the displayed native files exactly.',
         );
-        const disk = await readNativeProjectFile(nativeFile);
+        const disk = await readNativeProjectFile(
+          nativeFile, undefined, fileGrants.locks(fileGrants.find(nativeFile)),
+        );
         const expectedDisk = new Map(saved.files.map((file) => [file.name, file]));
         for (const file of await preparedNativeAssets(parseProject(sources[entry.id]))) {
           if (expectedDisk.has(file.name)) assert.deepEqual(expectedDisk.get(file.name), file);

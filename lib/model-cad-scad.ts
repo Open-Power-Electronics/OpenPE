@@ -30,6 +30,7 @@ function posed(position: ModelCadVector, rotation: ModelCadVector, body: string[
 }
 
 function solid(shape: ModelCadShape, name: string): string[] {
+  if (shape.finishes) return fail(`${name} has finished result edges, which OpenSCAD cannot represent.`);
   const { size, edgeTreatment } = shape;
   if (edgeTreatment) {
     const { distanceMm: r, edges, kind } = edgeTreatment;
@@ -76,6 +77,10 @@ function solid(shape: ModelCadShape, name: string): string[] {
   if (shape.kind === 'box') body = [`cube(${list([size.x, size.y, size.z])}, center = true);`];
   else if (shape.topDiameterMm !== undefined)
     body = [`cylinder(h = ${size.z}, d1 = ${size.x}, d2 = ${shape.topDiameterMm}, center = true);`];
+  else if (shape.kind === 'cone')
+    body = [`cylinder(h = ${number(size.z)}, d1 = ${number(size.x)}, d2 = 0, center = true);`];
+  else if (shape.kind === 'sphere')
+    body = [`sphere(d = ${number(size.x)});`];
   else if (shape.kind === 'cylinder')
     body = [`cylinder(h = ${number(size.z)}, d = ${number(size.x)}, center = true);`];
   else if (shape.kind === 'extrusion') {

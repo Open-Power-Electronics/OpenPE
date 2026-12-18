@@ -1,4 +1,5 @@
 import type { Point } from './circuit';
+import { pcbGeometry } from './pcb-geometry-kernel';
 import { requireSupportedPCBCopper, type Footprint, type Pad, type PCB } from './pcb';
 import { footprintPoint, padPosition } from './pcb-layout';
 import { isOwnedPCB, isOwnedProjectNode } from './immutable-project';
@@ -232,7 +233,11 @@ function boundaryTouches(a: Body, b: Body, spend: Spend): boolean {
         spend();
         if (maxX < edge.minX || edge.maxX < minX || maxY < edge.minY || edge.maxY < minY) continue;
         spend();
-        if (segmentDistance(p, q, ...edge.points) <= radius ** 2) return true;
+        const [c, d] = edge.points;
+        const distance = pcbGeometry
+          ? pcbGeometry.segmentDistance(p.x, p.y, q.x, q.y, c.x, c.y, d.x, d.y)
+          : segmentDistance(p, q, c, d);
+        if (distance <= radius ** 2) return true;
       }
       return false;
     };

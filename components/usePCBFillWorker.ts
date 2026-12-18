@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PCB } from '@/lib/pcb';
 import { samePCBFillRules, type PCBFillRuleContext } from '@/lib/pcb-clearance-sources';
 import { createPCBFillWorkerClient, type PCBFillWorkerResult } from './pcbFillWorkerClient';
+import { configurePCBGeometry, preparePCBGeometry } from './pcbGeometryRuntime';
 
 /** Background drawing only. Core always prepares and validates the final edit. */
 export function usePCBFillWorker(
@@ -42,7 +43,7 @@ export function usePCBFillWorker(
             type: 'module',
             name: 'OpenPE copper preview',
           });
-          client.current = createPCBFillWorkerClient(worker, (result) => {
+          client.current = createPCBFillWorkerClient(configurePCBGeometry(worker), (result) => {
             if (result.error !== undefined) {
               setFailure({ basis: result.basis, error: result.error, rules: result.rules });
               if (result.fatal) client.current = null;
@@ -66,7 +67,8 @@ export function usePCBFillWorker(
     else if (starting.current) starting.current.submit = submit;
     else {
       const idle = window.requestIdleCallback(
-        () => {
+        async () => {
+          await preparePCBGeometry();
           const job = starting.current;
           if (job?.idle !== idle) return;
           starting.current = null;

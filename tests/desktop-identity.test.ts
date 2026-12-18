@@ -24,6 +24,7 @@ test('desktop preload forwards every operation to a registered main channel and 
         mainSource,
         directorySource,
         spicePickerSource,
+        readFileSync(new URL('../electron/agent-cli-picker.cjs', import.meta.url), 'utf8'),
         readFileSync(new URL('../electron/component-model-picker.cjs', import.meta.url), 'utf8'),
       ]
         .join('\n')
@@ -69,6 +70,8 @@ test('desktop preload forwards every operation to a registered main channel and 
   const options = { fileId: 'opaque-project-id', source: 'validated native source' };
   const operations: Array<[string, string, unknown[]]> = [
     ['connection', 'connection', []],
+    ['configureAgentCli', 'configure-agent-cli', ['claude', 'choose']],
+    ['configureAgentCli', 'configure-agent-cli', ['codex', 'automatic']],
     ['updateStatus', 'update-status', []],
     ['updateNotice', 'update-notice', []],
     ['dismissUpdateNotice', 'dismiss-update-notice', []],
@@ -265,6 +268,7 @@ test('desktop bootstrap sets its OpenPE data directory before applying the appli
             '../plugins/spice-simulation/electron/spice-model-picker.cjs',
             './component-model-picker.cjs',
             './plugin-installer.cjs',
+            './agent-cli-picker.cjs',
           ].includes(specifier),
           `Unexpected bootstrap dependency: ${specifier}`,
         );

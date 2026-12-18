@@ -18,8 +18,7 @@ import { circlePolygon, unionCopperPolygons, type Polygon } from './pcb-polygons
 
 type Track = PCB['tracks'][number];
 export type CopperStep = { layer: CopperLayer } & (
-  | { start: Point; end: Point; trackId: string; width: number; plane?: Polygon }
-  | { start: Point; end: Point; trackId?: never; plane: Polygon }
+  | { start: Point; end: Point; trackId: string; width: number; plane?: never }
   | { start?: never; end?: never; trackId?: never; plane: Polygon }
 );
 type Spend = (units?: number) => void;
@@ -32,8 +31,7 @@ const interpolate = (a: Point, b: Point, t: number) => ({
   y: a.y + (b.y - a.y) * t,
 });
 
-// A line can touch a concave corner or travel along an edge. Test every open
-// interval between boundary crossings, including the edges of interior voids.
+// Split traces wherever they cross the fill boundary, including interior voids.
 function boundary(polygon: Polygon, spend: Spend) {
   const edges = polygonEdges(polygon).map((pair) => ({ ...edgeBounds(pair), pair }));
   spend(edges.length * Math.ceil(Math.log2(edges.length + 1)));
@@ -103,10 +101,9 @@ type Boundary = ReturnType<typeof boundary>;
 type Node = {
   point: Point;
   regions: Region[];
-  edges: { node: Node; track?: Track; plane?: Polygon; layer: CopperLayer; overlap: boolean }[];
+  edges: { node: Node; track?: Track; layer: CopperLayer; overlap: boolean }[];
   padId?: string;
   viaId?: string;
-  corner?: [Point, Point];
 };
 type Region = { layer: CopperLayer; boundary: Boundary; members: Node[]; polygon: Polygon };
 type Arrival = {
@@ -120,19 +117,7 @@ type Arrival = {
   sheets: number;
 };
 
-function visible(region: Region, a: Point, b: Point) {
-  const cuts = [0, 1];
-  region.boundary.cuts(a, b, cuts);
-  cuts.sort((x, y) => x - y);
-  return cuts.every(
-    (t, i) =>
-      !i ||
-      t - cuts[i - 1] < 1e-10 ||
-      region.boundary.contains(interpolate(a, b, (t + cuts[i - 1]) / 2)),
-  );
-}
-
-function describe(arrival: Arrival, areas: boolean) {
+function describe(arrival: Arrival) {
   const steps: CopperStep[] = [];
   const vias: { id: string; point: Point }[] = [];
   const throughPads: string[] = [];
@@ -144,12 +129,7 @@ function describe(arrival: Arrival, areas: boolean) {
     const track = edge?.track;
     if (track && squaredDistance(start, end) > eps ** 2) {
       const last = steps.at(-1);
-      if (
-        last &&
-        last.trackId === track.id &&
-        last.plane === edge.plane &&
-        squaredDistance(end, last.start) < eps ** 2
-      )
+      if (last && last.trackId === track.id && squaredDistance(end, last.start) < eps ** 2)
         last.start = start;
       else
         steps.push({
@@ -158,12 +138,9 @@ function describe(arrival: Arrival, areas: boolean) {
           end,
           trackId: track.id,
           width: track.width,
-          plane: edge.plane,
         });
-    } else if (region && areas) {
+    } else if (region) {
       steps.push({ layer: region.layer, plane: region.polygon });
-    } else if (region && squaredDistance(start, end) > eps ** 2) {
-      steps.push({ layer: region.layer, start, end, plane: region.polygon });
     }
     const before = from.region?.layer ?? from.edge?.layer;
     const after = region?.layer ?? edge!.layer;
@@ -177,28 +154,27 @@ function describe(arrival: Arrival, areas: boolean) {
   return {
     startPadId: current.node.padId!,
     endPadId: arrival.node.padId!,
-    length: steps.some((s) => !s.start) ? undefined : arrival.distance,
+    length: arrival.sheets ? undefined : arrival.distance,
     steps: steps.reverse(),
     vias,
     throughPads,
   };
 }
 
-// For tags each island is a single junction. Its contacts are at equal cost,
-// so straight-line distance is not a lower bound and each island expands once.
-// Net inspection still resolves visible segments around holes and clearances.
+// Each connected sheet is one junction. All its contacts have equal cost,
+// so straight-line distance is a lower bound only on nets without fills.
 function shortest(
   sources: Node[],
   targets: Node[],
   spend: Spend,
-  mode: 'routed' | 'overlap' | 'fill',
-  areas: boolean,
+  mode: 'routed' | 'overlap',
+  hasFills: boolean,
 ) {
   const goals = new Set(targets);
   const expanded = new Set<Region>();
   const estimates = new Map<Node, number>();
   function estimate(n: Node) {
-    if (areas) return 0;
+    if (hasFills) return 0;
     let best = estimates.get(n);
     if (best !== undefined) return best;
     spend(targets.length);
@@ -210,7 +186,7 @@ function shortest(
   // On equal cost prefer real trace intervals over land offsets, then avoid
   // unnecessary transitions through other sheets on the same net.
   const queue = new PCBPathQueue<Arrival>(
-    areas ? (a, b) => a.offset - b.offset || a.sheets - b.sheets : undefined,
+    hasFills ? (a, b) => a.offset - b.offset || a.sheets - b.sheets : undefined,
   );
   for (const node of sources)
     queue.add({ node, distance: 0, length: estimate(node), offset: 0, sheets: 0 });
@@ -218,14 +194,13 @@ function shortest(
   let offers = 0;
   for (let here = queue.take(); here; here = queue.take()) {
     spend();
-    const { node, from, region } = here;
+    const { node } = here;
     if (settled.has(node)) continue;
-    if (!areas && from && region && !visible(region, from.node.point, node.point)) continue;
-    if (goals.has(node)) return describe(here, areas);
+    if (goals.has(node)) return describe(here);
     settled.add(node);
     const offer = (next: Node, edge?: Node['edges'][number], viaRegion?: Region) => {
       if (++offers > 150000) throw new Error('Too many candidate copper paths.');
-      const interval = areas && viaRegion ? 0 : distance(node.point, next.point);
+      const interval = viaRegion ? 0 : distance(node.point, next.point);
       const d = here.distance + interval;
       queue.add({
         node: next,
@@ -243,32 +218,13 @@ function shortest(
       if (mode === 'routed' && edge.overlap) continue;
       if (!settled.has(edge.node)) offer(edge.node, edge);
     }
-    if (!areas && mode !== 'fill') continue;
     for (const nextRegion of node.regions) {
-      if (areas) {
-        if (expanded.has(nextRegion)) continue;
-        expanded.add(nextRegion);
-      }
+      if (expanded.has(nextRegion)) continue;
+      expanded.add(nextRegion);
       spend(nextRegion.members.length);
       for (const next of nextRegion.members) {
         if (settled.has(next)) continue;
-        if (!goals.has(next) && !next.corner && !next.edges.length && next.regions.length === 1)
-          continue;
-        // A non-tangent line to a corner can always be shortened.
-        if (
-          next.corner &&
-          cross(node.point, next.point, next.corner[0]) *
-            cross(node.point, next.point, next.corner[1]) <
-            -eps
-        )
-          continue;
-        if (
-          node.corner &&
-          cross(node.point, next.point, node.corner[0]) *
-            cross(node.point, next.point, node.corner[1]) <
-            -eps
-        )
-          continue;
+        if (!goals.has(next) && !next.edges.length && next.regions.length === 1) continue;
         offer(next, undefined, nextRegion);
       }
     }
@@ -284,11 +240,11 @@ function join(
   a: Node,
   b: Node,
   layer: CopperLayer,
-  { track, plane, overlap = false }: { track?: Track; plane?: Polygon; overlap?: boolean } = {},
+  { track, overlap = false }: { track?: Track; overlap?: boolean } = {},
 ) {
   if (a === b) return;
-  a.edges.push({ node: b, layer, track, plane, overlap });
-  b.edges.push({ node: a, layer, track, plane, overlap });
+  a.edges.push({ node: b, layer, track, overlap });
+  b.edges.push({ node: a, layer, track, overlap });
 }
 
 type Land = { node: Node; shape: Polygon };
@@ -314,7 +270,6 @@ function wireTraces(
   traces: Trace[],
   regions: Region[],
   spend: Spend,
-  areas: boolean,
 ) {
   const items = traces.map((trace, i) => {
     const { start, end, width } = trace.track;
@@ -401,31 +356,15 @@ function wireTraces(
       outline.bounds,
       0.000001,
       (land) => {
-        if (outline.contains(land.node.point)) {
-          attach(region, land.node);
-          return;
-        }
-        // Connect an off-center thermal spoke where it actually meets the pad.
-        let nearest: Point | undefined;
-        const consider = (p: Point) => {
-          if (
-            !nearest ||
-            squaredDistance(p, land.node.point) < squaredDistance(nearest, land.node.point)
+        // An off-center thermal spoke can meet the land only at its edge.
+        if (
+          outline.contains(land.node.point) ||
+          polygonEdges(land.shape).some(
+            ([start, end]) =>
+              outline.contains(start) || outline.nearestContact({ start, end, width: 0 }),
           )
-            nearest = p;
-        };
-        for (const [start, end] of polygonEdges(land.shape)) {
-          if (outline.contains(start)) consider(start);
-          const touch = outline.nearestContact({ start, end, width: 0 });
-          if (touch) consider(touch[1]);
-        }
-        if (nearest && areas) {
+        )
           attach(region, land.node);
-        } else if (nearest) {
-          const n = vertex(nearest);
-          join(land.node, n, layer);
-          attach(region, n);
-        }
       },
       spend,
     );
@@ -446,13 +385,7 @@ function wireTraces(
         }
         if (!connected) {
           const touch = outline.nearestContact(trace.track);
-          if (touch && areas) {
-            attach(region, cut(trace, touch[0]));
-          } else if (touch) {
-            const n = vertex(touch[1]);
-            join(cut(trace, touch[0]), n, layer);
-            attach(region, n);
-          }
+          if (touch) attach(region, cut(trace, touch[0]));
         }
       },
       spend,
@@ -471,10 +404,10 @@ function wireTraces(
       // Cuts already split traces at the fill boundaries. Reuse the same island
       // object for every interval so the worker and both views share one contour.
       const cover = regions.find((r) => r.boundary.contains(mid));
-      if (areas && cover) {
+      if (cover) {
         attach(cover, a);
         attach(cover, b);
-      } else join(a, b, layer, { track, plane: cover?.polygon });
+      } else join(a, b, layer, { track });
     }
   }
 }
@@ -486,9 +419,8 @@ export function copperPathFinder(
   netId: string,
   fills: Map<string, Polygon[]>,
   spend: Spend,
-  fillMode: 'areas' | 'paths',
 ) {
-  const areas = fillMode === 'areas' && fills.size > 0;
+  const hasFills = fills.size > 0;
   const pads = new Map<string, Node>();
   const layers = new Map(
     board.layers.map((layer) => [layer, { lands: [] as Land[], traces: [] as Trace[] }]),
@@ -529,35 +461,14 @@ export function copperPathFinder(
       members: [] as Node[],
       polygon,
     }));
-    wireTraces(layer, lands, traces, regions, spend, areas);
-    if (areas) continue;
-    for (const region of regions) {
-      if (!region.members.length) continue;
-      const polygon = region.polygon;
-      for (const ring of [polygon.outer, ...polygon.holes]) {
-        const area = ring.reduce(
-          (sum, p, i) =>
-            sum + p.x * ring[(i + 1) % ring.length].y - p.y * ring[(i + 1) % ring.length].x,
-          0,
-        );
-        const sign = (ring === polygon.outer ? 1 : -1) * Math.sign(area);
-        for (let i = 0; i < ring.length; i++) {
-          const a = ring[(i + ring.length - 1) % ring.length],
-            b = ring[i],
-            c = ring[(i + 1) % ring.length];
-          if (sign * cross(a, b, c) < 0)
-            region.members.push({ point: b, corner: [a, c], regions: [region], edges: [] });
-        }
-      }
-    }
+    wireTraces(layer, lands, traces, regions, spend);
   }
   return (start: string[], end: string[]) => {
     const sources = start.map((id) => pads.get(id)!);
     const targets = end.map((id) => pads.get(id)!);
     const path =
-      shortest(sources, targets, spend, 'routed', areas) ??
-      shortest(sources, targets, spend, 'overlap', areas) ??
-      (!areas && fills.size ? shortest(sources, targets, spend, 'fill', false) : undefined);
+      shortest(sources, targets, spend, 'routed', hasFills) ??
+      shortest(sources, targets, spend, 'overlap', hasFills);
     if (!path) throw new Error('A connected path could not be resolved at polygon precision.');
     return path;
   };

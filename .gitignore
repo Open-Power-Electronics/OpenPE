@@ -15,6 +15,7 @@ node_modules/
 /arena/
 /test-results/
 /rust/pcb-geometry/target/
+/public/pcb-geometry.wasm
 /promotion/
 /tmp/
 /coverage/
@@ -45,13 +46,17 @@ node_modules/
 /examples/**/datasheets/*.pdf
 /tests/fixtures/**/models/
 
-# Solver results and publication backups beside native example/test projects
+# Local caches, histories, solver results and backups beside native projects
+/examples/**/.cache/
+/examples/**/.history/
 /examples/**/schematic-spice/
 /examples/**/spice-simulation/
 /examples/**/layout-thermal/
 /examples/**/spice/
 /examples/**/thermal/
 /examples/**/*-backups/
+/tests/fixtures/**/.cache/
+/tests/fixtures/**/.history/
 /tests/fixtures/**/schematic-spice/
 /tests/fixtures/**/spice-simulation/
 /tests/fixtures/**/layout-thermal/
@@ -59,9 +64,10 @@ node_modules/
 /tests/fixtures/**/thermal/
 /tests/fixtures/**/*-backups/
 
-# KiCad local UI state, locks and autosaves; native design files stay tracked
+# Local editor state, locks, autosaves and backups
 *.kicad_prl
-~*.lck
+~*.[lL][cC][kK]
+*.[fF][cC][bB][aA][kK]
 _autosave-*.kicad_sch
 _autosave-*.kicad_pcb
 

@@ -11,13 +11,15 @@ import {
   calculateDisplay,
   createCopperTriangles,
   createPCBPresentationAnalysis,
+  copperDisplayKey,
   displayedCopperPath,
   prepareCalculatedDisplay,
   preparePCBTrackCandidate,
   preparePCBTrackPresentation,
   preparePCBZoneOutlinePaths,
+  canPrepareFootprintPickup,
+  preparePickupAirwires,
   preparePickupContours,
-  prepareTrackAirwires,
 } from '../components/pcbPresentationAnalysis';
 import { ProjectCore } from '../core/project-core';
 import { uid } from '../lib/circuit';
@@ -280,6 +282,8 @@ test('footprint positioning reuses saved board triangles and invalidates transfo
     ...basis,
     footprints: basis.footprints.map((fp) => ({ ...fp, x: fp.x + 5 })),
   });
+  assert.equal(copperDisplayKey(moved), copperDisplayKey(basis));
+  assert.notEqual(copperDisplayKey(Object.freeze({ ...moved })), copperDisplayKey(basis));
   assert.equal(view.copper(moved).get(zone.id), saved);
   assert.equal(triangles(view.copper(moved).get(zone.id)!), mesh);
   assert.deepEqual(view.connectivity(moved), analyzePCBConnectivity(structuredClone(moved)));
@@ -287,6 +291,7 @@ test('footprint positioning reuses saved board triangles and invalidates transfo
     ...moved,
     zones: [{ ...zone, fillEnabled: false }],
   });
+  assert.notEqual(copperDisplayKey(disabled), copperDisplayKey(basis));
   assert.equal(view.copper(disabled).size, 0);
   const local = (x: number) =>
     ownProjectData({
@@ -295,6 +300,7 @@ test('footprint positioning reuses saved board triangles and invalidates transfo
     });
   const first = local(5),
     second = local(8);
+  assert.notEqual(copperDisplayKey(first), copperDisplayKey(second));
   assert.deepEqual(view.copper(first), filledCopperPolygons(first));
   assert.deepEqual(view.copper(second), filledCopperPolygons(second));
   assert.notDeepEqual(view.copper(first).get('local'), view.copper(second).get('local'));
@@ -490,13 +496,15 @@ test('a display channel cannot publish a cancelled or late result under another 
   const pose = (y: number) => ownProjectData(trackPose(basis, y).board);
   const a = pose(3),
     b = pose(1);
-  session.position(a, control.signal);
+  session.position(a);
   assert.deepEqual(first.sent[1], displayPositions(basis, a));
   session.position(b, control.signal);
   assert.equal(first.sent.length, 2);
   first.onmessage!(reply(a));
   await Promise.resolve();
   assert.deepEqual(calculated.connectivity(a), analyzePCBConnectivity(structuredClone(a)));
+  session.position(a, control.signal);
+  assert.equal(first.sent.length, 2, 'The same prepared pose needs no second display request.');
   session.position(b, control.signal);
   const late = first.onmessage!;
   control.abort();
@@ -526,13 +534,16 @@ test('Move and Shove contact preparation is interruptible, owned and independent
   const before = structuredClone(basis);
   for (const kind of ['move', 'shove'] as const) {
     assert.equal(preparePickupContours(caller, kind).next().done, true);
+    assert.equal(canPrepareFootprintPickup(caller), false);
     const work = preparePickupContours(basis, kind);
     assert.equal(work.next().done, false);
     work.return();
     assert.equal(work.next().done, true);
+    if (kind === 'move') assert.equal(canPrepareFootprintPickup(basis), false);
     assert.equal([...preparePickupContours(basis, kind)].length, 2);
   }
   assert.equal(preparePickupContours(basis, 'move').next().done, true);
+  assert.equal(canPrepareFootprintPickup(basis), true);
   assert.deepEqual(basis, before);
   assert.deepEqual(analyzePCBConnectivity(basis), analyzePCBConnectivity(before));
   const [first, ...rest] = basis.footprints;
@@ -543,14 +554,37 @@ test('Move and Shove contact preparation is interruptible, owned and independent
   assert.deepEqual(analyzePCBConnectivity(moved), analyzePCBConnectivity(structuredClone(moved)));
 });
 
+test('large contact sets skip speculative preparation after the pad pass', () => {
+  const board = fixture();
+  const tracks = Array.from({ length: 2047 }, (_, i) => ({
+    id: String(i),
+    netId: board.nets[0].id,
+    start: { x: i, y: 1 },
+    end: { x: i + 1, y: 1 },
+    width: 0.25,
+    layer: 'F.Cu' as const,
+  }));
+  for (const count of [2046, 2047]) {
+    const basis = ownProjectData({ ...board, tracks: tracks.slice(0, count) });
+    assert.equal([...preparePickupContours(basis, 'move')].length, 2);
+    assert.equal(canPrepareFootprintPickup(basis), count === 2046);
+  }
+});
+
 test('preparing airwires on pickup neither changes fills nor preselects a drag pose', () => {
   const basis = filledTrackFixture();
   const before = structuredClone(basis);
   const cold = ownProjectData(before);
   assert.notEqual(cold, basis);
-  prepareTrackAirwires(basis);
-  prepareTrackAirwires(basis);
+  preparePickupAirwires(basis);
+  preparePickupAirwires(basis);
   assert.deepEqual(basis, before);
+  const [first, ...others] = basis.footprints;
+  for (const x of [first.x + 1, first.x - 3, first.x]) {
+    const pose = { ...basis, footprints: [{ ...first, x }, ...others] };
+    const moved = ownProjectData(invalidatePCBFill(basis, pose), basis);
+    assert.deepEqual(analyzePCBConnectivity(moved), analyzePCBConnectivity(structuredClone(moved)));
+  }
   const blocked = { ...trackPose(basis, 1), error: 'Blocked.' };
   assert.equal(preparePCBTrackPresentation(basis, blocked), blocked);
   for (const y of [0, -0.5, 0.75, 0]) {
@@ -560,7 +594,7 @@ test('preparing airwires on pickup neither changes fills nor preselects a drag p
     assert.deepEqual(analyzePCBConnectivity(pose.board), analyzePCBConnectivity(other.board));
   }
   const caller = Object.freeze(structuredClone(basis));
-  prepareTrackAirwires(caller);
+  preparePickupAirwires(caller);
   caller.tracks[0].start.y++;
   const raw = trackPose(caller, 0.5);
   assert.equal(preparePCBTrackPresentation(caller, raw), raw);

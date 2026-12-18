@@ -24,6 +24,7 @@ import {
   prepareParasiticsSchematicImport,
 } from '../plugins/layout-parasitics/domain/schematic-import';
 import { passiveValue } from '../plugins/spice-simulation/domain/spice';
+import { assertTaggedSheetImport } from '../scripts/child-sheet-test-helpers.mjs';
 
 const fixture = 'reference-lm2596-to220-5-buck';
 
@@ -69,9 +70,6 @@ test('one native child sheet holds every R/L branch and undoes with its parent b
     native.files.map(({ name }) => name).sort(),
     [...originalFiles.files.map(({ name }) => name), 'copper-rl.kicad_sch'].sort(),
   );
-  const otherFiles = (files: typeof native) =>
-    files.files.filter(({ name }) => !name.endsWith('.kicad_sch'));
-  assert.deepEqual(otherFiles(native), otherFiles(originalFiles));
 
   const restored = projectFromNativeFiles(native);
   assert.deepEqual(restored.schematic.parts, projectFromNativeFiles(originalFiles).schematic.parts);
@@ -82,6 +80,7 @@ test('one native child sheet holds every R/L branch and undoes with its parent b
   assert.equal(parentBlock.name, prepared.blockTitle);
   const sheet = findSchematic(restored, prepared.schematicId)!;
   const { parts: added, labels: appendedLabels, wires: appendedWires } = sheet;
+  assertTaggedSheetImport(originalFiles, native, added);
   assert.equal(added.length, reduced.branches.length * 2);
   assert.deepEqual(
     added.map(({ value }) => value),
@@ -238,12 +237,9 @@ test('terminal import writes the measured AC route as one virtual native R/L pai
   assert.equal(core.getSnapshot().undoDepth, 1);
   const native = projectNativeFiles(core.getSnapshot().project!);
   assert.equal(native.files.length, originalFiles.files.length + 1);
-  assert.deepEqual(
-    native.files.filter(({ name }) => !name.endsWith('.kicad_sch')),
-    originalFiles.files.filter(({ name }) => !name.endsWith('.kicad_sch')),
-  );
 
   const sheet = findSchematic(projectFromNativeFiles(native), prepared.schematicId)!;
+  assertTaggedSheetImport(originalFiles, native, sheet.parts);
   const [resistor, inductor] = sheet.parts;
   assert.equal(sheet.parts.length, 2);
   assert.equal(sheet.wires.length, 3);

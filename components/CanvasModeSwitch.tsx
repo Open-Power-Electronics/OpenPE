@@ -32,7 +32,8 @@ export default function CanvasModeSwitch({
       className="canvas-mode-switch"
       role="group"
       aria-label="Canvas modes"
-      onKeyDown={(event) => guardButtonActivation(event)}
+      onKeyDown={guardButtonActivation}
+      onKeyUp={guardButtonActivation}
     >
       <button
         type="button"
@@ -43,7 +44,7 @@ export default function CanvasModeSwitch({
         disabled={interactionDisabled}
         onClick={onInteraction}
       >
-        <MousePointer2 size={18} />
+        <MousePointer2 size={15} aria-hidden />
       </button>
       <button
         type="button"
@@ -54,7 +55,7 @@ export default function CanvasModeSwitch({
         disabled={annotationDisabled}
         onClick={onAnnotation}
       >
-        <MessageSquareText size={18} />
+        <MessageSquareText size={15} aria-hidden />
       </button>
     </div>
   );

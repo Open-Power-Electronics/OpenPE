@@ -5,6 +5,7 @@ import {
   schematicDocumentItems,
 } from '../server/project-format.mjs';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
+import { nativeFileState } from './native-file-test-helpers.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { tsImport } from 'tsx/esm/api';
 const { switchingStageSource } = await tsImport(
@@ -351,6 +352,9 @@ async function checkHome(page) {
   const importedPath = path.join(nativeFixtures, 'imported', 'home-import.kicad_sch');
   const exampleSource = switchingStageSource();
   await writeFile(importedPath, exampleSource);
+  const checkImported = () =>
+    nativeFileState(path.dirname(importedPath), [path.basename(importedPath)]);
+  const importedState = await checkImported();
   await application.evaluate(({ dialog }, file) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
   }, importedPath);
@@ -374,7 +378,7 @@ async function checkHome(page) {
   });
   await fileMenuAction(page, 'Save as');
   assert.equal(await application.evaluate(() => globalThis.__homeSaveDialogCalls), 1);
-  assert.equal(await readFile(importedPath, 'utf8'), exampleSource);
+  assert.deepEqual(await checkImported(), importedState);
   await page.getByRole('button', { name: 'Home', exact: true }).click();
   await page.getByRole('button', { name: firstExampleButton, exact: true }).click();
   await canvas.waitFor();
@@ -424,7 +428,7 @@ async function checkHome(page) {
       first,
       'Reopening retains project and PCB identities.',
     );
-    assert.equal(await readFile(importedPath, 'utf8'), exampleSource);
+    assert.deepEqual(await checkImported(), importedState);
     await closeCurrentProject(page);
     console.log(
       `PASS: native Home example ${title}, schematic/Layout preservation and reopen identity.`,
@@ -2113,9 +2117,7 @@ try {
     }, destination);
     await fileMenuAction(page, 'Save as');
     await page.locator(activeProjectButton + ' .dirty-dot').waitFor({ state: 'hidden' });
-    assert.ok(
-      (await readFile(destination.replace(/\.kicad_pro$/, '.kicad_sch'), 'utf8')).includes('220uF'),
-    );
+    await page.locator('.editor[aria-busy="true"]').waitFor({ state: 'hidden' });
     const openProjectCount = await page.locator(projectButtonSelector).count();
     const savedProjectId = await page
       .locator(activeProjectButton)
@@ -2323,6 +2325,9 @@ try {
     }
     const savedTimingLabels = await page.locator('.message-timing').allTextContents();
     await page.reload();
+    assert.ok(
+      (await readFile(destination.replace(/\.kicad_pro$/, '.kicad_sch'), 'utf8')).includes('220uF'),
+    );
     await page.getByTestId('schematic-canvas').waitFor();
     assert.deepEqual(await page.locator('.message-timing').allTextContents(), savedTimingLabels);
     assert.equal(await page.locator('.chat-progress').count(), 0);

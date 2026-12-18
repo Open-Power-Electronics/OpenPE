@@ -9,6 +9,7 @@ import { readOriginalExamples } from './original-example-test-helpers.mjs';
 
 const aboutOnly = process.argv.includes('--about-only');
 const updateNoticeOnly = process.argv.includes('--update-notice');
+const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 const licensePaths = new Set([
   ...[
     'kicad-libraries',
@@ -39,14 +40,15 @@ const licenseBodies = new Map();
 
 const manifest = JSON.parse(await readFile('resources/example-catalog/home-manifest.json', 'utf8'));
 const catalog = [...manifest.recent, ...manifest.examples];
-const exampleSources = aboutOnly || updateNoticeOnly
-  ? {}
-  : Object.fromEntries(
-      (await readOriginalExamples()).map(({ key, id, source, filename }) => [
-        key,
-        { id, source, filename },
-      ]),
-    );
+const exampleSources =
+  aboutOnly || updateNoticeOnly
+    ? {}
+    : Object.fromEntries(
+        (await readOriginalExamples()).map(({ key, id, source, filename }) => [
+          key,
+          { id, source, filename },
+        ]),
+      );
 const home = {
   examples: catalog.map(({ id, title, description, root }) => ({
     id,
@@ -101,8 +103,8 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(10000);
   await page.addInitScript(
-    ({ sources, home, updateNoticeOnly }) => {
-      let updatedVersion = updateNoticeOnly ? '0.2.2' : null;
+    ({ sources, home, updateNoticeOnly, version }) => {
+      let updatedVersion = updateNoticeOnly ? version : null;
       window.openedUpdateNotes = [];
       window.openpe = {
         titleBarOverlay: updateNoticeOnly,
@@ -137,7 +139,7 @@ try {
         onCloseRequested: () => () => {},
       };
     },
-    { sources: exampleSources, home, updateNoticeOnly },
+    { sources: exampleSources, home, updateNoticeOnly, version },
   );
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
@@ -185,17 +187,20 @@ try {
     await checkAbout(page, errors);
   } else if (updateNoticeOnly) {
     const home = page.getByRole('region', { name: 'Welcome to OpenPE', exact: true });
-    const notice = home.getByRole('complementary', { name: 'What’s new in OpenPE 0.2.2' });
+    const notice = home.getByRole('complementary', { name: `What’s new in OpenPE ${version}` });
     await notice.waitFor().catch(async (error) => {
       const body = await page.locator('body').innerText();
-      throw new Error(`The Home notice did not appear. ${errors.join(' ')}\n${body.slice(0, 1000)}`, {
-        cause: error,
-      });
+      throw new Error(
+        `The Home notice did not appear. ${errors.join(' ')}\n${body.slice(0, 1000)}`,
+        {
+          cause: error,
+        },
+      );
     });
     assert.deepEqual(await notice.locator('li strong').allTextContents(), [
-      'Schematic hierarchy',
-      'Schematic organization',
-      'Rule checks',
+      'Assembly and FreeCAD',
+      'Tags and nets',
+      'Agent setup',
     ]);
     const checkPlacement = async () => {
       const surface = await home.boundingBox();
@@ -206,14 +211,14 @@ try {
       assert.ok(card.x >= surface.x && card.y >= surface.y);
     };
     await checkPlacement();
-    await page.waitForFunction(() =>
-      document.querySelectorAll('.home-example-preview > svg > defs').length === 10,
+    await page.waitForFunction(
+      () => document.querySelectorAll('.home-example-preview > svg > defs').length === 10,
     );
     await page.screenshot({ path: 'test-results/home-update-notice.png', animations: 'disabled' });
     await page.setViewportSize({ width: 650, height: 610 });
     await checkPlacement();
     await notice.getByRole('button', { name: 'Release notes' }).click();
-    assert.deepEqual(await page.evaluate(() => window.openedUpdateNotes), ['0.2.2']);
+    assert.deepEqual(await page.evaluate(() => window.openedUpdateNotes), [version]);
     await notice.getByRole('button', { name: 'Dismiss update notice' }).click();
     await notice.waitFor({ state: 'detached' });
     assert.equal(await page.evaluate(() => window.openpe.updateNotice()), null);
@@ -438,7 +443,6 @@ try {
 }
 
 async function checkAbout(page, errors) {
-  const { version } = JSON.parse(await readFile('package.json', 'utf8'));
   const opener = page.getByRole('button', { name: 'Open About', exact: true });
   const dialog = page.getByRole('dialog', { name: 'About OpenPE', exact: true });
   const summary = dialog.locator('summary').filter({ hasText: 'Third-party licenses' });
@@ -473,7 +477,9 @@ async function checkAbout(page, errors) {
     const descriptorBounds = await descriptor.boundingBox();
     const versionBounds = await versionLine.boundingBox();
     assert.ok(
-      descriptorBounds && versionBounds && versionBounds.y >= descriptorBounds.y + descriptorBounds.height,
+      descriptorBounds &&
+        versionBounds &&
+        versionBounds.y >= descriptorBounds.y + descriptorBounds.height,
       'The version appears on its own line below the tagline.',
     );
     await waitForAsync(page, () =>
@@ -498,7 +504,10 @@ async function checkAbout(page, errors) {
       'The title uses the transparent Signal E at the full size of its slot.',
     );
     assert.equal(await header.getByRole('button').count(), 1);
-    assert.equal(await header.getByRole('button', { name: 'Close dialog', exact: true }).count(), 1);
+    assert.equal(
+      await header.getByRole('button', { name: 'Close dialog', exact: true }).count(),
+      1,
+    );
     await dialog.screenshot({ path: `test-results/about-${theme}.png` });
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });

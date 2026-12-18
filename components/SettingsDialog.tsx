@@ -1,6 +1,16 @@
 'use client';
 import { useId, useRef, useState } from 'react';
-import { Bot, CheckCircle2, Lightbulb, RotateCw, Sun, Unplug, PanelsTopLeft } from 'lucide-react';
+import {
+  Bot,
+  CheckCircle2,
+  FolderOpen,
+  Lightbulb,
+  RotateCcw,
+  RotateCw,
+  Sun,
+  Unplug,
+  PanelsTopLeft,
+} from 'lucide-react';
 import type { Agent } from './Chat';
 import AppearanceSettings, {
   ToggleSetting,
@@ -37,7 +47,7 @@ export default function SettingsDialog({
   onDetect: () => Promise<void>;
   onEnterRawMode?: () => Promise<void>;
   onClose: () => void;
-  initialSection?: 'appearance' | 'workspace' | 'render' | 'agents';
+  initialSection?: 'appearance' | 'workspace' | 'agents';
 }) {
   const [section, setSection] = useState<string>(initialSection);
   const [appearanceResetCount, setAppearanceResetCount] = useState(0);
@@ -46,6 +56,32 @@ export default function SettingsDialog({
   const [switchingMode, setSwitchingMode] = useState(false);
   const [modeError, setModeError] = useState('');
   const agentSettings = useAgentSettings();
+  const [changingCli, setChangingCli] = useState('');
+  const [cliError, setCliError] = useState('');
+  const cliPending = useRef(false);
+  const composing = useRef(false);
+  async function configureCli(
+    provider: (typeof agentProviders)[number]['id'],
+    action: 'choose' | 'automatic',
+  ) {
+    if (!window.openpe || detecting || cliPending.current || composing.current) return;
+    cliPending.current = true;
+    setChangingCli(provider);
+    setCliError('');
+    try {
+      if (await window.openpe.configureAgentCli(provider, action)) await onDetect();
+    } catch (reason) {
+      setCliError(
+        (reason as Error).message.replace(
+          /^Error invoking remote method '[^']+': (?:Error: )?/,
+          '',
+        ),
+      );
+    } finally {
+      setChangingCli('');
+      cliPending.current = false;
+    }
+  }
   const { layoutPreferences } = appearance;
   const id = useId();
   const sections = [
@@ -107,7 +143,15 @@ export default function SettingsDialog({
         </>
       }
     >
-      <div className="settings-layout">
+      <div
+        className="settings-layout"
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        onCompositionEnd={() => {
+          composing.current = false;
+        }}
+      >
         <nav
           className="settings-sidebar"
           role="tablist"
@@ -286,28 +330,35 @@ export default function SettingsDialog({
                 aria-label="Detect agents"
                 title={detecting ? 'Detecting…' : 'Detect agents'}
                 aria-busy={detecting}
-                onClick={() => void onDetect()}
-                disabled={detecting}
+                onClick={() => {
+                  if (composing.current || cliPending.current) return;
+                  setCliError('');
+                  void onDetect();
+                }}
+                disabled={detecting || !!changingCli}
               >
                 <RotateCw size={16} aria-hidden="true" />
               </button>
             </div>
-            {error && (
+            {(cliError || error) && (
               <p className="dialog-error" role="alert">
-                {error}
+                {cliError || error}
               </p>
             )}
             <div className="agent-connections">
               {agentProviders.map(({ id, settingsName }) => {
                 const a = agents.find((a) => a.id === id);
                 const version = agentVersion(a?.version);
-                const status = detecting
+                const busy = detecting || changingCli === id;
+                const status = busy
                   ? 'Detecting…'
                   : a?.available
                     ? 'CLI detected · Sign-in not verified'
                     : a?.installed
                       ? 'CLI detected · unavailable'
                       : 'Not detected';
+                const choose = 'Choose CLI for ' + settingsName;
+                const automatic = 'Use automatic detection for ' + settingsName;
                 return (
                   <div className="connection-item" key={id}>
                     <div className={`connection-icon ${id}`}>
@@ -316,14 +367,51 @@ export default function SettingsDialog({
                     <div>
                       <strong>{settingsName}</strong>
                       {version && <span>{version}</span>}
+                      {a?.path && (
+                        <span className="connection-path" title={a.path}>
+                          {a.custom && <b>Custom · </b>}
+                          <bdi>{a.path}</bdi>
+                        </span>
+                      )}
+                      {a?.custom && !busy && !a.available && (
+                        <span role="alert">
+                          {a.error || 'Choose a CLI or use automatic detection.'}
+                        </span>
+                      )}
                     </div>
+                    {typeof window !== 'undefined' && window.openpe && (
+                      <div className="connection-actions">
+                        {a?.custom && (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            disabled={detecting || !!changingCli}
+                            aria-label={automatic}
+                            title={automatic}
+                            onClick={() => void configureCli(id, 'automatic')}
+                          >
+                            <RotateCcw size={16} aria-hidden="true" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="icon-button"
+                          disabled={detecting || !!changingCli}
+                          aria-label={choose}
+                          title={choose}
+                          onClick={() => void configureCli(id, 'choose')}
+                        >
+                          <FolderOpen size={17} aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
                     <span
                       role="img"
                       title={status}
                       aria-label={status}
-                      aria-description={!detecting && !a?.available ? a?.error : undefined}
+                      aria-description={!busy && !a?.available ? a?.error : undefined}
                     >
-                      {detecting ? (
+                      {busy ? (
                         <LoadingSignal size={18} />
                       ) : a?.available ? (
                         <CheckCircle2 size={19} className="green" />

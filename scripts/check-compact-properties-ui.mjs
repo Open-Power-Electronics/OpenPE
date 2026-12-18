@@ -85,6 +85,7 @@ try {
   );
 
   const model = page.getByRole('complementary', { name: 'Solid properties settings', exact: true });
+  const sectionTab = (name) => model.getByRole('tab', { name, exact: true });
   assert.equal(await model.getByRole('button', { name: 'Apply', exact: true }).count(), 0);
   await model.getByRole('tab', { name: 'General', selected: true }).waitFor();
   assert.equal(await model.locator('details').count(), 0);
@@ -117,6 +118,10 @@ try {
   assert.equal(await y.inputValue(), originalY);
   await y.fill('-');
   await y.press('ControlOrMeta+s');
+  await sectionTab('Geometry').click();
+  assert.equal(await sectionTab('General').getAttribute('aria-selected'), 'true');
+  assert.equal(await y.inputValue(), '-');
+  assert.equal(await page.evaluate(() => window.solidApplies), 1);
   await page.getByRole('button', { name: 'Toggle assembly', exact: true }).click();
   await page.getByRole('button', { name: 'Toggle assembly', exact: true }).click();
   assert.equal(await y.inputValue(), '-');
@@ -135,22 +140,35 @@ try {
   assert.equal(await page.evaluate(() => window.solidApplies), 2);
   assert.equal(await page.evaluate(() => window.draft.position.y), 19.75);
   await page.getByRole('button', { name: 'pillar', exact: true }).click();
-  const faceButton = model.getByRole('button', { name: '2D face', exact: true });
-  const solidButton = model.getByRole('button', { name: '3D solid', exact: true });
+  const faceButton = model.getByRole('button', { name: 'Edit sketch', exact: true });
+  const geometryTab = sectionTab('Geometry');
   const flats = model.getByLabel('Across flats (mm)', { exact: true });
   const depth = model.getByLabel('Extrusion distance (mm)', { exact: true });
   assert.equal(await flats.count(), 0);
   await model.screenshot({ path: 'test-results/compact-properties/pillar.png' });
   await faceButton.click();
   assert.equal(await page.evaluate(() => window.sketchPath), '');
-  await solidButton.click();
-  assert.equal(await flats.count(), 0);
+  await sectionTab('General').dispatchEvent('keydown', { key: 'ArrowRight', keyCode: 229 });
+  assert.equal(await sectionTab('General').getAttribute('aria-selected'), 'true');
+  await sectionTab('General').press('ArrowRight');
+  assert.ok(await geometryTab.evaluate((tab) => tab === document.activeElement));
+  assert.equal(Number(await flats.inputValue()), 5.5);
+  assert.equal(
+    Number(await model.getByLabel('Bore diameter (mm)', { exact: true }).inputValue()),
+    2.5,
+  );
   assert.equal(Number(await depth.inputValue()), 30);
+  assert.ok(await page.evaluate(() => !window.locatedId));
+  await model.getByRole('button', { name: 'Locate solid', exact: true }).click();
   assert.equal(await page.evaluate(() => window.locatedId === window.draft.id), true);
   await model.screenshot({ path: 'test-results/compact-properties/pillar-solid.png' });
   await depth.fill('40');
   await depth.press('Enter');
-  await model.getByRole('button', { name: 'Back to General' }).click();
+  await geometryTab.press('ArrowRight');
+  await model.getByRole('combobox', { name: 'Solid material', exact: true }).waitFor();
+  assert.ok(await depth.isHidden());
+  await sectionTab('Appearance').press('Home');
+  assert.ok(await faceButton.isVisible());
   assert.deepEqual(
     await page.evaluate(() =>
       window.draft.boolean.operands.map((op) => [op.shape.size.y, op.shape.size.z]),
@@ -226,11 +244,11 @@ try {
     assert.deepEqual(clippedNumbers, [], `${context}: two-decimal values remain readable.`);
     const nameAlignment = await page.evaluate(() => {
       const name = document.querySelector('[aria-label="Solid name"]');
-      const material = document.querySelector('[aria-label="Solid material"]');
+      const link = document.querySelector('[aria-label="Linked footprint"]');
       return (
         !name ||
-        !material ||
-        Math.abs(name.getBoundingClientRect().left - material.getBoundingClientRect().left) < 1
+        !link ||
+        Math.abs(name.getBoundingClientRect().left - link.getBoundingClientRect().left) < 1
       );
     });
     assert.equal(nameAlignment, true, `${context}: Model name aligns with the other value fields.`);
@@ -345,7 +363,7 @@ try {
     );
     assert.ok(geometryGroups.every(Boolean), `${context}: grouped geometry retains compact rows.`);
     const solidDimensions = await page
-      .locator('[aria-label="Solid dimensions"] .layout-property-grid input')
+      .locator('[aria-label="Solid dimensions"] .layout-property-grid input:visible')
       .evaluateAll((inputs) => {
         if (!inputs.length) return true;
         const columns = getComputedStyle(
@@ -515,6 +533,8 @@ try {
     'Default Layout pad dock',
   );
   for (const section of ['Solid dimensions', 'Solid position', 'Solid rotation']) {
+    await sectionTab(section === 'Solid dimensions' ? 'Geometry' : 'General').click();
+    await assertControlBounds('300px default Assembly ' + section);
     await assertInlineQuantities(
       model.locator(`[aria-label="${section}"] .quantity-input:visible`),
       `Default Assembly dock, ${section}`,

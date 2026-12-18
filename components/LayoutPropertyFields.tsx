@@ -109,7 +109,7 @@ export function NumberField({
   resetKey?: boolean;
   accessibleLabel?: string;
   format?: (value: number) => string;
-  decimalPlaces?: number;
+  decimalPlaces?: number | 'auto';
   onRequestSave?: (saveAs: boolean) => void;
   onCommit: (value: number) => FieldResult;
   normalize?: (value: number) => number;
@@ -159,7 +159,7 @@ export function NumberField({
     <label className="layout-field" data-pending-edit={draft !== format(value) || invalid}>
       <span>{quantityLabel(label)}</span>
       <QuantityInput
-        decimalPlaces={decimalPlaces}
+        decimalPlaces={decimalPlaces === 'auto' ? undefined : decimalPlaces}
         unit={quantityUnitFromLabel(label)}
         type="number"
         disabled={disabled || !active}

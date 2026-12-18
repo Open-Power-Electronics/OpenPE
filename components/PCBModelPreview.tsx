@@ -1,9 +1,10 @@
 'use client';
+import { OperationErrors, CadError, useOperationErrors } from './OperationNotice';
 import CanvasContextMenu, { type CanvasMenuAction } from './CanvasContextMenu';
 import type { ModelComponentFocus } from './component-highlight';
 import { useModelPanelFind, modelFindChangedEvent, type ModelFindTarget } from './model-panel-find';
-import { createPortal } from 'react-dom';
 import CanvasModeSwitch, { type CanvasModes } from './CanvasModeSwitch';
+import EditorStatusBar from './EditorStatusBar';
 import ComponentProperties, { type ComponentPropertiesProps } from './ComponentProperties';
 import type {
   ComponentRuleTargetPicker,
@@ -15,7 +16,6 @@ import { useModelTransparency } from './useModelTransparency';
 import PropertiesEmptyState, { propertyHints } from './PropertiesEmptyState';
 import { AssemblyIcon } from './EditorIcons';
 import { bindToolbarWheel } from './toolbar-scroll';
-import FooterAction from './FooterAction';
 import WorkspaceLoading from './WorkspaceLoading';
 import PropertyDeleteButton from './PropertyDeleteButton';
 import { PropertyActionRow } from './PropertyTabs';
@@ -45,7 +45,6 @@ import {
   Box,
   Minus,
   Plus,
-  RotateCw,
   Trash2,
   X,
 } from 'lucide-react';
@@ -54,6 +53,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { PCB } from '@/lib/pcb';
 import { prepareBoardSurfaces } from './model-board-preparation';
 import { attachBoardSurfaces } from './model-board-meshes';
+import type { ModelCadDisplayEdge, ModelCadSurface } from './model-cad-boundaries';
 import type { Circuit } from '@/lib/circuit';
 import type { CapabilityHost } from '@/api/capabilities';
 import InspectorResize, {
@@ -67,6 +67,7 @@ import {
   modelCadMaterialColors,
   modelCadSelectableEdges,
   type ModelCAD,
+  type ModelCadObject,
 } from '@/lib/model-cad';
 import {
   applyModelBoardDisplay,
@@ -78,7 +79,8 @@ import {
   defaultModelSolderMaskColor,
   type ModelBoardDisplay,
 } from '@/lib/model-board-display';
-import { createModelCadScene } from './model-cad-scene';
+import { createModelCadScene, hasModelCadPreview } from './model-cad-scene';
+import { createModelCadAcrylicRims } from './model-cad-mesh';
 import { createModelCadOperandGhosts } from './model-cad-operand-ghosts';
 import {
   createModelCadFaceHighlight,
@@ -87,19 +89,38 @@ import {
 } from './model-cad-faces';
 import {
   DEFAULT_MODEL_CAD_SELECTION_FILTERS,
+  modelCadSelectionKey,
   modelCadSelectionModeAvailable,
+  modelCadUsesResultTopology,
   type ModelCadSelection,
   type ModelCadSelectionFilters,
 } from '@/lib/model-cad-selection';
 import {
   createModelCadEdgeHighlight,
   disposeModelCadEdgeHighlight,
+  sizeModelCadEdgeHighlights,
   pickModelCadEdge,
 } from './model-cad-edges';
-import { createModelCadSketchScene, modelCadSketchFrame } from './model-cad-sketch-scene';
+import {
+  createModelCadSketchScene,
+  createSketchFit,
+  fitModelFeature,
+  modelCadSketchFrame,
+  withSketchReferences,
+} from './model-cad-sketch-scene';
 import { createModelGroundScene } from './model-ground-scene';
 import ModelSpatialScale, { modelScaleAxes } from './ModelSpatialScale';
 import type { SketchView } from './ModelCadSketchPanel';
+import { createSketchProjection } from './ModelSketchOverlay';
+import ModelCadOverlay from './ModelCadOverlay';
+import ModelFeatureWorkspace, {
+  defaultSketchReferences,
+  ModelPropertyReference,
+  SketchDisplayPanel,
+  SketchHint,
+} from './ModelFeatureWorkspace';
+import type { GridDensitySettings } from './GridDensityControl';
+import { sketchBoardDrills, snapDrill, type SketchPointer } from './model-cad-sketch-snaps';
 import { useModelCadTools, type CadHit } from './useModelCadTools';
 import { pcbSilkscreen } from '@/lib/pcb-silkscreen';
 import { saveDrawingPNG } from '@/lib/drawing-export';
@@ -146,10 +167,11 @@ import { useModelRenderSettings } from './useModelRenderSettings';
 import type { ModelGPUViewport } from './model-gpu-viewport';
 import { createModelViewportSession, modelViewportError } from './model-viewport';
 import EditorDisplayDrawer from './EditorDisplayDrawer';
-import ModelDisplayPanel, { type ModelView } from './ModelDisplayPanel';
+import ModelDisplayPanel from './ModelDisplayPanel';
+import { modelViewDirections, type ModelView } from './ModelViewControls';
 import { MeasurementReadout, ModelMeasurementDrawing } from './CanvasMeasurement';
 import { createCanvasMeasurement, type MeasurementPoint } from '@/lib/canvas-measurement';
-import { modelMeasurementPoint } from '@/lib/model-measurement';
+import { pickSurfacePoint, projectSurfacePoint } from './model-surface-measurement';
 import type { ModelSketchPointer } from './ModelSketchCoordinates';
 import type { ModelCheckIssue, ModelCheckReport, ModelCheckFocus } from './model-checks';
 import { isCommandModifier } from '@/lib/command-modifier';
@@ -159,6 +181,15 @@ class ModelPreviewBudgetReached extends Error {}
 const modelKey = modelReferenceKey;
 const pixelsPerMM = 96 / 25.4;
 const componentLoadingStatus = 'Loading component models…';
+
+// Model canvas coordinates use a width of 1000 and the same scale on both axes.
+function canvasPoint({ currentTarget, clientX, clientY }: React.PointerEvent) {
+  const rect = currentTarget.getBoundingClientRect();
+  return {
+    x: ((clientX - rect.left) / rect.width) * 1000,
+    y: ((clientY - rect.top) / rect.width) * 1000,
+  };
+}
 type ModelLoadingProgress = { completed: number; total: number; reference: string };
 
 function ModelLoadingStatus({
@@ -236,8 +267,8 @@ function PCBModelPreview({
   readOnly = false,
   grid = true,
   gridSpacing = 5,
+  gridSettings,
   annotationProps,
-  errorTarget,
   statusBar,
   rulePanel,
   revertAction,
@@ -247,7 +278,6 @@ function PCBModelPreview({
   getRevision,
   onPickRuleTarget,
   ruleTargetPicker,
-  spiceAvailable,
   onSavePartProperties,
   onFootprintChange,
   onRequestSave,
@@ -264,7 +294,6 @@ function PCBModelPreview({
   sidebarVisible = true,
   sidebarSizing,
   onShowSidebar,
-  onRenderSettings,
   onModelChecksChange,
   modelCheckFocus,
   modelCheckRecheck,
@@ -279,7 +308,6 @@ function PCBModelPreview({
   getRevision?: () => number;
   onPickRuleTarget?: StartComponentRuleTargetPick;
   ruleTargetPicker?: ComponentRuleTargetPicker;
-  spiceAvailable?: boolean;
   onSavePartProperties?: ComponentPropertiesProps['onSavePartProperties'];
   onFootprintChange?: (board: PCB, footprint: PCB['footprints'][number]) => boolean;
   onRequestSave?: (saveAs: boolean) => void;
@@ -294,12 +322,12 @@ function PCBModelPreview({
   readOnly?: boolean;
   grid?: boolean;
   gridSpacing?: number;
+  gridSettings?: GridDensitySettings;
   /** Visibility is independent of temporary modal/interaction suspension. */
   visible?: boolean;
   canvasModes?: CanvasModes;
   annotationProps?: ObjectAnnotationProps;
-  errorTarget: HTMLElement | null;
-  statusBar?: ReactElement<{ center?: ReactNode }> | null;
+  statusBar?: ReactElement<{ center?: ReactNode; modeActions?: ReactNode }> | null;
   rulePanel?: ReactNode;
   capabilityHost?: CapabilityHost;
   revision?: string;
@@ -310,7 +338,6 @@ function PCBModelPreview({
   sidebarVisible?: boolean;
   sidebarSizing?: InspectorSizing;
   onShowSidebar?: () => void;
-  onRenderSettings?: () => void;
   onModelChecksChange?: (report: ModelCheckReport) => void;
   modelCheckFocus?: ModelCheckFocus | null;
   modelCheckRecheck?: RefObject<(() => boolean) | null>;
@@ -421,7 +448,9 @@ function PCBModelPreview({
   } | null>(null);
   const refreshRuleTargetCursor = useRef(() => {});
   const pressedPointers = useRef(new Set<number>());
-  const placementPointer = useRef<{ clientX: number; clientY: number } | null>(null);
+  const placementPointer = useRef<{ clientX: number; clientY: number; altKey: boolean } | null>(
+    null,
+  );
   useEffect(() => {
     if (readOnly) return;
     const release = (event: PointerEvent) => pressedPointers.current.delete(event.pointerId);
@@ -543,6 +572,7 @@ function PCBModelPreview({
   modelsVisibleRef.current = modelsVisible;
   const models = useRef(new THREE.Group());
   const orient = useRef((_: ModelView) => {});
+  const focusFeature = useRef(() => {});
   const alignSketchView = useRef<(_view: SketchView) => void>(() => {});
   const leaveSketchView = useRef(() => {});
   const onAlignSketchView = useCallback(
@@ -552,6 +582,22 @@ function PCBModelPreview({
   const onLeaveSketchView = useCallback(() => leaveSketchView.current(), []);
   const [cadVisible, setCadVisible] = useState(viewState?.current?.cadVisible ?? true);
   const [measurement] = useState(createCanvasMeasurement);
+  const [sketchProjection] = useState(createSketchProjection);
+  const [referenceOverrides, setSketchReferences] = useState<typeof defaultSketchReferences | null>(
+    null,
+  );
+  const sketchReferences = useMemo(
+    () =>
+      referenceOverrides ?? {
+        ...defaultSketchReferences,
+        board: Object.values(boardDisplay).some(Boolean),
+        components: modelsVisible,
+        solids: cadVisible,
+      },
+    [referenceOverrides, boardDisplay, modelsVisible, cadVisible],
+  );
+  const sketchReferenceRef = useRef(sketchReferences);
+  sketchReferenceRef.current = sketchReferences;
   const [measuring, setMeasuring] = useState(false);
   const measuringRef = useRef(measuring);
   measuringRef.current = measuring;
@@ -593,10 +639,18 @@ function PCBModelPreview({
     measurement,
   ]);
   const cadSelectable = !readOnly && modelCadSelectionModeAvailable('auto', selectionFilters);
+  const installedEdges = useRef<(body: ModelCadObject) => readonly ModelCadDisplayEdge[]>(() => []);
+  const installedFaces = useRef<(body: ModelCadObject) => readonly ModelCadSurface[]>(() => []);
+  const [shapeVersion, setShapeVersion] = useState(0);
+  const inspectionEdges = useCallback((body: ModelCadObject) => installedEdges.current(body),[shapeVersion]);
+  const inspectionFaces = useCallback((body: ModelCadObject) => installedFaces.current(body),[shapeVersion]);
   const cad = useModelCadTools({
     board: latestBoard,
     schematic: latestSchematic,
     modelCad: latestModelCad,
+    inspectionEdges,
+    inspectionFaces,
+    solidsVisible: cadVisible,
     selectionFilters,
     host: readOnly ? undefined : capabilityHost,
     revision,
@@ -627,11 +681,20 @@ function PCBModelPreview({
     },
     onAlignSketchView,
     onLeaveSketchView,
+    onIsometricPreview: () => orient.current('isometric'),
+    onFitFeature: () => focusFeature.current(),
     measuring,
     onMeasure: toggleMeasurement,
     viewOnly: readOnly || explosionActive,
   });
   const { annotating } = cad;
+  const featureWorkspace = cad.featureActive;
+  useLayoutEffect(() => {
+    if (!featureWorkspace) setSketchReferences(null);
+  }, [featureWorkspace]);
+  useLayoutEffect(() => {
+    redraw.current();
+  }, [sketchReferences]);
   const annotatingRef = useRef(annotating);
   annotatingRef.current = annotating;
   useEffect(() => {
@@ -678,31 +741,41 @@ function PCBModelPreview({
   const sketchPlanePosition = cad.sketch
     ? `${cad.sketch.plane} plane · ${sketchNormalAxis.toUpperCase()} = ${cad.sketch.origin[sketchNormalAxis]} mm`
     : 'Set sketch plane position';
-  const mode = measuring
-    ? 'Measure distance'
-    : annotating
-      ? 'Annotation mode'
-      : cad.pan
-        ? 'Pan'
-        : cad.tool
-          ? {
-              box: 'Place box',
-              cylinder: 'Place cylinder',
-              machine: 'Machine solid',
-              move: 'Move selection',
-              sketch:
-                cad.sketchPhase === 'plane'
-                  ? sketchPlanePosition
-                  : cad.sketchPhase === 'profile'
-                    ? 'Sketch profile'
-                    : cad.sketchPhase === 'extrude'
-                      ? 'Extrude sketch'
-                      : 'Draw sketch',
-              chamfer: 'Chamfer edges',
-              fillet: 'Fillet edges',
-              boolean: 'Boolean operation',
-            }[cad.tool]
-          : 'Interaction mode';
+  const mode = cad.ruler.mode
+    ? 'Measure sketch'
+    : measuring
+      ? 'Measure distance'
+      : annotating
+        ? 'Annotation mode'
+        : cad.pan
+          ? 'Pan'
+          : cad.tool
+            ? {
+                box: 'Place box',
+                cylinder: 'Place cylinder',
+                sphere: 'Place sphere',
+                cone: 'Place cone',
+                machine:
+                  cad.sketchPhase === 'sketch'
+                    ? 'Sketch feature'
+                    : cad.sketchPhase === 'profile'
+                      ? 'Feature profile'
+                      : cad.sketchPhase === 'extrude'
+                        ? 'Extrude feature'
+                        : 'Sketch features',
+                move: 'Move selection',
+                sketch:
+                  cad.sketchPhase === 'plane'
+                    ? sketchPlanePosition
+                    : cad.sketchPhase === 'profile'
+                      ? 'Sketch profile'
+                      : cad.sketchPhase === 'extrude'
+                        ? 'Extrude sketch'
+                        : 'Draw sketch',
+                edges: 'Treat edges',
+                boolean: 'Boolean operation',
+              }[cad.tool]
+            : 'Interaction mode';
   useLayoutEffect(() => {
     if (active && !readOnly) onModeChange?.(mode);
   }, [active, readOnly, mode, onModeChange]);
@@ -710,7 +783,10 @@ function PCBModelPreview({
     if (readOnly) return;
     onSketchPointerChange?.(
       active && cad.sketchPhase === 'sketch' && cad.sketch
-        ? { plane: cad.sketch.plane, cursor: cad.sketch.cursor }
+        ? {
+            plane: cad.sketch.plane,
+            cursor: cad.ruler.overlay ? cad.ruler.overlay.cursor : cad.sketch.cursor,
+          }
         : null,
     );
   }, [
@@ -719,6 +795,8 @@ function PCBModelPreview({
     cad.sketchPhase,
     cad.sketch?.plane,
     cad.sketch?.cursor,
+    cad.ruler.mode,
+    cad.ruler.overlay?.cursor,
     onSketchPointerChange,
   ]);
   useEffect(
@@ -774,16 +852,19 @@ function PCBModelPreview({
   function changeModelFilters(next: ModelCadSelectionFilters) {
     if (cad.selectionBlocked) return;
     if (
+      !measuring &&
+      !cad.pan &&
+      !cad.tool &&
       next.bodies === selectionFilters.bodies &&
       next.faces === selectionFilters.faces &&
-      next.edges === selectionFilters.edges &&
-      next.lines === selectionFilters.lines
+      next.edges === selectionFilters.edges
     )
       return;
     selectionPointer.current = null;
     pressedPointers.current.clear();
     placementPointer.current = null;
     if (!cad.applySelectionFilters(next)) return;
+    if (measuring) closeMeasurement();
     if (!next.bodies) {
       setBoardSelected(false);
       setSelection([]);
@@ -797,12 +878,34 @@ function PCBModelPreview({
     retryCadGeometry = useRef(() => {}),
     paintCad = useRef(() => {});
   const pickCad = useRef<(_: { x: number; y: number }) => CadHit | null>(() => null);
-  const pickCadEdge = useRef<(_: { x: number; y: number }, objectId?: string) => string | null>(
+  const hoverCadEntity = useRef<(_: { x: number; y: number; altKey: boolean } | null) => void>(
+    () => {},
+  );
+  const pickCadEdge = useRef<(
+    _: { x: number; y: number }, objectId?: string, onHit?: (pixels: number, depth: number) => void
+  ) => string | null>(
     () => null,
   );
   const pickUnselectedCadEdge = useRef<
     (_: { x: number; y: number }) => { id: string; edgeId: string } | null
   >(() => null);
+  // Re-entering Assembly or showing CAD again explicitly retries a failed load.
+  // Never poll a broken model or rebuild a healthy scene on every tab switch.
+  const previouslyActive = useRef(active && visible);
+  const previouslyShowingCad = useRef(active && visible && cadVisible);
+  useEffect(() => {
+    const showing = active && visible;
+    const entering = showing && !previouslyActive.current;
+    const showingCad = showing && cadVisible;
+    const revealing = showingCad && !previouslyShowingCad.current;
+    previouslyActive.current = showing;
+    previouslyShowingCad.current = showingCad;
+    if (entering && (failed || renderImportStatus === 'component-error')) {
+      setRetry(current => current + 1);
+    } else if (revealing && (cadGeometryErrors.document || cadGeometryErrors.preview)) {
+      retryCadGeometry.current();
+    }
+  }, [active, visible, cadVisible, failed, renderImportStatus, cadGeometryErrors]);
   const clippingBoundsDirty = useRef(true);
   function changeExplosion(next: ModelExplodedView) {
     // Keep continuous slider changes local to the controls and the scene.
@@ -819,7 +922,44 @@ function PCBModelPreview({
     footprint: null,
     board: false,
   }));
-  const cadPoint = useRef<(_: { x: number; y: number }) => { x: number; y: number } | null>(
+  // Hover and click resolve the current filters. Alt prefers faces to solids.
+  function pickCadEntity(point: { x: number; y: number }, alternate: boolean, nearMiss: boolean) {
+    const state = cadState.current;
+    const filters = state.selectionFilters;
+    const target = state.edgeSelection?.object;
+    const treating = cadRef.current.tool === 'edges';
+    const picked = pickInteraction.current(point);
+    const hit = picked.cad;
+    let geometry: ModelCadSelection | null = null;
+    let body = target;
+    let edgeId = target && pickCadEdge.current(point);
+    if (!edgeId && !(target && treating)) {
+      // In an opening the cursor ray may hit a different solid behind the rim.
+      // Test visibility at the edge itself, on either side of the silhouette.
+      const edgesOnly = !filters.bodies && !filters.faces;
+      const direct = hit && hit.id !== target?.id ? pickCadEdge.current(point, hit.id) : null;
+      const nearby = !direct && filters.edges &&
+        (edgesOnly || (!hit && nearMiss && !picked.footprint))
+        ? pickUnselectedCadEdge.current(point) : null;
+      const id = nearby?.id ?? hit?.id;
+      body = id ? state.modelCad?.objects.find((item) => item.id === id) : undefined;
+      edgeId = nearby?.edgeId ?? direct;
+    }
+    if (body && edgeId) {
+      geometry = { kind: 'edge', objectId: body.id, edgeId };
+    } else if (body && hit && !treating) {
+      if (filters.faces && (alternate || !filters.bodies)) {
+        const surface = hit.surface;
+        const face = surface && modelCadUsesResultTopology(body)
+          ? installedFaces.current(body).find(f=>f.meshIndex===surface.meshIndex && f.first<=surface.triangle && f.last>=surface.triangle)
+          : modelCadFaceAtPoint(body, hit.local, hit.normal);
+        if (face) geometry = { kind: 'face', objectId: hit.id, faceId: face.id };
+      }
+      if (!geometry && filters.bodies) geometry = { kind: 'body', objectId: hit.id };
+    }
+    return { picked, body, geometry };
+  }
+  const cadPoint = useRef<(_: { x: number; y: number; altKey?: boolean }) => SketchPointer | null>(
     () => null,
   );
   useEffect(() => {
@@ -831,12 +971,31 @@ function PCBModelPreview({
     clippingBoundsDirty.current = true;
     updateCadPreview.current();
   }, [cad.preview]);
+  // The SVG crosshair, polyline cursor and machining profiles can move
+  // without rebuilding the workplane or redrawing the whole PCB.
+  const section = cad.sketch;
   useEffect(() => {
     updateCadSketch.current();
-  }, [cad.sketch, darkCanvas, grid, gridSpacing]);
+  }, [
+    section?.phase,
+    section?.plane,
+    section?.origin,
+    section?.placement,
+    section?.shape,
+    section?.points,
+    section?.closed,
+    section?.contours,
+    section?.selectedContour,
+    section?.selectedCorners,
+    section?.guides,
+    darkCanvas,
+    grid,
+    gridSpacing,
+  ]);
   const sketchAccent = useRef<string>(openpeGreen.outline);
   const hasSketchSelection =
-    cad.sketch?.phase === 'sketch' && cad.sketch.selectedContour !== undefined;
+    !!cad.sketch?.guides?.length ||
+    (cad.sketch?.phase === 'sketch' && cad.sketch.selectedContour !== undefined);
   useLayoutEffect(() => {
     if (!active || !hasSketchSelection) return;
     const root = document.documentElement;
@@ -860,17 +1019,23 @@ function PCBModelPreview({
   useEffect(() => {
     updateActivity.current();
     if (cad.tool && active) {
-      setCadVisible(true);
-      host.current?.focus({ preventScroll: true });
+      if (!cad.profileWorkspace) setCadVisible(true);
+      if (cad.tool !== 'edges' || !document.activeElement?.closest('[data-cad-strip="edges"]'))
+        host.current?.focus({ preventScroll: true });
     }
-  }, [cad.tool, cad.sketchPhase, cad.pan, active]);
+  }, [cad.tool, cad.sketchPhase, cad.pan, active, cad.profileWorkspace]);
   useLayoutEffect(() => {
+    if (!active && featureWorkspace) {
+      const { ruler, sketchInput } = cadRef.current;
+      (ruler.mode ? ruler : sketchInput.current)?.cancelPointer();
+      if (ruler.mode) ruler.move(null);
+    }
     for (const pointer of pressedPointers.current)
       if (host.current?.hasPointerCapture(pointer)) host.current.releasePointerCapture(pointer);
     pressedPointers.current.clear();
     selectionPointer.current = null;
     placementPointer.current = null;
-  }, [cad.sketchPhase]);
+  }, [active, cad.sketchPhase, featureWorkspace]);
   useLayoutEffect(() => {
     highlightModels.current();
   }, [
@@ -920,7 +1085,7 @@ function PCBModelPreview({
     updateActivity.current();
     if (annotating) updateAnnotationView.current();
   }, [annotating]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     updateAnnotationView.current();
   }, [modelsSelectable]);
   useEffect(() => {
@@ -1013,6 +1178,7 @@ function PCBModelPreview({
     for (const transient of [previewGroup, sketchGroup, edgeGroup, faceGroup, operandGhostGroup])
       transient.userData.modelMeasurementExcluded = true;
     const operandGhosts = createModelCadOperandGhosts(operandGhostGroup);
+    const acrylicRims = createModelCadAcrylicRims(cadGroup, previewGroup);
     const groundGroup = new THREE.Group();
     const groundScene = createModelGroundScene(groundGroup);
     orderAssembly(cadGroup);
@@ -1032,7 +1198,43 @@ function PCBModelPreview({
       );
       redraw.current();
     };
+    const highlight = (body: ModelCadObject, ids: readonly string[], color = 0x66b3ff) =>
+      createModelCadEdgeHighlight(
+        body,
+        ids,
+        color,
+        Math.min(body.size.x, body.size.y, body.size.z) / 8,
+        ids.some(id => id.startsWith('result:')) ? installedEdges.current(body) : undefined,
+      );
+    let hoverTimer: number | undefined;
+    let hoverOverlay: THREE.Group | undefined;
+    hoverCadEntity.current = (point) => {
+      window.clearTimeout(hoverTimer);
+      if (hoverOverlay) {
+        edgeGroup.remove(hoverOverlay);
+        disposeModelCadEdgeHighlight(hoverOverlay);
+        hoverOverlay = undefined;
+        redraw.current();
+      }
+      if (!point) return;
+      // Avoid rebuilding analytic pick proxies on every mouse move or scanning
+      // the entire solids list on a miss. Clicks always resolve their own hit.
+      hoverTimer = window.setTimeout(() => {
+        if (!activeRef.current || hasOpenOverlay()) return;
+        const { body, geometry } = pickCadEntity(point, point.altKey, false);
+        if (!body || !geometry || geometry.kind === 'body') return;
+        const key = modelCadSelectionKey(geometry);
+        if (cadState.current.selection.some((item) => modelCadSelectionKey(item) === key)) return;
+        hoverOverlay =
+          geometry.kind === 'face'
+            ? createModelCadFaceHighlight(body, [geometry.faceId], 0xffae38, installedFaces.current(body))
+            : highlight(body, [geometry.edgeId], 0xffae38);
+        edgeGroup.add(hoverOverlay);
+        redraw.current();
+      }, 55);
+    };
     updateCadEdges.current = () => {
+      hoverCadEntity.current(null);
       disposeModelCadEdgeHighlight(edgeGroup);
       disposeModelCadFaceHighlight(faceGroup);
       const selection = cadState.current.edgeSelection;
@@ -1040,35 +1242,31 @@ function PCBModelPreview({
       faceGroup.visible = cadState.current.cadVisible;
       if (selection) {
         const selected = new Set(selection.ids);
-        const available = modelCadSelectableEdges(selection.object)
+        const catalog = modelCadUsesResultTopology(selection.object) ? installedEdges.current(selection.object) : modelCadSelectableEdges(selection.object);
+        const available = selection.faceSelection ? [] : catalog
           .filter((edge) => !selected.has(edge.id))
           .map((edge) => edge.id);
         const displayed = selection.object;
-        const outline = createModelCadEdgeHighlight(displayed, available);
-        outline.traverse((node) => {
-          if (node instanceof THREE.Line) {
-            const materials = Array.isArray(node.material) ? node.material : [node.material];
-            for (const material of materials)
-              if (material instanceof THREE.LineBasicMaterial)
-                material.color.set(
-                  cadState.current.darkCanvas ? modelEdgeColors.dark : modelEdgeColors.light,
-                );
-          }
-        });
-        edgeGroup.add(outline, createModelCadEdgeHighlight(displayed, selection.ids));
+        const outline = createModelCadEdgeHighlight(
+          displayed,
+          available,
+          cadState.current.darkCanvas ? modelEdgeColors.dark : modelEdgeColors.light,
+          0, catalog,
+        );
+        edgeGroup.add(outline, highlight(displayed, selection.ids));
       }
       for (const body of cadState.current.modelCad?.objects ?? []) {
         const faces = cadState.current.selection.flatMap((item) =>
           item.kind === 'face' && item.objectId === body.id ? [item.faceId] : [],
         );
-        if (faces.length) faceGroup.add(createModelCadFaceHighlight(body, faces));
+        if (faces.length && !selection?.faceSelection)
+          faceGroup.add(createModelCadFaceHighlight(body, faces, undefined, installedFaces.current(body)));
         const edges = cadState.current.selection.flatMap((item) =>
-          (item.kind === 'edge' || item.kind === 'line') && item.objectId === body.id
+          item.kind === 'edge' && item.objectId === body.id
             ? [item.edgeId]
             : [],
         );
-        if (edges.length && body.id !== selection?.object.id)
-          edgeGroup.add(createModelCadEdgeHighlight(body, edges));
+        if (edges.length && body.id !== selection?.object.id) edgeGroup.add(highlight(body, edges));
       }
       redraw.current();
     };
@@ -1076,13 +1274,12 @@ function PCBModelPreview({
     const updatePreviewVisibility = () => {
       clippingBoundsDirty.current = true;
       const replacing =
-        previewGroup.visible &&
-        cadState.current.preview &&
-        previewGroup.children.some((child) => !child.userData.modelCadPending)
+        cadState.current.preview && hasModelCadPreview(previewGroup)
           ? new Set(cadState.current.previewReplacedIds)
           : new Set<string>();
       for (const object of cadGroup.children)
         object.visible = !replacing.has(object.userData.modelCadId as string);
+      acrylicRims.sync();
       operandGhosts.update(
         cadGroup,
         cadState.current.booleanActive ? [...replacing] : [],
@@ -1105,6 +1302,7 @@ function PCBModelPreview({
       active: () => activeRef.current,
       onChange: () =>
         publishModelImport(() => {
+          setShapeVersion(version=>version+1);
           measurement.clear();
           explodedScene.apply(explodedRef.current);
           orderAssembly(cadGroup);
@@ -1124,6 +1322,8 @@ function PCBModelPreview({
         syncRenderImports();
       },
     });
+    installedEdges.current = cadScene.edges;
+    installedFaces.current = cadScene.faces;
     const previewScene = createModelCadScene(previewGroup, () => {}, true, {
       active: () => activeRef.current,
       onChange: () => {
@@ -1336,6 +1536,7 @@ function PCBModelPreview({
       const scene = new THREE.Scene();
       scene.add(group);
       scene.add(groundGroup);
+      scene.add(acrylicRims.group);
       const hemisphere = new THREE.HemisphereLight(0xffffff, 0x444444, 3);
       scene.add(hemisphere);
       const light = new THREE.DirectionalLight(0xffffff, 3);
@@ -1431,19 +1632,37 @@ function PCBModelPreview({
         ];
       };
       const viewportSize = new THREE.Vector2();
-      const drawEditor = (view: THREE.Camera, selected: THREE.Object3D[]) => {
+      const drawEditor = (view: THREE.Camera, selected: THREE.Object3D[], capture = false) => {
         if (!renderer) return;
+        const viewport = renderer;
+        sizeModelCadEdgeHighlights(edgeGroup, measurementScale.current());
         const sketch = cadState.current.sketch;
         const drawing = sketch?.phase === 'sketch';
-        renderer.render(scene, view, drawing ? [] : selected);
-        tagProjection.current.scene = drawing ? undefined : {
-          view,
-          size: renderer.getSize(viewportSize),
-          moving: motionTimer !== undefined && inspecting(),
-          copper: boardGroups.copper,
-          components,
-          componentOffsets: explodedScene.componentOffsets,
-        };
+        if (drawing && !capture) {
+          const refs = sketchReferenceRef.current;
+          sketchScene.setReferenceOpacity(refs.opacity);
+          withSketchReferences(refs, boardGroups, components, cadGroup, () =>
+            viewport.render(scene, view, []),
+          );
+        } else if (capture || annotatingRef.current || renderEnabledRef.current) {
+          viewport.render(scene, view, selected);
+        } else {
+          acrylicRims.draw(cadState.current.darkCanvas, cadState.current.selectedBodyIds, () =>
+            viewport.render(scene, view, selected),
+          );
+        }
+        const size = renderer.getSize(viewportSize);
+        sketchProjection.update(view, size, sketch);
+        tagProjection.current.scene = drawing
+          ? undefined
+          : {
+              view,
+              size,
+              moving: motionTimer !== undefined && inspecting(),
+              copper: boardGroups.copper,
+              components,
+              componentOffsets: explodedScene.componentOffsets,
+            };
         tagProjection.current.redraw?.();
         if (host.current) {
           host.current.dataset.viewportBackend = renderer.kind;
@@ -1535,7 +1754,7 @@ function PCBModelPreview({
             host.current.dataset.renderSamples = String(progress.samples);
           }
         } else {
-          drawEditor(view, selected);
+          drawEditor(view, selected, capture);
           if (host.current) {
             host.current.dataset.renderMode = 'standard';
             delete host.current.dataset.renderPreviewBackend;
@@ -1751,10 +1970,11 @@ function PCBModelPreview({
                 cadPoint.current({
                   x: ((placementPointer.current.clientX - rect.left) / rect.width) * 1000,
                   y: ((placementPointer.current.clientY - rect.top) / rect.width) * 1000,
+                  altKey: placementPointer.current.altKey,
                 }),
               );
             }
-            sketchScene.updateGrid({
+            sketchScene.updateView({
               camera,
               width: host.current?.clientWidth || 1,
               height: host.current?.clientHeight || 1,
@@ -1839,7 +2059,7 @@ function PCBModelPreview({
           const pending = pendingRenderImport();
           if (pending === 'component-error' || pending === 'cad-error')
             throw new Error(
-              'Model import failed. Retry the failed models before exporting Render.',
+              'Model import failed. Reopen Assembly to retry.',
             );
           await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
           check?.();
@@ -1916,6 +2136,7 @@ function PCBModelPreview({
         renderView();
       };
       orbit.addEventListener('change', () => {
+        hoverCadEntity.current(null);
         inspectionMotion();
         orbitPending = orbit!.enableDamping;
         if (studio) settleUntil = performance.now() + 150;
@@ -1956,6 +2177,7 @@ function PCBModelPreview({
         camera.position.copy(orbit.target).add(orbitOffset);
         orbit.update();
       };
+      let fittedSketch: ReturnType<typeof createSketchFit> | null = null;
       const resize = () => {
         if (!host.current || !renderer || !activeRef.current) return;
         const { clientWidth: w, clientHeight: h } = host.current;
@@ -1966,6 +2188,7 @@ function PCBModelPreview({
           camera.right = -camera.left;
           camera.top = extent / 2;
           camera.bottom = -camera.top;
+          if (fittedSketch && !fittedSketch(host.current)) fittedSketch = null;
         } else camera.aspect = w / h;
         limitDistance();
         camera.updateProjectionMatrix();
@@ -1993,7 +2216,10 @@ function PCBModelPreview({
         // middle/right camera gestures remain available on a crowded board.
         const drawingSketch = cadRef.current.sketchPhase === 'sketch';
         const pointerTool = Boolean(
-          cadRef.current.tool && (cadRef.current.tool !== 'sketch' || drawingSketch),
+          drawingSketch ||
+          (cadRef.current.tool &&
+            cadRef.current.tool !== 'sketch' &&
+            cadRef.current.tool !== 'machine'),
         );
         orbit!.mouseButtons.LEFT = pointerTool
           ? null
@@ -2010,15 +2236,6 @@ function PCBModelPreview({
           saveView();
         }
       };
-      const directions = {
-        top: [0, 0, 1],
-        bottom: [0, 0, -1],
-        front: [0, -1, 0],
-        back: [0, 1, 0],
-        left: [-1, 0, 0],
-        right: [1, 0, 0],
-        isometric: [1, -1, 1],
-      } as const;
       const applyView = (direction: ModelView, target: THREE.Vector3, distance: number) => {
         // Discard navigation inertia before applying an exact preset around the current target.
         const damping = orbit!.enableDamping;
@@ -2032,13 +2249,21 @@ function PCBModelPreview({
         );
         camera.position
           .copy(target)
-          .addScaledVector(new THREE.Vector3(...directions[direction]).normalize(), distance);
+          .addScaledVector(
+            new THREE.Vector3(...modelViewDirections[direction]).normalize(),
+            distance,
+          );
         orbit!.update();
         orbit!.enableDamping = damping;
         camera.updateMatrixWorld(true);
         renderView();
       };
       fit.current = () => {
+        const sketch = cadRef.current.sketch;
+        if (sketch?.phase === 'sketch') {
+          alignSketchView.current(sketch);
+          return;
+        }
         const b = new THREE.Box3();
         for (const child of group.children)
           if (
@@ -2061,11 +2286,7 @@ function PCBModelPreview({
         resize();
         applyView('isometric', center, distance);
       };
-      const focusBounds = (bounds: THREE.Box3) => {
-        const center = bounds.getCenter(new THREE.Vector3());
-        const size = bounds.getSize(new THREE.Vector3());
-        const aspect = (host.current?.clientWidth || 1) / (host.current?.clientHeight || 1);
-        const height = Math.max(20, Math.max(size.x / aspect, size.y, size.z) * 2.4);
+      const focusView = (center: THREE.Vector3, height: number) => {
         const damping = orbit!.enableDamping;
         orbit!.enableDamping = false;
         orbit!.update();
@@ -2076,6 +2297,22 @@ function PCBModelPreview({
         clippingBoundsDirty.current = true;
         saveView();
         render();
+      };
+      const focusBounds = (bounds: THREE.Box3) => {
+        const center = bounds.getCenter(new THREE.Vector3());
+        const size = bounds.getSize(new THREE.Vector3());
+        const aspect = (host.current?.clientWidth || 1) / (host.current?.clientHeight || 1);
+        focusView(center, Math.max(20, Math.max(size.x / aspect, size.y, size.z) * 2.4));
+      };
+      focusFeature.current = () => {
+        const draft = cadRef.current.sketch;
+        if (!activeRef.current) return;
+        if (draft?.phase !== 'extrude' && draft?.phase !== 'profile') {
+          fit.current();
+          return;
+        }
+        const feature = host.current && fitModelFeature(sketchGroup, camera, host.current);
+        if (feature) focusView(feature.target, feature.span);
       };
       locateFootprint.current = (target) => {
         if (!activeRef.current) return;
@@ -2147,7 +2384,7 @@ function PCBModelPreview({
         extent: number;
         orthographic: boolean;
       } | null = null;
-      alignSketchView.current = ({plane, origin, span, placement}) => {
+      alignSketchView.current = ({ plane, origin, span, placement, focus, reverseView }) => {
         if (!activeRef.current || !Object.values(origin).every(Number.isFinite)) return;
         sketchCamera ??= {
           position: camera.position.clone(),
@@ -2158,11 +2395,7 @@ function PCBModelPreview({
           extent,
           orthographic: camera instanceof THREE.OrthographicCamera,
         };
-        const height = span
-          ? 1.8 *
-            span *
-            Math.max(1, (host.current?.clientHeight || 1) / (host.current?.clientWidth || 1))
-          : visibleHeight();
+        const height = visibleHeight();
         const distance = Math.max(5, camera.position.distanceTo(orbit!.target));
         const damping = orbit!.enableDamping;
         orbit!.enableDamping = false;
@@ -2173,18 +2406,24 @@ function PCBModelPreview({
         orthographicRef.current = true;
         setOrthographic(true);
         const frame = modelCadSketchFrame(plane, origin, placement);
+        if (focus) frame.center.addScaledVector(frame.u, focus.x).addScaledVector(frame.v, focus.y);
         orbit!.target.copy(frame.center);
-        camera.up.copy(frame.v).multiplyScalar(plane === 'XY' ? -1 : 1);
-        camera.position.copy(frame.center).addScaledVector(frame.normal, distance);
+        if (plane === 'XY') camera.up.set(0, 0, 0).sub(frame.v);
+        else camera.up.copy(frame.v);
+        camera.position
+          .copy(frame.center)
+          .addScaledVector(frame.normal, reverseView ? -distance : distance);
         orbit!.update();
         orbit!.enableDamping = damping;
         camera.updateMatrixWorld(true);
+        fittedSketch = span ? createSketchFit(orthographicCamera, orbit!.target, span) : null;
         resize();
       };
       restoreSketchCamera = () => {
         const saved = sketchCamera;
         if (!saved) return;
         sketchCamera = null;
+        fittedSketch = null;
         const damping = orbit!.enableDamping;
         orbit!.enableDamping = false;
         orbit!.update();
@@ -2262,68 +2501,26 @@ function PCBModelPreview({
         );
       };
       measurePoint.current = (point, snap = true) => {
-        pointRay(point);
-        const hits = raycaster.intersectObject(group, true);
-        return modelMeasurementPoint(
-          hits,
-          snap
-            ? {
-                project: (at) => projectMeasurement.current(at),
-                pointer: {
-                  x: (point.x * host.current!.clientWidth) / 1000,
-                  y: (point.y * host.current!.clientWidth) / 1000,
-                },
-                tolerance: 8,
-                visible: (at, component) => {
-                  const projected = projectMeasurement.current(at);
-                  if (!projected) return false;
-                  pointRay({
-                    x: (projected.x / host.current!.clientWidth) * 1000,
-                    y: (projected.y / host.current!.clientWidth) * 1000,
-                  });
-                  const hits = raycaster.intersectObject(group, true);
-                  const hit = modelMeasurementPoint(hits);
-                  if (hit && component) {
-                    // A body center lies inside its mesh. Its projection must still hit this
-                    // visible component first, rather than a covering part or the board.
-                    const surface = hits.find(
-                      (candidate) =>
-                        Math.hypot(
-                          candidate.point.x - hit.x,
-                          candidate.point.y + hit.y,
-                          candidate.point.z - hit.z,
-                        ) < 0.0001,
-                    );
-                    for (
-                      let node: THREE.Object3D | null = surface?.object ?? null;
-                      node;
-                      node = node.parent
-                    )
-                      if (node === component) return true;
-                    return false;
-                  }
-                  return !!hit && Math.hypot(hit.x - at.x, hit.y - at.y, hit.z - at.z) < 0.0001;
-                },
-              }
-            : undefined,
+        if (!host.current?.clientWidth) return null;
+        const scale = host.current.clientWidth / 1000;
+        return pickSurfacePoint(
+          { x: point.x * scale, y: point.y * scale },
+          snap,
+          (pixel) => {
+            pointRay({ x: pixel.x / scale, y: pixel.y / scale });
+            return raycaster.intersectObject(group, true);
+          },
+          projectMeasurement.current,
         );
       };
-      projectMeasurement.current = (point) => {
-        if (!host.current) return null;
-        const view = displayCamera();
-        view.updateMatrixWorld(true);
-        const projected = new THREE.Vector3(point.x, -point.y, point.z).project(view);
-        if (
-          ![projected.x, projected.y, projected.z].every(Number.isFinite) ||
-          projected.z < -1 ||
-          projected.z > 1
-        )
-          return null;
-        return {
-          x: ((projected.x + 1) * host.current.clientWidth) / 2,
-          y: ((1 - projected.y) * host.current.clientHeight) / 2,
-        };
-      };
+      projectMeasurement.current = (point) =>
+        host.current
+          ? projectSurfacePoint(
+              new THREE.Vector3(point.x, -point.y, point.z),
+              displayCamera(),
+              host.current,
+            )
+          : null;
       measurementScale.current = () => visibleHeight() / (host.current?.clientHeight || 1);
       readScale.current = () => ({
         spacing: measurementScale.current(),
@@ -2340,22 +2537,29 @@ function PCBModelPreview({
         cadState.current.cadVisible &&
         cadGroup.children.length > 0;
       pickCad.current = (point) => pickAt(point, { cad: cadPickEnabled(), components: false }).cad;
-      pickCadEdge.current = (point, objectId) => {
+      pickCadEdge.current = (point, objectId, onHit) => {
         const candidate = objectId
           ? cadState.current.modelCad?.objects.find(
-              (object) => object.id === objectId && !object.edgeTreatment,
+              (object) => object.id === objectId,
             )
           : cadState.current.edgeSelection?.object;
         if (
           !candidate ||
-          !(cadState.current.selectionFilters.edges || cadState.current.selectionFilters.lines) ||
+          !cadState.current.selectionFilters.edges ||
           !cadState.current.cadVisible ||
           !cadState.current.cadSelectable ||
           !host.current
         )
           return null;
+        const treating = cadRef.current.tool === 'edges';
+        const result = modelCadUsesResultTopology(candidate);
+        const target = cadGroup.children.find(mesh => mesh.userData.modelCadId === candidate.id);
+        if (!treating && (!target?.visible || target.userData.modelCadPending)) return null;
         return pickModelCadEdge({
           object: candidate,
+          resultEdges: result ? cadScene.edges(candidate) : undefined,
+          replacing: treating && cadState.current.edgeSelection?.object.id === candidate.id,
+          onHit,
           camera: displayCamera(),
           viewport: { width: host.current.clientWidth, height: host.current.clientHeight },
           point: {
@@ -2363,17 +2567,24 @@ function PCBModelPreview({
             y: (point.y * host.current.clientWidth) / 1000,
           },
           scene: group,
-          target: cadGroup.children.find((mesh) => mesh.userData.modelCadId === candidate.id),
-          allowedKinds: cadState.current.selectionFilters.edges ? undefined : ['line'],
+          target,
         });
       };
       pickUnselectedCadEdge.current = (point) => {
+        let best: { id: string; edgeId: string } | null = null;
+        let pixels = Infinity;
+        let depth = Infinity;
         for (const object of cadState.current.modelCad?.objects ?? []) {
-          if (object.edgeTreatment || object.kind === 'boolean') continue;
-          const edgeId = pickCadEdge.current(point, object.id);
-          if (edgeId) return { id: object.id, edgeId };
+          let closer = false;
+          const edgeId = pickCadEdge.current(point, object.id, (distance, z) => {
+            if (distance > pixels + 1e-5 || (Math.abs(distance - pixels) <= 1e-5 && z >= depth)) return;
+            pixels = distance;
+            depth = z;
+            closer = true;
+          });
+          if (closer && edgeId) best = { id: object.id, edgeId };
         }
-        return null;
+        return best;
       };
       pickInteraction.current = (point) =>
         pickAt(point, {
@@ -2381,18 +2592,58 @@ function PCBModelPreview({
           components: modelsSelectableRef.current,
           board: modelsSelectableRef.current,
         });
+      let drillCenters: ReturnType<typeof sketchBoardDrills> | undefined;
       cadPoint.current = (point) => {
         pointRay(point);
         const sketch = cadRef.current.sketch;
         if (cadRef.current.sketchPhase === 'sketch' && sketch) {
-          const { center, u, v, normal } = modelCadSketchFrame(sketch.plane, sketch.origin, sketch.placement);
+          const { center, u, v, normal } = modelCadSketchFrame(
+            sketch.plane,
+            sketch.origin,
+            sketch.placement,
+          );
           const projected = raycaster.ray.intersectPlane(
             new THREE.Plane().setFromNormalAndCoplanarPoint(normal, center),
             new THREE.Vector3(),
           );
           if (!projected) return null;
+          if (
+            (cadRef.current.ruler.mode
+              ? cadRef.current.ruler.mode === 'distance'
+              : sketch.snapDrills) &&
+            sketchReferenceRef.current.board &&
+            sketchReferenceRef.current.opacity > 0 &&
+            sketchReferenceRef.current.drills &&
+            !point.altKey &&
+            (boardGroups.substrate.visible || !Object.values(displayRef.current).some(Boolean)) &&
+            !explodedRef.current.distance
+          ) {
+            const hit = snapDrill(
+              projected,
+              { center, u, v, normal },
+              (drillCenters ??= sketchBoardDrills(board, schematicRef.current)),
+              measurementScale.current() * 8,
+            );
+            if (hit) return hit;
+          }
           projected.sub(center);
-          return { x: projected.dot(u), y: projected.dot(v) };
+          const local = { x: projected.dot(u), y: projected.dot(v) };
+          if (
+            !cadRef.current.ruler.mode &&
+            !point.altKey &&
+            sketch.shape === 'polygon' &&
+            !sketch.closed &&
+            sketch.points.length >= 3
+          ) {
+            const first = sketch.points[0];
+            if (Math.hypot(first.x - local.x, first.y - local.y) <= measurementScale.current() * 8)
+              return { ...first, snapLabel: 'Close profile' };
+          }
+          return cadRef.current.ruler.mode && !point.altKey
+            ? cadRef.current.ruler.snap(local, measurementScale.current() * 8)
+            : sketchReferenceRef.current.gridSnap
+              ? local
+              : { ...local, gridStep: null };
         }
         const z = cadState.current.preview?.position.z ?? board.thickness / 2;
         const projected = raycaster.ray.intersectPlane(
@@ -2832,13 +3083,18 @@ function PCBModelPreview({
       cancelAnimationFrame(frame);
       orbit?.dispose();
       selectionPaint.dispose();
+      installedEdges.current = () => [];
+      installedFaces.current = () => [];
       cadScene.dispose();
       previewScene.dispose();
       sketchScene.dispose();
       groundScene.dispose();
+      window.clearTimeout(hoverTimer);
+      hoverCadEntity.current = () => {};
       disposeModelCadEdgeHighlight(edgeGroup);
       disposeModelCadFaceHighlight(faceGroup);
       operandGhosts.dispose();
+      acrylicRims.dispose();
       disposeModelGroup(group);
       templates.forEach(disposeModelGroup);
       textures.forEach((texture) => texture.dispose());
@@ -2860,6 +3116,7 @@ function PCBModelPreview({
       updateCadEdges.current = () => {};
       retryCadGeometry.current = () => {};
       alignSketchView.current = () => {};
+      focusFeature.current = () => {};
       leaveSketchView.current = () => {};
       paintCad.current = () => {};
       pickCad.current = () => null;
@@ -2956,6 +3213,24 @@ function PCBModelPreview({
     !explosionActive &&
     board === latestBoard;
   const pickingRuleTarget = canPickRuleTarget && !!ruleTargetPicker;
+  const hoverEntities =
+    active &&
+    visible &&
+    ready &&
+    !failed &&
+    !sourcePending &&
+    !explosionActive &&
+    !renderEnabled &&
+    !ruleTargetPicker &&
+    !cad.selectionBlocked &&
+    (interacting || cad.tool === 'edges') &&
+    cadVisible &&
+    cadSelectable &&
+    (selectionFilters.edges || selectionFilters.faces) &&
+    !!modelCad?.objects.length;
+  useEffect(() => {
+    hoverCadEntity.current(null);
+  }, [hoverEntities, cad.tool, selectionFilters, revision]);
   useLayoutEffect(() => {
     if (!canPickRuleTarget) ruleTargetPicker?.cancel();
   }, [canPickRuleTarget, ruleTargetPicker]);
@@ -3036,13 +3311,8 @@ function PCBModelPreview({
           targets.push({
             kind: 'footprint',
             id: footprint.id,
-            label: [
-              part?.ref ?? footprint.reference ?? '',
-              part?.value ?? footprint.value ?? '',
-              footprint.libraryId,
-            ]
-              .filter(Boolean)
-              .join(' · '),
+            label: part?.ref ?? footprint.reference ?? '',
+            details: [part?.value ?? footprint.value ?? '', footprint.libraryId],
           });
         }
       }
@@ -3053,7 +3323,8 @@ function PCBModelPreview({
             targets.push({
               kind: 'solid',
               id: object.id,
-              label: `${object.name} · ${object.kind}`,
+              label: object.name,
+              details: [object.kind],
             });
       }
       return targets;
@@ -3222,55 +3493,22 @@ function PCBModelPreview({
     setAnnotating(true);
     closeMeasurement();
   }
-  const drawingSketch = cad.tool === 'sketch' && cad.sketchPhase === 'sketch';
-  const pointerTool = Boolean(cad.tool && cad.tool !== 'machine' && (cad.tool !== 'sketch' || drawingSketch));
-  const errorFeedback = (
-    <>
-      {failed && (
-        <span className="model-error-status" role="alert">
-          <span>{status}</span>
-          <FooterAction
-            label="Retry 3D preview"
-            icon={RotateCw}
-            variant="quiet"
-            onClick={() => setRetry((n) => n + 1)}
-          />
-        </span>
-      )}
-      {(cadGeometryErrors.document || cadGeometryErrors.preview) && (
-        <span className="model-error-status" role="alert">
-          <span>{cadGeometryErrors.preview || cadGeometryErrors.document}</span>
-          <FooterAction
-            label="Retry CAD geometry"
-            icon={RotateCw}
-            variant="quiet"
-            onClick={() => retryCadGeometry.current()}
-          />
-        </span>
-      )}
-      {renderEnabled && renderImportStatus === 'component-error' && !failed && (
-        <span className="model-error-status" role="alert">
-          <span>Component model import failed. Render will continue after the models load.</span>
-          <FooterAction
-            label="Retry component models"
-            icon={RotateCw}
-            variant="quiet"
-            onClick={() => setRetry((n) => n + 1)}
-          />
-        </span>
-      )}
-    </>
+  const drawingSketch = cad.sketchPhase === 'sketch';
+  const pointerTool = Boolean(
+    drawingSketch || (cad.tool && cad.tool !== 'machine' && cad.tool !== 'sketch'),
   );
+  const renderBlocked = renderEnabled && (renderImportStatus === 'cad-error' || renderImportStatus === 'component-error');
+  const modelError = failed ? status
+    : cadGeometryErrors.preview || cadGeometryErrors.document ||
+      (renderBlocked ? 'Component model import failed.' : '');
+  const errorMessage = renderError || (renderBlocked ? 'Render blocked by model import. ' : '') + modelError;
+  const operationErrors = useOperationErrors();
   const renderWorking =
     renderEnabled &&
     (renderLoading ||
       renderProgress.target === 0 ||
       renderProgress.samples < renderProgress.target);
-  const statusFeedback = renderError ? (
-    <span className="pcb-model-status" data-model-render-status role="alert">
-      {renderError}
-    </span>
-  ) : exportStatus ? (
+  const statusFeedback = exportStatus ? (
     <span className="pcb-model-status" role="status">
       {exportStatus}
     </span>
@@ -3280,15 +3518,9 @@ function PCBModelPreview({
       update={updateLoadingProgress}
       waitingForRender
     />
-  ) : renderEnabled && renderImportStatus ? (
-    <span
-      className="pcb-model-status"
-      data-model-render-status
-      role={renderImportStatus === 'cad' ? 'status' : 'alert'}
-    >
-      {renderImportStatus === 'cad'
-        ? 'Waiting for CAD model import…'
-        : 'Render blocked by model import. Retry the failed models to continue.'}
+  ) : renderEnabled && renderImportStatus === 'cad' ? (
+    <span className="pcb-model-status" data-model-render-status role="status">
+      Waiting for CAD model import…
     </span>
   ) : renderWorking ? (
     <span className="pcb-model-status" data-model-render-status role="status">
@@ -3346,6 +3578,16 @@ function PCBModelPreview({
         closeMeasurement();
       },
     });
+  const modeActions = !readOnly && visible && canvasModes && (
+    <CanvasModeSwitch
+      interacting={interacting}
+      annotating={annotating}
+      interactionDisabled={interactionDisabled}
+      annotationDisabled={annotationDisabled || cad.selectionBlocked}
+      onInteraction={activateInteraction}
+      onAnnotation={activateAnnotation}
+    />
+  );
   const preview = (
     <section
       ref={surface}
@@ -3356,6 +3598,10 @@ function PCBModelPreview({
     >
       <div
         className="model-editor-body"
+        onKeyDownCapture={(event) => {
+          if (!readOnly && featureWorkspace && !hasOpenOverlay())
+            cad.handleDraftHistory(event, pressedPointers.current.size > 0);
+        }}
         onFocusCapture={(event) => {
           if (cad.tool && !host.current?.contains(event.target as Node))
             placementPointer.current = null;
@@ -3383,8 +3629,24 @@ function PCBModelPreview({
                 <WorkspaceLoading panel detail={projectTitle} label="Preparing 3D board geometry" />
               </div>
             )}
-            {!readOnly && cad.toolProperties}
+            {!readOnly &&
+              (featureWorkspace ? (
+                <ModelFeatureWorkspace
+                  tools={cad.sheetTools}
+                  settings={cad.toolProperties}
+                  measure={cad.ruler.panel}
+                  settingsHidden={cad.settingsHidden}
+                  drawing={drawingSketch}
+                />
+              ) : (
+                cad.toolProperties
+              ))}
+            {!readOnly && (
+              <ModelCadOverlay cad={cad} projection={sketchProjection} active={active} />
+            )}
+            <CadError message={errorMessage} render={!!renderError || renderBlocked} />
             {!readOnly && cad.error}
+            {operationErrors.notice}
             <div
               className="pcb-model-canvas"
               data-render-target={renderEnabled ? renderSettings.samples : undefined}
@@ -3393,7 +3655,7 @@ function PCBModelPreview({
               tabIndex={0}
               data-models-selectable={modelsSelectable}
               data-rule-target-pick={pickingRuleTarget || undefined}
-              data-cad-tool={cad.tool ?? 'select'}
+              data-cad-tool={cad.activeTool}
               data-cad-selected-edges={cad.edgeSelection?.ids.length ?? 0}
               data-cad-selection-count={cad.selection.length}
               data-cad-delete-available={
@@ -3418,6 +3680,7 @@ function PCBModelPreview({
                       : undefined,
               }}
               onPointerDownCapture={(e) => {
+                hoverCadEntity.current(null);
                 if (readOnly) {
                   if (previewNavigationBlocked()) {
                     e.preventDefault();
@@ -3437,12 +3700,8 @@ function PCBModelPreview({
                   ruleTargetPicker: pickingRuleTarget ? ruleTargetPicker : undefined,
                 };
                 if (drawingSketch) {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  cad.sketchInput.current?.down(
-                    cadPoint.current({
-                      x: ((e.clientX - rect.left) / rect.width) * 1000,
-                      y: ((e.clientY - rect.top) / rect.width) * 1000,
-                    }),
+                  (cad.ruler.mode ? cad.ruler : cad.sketchInput.current)?.down(
+                    cadPoint.current({ ...canvasPoint(e), altKey: e.altKey }),
                     measurementScale.current() * 8,
                   );
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -3452,28 +3711,29 @@ function PCBModelPreview({
               onPointerMoveCapture={(e) => {
                 if (readOnly) return;
                 updateRuleTargetHover(e.nativeEvent);
+                if (hoverEntities && !e.buttons && e.pointerType !== 'touch')
+                  hoverCadEntity.current({ ...canvasPoint(e), altKey: e.altKey });
                 if (measuring && active && !hasOpenOverlay()) {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  measurementPointer.current = {
-                    x: ((e.clientX - rect.left) / rect.width) * 1000,
-                    y: ((e.clientY - rect.top) / rect.width) * 1000,
-                    snap: !e.altKey,
-                  };
+                  measurementPointer.current = { ...canvasPoint(e), snap: !e.altKey };
                   if (e.buttons === 0) {
                     measurement.move(measurePoint.current(measurementPointer.current, !e.altKey));
                   }
                 }
-                if (pointerTool && active && !annotating) {
-                  const rect = e.currentTarget.getBoundingClientRect();
+                if (
+                  pointerTool &&
+                  cad.tool !== 'edges' &&
+                  cad.tool !== 'boolean' &&
+                  active &&
+                  !annotating
+                ) {
                   if (e.buttons === 0 || placementPointer.current)
-                    placementPointer.current = { clientX: e.clientX, clientY: e.clientY };
+                    placementPointer.current = {
+                      clientX: e.clientX,
+                      clientY: e.clientY,
+                      altKey: e.altKey,
+                    };
                   if (e.buttons === 0 || (drawingSketch && (e.buttons & 1) !== 0))
-                    cad.canvasMove(
-                      cadPoint.current({
-                        x: ((e.clientX - rect.left) / rect.width) * 1000,
-                        y: ((e.clientY - rect.top) / rect.width) * 1000,
-                      }),
-                    );
+                    cad.canvasMove(cadPoint.current({ ...canvasPoint(e), altKey: e.altKey }));
                 }
                 const pointer = selectionPointer.current;
                 if (
@@ -3496,12 +3756,8 @@ function PCBModelPreview({
                   !pointer.ruleTargetPicker &&
                   !ruleTargetPicker
                 ) {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  cad.sketchInput.current?.up(
-                    cadPoint.current({
-                      x: ((e.clientX - rect.left) / rect.width) * 1000,
-                      y: ((e.clientY - rect.top) / rect.width) * 1000,
-                    }),
+                  (cad.ruler.mode ? cad.ruler : cad.sketchInput.current)?.up(
+                    cadPoint.current({ ...canvasPoint(e), altKey: e.altKey }),
                   );
                   if (e.currentTarget.hasPointerCapture(e.pointerId))
                     e.currentTarget.releasePointerCapture(e.pointerId);
@@ -3518,11 +3774,7 @@ function PCBModelPreview({
                   hasOpenOverlay()
                 )
                   return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                const point = {
-                  x: ((e.clientX - rect.left) / rect.width) * 1000,
-                  y: ((e.clientY - rect.top) / rect.width) * 1000,
-                };
+                const point = canvasPoint(e);
                 if (pointer.ruleTargetPicker || ruleTargetPicker) {
                   const picker = pointer.ruleTargetPicker;
                   if (
@@ -3554,58 +3806,30 @@ function PCBModelPreview({
                     );
                   return;
                 }
-                if (cad.tool) {
+                if (cad.tool === 'edges') {
                   if (cad.edgeSelection) {
                     cad.toggleEdge(pickCadEdge.current(point));
-                    return;
+                  } else {
+                    const hit = pickInteraction.current(point).cad;
+                    if (hit)
+                      cad.pickEdgeTarget(hit.id, pickCadEdge.current(point, hit.id) ?? undefined);
+                    else {
+                      const edge = pickUnselectedCadEdge.current(point);
+                      if (edge) cad.pickEdgeTarget(edge.id, edge.edgeId);
+                    }
                   }
+                  return;
+                }
+                if (cad.tool) {
                   void cad.canvasClick(cadPoint.current(point));
                   return;
                 }
-                if (cad.pan) return;
-                if (cad.edgeSelection) {
-                  const edge = pickCadEdge.current(point);
-                  if (edge) {
-                    cad.toggleEdge(edge, e.shiftKey || isCommandModifier(e));
-                    showProperties();
-                    return;
-                  }
-                }
-                if (cad.selectionBlocked) return;
-                const picked = pickInteraction.current(point);
+                if (cad.pan || cad.selectionBlocked) return;
+                const { picked, geometry } = pickCadEntity(point, e.altKey, true);
                 setBoardSelected(false);
-                const hit = picked.cad;
-                if (hit) {
-                  const edgeId = pickCadEdge.current(point, hit.id);
-                  let geometry: ModelCadSelection | null = null;
-                  if (edgeId)
-                    geometry = {
-                      kind: selectionFilters.edges ? 'edge' : 'line',
-                      objectId: hit.id,
-                      edgeId,
-                    };
-                  else if (selectionFilters.bodies) geometry = { kind: 'body', objectId: hit.id };
-                  else if (selectionFilters.faces) {
-                    const body = modelCad?.objects.find((body) => body.id === hit.id);
-                    const face = body && modelCadFaceAtPoint(body, hit.local, hit.normal);
-                    if (face) geometry = { kind: 'face', objectId: hit.id, faceId: face.id };
-                  }
+                if (geometry || picked.cad) {
                   cad.selectGeometry(geometry, e.shiftKey || isCommandModifier(e));
                   return;
-                }
-                if (!picked.footprint) {
-                  const edge = pickUnselectedCadEdge.current(point);
-                  if (edge) {
-                    cad.selectGeometry(
-                      {
-                        kind: selectionFilters.edges ? 'edge' : 'line',
-                        objectId: edge.id,
-                        edgeId: edge.edgeId,
-                      },
-                      e.shiftKey || isCommandModifier(e),
-                    );
-                    return;
-                  }
                 }
                 cad.select(null);
                 if (!modelsSelectable) return;
@@ -3626,13 +3850,15 @@ function PCBModelPreview({
                 ruleTargetHover.current = null;
                 if (pickingRuleTarget)
                   e.currentTarget.style.setProperty('--model-rule-target-cursor', 'default');
-                if (drawingSketch) cad.sketchInput.current?.cancelPointer();
+                if (drawingSketch)
+                  (cad.ruler.mode ? cad.ruler : cad.sketchInput.current)?.cancelPointer();
                 pressedPointers.current.delete(e.pointerId);
                 selectionPointer.current = null;
               }}
               onLostPointerCapture={(e) => {
                 if (readOnly) return;
-                if (drawingSketch) cad.sketchInput.current?.cancelPointer();
+                if (drawingSketch)
+                  (cad.ruler.mode ? cad.ruler : cad.sketchInput.current)?.cancelPointer();
                 pressedPointers.current.delete(e.pointerId);
                 selectionPointer.current = null;
               }}
@@ -3640,9 +3866,10 @@ function PCBModelPreview({
                 if (readOnly) return;
                 if (!drawingSketch || !active || annotating || hasOpenOverlay()) return;
                 e.preventDefault();
-                cad.sketchInput.current?.closeProfile();
+                if (!cad.ruler.mode) cad.sketchInput.current?.closeProfile?.();
               }}
               onPointerLeave={(e) => {
+                hoverCadEntity.current(null);
                 if (readOnly) return;
                 ruleTargetHover.current = null;
                 if (pickingRuleTarget)
@@ -3650,6 +3877,7 @@ function PCBModelPreview({
                 placementPointer.current = null;
                 measurementPointer.current = null;
                 if (measuring) measurement.move(null);
+                if (drawingSketch && !e.buttons) cad.canvasMove(null);
               }}
               onWheelCapture={(e) => {
                 if (readOnly) {
@@ -3667,7 +3895,11 @@ function PCBModelPreview({
                   !placementPointer.current
                 )
                   return;
-                placementPointer.current = { clientX: e.clientX, clientY: e.clientY };
+                placementPointer.current = {
+                  clientX: e.clientX,
+                  clientY: e.clientY,
+                  altKey: e.altKey,
+                };
               }}
               onKeyDown={(e) => {
                 if (
@@ -3722,11 +3954,11 @@ function PCBModelPreview({
                   !e.shiftKey
                 ) {
                   e.preventDefault();
-                  if (!e.repeat) fit.current();
+                  if (!e.repeat) focusFeature.current();
                   return;
                 }
                 if (active && !hasOpenOverlay() && cad.keyDown(e)) {
-                  if (e.key === 'Escape') {
+                  if (e.key === 'Escape' && !cad.tool && !cad.pan) {
                     setSelection([]);
                     setBoardSelected(false);
                   }
@@ -3756,7 +3988,12 @@ function PCBModelPreview({
             )}
             {!readOnly && measuring && (
               <>
-                <MeasurementReadout measurement={measurement} spatial />
+                <MeasurementReadout
+                  measurement={measurement}
+                  spatial
+                  showAngles={false}
+                  onClose={closeMeasurement}
+                />
                 <ModelMeasurementDrawing
                   measurement={measurement}
                   project={projectMeasurement}
@@ -3925,28 +4162,14 @@ function PCBModelPreview({
                 </details>
               </div>
             )}
-            {!readOnly && visible && canvasModes && (
-              <CanvasModeSwitch
-                interacting={interacting}
-                annotating={annotating}
-                interactionDisabled={interactionDisabled}
-                annotationDisabled={annotationDisabled || cad.selectionBlocked}
-                onInteraction={activateInteraction}
-                onAnnotation={activateAnnotation}
-              />
-            )}
-            {(readOnly || !statusBar) && statusFeedback}
-            {errorTarget ? (
-              createPortal(errorFeedback, errorTarget)
-            ) : failed ||
-              cadGeometryErrors.document ||
-              cadGeometryErrors.preview ||
-              (renderEnabled && renderImportStatus === 'component-error') ? (
-              <div className="model-inline-errors">{errorFeedback}</div>
-            ) : null}
+            {(readOnly || !statusBar) && !errorMessage && statusFeedback}
           </div>
           {!readOnly && rulePanel}
-          {!readOnly && statusBar && cloneElement(statusBar, { center: statusFeedback })}
+          {!readOnly && statusBar && cloneElement(statusBar, { center: errorMessage ? null : statusFeedback, modeActions })}
+          {!statusBar && modeActions && (
+            <EditorStatusBar mode={annotating ? 'Annotation mode' : 'Interaction mode'}
+              modeActions={modeActions} status="" />
+          )}
         </div>
         {!readOnly && (
           <InspectorResize
@@ -3966,12 +4189,20 @@ function PCBModelPreview({
             ref={propertiesDock}
             className="model-properties-dock editor-sidebar-sections"
             aria-label="Assembly sidebar"
+            data-sketch-workspace={drawingSketch || undefined}
+            data-feature-workspace={!!cad.sketchPhase || undefined}
             hidden={!sidebarVisible}
             style={{ width: inspectorSize.width }}
           >
             <EditorDisplayDrawer
               label="Properties"
               className="editor-properties-drawer"
+              headerActions={
+                cad.sketchPhase &&
+                (cad.inspecting || boardSelected || (selectedFootprint && schematic)) ? (
+                  <ModelPropertyReference />
+                ) : undefined
+              }
               open={propertiesExpanded}
               onOpenChange={setPropertiesExpanded}
             >
@@ -3980,6 +4211,7 @@ function PCBModelPreview({
                 className="model-properties-content model-board-properties"
                 aria-label="Board properties"
                 hidden={!boardSelected || cad.inspecting}
+                inert={!!cad.tool || undefined}
               >
                 <AssemblyProperties>
                   <NumberField
@@ -4016,6 +4248,7 @@ function PCBModelPreview({
                       schematic ? (
                         <ComponentProperties
                           tabAction={componentDeleteAction}
+                          locked={!!cad.tool}
                           footprint={selectedFootprint}
                           schematic={schematic}
                           active={active && !sourcePending && sidebarVisible && !explosionActive}
@@ -4030,7 +4263,6 @@ function PCBModelPreview({
                           projectSource={projectSource}
                           getRevision={getRevision}
                           onPickRuleTarget={canPickRuleTarget ? onPickRuleTarget : undefined}
-                          spiceAvailable={spiceAvailable}
                           onRequestSave={onRequestSave}
                         />
                       ) : (
@@ -4039,21 +4271,39 @@ function PCBModelPreview({
                           <p>Component schematic is unavailable.</p>
                         </>
                       )
+                    ) : drawingSketch ? (
+                      <SketchHint sketch={cad.sketch} />
                     ) : (
                       <PropertiesEmptyState icon={AssemblyIcon}>
-                        {propertyHints.assembly}
+                        {selectionFilters.bodies || cad.tool
+                          ? propertyHints.assembly
+                          : !cadVisible
+                            ? 'Show CAD solids in Objects to pick their geometry.'
+                            : selectionFilters.edges
+                              ? selectionFilters.faces
+                                ? 'Pick a face, a straight edge or a curved edge.'
+                                : 'Pick a straight edge, an arc or a circular rim.'
+                              : selectionFilters.faces
+                                ? 'Pick a face on a CAD solid.'
+                                  : 'Enable a type in Selection to pick geometry.'}
                       </PropertiesEmptyState>
                     )}
-                    {componentDeleteError && (
-                      <p className="dialog-error" role="alert">
-                        {componentDeleteError}
-                      </p>
-                    )}
+                    {componentDeleteError && <CadError message={componentDeleteError} />}
                   </div>
                 </section>
               )}
             </EditorDisplayDrawer>
+            {drawingSketch && cad.profileDock}
+            {cad.profileWorkspace && (
+              <SketchDisplayPanel
+                visible={drawingSketch}
+                grid={gridSettings}
+                references={sketchReferences}
+                onReferences={setSketchReferences}
+              />
+            )}
             <ModelDisplayPanel
+              modeling={!!cad.sketchPhase}
               board={board}
               routes={routes}
               initialExplosion={explodedRef.current}
@@ -4065,7 +4315,6 @@ function PCBModelPreview({
               renderEnabled={renderEnabled}
               renderLoading={renderLoading}
               renderDisabled={Boolean(cad.tool || cad.preview || cad.selectionBlocked)}
-              onRenderSettings={onRenderSettings}
               onRenderChange={(enabled) => {
                 setRenderError('');
                 setExportStatus('');
@@ -4076,7 +4325,7 @@ function PCBModelPreview({
               cadColors={cadColors}
               onCadVisibleChange={(visible) => {
                 setCadVisible(visible);
-                if (!visible) cad.clear();
+                if (!visible && !featureWorkspace) cad.clear();
               }}
               modelsVisible={modelsVisible}
               onModelsVisibleChange={setModelsVisible}
@@ -4086,7 +4335,7 @@ function PCBModelPreview({
               referencePlaneVisible={referencePlaneVisible}
               onReferencePlaneVisibleChange={setReferencePlaneVisible}
               filters={selectionFilters}
-              selectionDisabled={cad.selectionBlocked}
+              selectionDisabled={cad.selectionBlocked || featureWorkspace}
               onFiltersChange={changeModelFilters}
               onView={(view) => orient.current(view)}
             />
@@ -4095,7 +4344,9 @@ function PCBModelPreview({
       </div>
     </section>
   );
-  return <TagLayerProvider>{preview}</TagLayerProvider>;
+  return <TagLayerProvider>
+    <OperationErrors.Provider value={operationErrors.publish}>{preview}</OperationErrors.Provider>
+  </TagLayerProvider>;
 }
 
 export default memo(PCBModelPreview, (previous, next) => {

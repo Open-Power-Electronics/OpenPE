@@ -9,6 +9,9 @@
 .placement[data-cad-mode='box'] {
   width: 548px;
 }
+.placement[data-cad-mode='sphere'] {
+  width: 234px;
+}
 .placement[hidden] {
   display: none;
 }
@@ -38,10 +41,35 @@
   flex-direction: row;
   white-space: nowrap;
 }
-.parameters :global(.quantity-input) {
+.parameters > section[aria-label='Solid dimensions'] :global(.quantity-input) {
   flex: 0 1 108px;
   min-width: 0;
   max-width: 108px;
+}
+.placement[data-cad-mode='move'] {
+  width: 440px;
+  padding: var(--space-2) var(--space-3);
+}
+.moveHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-control);
+}
+.moveHeader strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.moveHeader span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.parameters :global(.layout-property-grid[data-columns='3']) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr));
 }
 .parameters [role='alert'] {
   margin: 0;
@@ -52,11 +80,16 @@
 .inspector:global(.model-properties-body) {
   overflow: hidden;
 }
+@container (width < 340px) {
+  .inspector :global(.property-tabs) > :global(.editor-dock-tab) {
+    padding-inline: 5px;
+  }
+}
 .inspector > [role='tabpanel'] {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
   overscroll-behavior: contain;
 }
 .inspector :global(.layout-property-select) {
@@ -69,32 +102,11 @@
 }
 .draftIndicator {
   display: inline-block;
-  margin-left: 6px;
+  align-self: center;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--text-strong);
-}
-.error > p {
-  flex-basis: 100%;
-  margin: 0;
-  font-size: var(--font-small);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-.error > p {
-  flex: 1;
-  color: var(--error-ink);
-}
-.error > button {
-  flex-shrink: 0;
 }
 .navigation {
   display: flex;
@@ -107,11 +119,19 @@
   align-items: center;
   justify-content: center;
   min-width: 0;
-  gap: 6px;
+  padding-inline: 5px;
+  white-space: normal;
+  line-height: 1.3;
 }
-.navigation > button[aria-pressed='true'] {
-  color: var(--profile-accent);
-  background: var(--tint);
+.geometryHeader {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--properties-column-gap);
+}
+.geometryHeader > h3 {
+  overflow-wrap: anywhere;
 }
 .colorField {
   grid-column: 1 / -1;

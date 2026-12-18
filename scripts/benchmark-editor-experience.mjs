@@ -3101,31 +3101,16 @@ try {
           name: 'Solid properties settings',
           exact: true,
         });
-        const nativeVariable = 'OPENPE_MODEL_CAD';
+        const { assemblyModel } = await tsImport('../lib/assembly-fcstd.ts', import.meta.url);
         const extension = 'org.openpe.model-cad';
-        const settingsWithoutCad = (source) => {
-          const settings = JSON.parse(source);
-          if (settings.text_variables) {
-            delete settings.text_variables[nativeVariable];
-            if (!Object.keys(settings.text_variables).length) delete settings.text_variables;
-          }
-          return settings;
-        };
         const cadFromFiles = (bundle) => {
-          const entry = bundle.files.find((file) => file.name === bundle.entry);
-          assert.ok(entry && /\.kicad_pro$/i.test(entry.name));
-          const value = JSON.parse(entry.source).text_variables?.[nativeVariable];
-          if (value === undefined) return null;
-          assert.equal(typeof value, 'string', 'Native CAD data is a JSON text variable.');
-          return JSON.parse(value);
+          const document = bundle.files.find((file) => file.encoding === 'fcstd');
+          return document ? assemblyModel(document.source) : null;
         };
-        const originalEntry = original.files.find((file) => file.name === original.entry);
-        assert.ok(originalEntry);
         const baselineCad = cadFromFiles(original);
         const baselineCount = baselineCad?.objects.length ?? 0;
         assert.ok(baselineCount < 64, 'The bounded Model test needs one available CAD slot.');
-        const baselineSettings = settingsWithoutCad(originalEntry.source);
-        const baselineOtherFiles = original.files.filter((file) => file.name !== original.entry);
+        const baselineKiCad = original.files.filter((file) => file.encoding !== 'fcstd');
         verifyModelCadTailNativeFiles = async () => {
           const round = ++sourceReadRound;
           await paced(`Model CAD Source round ${round}: inspect Source (tail verification)`, () =>
@@ -3407,14 +3392,9 @@ try {
             });
             assert.equal(bundle.entry, original.entry);
             assert.deepEqual(
-              bundle.files.filter((file) => file.name !== bundle.entry),
-              baselineOtherFiles,
-              'CAD edits retain every schematic, PCB and supporting native byte.',
-            );
-            assert.deepEqual(
-              settingsWithoutCad(bundle.files.find((file) => file.name === bundle.entry).source),
-              baselineSettings,
-              'CAD edits change only the native OPENPE_MODEL_CAD setting.',
+              bundle.files.filter((file) => file.encoding !== 'fcstd'),
+              baselineKiCad,
+              'CAD edits preserve every native KiCad file byte for byte.',
             );
             const cad = cadFromFiles(bundle);
             assert.deepEqual(
@@ -3499,6 +3479,7 @@ try {
           snapshots.push(rotated);
 
           await inspector.waitFor();
+          await inspector.getByRole('tab', { name: 'Geometry', exact: true }).click();
           await replaceField(inspector, 'Height (mm)', '12');
           await commit(
             'model-cad-properties-commit',

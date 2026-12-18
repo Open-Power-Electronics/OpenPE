@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { assemblyFeatures,freeCadEdges } from '../lib/freecad-features';
 import { uid } from '../lib/circuit';
 import { machineModelCadSolid } from '../lib/model-cad-machining';
 import { flybackMachiningSteps } from './emc-flyback-model-cad';
@@ -175,8 +176,8 @@ assert.equal(emcText.match(/CONICAL_SURFACE\(/g)?.length, 18);
 assert.equal(emcText.match(/TOROIDAL_SURFACE\(/g)?.length, 9);
 assert.equal(JSON.stringify(example.pcb), emcBefore);
 
-function readMeshes(data: Buffer): ImportedMesh[] {
-  const result = occt.ReadStepFile(data, {
+function readMeshes(data: Buffer, format: 'step' | 'brep' = 'step'): ImportedMesh[] {
+  const result = occt[format === 'step' ? 'ReadStepFile' : 'ReadBrepFile'](data, {
     linearUnit: 'millimeter',
     linearDeflectionType: 'absolute_value',
     linearDeflection: 0.01,
@@ -211,8 +212,7 @@ const drawingBytes = await createEnclosureStep(
   withModelCad(project, { version: 1, objects: drawing }),
 );
 
-function verifyAssembly(data: Buffer, home: boolean) {
-  const meshes = readMeshes(data);
+function verifyAssembly(meshes: ImportedMesh[], home: boolean) {
   assert.equal(meshes.length, reference.length);
   const measured = meshes.map(importedMeshBounds);
   const ordered = emcExpectedBounds.map((wanted, index) => {
@@ -302,8 +302,36 @@ function verifyAssembly(data: Buffer, home: boolean) {
         );
   return { measurements, importedBounds: measured };
 }
-const homeCheck = verifyAssembly(emcBytes, true);
-const drawingCheck = verifyAssembly(drawingBytes, false);
+const homeCheck = verifyAssembly(readMeshes(emcBytes), true);
+const drawingCheck = verifyAssembly(readMeshes(drawingBytes), false);
+
+// readNativeProject checked the entire stored archive above. Read its actual
+// BReps independently, without rebuilding the solids from the recipe.
+const archive = await readFile(nativePath.replace(/\.kicad_pro$/, '.FCStd'));
+const savedMeshes: ImportedMesh[] = [];
+let offset = 0;
+for (const name of [
+  'Document.xml',
+  ...assemblyFeatures({version:1,objects:emcObjects}).flatMap(feature=>{
+    const edges=freeCadEdges(feature);
+    return [feature.name+'.brp',...(edges?[edges.name]:[])];
+  }),
+  'GuiDocument.xml',
+]) {
+  assert.equal(archive.readUInt32LE(offset), 0x04034b50);
+  assert.equal(archive.readUInt16LE(offset + 8), 0);
+  const size = archive.readUInt32LE(offset + 18);
+  const start = offset + 30 + archive.readUInt16LE(offset + 26);
+  assert.equal(archive.toString('utf8', offset + 30, start), name);
+  offset = start + size;
+  if (/^Solid\d+\.brp$/.test(name)) {
+    const meshes = readMeshes(archive.subarray(start, offset), 'brep');
+    assert.equal(meshes.length, 1, name);
+    savedMeshes.push(meshes[0]);
+  }
+}
+assert.equal(archive.readUInt32LE(offset), 0x02014b50);
+const savedCheck = verifyAssembly(savedMeshes, true);
 // The workshop supplies individual parts in drawing coordinates. Keep the
 // cover's installed height so that the standalone files also fit each other.
 const parts = [];
@@ -355,6 +383,12 @@ const summary = {
     brepSolids: emcBrepSolids,
     expectedBounds: emcExpectedBounds,
     ...homeCheck,
+    fcstd: {
+      bytes: archive.length,
+      sha256: createHash('sha256').update(archive).digest('hex'),
+      brepSolids: savedMeshes.length,
+      ...savedCheck,
+    },
     revE: { sha256: createHash('sha256').update(drawingBytes).digest('hex'), ...drawingCheck },
     parts: parts.map(({ data, ...part }) => ({
       ...part,

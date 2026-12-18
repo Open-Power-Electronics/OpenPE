@@ -1,4 +1,4 @@
-import { isPluginProjectData } from '../plugins/runtime/project-data.mjs';
+import { nativeName, safeName } from './native-project-path';
 import {
   circuitFingerprint,
   emptyCircuit,
@@ -45,13 +45,11 @@ import {
   ownProjectData,
 } from './immutable-project';
 import { materializedPCBTree, serializePCB, type PCB } from './pcb';
+import { assemblyDocument, assemblyModel } from './assembly-fcstd';
 import {
   MODEL_CAD_EXTENSION,
-  MODEL_CAD_NATIVE_VARIABLE,
   modelCadFromProject,
   nativeModelCadExtensions,
-  validateModelCad,
-  type ModelCAD,
 } from './model-cad';
 import {
   simulationModelReferenceForFile,
@@ -114,8 +112,9 @@ import {
 } from './schematic-sheet-extract';
 import { commitWireRoute, onWire, samePoint } from './wiring';
 
-/** encoding is private byte-preservation metadata for non-UTF-8 vendor text. */
-export type KiCadProjectFile = { name: string; source: string; encoding?: 'latin1' };
+/** fcstd carries the read-only Document.xml member, never a binary string.
+ * The host materializes the complete archive from its validated recipes. */
+export type KiCadProjectFile = { name: string; source: string; encoding?: 'latin1' | 'fcstd' };
 export type KiCadProjectFiles = { entry: string; files: KiCadProjectFile[] };
 const MAX_NATIVE_PROJECT_FILES = 128;
 const MAX_NATIVE_PROJECT_BYTES = 96_000_000;
@@ -142,48 +141,6 @@ const stem = (name: string) => name.replace(/\.kicad_(?:pro|sch|pcb)$/i, '');
 const fail = (message: string): never => {
   throw new Error(`Invalid KiCad project: ${message}`);
 };
-const safeName = (name: unknown): name is string =>
-  typeof name === 'string' &&
-  name.length > 0 &&
-  name.length <= 240 &&
-  !/[\\\x00-\x1f:*?"<>|]/.test(name) &&
-  name
-    .split('/')
-    .every(
-      (segment) =>
-        segment.length > 0 &&
-        segment.length <= 160 &&
-        !['.', '..'].includes(segment) &&
-        !/[. ]$/.test(segment) &&
-        !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(segment),
-    );
-const nativeName = (name: string) => {
-  const segments = name.split('/');
-  return (
-    !isPluginProjectData(name) &&
-    segments.length <= 9 &&
-    !segments
-      .slice(0, -1)
-      .some(
-        (segment) =>
-          [
-            '.git',
-            'history.git',
-            'node_modules',
-            '.cache',
-            'cache',
-            'simulation-cache',
-            'spice',
-            'thermal',
-            'upstream',
-          ].includes(segment.toLowerCase()) || /-backups$/i.test(segment),
-      ) &&
-    (/\.kicad_(?:pro|sch|pcb|dru|wks|sym|mod|jobset)$/i.test(name) ||
-      /\.(?:lib|cir|spice|dcm)$/i.test(name) ||
-      ['sym-lib-table', 'fp-lib-table'].includes(segments.at(-1)!))
-  );
-};
-
 export function validateKiCadProjectFiles(input: unknown): asserts input is KiCadProjectFiles {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('expected project files.');
   const bundle = input as KiCadProjectFiles;
@@ -198,7 +155,7 @@ export function validateKiCadProjectFiles(input: unknown): asserts input is KiCa
     !bundle.files.length ||
     bundle.files.length > MAX_NATIVE_PROJECT_FILES
   )
-    fail(`a project supports 1–${MAX_NATIVE_PROJECT_FILES} text files.`);
+    fail(`a project supports 1–${MAX_NATIVE_PROJECT_FILES} native files.`);
   let total = 0;
   const names = new Set<string>();
   const checked: { file: KiCadProjectFile; size: number }[] = [];
@@ -214,7 +171,8 @@ export function validateKiCadProjectFiles(input: unknown): asserts input is KiCa
         !nativeName(file.name) ||
         typeof file.source !== 'string' ||
         file.source.includes('\0') ||
-        (file.encoding !== undefined && file.encoding !== 'latin1') ||
+        (file.encoding !== undefined && file.encoding !== 'latin1' && file.encoding !== 'fcstd') ||
+        (file.encoding === 'fcstd') !== ext(file.name, '.fcstd') ||
         (file.encoding === 'latin1' &&
           (/[^\x00-\xff]/.test(file.source) || /\.kicad_(?:pro|sch|pcb)$/i.test(file.name))))
     )
@@ -222,6 +180,8 @@ export function validateKiCadProjectFiles(input: unknown): asserts input is KiCa
         'files require a contained relative name and supported KiCad text. Native project, schematic and PCB sources must be UTF-8; Latin-1 vendor sources must contain representable characters.',
       );
     const key = file.name.toLowerCase();
+    if (file.encoding === 'fcstd' && key !== stem(bundle.entry).toLowerCase() + '.fcstd')
+      fail('the Assembly .FCStd must match the project entry name.');
     if (names.has(key)) fail(`duplicate file ${file.name}.`);
     names.add(key);
     if (ext(file.name, '.openpe.json'))
@@ -328,24 +288,6 @@ function nativeProjectName(settings: Record<string, unknown>): string | undefine
   return value;
 }
 
-function nativeModelCad(settings: Record<string, unknown>): ModelCAD | undefined {
-  const variables = settings.text_variables;
-  if (variables === undefined) return undefined;
-  if (!variables || typeof variables !== 'object' || Array.isArray(variables))
-    return fail('native text_variables must be an object.');
-  const value = (variables as Record<string, unknown>)[MODEL_CAD_NATIVE_VARIABLE];
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string' || value.length > 256000)
-    return fail('Model CAD parameters must be a bounded native text variable string.');
-  let input: unknown;
-  try {
-    input = JSON.parse(value);
-  } catch {
-    return fail('Model CAD parameters are invalid JSON.');
-  }
-  return validateModelCad(input);
-}
-
 function nativeProjectVariable(settings: Record<string, unknown>, variable: string, label: string) {
   const variables = settings.text_variables;
   if (
@@ -393,7 +335,8 @@ type ParsedNative = {
   board: ReturnType<typeof parseKiCadPCB>['board'] | null;
   boardSource?: string;
   projectFile?: KiCadProjectFile;
-  modelCad?: ModelCAD;
+  assembly?: KiCadProjectFile;
+  modelCad?: ReturnType<typeof assemblyModel>;
 };
 const blankNativeSchematic = (name: string): Circuit => ({
   ...emptyCircuit(),
@@ -560,7 +503,8 @@ function parseFiles(bundle: KiCadProjectFiles, owner?: Project): ParsedNative {
   const projectFile = bundle.files.find((file) => ext(file.name, '.kicad_pro'));
   const settings = projectFile && projectSettings(projectFile.source);
   const componentRules = settings && nativeComponentRules(settings);
-  let modelCad: ModelCAD | undefined;
+  const assembly = bundle.files.find((file) => file.encoding === 'fcstd');
+  const modelCad = assembly && assemblyModel(assembly.source);
   if (settings) {
     nativeComponentTags(settings);
     nativePadPlacementRules(settings);
@@ -572,7 +516,8 @@ function parseFiles(bundle: KiCadProjectFiles, owner?: Project): ParsedNative {
       Object.hasOwn(settings.text_variables, 'OPENPE_ENCLOSURE')
     )
       fail('unsupported retired enclosure data. Use current Model CAD objects.');
-    modelCad = nativeModelCad(settings);
+    if (settings.text_variables && Object.hasOwn(settings.text_variables, 'OPENPE_MODEL_CAD'))
+      fail('embedded Model CAD is unsupported. Assembly uses a separate .FCStd file.');
     nativeProjectName(settings);
   }
   const parsedPages = parseSchematicPages(bundle, settings);
@@ -590,7 +535,7 @@ function parseFiles(bundle: KiCadProjectFiles, owner?: Project): ParsedNative {
   const board = boardFile ? parseKiCadPCB(boardFile.source, boardCircuit, schematic.id).board : null;
   if (modelCad && !board) fail('Model CAD requires its PCB layout.');
   if (!nativeSchematic && !board) fail('no supported schematic or PCB file was found.');
-  const parsed = { schematic: nativeSchematic, pages, board, projectFile, modelCad };
+  const parsed = { schematic: nativeSchematic, pages, board, projectFile, assembly, modelCad };
   if (trustedOwner) ownedParsedFiles.set(bundle, parsed);
   return parsed;
 }
@@ -853,7 +798,7 @@ function seedCleanSchematicSource(
 type NativePCBPlacementLayers = ReadonlyMap<string, readonly NativePCBPlacementLayer[]>;
 const ownedBoardSourceTrees = new WeakMap<
   KiCadProjectFile,
-  { schematicId: string; tree: SExpr; placements: NativePCBPlacementLayers }
+  { schematicId: string; tree: SExpr; placements: NativePCBPlacementLayers; context?: string }
 >();
 const ownedMergedBoardNodes = new WeakMap<
   object,
@@ -955,7 +900,13 @@ function mergeBoardSource(
     ? [...materializedPCBTree(board, schematic)]
     : parseNativePCBSource(generated);
   const reusable = owned && isOwnedProjectNode(board);
-  const context = reusable ? boardMergeContext(keepLayers, schematicId, schematic, board) : '';
+  // Compare the complete context once per revision. Reuse the equal string
+  // so each unchanged record need not compare the entire net and part table.
+  let context = reusable ? boardMergeContext(keepLayers, schematicId, schematic, board) : '';
+  if (reusable) {
+    if (retainedSource.context === context) context = retainedSource.context;
+    else retainedSource.context = context;
+  }
   const objects = reusable
     ? new Map<
         string,
@@ -1311,6 +1262,16 @@ export function projectNativeFilesSnapshot(
   project: Project,
   entryName?: string,
 ): KiCadProjectFiles {
+  const steps = prepareNativeFilesSnapshot(project, entryName);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+export function* prepareNativeFilesSnapshot(
+  project: Project,
+  entryName?: string,
+): Generator<void, KiCadProjectFiles> {
   const entries = ownedNativeFiles.get(project);
   const cached =
     entries?.get(entryName) ??
@@ -1339,7 +1300,7 @@ export function projectNativeFilesSnapshot(
   const projectRenamed = targetStem !== oldStem;
   const rename = (name: string) => {
     if (name.toLowerCase() === (oldStem + '.kicad_pro').toLowerCase()) return entry;
-    for (const suffix of ['.kicad_sch', '.kicad_pcb', '.kicad_dru', '.kicad_sym'])
+    for (const suffix of ['.kicad_sch', '.kicad_pcb', '.kicad_dru', '.kicad_sym', '.FCStd'])
       if (name.toLowerCase() === (oldStem + suffix).toLowerCase()) return targetStem + suffix;
     if (name.toLowerCase() === `symbols/${oldStem}.kicad_sym`.toLowerCase())
       return `symbols/${targetStem}.kicad_sym`;
@@ -1375,6 +1336,7 @@ export function projectNativeFilesSnapshot(
   const files = (retained?.files ?? [])
     .filter(
       (file) =>
+        file.encoding !== 'fcstd' &&
         !ext(file.name, '.kicad_sch') &&
         !ext(file.name, '.kicad_pcb') &&
         !ext(file.name, '.kicad_pro'),
@@ -1418,14 +1380,6 @@ export function projectNativeFilesSnapshot(
         project.simulationModels.map((model) => model.file),
       );
     else delete variables[MODEL_VARIABLE];
-    data.text_variables = variables;
-    settingsChanged = true;
-  }
-  const modelCad = modelCadFromProject(project);
-  if (JSON.stringify(parsed?.modelCad ?? null) !== JSON.stringify(modelCad)) {
-    const variables = { ...(data.text_variables as Record<string, string> | undefined) };
-    if (modelCad) variables[MODEL_CAD_NATIVE_VARIABLE] = JSON.stringify(modelCad);
-    else delete variables[MODEL_CAD_NATIVE_VARIABLE];
     data.text_variables = variables;
     settingsChanged = true;
   }
@@ -1508,7 +1462,15 @@ export function projectNativeFilesSnapshot(
           project,
           boardSchematic,
         );
-      if (previous && !unchanged)
+      if (previous && !unchanged) {
+        // A refill can create tens of thousands of new coordinates. For
+        // large immutable boards separate generation, parsing and metadata
+        // merge so the editor can accept cancellation between them.
+        if (isOwnedProject(project) && currentBoardSource.length >= 256 * 1024) {
+          yield;
+          materializedPCBTree(project.pcb, boardSchematic);
+          yield;
+        }
         boardSource = mergeBoardSource(
           previous,
           boardSource,
@@ -1520,11 +1482,20 @@ export function projectNativeFilesSnapshot(
             encodeBoardSource = encode;
           },
         );
+      }
     }
     files.push({
       name: previous ? rename(previous.name) : targetStem + '.kicad_pcb',
       source: boardSource,
     });
+    const model = modelCadFromProject(project);
+    if (model) {
+      files.push({
+        name: !projectRenamed && parsed?.assembly ? parsed.assembly.name : targetStem + '.FCStd',
+        source: assemblyDocument(model),
+        encoding: 'fcstd',
+      });
+    }
   }
   // Match before validating, so unchanged owned packets can reuse their local
   // checks. Detach all new wrappers first; caller freezing never certifies them.
@@ -1572,12 +1543,14 @@ export function projectNativeFilesSnapshot(
       while (destinations.size > 3) destinations.delete(destinations.keys().next().value!);
       ownedRenamedSchematicSources.set(schematic, destinations);
     }
-    const nextEntries = entries ?? new Map<string | undefined, KiCadProjectFiles>();
+    // Another destination may have finished while this snapshot yielded.
+    const nextEntries =
+      ownedNativeFiles.get(project) ?? new Map<string | undefined, KiCadProjectFiles>();
     nextEntries.set(entryName, bundle);
     // Native Source, the current destination and Save as reuse the same owned
     // snapshot. Keep only a few destinations rather than retaining every name.
     while (nextEntries.size > 3) nextEntries.delete(nextEntries.keys().next().value);
-    if (!entries) ownedNativeFiles.set(project, nextEntries);
+    ownedNativeFiles.set(project, nextEntries);
     return bundle;
   }
   return bundle;
@@ -2181,6 +2154,7 @@ export function replaceNativeProjectFile(project: Project, name: string, source:
   const bundle = projectNativeFiles(project);
   const file = bundle.files.find((item) => item.name === name);
   if (!file) return fail('the selected file is no longer in this project.');
+  if (file.encoding === 'fcstd') return fail('edit the FreeCAD document in Assembly.');
   if (file.source === source) return project;
   return projectWithNativeFiles(project, {
     ...bundle,

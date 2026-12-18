@@ -148,7 +148,9 @@ test('Raw KiCad HTTP isolates capabilities and revokes live turns and file IDs',
     assert.equal(normal.status, 200);
     const normalClosed = normal.text().catch(() => '');
     await normalStarted.promise;
+    await assert.rejects(service.configureAgentCli('codex', null, () => {}), /finish/);
     service.setRawKiCadMode(true);
+    await assert.rejects(service.configureAgentCli('codex', null, () => {}), /unavailable/);
     await normalStopped.promise;
     await normalClosed;
     const selection = await service.selectRawKiCadFiles([file]);
@@ -181,7 +183,7 @@ test('Raw KiCad HTTP isolates capabilities and revokes live turns and file IDs',
           model: undefined,
           effort: undefined,
         },
-        ['questions'],
+        ['questions', 'resolve'],
       ],
     ]);
     const nativeDefault = {
@@ -203,7 +205,7 @@ test('Raw KiCad HTTP isolates capabilities and revokes live turns and file IDs',
         effort: undefined,
         deepseekReasoningEffort: '',
       },
-      ['questions'],
+      ['questions', 'resolve'],
     ]);
     const history = Array.from({ length: 35 }, (_, index) => [
       { role: 'user', text: `Prompt ${index + 1}` },
@@ -219,7 +221,7 @@ test('Raw KiCad HTTP isolates capabilities and revokes live turns and file IDs',
         model: undefined,
         effort: undefined,
       },
-      ['questions'],
+      ['questions', 'resolve'],
     ]);
     const acceptedCalls = calls.length;
     const oversized = await raw({

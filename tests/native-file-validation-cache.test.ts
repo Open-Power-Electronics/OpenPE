@@ -79,13 +79,13 @@ test('every bundle rechecks names, entry, supported counts and aggregate bytes a
   verify(bundle([files[0], files[5], files[6]]), /one PCB/);
   validateKiCadProjectFiles(bundle([files[0], files[7], files[8]]));
   verify(bundle([files[0], ...files.slice(7)]), /supports up to 32 schematic files/);
-  verify(bundle([]), /1–128 text files/);
+  verify(bundle([]), /1–128 native files/);
   verify(
     bundle([
       files[0],
       ...Array.from({ length: 128 }, (_, i) => own({ name: `${i}.lib`, source: '' })),
     ]),
-    /1–128 text files/,
+    /1–128 native files/,
   );
   const source = 'x'.repeat(MAX_PROJECT_BYTES);
   const large = Array.from({ length: 12 }, (_, i) => own({ name: `${i}.lib`, source }));

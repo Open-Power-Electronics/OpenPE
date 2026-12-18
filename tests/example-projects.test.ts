@@ -178,6 +178,7 @@ test('dropped projects are discovered without catalog registration and use ordin
   // Clean recovery resolves the stable opaque identity without a prior list call.
   const recovered = new ExampleProjects(root, grants, history);
   const opened = await recovered.openDefault(key);
+  grants.release(opened.fileId);
   const direct = projectFromNativeFiles(
     await readNativeProject(path.join(directory, bundle.entry)),
   );
@@ -220,23 +221,71 @@ test('discovery rejects linked roots, ignores linked projects and does not turn 
 });
 async function fixture(t: TestContext, count = 1) {
   const temporary = await mkdtemp(path.join(tmpdir(), 'openpe-original-examples-'));
-  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const grants = new FileGrants();
+  t.after(async () => {
+    grants.clear();
+    await rm(temporary, { recursive: true, force: true });
+  });
   const root = path.join(temporary, 'examples');
   await mkdir(root);
   await mkdir(path.join(root, 'project'));
   const files = new Map<string, string>();
   for (const { id, file: stem } of homeExampleCatalog.slice(0, count)) {
     const directory = path.dirname(path.join(temporary, homeExampleNativePath(id)));
-    const bundle = projectNativeFiles(createHomeExample(id), `${stem}.kicad_pro`);
+    const bundle = projectNativeFiles(
+      createHomeExample(id, (key) => key),
+      `${stem}.kicad_pro`,
+    );
     for (const file of bundle.files) {
       const target = path.join(directory, ...file.name.split('/'));
       await mkdir(path.dirname(target), { recursive: true });
-      await writeFile(target, file.source, file.encoding ?? 'utf8');
+      if (file.encoding === 'fcstd')
+        await writeFile(
+          target,
+          await readFile(path.join(path.dirname(homeExampleNativePath(id)), file.name)),
+        );
+      else await writeFile(target, file.source, file.encoding ?? 'utf8');
     }
     files.set(`example:${id}`, path.join(directory, bundle.entry));
   }
-  return { root, temporary, files, grants: new FileGrants() };
+  return { root, temporary, files, grants };
 }
+
+test('catalog preparation leaves files free and a concurrent Open gets its own lock set', async (t) => {
+  const { root, files, grants } = await fixture(t);
+  const file = files.get(recentKey)!;
+  const marker = path.join(path.dirname(file), '~' + path.basename(file) + '.lck');
+  let began!: () => void, resume!: () => void;
+  const started = new Promise<void>((resolve) => {
+    began = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let preparingId: string | undefined;
+  const examples = new ExampleProjects(root, grants, {
+    ensureExampleInitial: async (id: string) => {
+      if (grants.get(id) !== file || preparingId) return;
+      preparingId = id;
+      began();
+      await gate;
+    },
+  });
+  const preparing = examples.prepare();
+  await started;
+  assert.ok(grants.isLocalExample(preparingId));
+  await readFile(file);
+  await assert.rejects(readFile(marker), { code: 'ENOENT' });
+  const opening = examples.openDefault(recentKey);
+  resume();
+  await preparing;
+  const active = await opening;
+  assert.notEqual(active.fileId, preparingId);
+  assert.equal(grants.get(active.fileId), file);
+  assert.equal(JSON.parse(await readFile(marker, 'utf8')).username, 'OpenPE');
+  grants.release(active.fileId);
+  await assert.rejects(readFile(marker), { code: 'ENOENT' });
+});
 
 test('overlapping example opens share original native reads, history and grants', async (t) => {
   const { root, files, grants } = await fixture(t);
@@ -293,6 +342,7 @@ test('Source lists original example names, nested documents, PDF, SCAD and empty
     'emc-flyback.kicad_pro',
     'emc-flyback.kicad_sch',
     'emc-flyback.kicad_pcb',
+    'emc-flyback.FCStd',
     'emc-flyback.scad',
     'datasheets/controller.pdf',
     'datasheets/user-notes.json',
@@ -312,6 +362,7 @@ test('Source lists original example names, nested documents, PDF, SCAD and empty
   );
   assert.equal((await reader.read(opened.fileId, source.id)).source, scad);
   assert.equal((await reader.read(opened.fileId, source.id)).readOnly, false);
+  grants.release(opened.fileId);
   assert.deepEqual(await readFile(file), nativeBefore);
   assert.equal(await readFile(path.join(directory, 'emc-flyback.scad'), 'utf8'), scad);
   assert.ok(!(await readdir(directory)).includes('history.git'));
@@ -322,10 +373,13 @@ test('reopening an example reads current disk edits instead of restoring a templ
   const examples = new ExampleProjects(root, grants, noHistory());
   const first = await examples.openDefault(recentKey);
   const schematic = files.get(recentKey)!.replace(/\.kicad_pro$/, '.kicad_sch');
+  assert.equal((await examples.openDefault(recentKey)).fileId, first.fileId);
+  if (process.platform === 'win32') await assert.rejects(readFile(schematic), { code: 'EBUSY' });
+  grants.release(first.fileId);
   const original = await readFile(schematic, 'utf8');
   await writeFile(schematic, original + '\n');
   const second = await examples.openDefault(recentKey);
-  assert.equal(first.fileId, second.fileId);
+  assert.notEqual(first.fileId, second.fileId);
   assert.equal(first.id, second.id);
   assert.notEqual(first.source, second.source);
   assert.equal(
@@ -334,6 +388,7 @@ test('reopening an example reads current disk edits instead of restoring a templ
     )!.source,
     original + '\n',
   );
+  grants.release(second.fileId);
   assert.equal(await readFile(schematic, 'utf8'), original + '\n');
 });
 
@@ -440,5 +495,6 @@ test('unavailable Git reports a warning without replacing or losing original pro
   const opened = await examples.openDefault(recentKey);
   assert.match(opened.warning ?? '', /Git.*unavailable/i);
   assert.equal(grants.get(opened.fileId), file);
+  grants.release(opened.fileId);
   assert.deepEqual(await readFile(file), before);
 });

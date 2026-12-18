@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createModelCadScene } from '../components/model-cad-scene';
+import { createModelCadScene, hasModelCadPreview } from '../components/model-cad-scene';
 import { uid } from '../lib/circuit';
 import { validateModelCadObject, type ModelCadObject, type ModelCadVector } from '../lib/model-cad';
 import { disposeModelGroup } from '../lib/model-mesh';
@@ -413,6 +413,7 @@ test('advanced CAD waits for kernel faces and applies the latest pose without re
       0,
       'No estimated geometry is displayed for an unprepared feature',
     );
+    assert.equal(hasModelCadPreview(root), false);
     const moved = {
       ...object,
       name: 'Current name',
@@ -423,6 +424,7 @@ test('advanced CAD waits for kernel faces and applies the latest pose without re
     assert.equal(calls, 1);
     pending.resolve(data);
     await flushFaces();
+    assert.equal(hasModelCadPreview(root), true);
     const { group, mesh } = advancedMesh(root);
     assert.equal(group.name, moved.name);
     assert.equal(group.userData.modelCadId, object.id);
@@ -531,6 +533,7 @@ test('hidden advanced scenes defer new work and failed preparation has an explic
     jobs[0].reject(new Error('Kernel feature failed.'));
     await flushFaces();
     assert.deepEqual(errors, ['Kernel feature failed.']);
+    assert.equal(hasModelCadPreview(root), false);
     scene.update([object]);
     assert.equal(jobs.length, 1, 'Ordinary updates do not repeat a failed request');
     scene.retry();

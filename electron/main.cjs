@@ -20,7 +20,7 @@ const { createNativeSave } = require('./native-save.cjs');
 const { createNativeExport } = require('./native-export.cjs');
 const { createImageExport } = require('./image-export.cjs');
 const { createEnclosureExport } = require('./enclosure-export.cjs');
-const { readNativeProject } = require('./native-project.cjs');
+const { readNativeProject, acceptNativeProject } = require('./native-project.cjs');
 const { registerWorkspaceRecovery } = require('./workspace-recovery.cjs');
 const { registerProjectDirectory } = require('./project-directory.cjs');
 const { registerComponentModelPicker } = require('./component-model-picker.cjs');
@@ -28,6 +28,7 @@ const {
   registerSpiceModelPicker,
 } = require('../plugins/spice-simulation/electron/spice-model-picker.cjs');
 const { registerPluginInstaller } = require('./plugin-installer.cjs');
+const { registerAgentCliPicker } = require('./agent-cli-picker.cjs');
 const fileGrants = new FileGrants();
 let win,
   service,
@@ -141,7 +142,14 @@ app.whenReady().then(async () => {
     : path.join(__dirname, '..', sourceRoots.project);
   const modelStore = createSimulationModelStore(app.getPath('userData'), modelFetcher, projectRoot);
   history = new ProjectHistory(app.getPath('userData'), fileGrants);
-  const exampleProjects = new ExampleProjects(examplesRoot, fileGrants, history, projectRoot);
+  const cadResources = app.isPackaged ? process.resourcesPath : undefined;
+  const exampleProjects = new ExampleProjects(
+    examplesRoot,
+    fileGrants,
+    history,
+    projectRoot,
+    cadResources,
+  );
   const defaultRecentProject = defaultRecent[0];
   const recentProjects = new RecentProjects(app.getPath('userData'), atomicWrite, {
     ...defaultRecentProject,
@@ -314,6 +322,14 @@ app.whenReady().then(async () => {
     if (site === 'easyeda') return shell.openExternal('https://easyeda.com/');
     throw new Error('Unknown library homepage.');
   });
+  registerAgentCliPicker({
+    ipcMain: workbenchIpc,
+    dialog,
+    authorize: trusted,
+    getWindow: () => win,
+    generation: () => rendererOrigin,
+    service,
+  });
   registerPluginInstaller({
     ipcMain: workbenchIpc,
     dialog,
@@ -379,7 +395,7 @@ app.whenReady().then(async () => {
       });
     };
     reportProgress('reading', file);
-    const files = await readNativeProject(file);
+    const files = await readNativeProject(file, cadResources);
     reportProgress('validating', files.entry);
     const source = serializeProject(projectFromNativeFiles(files));
     const entryFile = path.join(path.dirname(file), files.entry);
@@ -394,7 +410,7 @@ app.whenReady().then(async () => {
       openId: ++nextOpenId,
       path: /\.kicad_pro$/i.test(entryFile) ? entryFile : null,
       source: entryFile,
-      files: files.files.map((item) => path.resolve(path.dirname(file), item.name)),
+      files,
     };
     return { source, name: files.entry, native: true, openId: pendingFile.openId };
   };
@@ -463,7 +479,8 @@ app.whenReady().then(async () => {
       authorize();
       const file = await resolve();
       authorize();
-      const bundle = await readNativeProject(file);
+      const owner = fileGrants.findOpen(file);
+      const bundle = await readNativeProject(file, cadResources, owner && fileGrants.locks(owner));
       const project = projectFromNativeFiles(bundle);
       const circuit = project.schematic;
       if (Buffer.byteLength(JSON.stringify(circuit), 'utf8') > 8_000_000)
@@ -493,13 +510,17 @@ app.whenReady().then(async () => {
     trusted(event);
     if (!pendingFile) throw new Error('No validated file is waiting to open.');
     if (openId !== pendingFile.openId) throw new Error(openChangedMessage);
+    if (fileGrants.findOpen(pendingFile.source)) {
+      pendingFile = null;
+      throw new Error(openChangedMessage);
+    }
     const fileId = pendingFile.path
       ? fileGrants.create(pendingFile.path)
       : fileGrants.createImport(pendingFile.source);
     try {
-      fileGrants.setProjectFiles(fileId, pendingFile.files);
+      acceptNativeProject(fileGrants, fileId, pendingFile.files);
     } catch (error) {
-      fileGrants.release(fileId);
+      fileGrants.release(fileId, true);
       pendingFile = null;
       throw error;
     }
@@ -531,8 +552,8 @@ app.whenReady().then(async () => {
   });
   workbenchIpc.handle('openpe:release-file', (event, fileId) => {
     trusted(event);
-    projectDirectory.release(fileId);
     fileGrants.release(fileId);
+    projectDirectory.release(fileId);
   });
   workbenchIpc.handle('openpe:reveal-file', async (event, fileId) => {
     trusted(event);
@@ -608,6 +629,7 @@ app.whenReady().then(async () => {
   const nativeSave = createNativeSave({
     parseProject,
     projectNativeFiles,
+    resourceRoot: cadResources,
     fileGrants,
     exampleRoots: [examplesRoot, projectRoot],
     showSaveDialog: (options) => dialog.showSaveDialog(win, options),
@@ -681,6 +703,13 @@ app.whenReady().then(async () => {
       }
     }
   });
+  function revokeFiles() {
+    pendingFile = null;
+    fileGrants.clear();
+    projectDirectory.clear();
+  }
+  win.on('closed', revokeFiles);
+  win.webContents.on('render-process-gone', revokeFiles);
   win.webContents.on('did-start-navigation', (details) => {
     // Loading activity can belong to a subframe or same-document navigation.
     // Revoke grants only when the renderer document itself is being replaced.
@@ -697,9 +726,7 @@ app.whenReady().then(async () => {
       closePending = null;
       if (update) updates?.deferRestart();
     }
-    pendingFile = null;
-    fileGrants.clear();
-    projectDirectory.clear();
+    revokeFiles();
   });
   await win.loadURL(url);
   if (packagedDesktop && !win.isDestroyed()) {
@@ -755,7 +782,11 @@ app.on('will-quit', (event) => {
   event.preventDefault();
   shuttingDown = true;
   void cleanup.then(() => {
-    shutdownComplete = true;
-    app.quit();
+    // An idle service may resolve in the very same will-quit event.
+    // Retry on a fresh tick after Electron has processed preventDefault.
+    setImmediate(() => {
+      shutdownComplete = true;
+      app.quit();
+    });
   });
 });

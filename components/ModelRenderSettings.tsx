@@ -3,16 +3,13 @@
 import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import {
   defaultRenderSettings,
-  lightRotations,
-  renderSampleCounts,
-  renderScales,
   studioColors,
   studioLamps,
   type ModelRenderSettings as Settings,
   type RenderColor,
 } from '@/lib/model-render-settings';
 import ColorField, { parseHexColor } from './ColorField';
-import Select from './Select';
+import { RenderParameter } from './ModelRenderControls';
 import useCanvasBrightness from './useCanvasBrightness';
 import { saveModelRenderSettings, useModelRenderSettings } from './useModelRenderSettings';
 
@@ -126,23 +123,6 @@ export default function ModelRenderSettings({ ref }: { ref: Ref<RenderSettingsHa
       </div>
     );
   }
-  function select(key: 'samples' | 'scale' | 'rotation', label: string, values: readonly number[]) {
-    return (
-      <div className="appearance-row">
-        <span>{label}</span>
-        <Select
-          label={label}
-          value={String(settings[key])}
-          disabled={disabled}
-          options={values.map((n) => ({
-            value: String(n),
-            label: key === 'rotation' ? `${n}°` : key === 'scale' ? `${n}×` : String(n),
-          }))}
-          onChange={(value) => edit({ [key]: Number(value) })}
-        />
-      </div>
-    );
-  }
   return (
     <div
       className="settings-pane-content render-settings"
@@ -171,8 +151,18 @@ export default function ModelRenderSettings({ ref }: { ref: Ref<RenderSettingsHa
         <section>
           <h4 className="settings-group-heading">Image quality</h4>
           <div className="appearance-card appearance-group">
-            {select('samples', 'Samples per pixel', renderSampleCounts)}
-            {select('scale', 'Resolution scale', renderScales)}
+            <RenderParameter
+              field="samples"
+              settings={settings}
+              disabled={disabled}
+              onChange={edit}
+            />
+            <RenderParameter
+              field="scale"
+              settings={settings}
+              disabled={disabled}
+              onChange={edit}
+            />
           </div>
         </section>
         <section>
@@ -202,7 +192,12 @@ export default function ModelRenderSettings({ ref }: { ref: Ref<RenderSettingsHa
               <span>Ambient light</span>
               {power('environment', 'Ambient light')}
             </div>
-            {select('rotation', 'Light rotation', lightRotations)}
+            <RenderParameter
+              field="rotation"
+              settings={settings}
+              disabled={disabled}
+              onChange={edit}
+            />
           </div>
         </section>
       </div>

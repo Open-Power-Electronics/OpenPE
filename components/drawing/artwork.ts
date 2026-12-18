@@ -82,7 +82,6 @@ export function artworkPlanes(
   graphics: readonly BoardLine[],
   display: PCBDisplay,
   selected: ReadonlySet<string>,
-  hidden?: ReadonlySet<string>,
   placementId?: string,
 ) {
   const records = new Map<BoardLayer, Graphic[]>();
@@ -94,7 +93,7 @@ export function artworkPlanes(
     else records.set(graphic.layer, [record]);
   }
   for (const { footprint, layer } of footprints) {
-    if (!artworkLayers.has(layer) || hidden?.has(footprint.id)) continue;
+    if (!artworkLayers.has(layer)) continue;
     for (const graphic of footprint.graphics) if (graphic.layer === layer) add(graphic, footprint);
   }
   for (const graphic of graphics) {

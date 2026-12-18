@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
+import { nativeFileState, nativeFilterFiles } from './native-file-test-helpers.mjs';
 import { readSource, fillSource, projectHistory } from './source-editor-test-helpers.mjs';
 import { projectFromNativeFiles } from '../server/project-format.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
@@ -17,10 +18,9 @@ const nativeDir = path.join(dir, 'design');
 await mkdir(nativeDir);
 const names = ['combined.kicad_pro', 'combined.kicad_sch', 'combined.kicad_pcb'];
 const initialFiles = {
+  ...(await nativeFilterFiles(names[0])),
   [names[0]]:
     '{"meta":{"filename":"combined.kicad_pro"},"text_variables":{"NOTE":"Preserve native settings"}}\n',
-  [names[1]]: await readFile('tests/fixtures/rc-filter.kicad_sch', 'utf8'),
-  [names[2]]: await readFile('tests/fixtures/rc-filter.kicad_pcb', 'utf8'),
 };
 const nativeProject = (files, entry = names[0]) =>
   projectFromNativeFiles({
@@ -39,6 +39,7 @@ await Promise.all(
 );
 await writeFile(notePath, initialNote);
 const file = path.join(nativeDir, names[0]);
+const initialState = await nativeFileState(nativeDir, names);
 const diskFiles = async (directory = nativeDir, stem = 'combined') =>
   Object.fromEntries(
     await Promise.all(
@@ -191,7 +192,11 @@ try {
     await page.locator('.source-editor-error').waitFor();
     await fileMenuAction(page, 'Save');
     await operationError('Fix the source errors before saving');
-    assert.deepEqual(await diskFiles(), initialFiles, 'Invalid native drafts never reach disk.');
+    assert.deepEqual(
+      await nativeFileState(nativeDir, names),
+      initialState,
+      'Invalid native drafts never reach disk.',
+    );
     assert.equal(
       await readFile(notePath, 'utf8'),
       initialNote,
@@ -210,7 +215,11 @@ try {
   });
   await fileMenuAction(page, ['Export', 'BOM']);
   await operationError('Test export failure');
-  assert.deepEqual(await diskFiles(), initialFiles, 'Failed export preserves the native files.');
+  assert.deepEqual(
+    await nativeFileState(nativeDir, names),
+    initialState,
+    'Failed export preserves the native files.',
+  );
   await application.evaluate(({ dialog }) => {
     dialog.showSaveDialog = async () => ({ canceled: true });
   });
@@ -267,14 +276,7 @@ try {
   await fileMenuAction(page, 'Save');
   await savedProject();
   assert.equal(await readFile(notePath, 'utf8'), draftNote);
-  const saved = await diskFiles();
-  await writeFile(path.join(dir, 'actual-save-native.json'), JSON.stringify(saved, null, 2));
-  assert.deepEqual(
-    saved,
-    expectedSaved,
-    'Save keeps its existing native destination after exports.',
-  );
-  assert.equal(nativeProject(saved).id, initial.id);
+  const savedState = await nativeFileState(nativeDir, names);
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   const rejectedDir = path.join(dir, 'rejected');
   await mkdir(rejectedDir);
@@ -287,7 +289,7 @@ try {
   await button('Open project').click();
   await operationError('Invalid KiCad project');
   assert.equal(await readFile(rejectedFile, 'utf8'), badSource);
-  assert.deepEqual(await diskFiles(), saved);
+  assert.deepEqual(await nativeFileState(nativeDir, names), savedState);
   await waitForAsync(
     page,
     async (id) => {
@@ -304,6 +306,14 @@ try {
   );
   await page.reload();
   await page.getByTestId('schematic-canvas').waitFor();
+  const saved = await diskFiles();
+  await writeFile(path.join(dir, 'actual-save-native.json'), JSON.stringify(saved, null, 2));
+  assert.deepEqual(
+    saved,
+    expectedSaved,
+    'Save keeps its existing native destination after exports.',
+  );
+  assert.equal(nativeProject(saved).id, initial.id);
   await button('Source').click();
   assert.deepEqual(await sourceFiles(), saved);
   await selectFile(names[1]);
@@ -370,6 +380,8 @@ try {
   );
   await fileMenuAction(page, 'Save');
   await savedProject();
+  await fileMenuAction(page, 'Close project');
+  await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
   const recovered = await diskFiles(recoveredDir, 'source-recovered');
   assert.equal(
     nativeProject(recovered, 'source-recovered.kicad_pro').schematic.parts.find(
@@ -382,8 +394,6 @@ try {
     saved,
     'Saving recovery does not overwrite the former destination.',
   );
-  await fileMenuAction(page, 'Close project');
-  await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
   await button('New project').click();
   await button('Source').click();
   await page

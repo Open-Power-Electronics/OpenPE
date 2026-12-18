@@ -51,7 +51,7 @@ test('all ten original examples retain their actual native filenames and parse a
   });
 });
 
-test('packaging keeps original designs and excludes vendor documents and model libraries', async () => {
+test('packaging keeps original designs and excludes local state, results and vendor assets', async () => {
   const configuration = JSON.parse(await readFile('package.json', 'utf8'));
   const examples = configuration.build.extraResources.find(
     (entry: { from: string; to: string }) =>
@@ -88,6 +88,7 @@ test('packaging keeps original designs and excludes vendor documents and model l
   assert.equal(includes(examples.filter, 'project'), false);
   for (const file of [
     'emc-flyback/emc-flyback.kicad_pro',
+    'emc-flyback/emc-flyback.FCStd',
     'emc-flyback/emc-flyback.kicad_sch',
     'emc-flyback/emc-flyback.kicad_pcb',
     'emc-flyback/emc-flyback.kicad_dru',
@@ -105,8 +106,17 @@ test('packaging keeps original designs and excludes vendor documents and model l
     'schematic-spice/circuit.example-model-0.lib',
     'schematic-spice/other-results/circuit.cir',
     '.git/config',
+    '.history/.git/config',
+    '.cache/previous.kicad_sch',
     'history.git/config',
     'circuit.kicad_prl',
+    'driver/_autosave-gate.kicad_sch',
+    '_autosave-circuit.kicad_pcb',
+    'circuit.20261218-075424.FCBak',
+    'mechanical/cover.fcbak',
+    '~circuit.kicad_pro.lck',
+    'driver/~gate.kicad_sch.lck',
+    '~circuit.kicad_pcb.LCK',
   ]) {
     assert.equal(includes(projectResources.filter, `emc-flyback/${file}`), false, file);
     assert.equal(includes(examples.filter, `lm2596-to220-5-buck/${file}`), false, file);

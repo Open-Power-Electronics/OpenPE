@@ -122,26 +122,6 @@
   overscroll-behavior: contain;
   padding: var(--space-1) var(--space-2);
 }
-.model-net-list .layout-tag-summary {
-  flex: none;
-  max-height: 45%;
-  overflow: auto;
-  margin: 0 var(--space-2);
-  padding: 6px 2px;
-  border-top: 1px solid var(--line-soft);
-}
-.model-net-result {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-.model-net-result strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-strong);
-}
 /* Keep the sheet behind the full-strength trace and land highlights in Layout. */
 [data-tag-drawing] [data-tag-pour] {
   opacity: 0.32;
@@ -430,6 +410,16 @@
   overflow: hidden;
   background: var(--panel);
 }
+.model-drawing-region {
+  container: editor-tools / inline-size;
+}
+@container editor-tools (width < 490px) {
+  .editor-toolbar.pcb-object-toolbar {
+    --tool-gap: 0px;
+    --divider-clearance: 3px;
+    padding-inline: var(--space-1);
+  }
+}
 .model-properties-dock {
   position: relative;
   display: flex;
@@ -445,6 +435,50 @@
   background: var(--surface);
 }
 .model-properties-dock[hidden] {
+  display: none;
+}
+.model-property-reference {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: var(--space-3);
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: 400;
+  white-space: nowrap;
+}
+/* Keep the saved dimensions legible when comparing them with a tool draft. */
+.editor-properties-drawer:has(.model-property-reference)
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']),
+    textarea,
+    .property-model-manager:not([data-empty]),
+    .select-trigger
+  ):disabled {
+  color: var(--muted);
+  opacity: 1;
+}
+.model-display-panel[data-sketch-display][hidden],
+.model-properties-dock[data-feature-workspace]:not([data-sketch-workspace]) .editor-filters-drawer,
+.model-properties-dock[data-sketch-workspace] > .model-display-panel:not([data-sketch-display]) {
+  display: none;
+}
+.model-properties-dock[data-sketch-workspace] .model-visibility-list {
+  min-height: 0;
+  overflow: auto;
+}
+.model-sketch-profiles {
+  min-height: 0;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  max-height: 44%;
+}
+.editor-properties-drawer:is([data-expanded='false'], :has(.properties-empty-state))
+  + .model-sketch-profiles {
+  max-height: none;
+}
+.model-sketch-profiles:empty {
   display: none;
 }
 .model-properties-content {
@@ -682,7 +716,20 @@
   color: var(--text-strong);
 }
 .layout-net-name {
+  position: relative;
   padding-left: 26px;
+}
+.layout-net-name::before {
+  content: '';
+  position: absolute;
+  left: 9px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--muted) 48%, transparent);
+}
+.layout-net-name[aria-pressed='true']::before {
+  background: var(--profile-accent);
 }
 .layout-net-name > span {
   flex: 1;

@@ -20,6 +20,8 @@ const bundle = await build({
   stdin: {
     contents: `import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
       import LayoutEditor from './components/LayoutEditor';
+      import {captureLayoutPNG} from './lib/drawing-export';
+      window.captureLayoutPNG=captureLayoutPNG;
       function Test(){const [board,setBoard]=useState(window.fixture.board);const [history,setHistory]=useState([]);
         const context=useRef(null);window.layoutContext=()=>context.current;
         return <LayoutEditor leftButtonDrag={window.fixture.leftButtonDrag} board={board} schematic={window.fixture.schematic} active agentContextRef={context}
@@ -628,14 +630,100 @@ try {
       const fill = canvas.locator('[data-copper-fill="pour"]');
       const savedPath = await fill.locator('[data-copper-zone]').getAttribute('d');
       await point(origin, true);
+      const original = (await renderedTracks()).sort(byTrackId);
+      const motion = canvas.locator('[data-footprint-motion]');
+      const pad = canvas.locator('[data-pad-id="A1-pad"] rect').first();
+      const lead = canvas.locator('[data-selection-id="underlying-track"]').first();
+      const other = canvas.locator('[data-pad-id="B2-pad"] rect').first();
+      const expectIndependentInk = async () => {
+        assert.equal(await pad.getAttribute('data-vector-ink'), null);
+        assert.equal(await lead.getAttribute('data-vector-ink'), null);
+        assert.equal(await other.getAttribute('data-vector-ink'), 'true');
+        assert.ok(await pad.isVisible());
+        // A horizontal SVG line has zero bounding-box height. Check the
+        // actual painted stroke and every parent instead of the box area.
+        const stroke = await lead
+          .locator('line:not([data-layout-track-target])')
+          .first()
+          .evaluate((line) => {
+            const style = getComputedStyle(line);
+            const mid = line.getPointAtLength(line.getTotalLength() / 2);
+            for (let node = line; node; node = node.parentElement) {
+              const parent = getComputedStyle(node);
+              if (
+                parent.display === 'none' ||
+                parent.visibility === 'hidden' ||
+                Number(parent.opacity) === 0
+              )
+                return false;
+            }
+            return (
+              style.stroke !== 'none' &&
+              parseFloat(style.strokeWidth) > 0 &&
+              line.isPointInStroke(mid)
+            );
+          });
+        assert.ok(stroke);
+      };
+      await expectIndependentInk();
+      assert.equal(await motion.count(), 0);
       await canvas.press('d');
+      await motion.waitFor({ state: 'attached' });
+      assert.ok(await motion.locator('[data-layout-track-target]').count());
+      assert.deepEqual((await renderedTracks()).sort(byTrackId), original);
+      const retained = await motion.elementHandle();
+      await clean();
+      const checkProjection = async (position) => {
+        const projected = await canvas.evaluate((svg, point) => {
+          const pad = svg.querySelector('[data-footprint-motion] [data-pad-id="A1-pad"] rect');
+          const { x, y, width, height } = pad.getBoundingClientRect();
+          const expected = new DOMPoint(point.x - 1.4, point.y - 1.4).matrixTransform(
+            svg.getScreenCTM(),
+          );
+          const outer = svg.getCTM();
+          const inner = pad.closest('[data-footprint-motion]').getCTM();
+          for (const key of ['a', 'b', 'c', 'd', 'e', 'f'])
+            if (Math.abs(outer[key] - inner[key]) >= 0.0001)
+              throw Error('Unexpected motion viewport matrix at ' + key);
+          return Math.hypot(expected.x - x - width / 2, expected.y - y - height / 2);
+        }, position);
+        assert.ok(projected < 0.1, 'Moving pad displaced by ' + projected + ' CSS px.');
+        assert.ok(await motion.locator('[data-pad-id="A1-pad"] rect').first().isVisible());
+      };
+      await checkProjection(origin);
+      const beforeZoom = await canvas.getAttribute('viewBox');
+      await page.mouse.wheel(0, -120);
+      await page.waitForFunction((before) => {
+        const svg = document.querySelector('[data-testid="layout-canvas"]');
+        return (
+          svg.hasAttribute('data-layout-camera-view') || svg.getAttribute('viewBox') !== before
+        );
+      }, beforeZoom);
+      const image = await canvas.evaluate(async (svg) => {
+        const png = await window.captureLayoutPNG(svg, { minX: 0, minY: 0, maxX: 80, maxY: 50 });
+        return [png.width, png.height, png.dataUrl.startsWith('data:image/png;base64,')];
+      });
+      assert.deepEqual(image, [1600, 1000, true]);
+      assert.notEqual(await canvas.getAttribute('viewBox'), beforeZoom);
+      await checkProjection(origin);
       await point({ x: 55, y: 25 });
       await preview.waitFor({ state: 'attached' });
+      await checkProjection({ x: 55, y: 25 });
+      assert.ok(await retained.evaluate((group) => group.isConnected));
+      await retained.dispose();
       assert.equal(await preview.getAttribute('data-track-drag-blocked'), 'false');
       assert.equal(await preview.getAttribute('data-track-drag-constrained'), 'false');
       assert.equal(await fill.locator('mask').count(), 0);
       await canvas.press('Escape');
       await preview.waitFor({ state: 'detached' });
+      assert.equal(await motion.count(), 0);
+      assert.equal(await canvas.locator('[data-footprint-motion-hidden]').count(), 0);
+      assert.equal(await canvas.getAttribute('data-layout-motion-active'), null);
+      assert.deepEqual((await renderedTracks()).sort(byTrackId), original);
+      await expectIndependentInk();
+      await canvas.press('Escape');
+      assert.equal(await pad.getAttribute('data-vector-ink'), 'true');
+      assert.equal(await lead.getAttribute('data-vector-ink'), 'true');
       await clean();
 
       const at = await screen(origin);
@@ -706,10 +794,18 @@ try {
 
       await point(origin, true);
       await canvas.press('m');
+      await canvas.locator('[data-footprint-motion]').waitFor({ state: 'attached' });
+      assert.equal(
+        await canvas.locator('[data-footprint-motion] [data-layout-track-target]').count(),
+        0,
+      );
+      await clean();
       await point(target);
       await expectPreview();
       await canvas.evaluate((svg) => {
-        svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
+        svg.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }),
+        );
       });
       await clean();
       await canvas.press('Enter');

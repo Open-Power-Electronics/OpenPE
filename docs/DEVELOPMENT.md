@@ -56,6 +56,10 @@ link to its GitHub release notes.
 
 Install Node.js 24 and Git, then clone [Open-Power-Electronics/OpenPE](https://github.com/Open-Power-Electronics/OpenPE) and open the checkout. On macOS, install Xcode Command Line Tools with `xcode-select --install`.
 
+Install Rust 1.92 or newer with Cargo and the `wasm32-unknown-unknown` target.
+With rustup and a current default toolchain, run `rustup target add wasm32-unknown-unknown`.
+Desktop installers already contain the compiled module.
+
 On Linux x64, follow the [Linux solver build steps](#maintainer-solver-builds)
 after `npm ci` and before
 starting the app, preparing examples or building OpenPE.
@@ -68,7 +72,7 @@ npm run dev
 
 If dependency installation skipped scripts, run `npm run postinstall` before starting Electron.
 
-`npm run dev` prepares formats and Home assets, verifies or downloads the
+`npm run dev` prepares PCB geometry, formats and Home assets, verifies or downloads the
 prebuilt solver resources, and starts Electron with renderer hot reload. Use
 `npm run dev -- --verbose` for preparation logs. If a solver release is
 unavailable, prepare [a verified local archive or rebuild](#solver-release-access).
@@ -98,7 +102,8 @@ Prepare missing CAD/thermal resources with `npm run thermal:prepare`, ngspice wi
 | -------------------------- | ----------------------------------------------------------------- |
 | `npm run check:docs`       | Check names, links, npm commands and inline test and script paths  |
 | `npm run typecheck`        | Check architecture boundaries and TypeScript                      |
-| `npm test`                 | Regenerate formats, check architecture and run data/runtime tests |
+| `npm test`                 | Prepare geometry and formats, check architecture and run tests    |
+| `npm run build:geometry`   | Compile or verify the local PCB WebAssembly module                |
 | `npm run build:format`     | Generate schemas, validators and service bundles                  |
 | `npm run examples:prepare` | Prepare portable Home assets and verify original projects         |
 | `npm run build`            | Prepare resources and build the renderer                          |
@@ -108,6 +113,17 @@ Use the [verification index](ARCHITECTURE.md#verification) to select Node tests
 and pass their paths after `npm test --`. For example, check the Home catalog,
 native opening and recovery with `npm test -- tests/reference-home.test.ts tests/example-projects.test.ts`.
 The [fixture index](../tests/fixtures/README.md) lists the inputs.
+
+Development, tests and production builds check the SHA-256 hashes of the Rust
+sources, Cargo manifest, lockfile, build script and generated module before
+reusing it. A cache miss runs Cargo offline with the lockfile. Only the
+generated `public/pcb-geometry.wasm` ships alongside the compiler worker.
+After a Rust change during development, run `npm run build:geometry` and
+reload the renderer after saving. Use `npm run build:geometry -- --force`
+after a toolchain change. Run the native unit tests with
+`cargo test --locked --offline --manifest-path rust/pcb-geometry/Cargo.toml`.
+Release builds compile once with Rust 1.92.0 and each host checks the same
+module and source receipt before testing and packaging.
 [Example regeneration](EXAMPLES.md#regeneration-and-resource-preparation) covers
 the native projects and pinned KiCad versions.
 
@@ -135,17 +151,27 @@ that seal. This build uses no Apple signing credentials and is not notarized.
 
 ### Release candidates
 
-The manual [Release build workflow](../.github/workflows/release-build.yml) builds
-Windows x64 and macOS arm64 on native runners and Linux x64 in a digest-pinned
-Debian 13 container. The requested version must match `package.json`. It runs
-documentation, type and full test checks before packaging, and uploads the
-matching installers and their SHA-256 checksums as workflow artifacts. It does
-not push code, create tags or publish GitHub Releases.
-Review all platform results before approving publication.
+The [Release build workflow](../.github/workflows/release-build.yml) runs
+manually with read-only repository access. It builds candidates for review.
+Tagging and publication are separate maintainer actions.
 
-Publish the four installers listed above and put the verified SHA-256 values in
-the release notes. The workflow checksum files serve build verification. GitHub
-adds two source archives, for six entries on the Release page.
+1. Review the [release notes](releases/v0.3.0.md), the Home update highlights
+   and the version in `package.json`, `package-lock.json` and the workflow
+   default. Use the numeric version without the leading `v` for `expected_version`.
+2. Select **Actions → Release build (no publication) → Run workflow** on the
+   reviewed ref. Record the run's commit SHA. The workflow shares one Rust
+   geometry build across Windows x64, macOS arm64 and the pinned Debian 13
+   x64 container. Each host checks the version, documentation, types and
+   full test suite before packaging.
+3. Check the shared geometry job and all three packaging jobs. Download one
+   `OpenPE-<version>-<platform>` artifact per platform. Each includes
+   `SHA256SUMS`. Verify the four installers against their respective checksum
+   files and job summaries. Extract each artifact into its own directory so
+   one checksum file cannot overwrite another.
+4. After approval, tag the exact reviewed commit as `v<version>`. Attach the
+   four installers and include the verified SHA-256 values in the release
+   notes. GitHub supplies the two source archives. Leave workflow-only files,
+   including the shared geometry module, off the public asset list.
 
 The Linux job rebuilds the existing pinned solver archives with the documented
 toolchain, then prepares them locally. File or archive hash differences fail
@@ -158,14 +184,18 @@ separate maintainer rebuild and reviewed pin update before a candidate can ship.
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `.openpe/`                   | Development and test caches, temporary fixtures, local inputs and optional app data overrides                  |
 | `test-results/`              | Check outputs, temporary profiles, audit inputs and [benchmark snapshots](LAYOUT.md#examples-and-verification) |
-| `.next/`, `out/`, `release/` | Renderer builds, packages and maintainer solver archives                                                       |
+| `.next/dev/`, `.next/cache/` | Local development output and rebuildable compiler caches                                                       |
+| `out/`, `release/`           | Exported renderer, packages and maintainer solver archives                                                     |
 | `tmp/`                       | Local experiments                                                                                              |
 
-Classify ignored files by their consumers before cleanup. Resolve each target
-inside the workspace and reject links before recursive operations. Keep native
-designs, prepared offline resources, corresponding sources and notices, current
-builds, recovery and private Git history. See [Storage and build boundaries](ARCHITECTURE.md#storage-and-build-boundaries)
-for application-owned stores and generated files.
+Review ignored paths with `git status --ignored --short` before cleanup. Stop
+the relevant test or development process first. Resolve each target inside
+the workspace and reject links before recursive operations. Inspect temporary
+folders for nested repositories, audit inputs and recovery data. Keep native
+designs, offline resources, corresponding sources, notices and current builds.
+The [saved plugin results](PLUGINS.md#project-data-directories) beside examples
+are independent of test output. See [Storage and build boundaries](ARCHITECTURE.md#storage-and-build-boundaries)
+for the application-owned stores and generated files.
 
 ## Solver release access
 

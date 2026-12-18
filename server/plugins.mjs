@@ -127,12 +127,16 @@ export function normalizePlugins(provider, data) {
 export function createPluginService(cwd, options = {}) {
   const installations = createPluginInstallations(options.dataDir);
   const run =
-    options.run || ((provider, args, signal) => runPluginCommand(provider, args, cwd, signal));
+    options.run ||
+    ((provider, args, signal) =>
+      runPluginCommand(provider, args, cwd, signal, { resolve: options.resolve }));
   const catalogs = new Map();
   const cache = new Map();
   const now = options.now || Date.now;
   const toggle =
-    options.toggle || ((id, enabled, signal) => setCodexPluginEnabled(id, enabled, cwd, signal));
+    options.toggle ||
+    ((id, enabled, signal) =>
+      setCodexPluginEnabled(id, enabled, cwd, signal, { resolve: options.resolve }));
   const capabilities = new Map();
   async function detect(provider, signal) {
     const { stdout } = await run(provider, ['--help'], signal);
@@ -153,6 +157,11 @@ export function createPluginService(cwd, options = {}) {
     return supported;
   }
   const service = {
+    invalidate(provider) {
+      cache.delete(provider);
+      capabilities.delete(provider);
+      catalogs.delete(provider);
+    },
     async list(provider, signal, refresh = false) {
       if (!isPluginProvider(provider)) throw new Error('Unknown agent.');
       if (signal.aborted) throw new Error('Plugin operation cancelled.');
@@ -341,6 +350,8 @@ export function registerPlugins(app, cwd, options = {}) {
     )
       return res.status(400).json({ error: 'Invalid plugin action. Use a plugin@marketplace ID.' });
     if (closed) return res.status(503).json({ error: 'The local service is shutting down.' });
+    if (options.changing?.(provider))
+      return res.status(409).json({ error: 'The Agent CLI selection is changing.' });
     if (active.has(provider))
       return res
         .status(409)
@@ -364,6 +375,8 @@ export function registerPlugins(app, cwd, options = {}) {
   app.get('/api/plugins', (req, res) => handle(req, res, false));
   app.post('/api/plugins', (req, res) => handle(req, res, true));
   return {
+    busy: (provider) => active.has(provider),
+    invalidate: (provider) => service.invalidate(provider),
     close() {
       closed = true;
       for (const control of active.values()) control.abort();

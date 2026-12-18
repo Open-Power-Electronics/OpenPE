@@ -136,7 +136,7 @@ const operationCommand = (...args: Parameters<typeof definition>): CoreDefinitio
 export const layoutQueryDefinitions: CoreDefinition[] = [
   definition(
     'layout.model.transform',
-    'Transform one zero-based selected solid in a supplied 3D model draft. Seat its lowest point on local Z=0, mirror X or Y about the origin, align XY to a footprint pad ID or make copies at signed XYZ spacing in mm. Returns {bodies,selected} without editing. Supply bodies to layout.model.draw to apply.',
+    'Transform one zero-based selected solid in a supplied 3D model draft. Seat a primitive or untreated extrusion on local Z=0, mirror X or Y about the origin, align XY to a footprint pad ID or make copies at signed XYZ spacing in mm. Returns {bodies,selected} without editing. Supply bodies to layout.model.draw to apply.',
     {
       footprintId: identity,
       bodies: componentStepBodiesSchema,

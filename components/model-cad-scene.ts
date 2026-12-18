@@ -6,6 +6,12 @@ import {
 } from '../lib/model-cad';
 import { disposeModelGroup, type MeshData } from '../lib/model-mesh';
 import { prepareModelCadPreview } from '../lib/model-cad-preview';
+import { modelCadUsesResultTopology } from '../lib/model-cad-selection';
+import {
+  modelCadTopology,
+  type ModelCadDisplayEdge,
+  type ModelCadSurface,
+} from './model-cad-boundaries';
 import { modelCadKernelMesh, modelCadMesh, setModelCadPose } from './model-cad-mesh';
 
 // Snapshot only the parameters that construct the mesh. Names, feature IDs and
@@ -19,6 +25,7 @@ type Entry = {
   key: string;
   control?: AbortController;
   failed?: string;
+  topology?: ReturnType<typeof modelCadTopology>;
   pendingMeshes?: readonly MeshData[];
 };
 type Options = {
@@ -27,6 +34,13 @@ type Options = {
   onError?: (message: string) => void;
   loadAdvanced?: (body: ModelCadObject, signal: AbortSignal) => Promise<readonly MeshData[]>;
 };
+
+/** A pending or failed placeholder cannot stand in for the installed solid. */
+export function hasModelCadPreview(group: THREE.Group) {
+  return (
+    group.visible && group.children.some((node) => node.visible && !node.userData.modelCadPending)
+  );
+}
 
 /** Own one scene-local CAD group, never shared component templates or other previews. */
 export function createModelCadScene(
@@ -57,6 +71,8 @@ export function createModelCadScene(
       return;
     }
     const mesh = modelCadKernelMesh(entry.body, meshes, preview);
+    if (!preview && modelCadUsesResultTopology(entry.body))
+      entry.topology = modelCadTopology(meshes);
     restoreSelection();
     root.remove(entry.mesh);
     disposeModelGroup(entry.mesh);
@@ -96,7 +112,20 @@ export function createModelCadScene(
       })
       .catch((error: unknown) => failed(entry, error));
   }
+  function topology(body: ModelCadObject) {
+    const entry = entries.get(body.id);
+    // A replacement preview hides the source mesh. Its topology is still
+    // needed for additive picks on the unchanged base during treatment.
+    if (!entry?.topology || (entry.body !== body && entry.key !== meshKey(body))) return;
+    return entry.topology;
+  }
   return {
+    faces(body: ModelCadObject): readonly ModelCadSurface[] {
+      return topology(body)?.faces ?? [];
+    },
+    edges(body: ModelCadObject): readonly ModelCadDisplayEdge[] {
+      return topology(body)?.edges ?? [];
+    },
     update(objects: readonly ModelCadObject[]) {
       if (disposed) return;
       const next = objects.map((body) => ({ body, key: meshKey(body) }));

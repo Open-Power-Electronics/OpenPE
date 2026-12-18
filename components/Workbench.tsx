@@ -1,4 +1,5 @@
 'use client';
+import { OperationNotice, operationMessage } from './OperationNotice';
 import { registerPcbDesignCapability } from '../plugins/pe-layout-skill/renderer/capabilities';
 import { registerRuntimePluginCapabilities } from '../plugins/runtime/client';
 import PropertyDeleteButton from './PropertyDeleteButton';
@@ -21,7 +22,7 @@ import {
 import { createPortal } from 'react-dom';
 import { ProjectCore } from '@/core/project-core';
 import { scheduleSchematicMotion } from './schematicMotion';
-import { prepareBoardSource } from './projectPreparation';
+import { prepareBoardSource, prepareSettledPosition } from './projectPreparation';
 import { isCommandModifier } from '@/lib/command-modifier';
 import PanelFindController, { type PanelFindHandle } from './PanelFindController';
 import {
@@ -35,8 +36,11 @@ import { desktopChrome } from '@/lib/desktop-chrome';
 import { createNativeProjectDirtyChecker } from '@/lib/native-project-dirty';
 import { createBlankProject, DEFAULT_PROJECT_FILENAME } from '@/lib/create-blank-project';
 import { modelCadFromProject, MODEL_CAD_EXTENSION } from '@/lib/model-cad';
+import { readAssemblyArchive } from '@/lib/assembly-fcstd';
+import { readBrowserAssembly, type BrowserAssembly } from './browser-assembly';
 import { prepareModelCadObjects } from './model-cad-preparation';
 import { createPCBDisplaySession, pcbCalculationPorts } from './pcbCommitFill';
+import { preparePCBGeometry } from './pcbGeometryRuntime';
 import { createCapabilityHost, type CapabilityActor } from '@/api/capabilities';
 import { registerProjectCapabilities } from '@/core/register-project';
 import {
@@ -112,7 +116,7 @@ import {
   type SheetPropertiesDraft,
 } from './SchematicSheets';
 import { api } from '@/lib/bridge';
-import { downloadBytes, downloadText } from '@/lib/download';
+import { downloadBytes, downloadText, prepareProjectDownloads } from '@/lib/download';
 import { projectExportFormats, type ProjectExportFormat } from '@/lib/export-formats';
 import {
   getProjectPadPlacementRules,
@@ -413,7 +417,6 @@ type Modal =
   | 'library'
   | 'settings'
   | 'agent-settings'
-  | 'render-settings'
   | 'rules'
   | 'about'
   | 'parts'
@@ -485,6 +488,7 @@ export default function Workbench({
   initialState: providedInitialState,
   getInitialState,
   getInitialProject,
+  initialBrowserAssembly,
   fileId,
   initiallyDirty,
   initialNotice,
@@ -517,6 +521,7 @@ export default function Workbench({
   initialState?: DocumentState;
   getInitialState?: (id: string) => DocumentState | undefined;
   getInitialProject?: (id: string, source: string) => Project | undefined;
+  initialBrowserAssembly?: BrowserAssembly;
   fileId?: string;
   initiallyDirty: boolean;
   initialNotice?: string;
@@ -536,6 +541,7 @@ export default function Workbench({
     notice?: string,
     openKey?: string,
     reportOpening?: (status: LoadingStatus) => void,
+    browserAssembly?: BrowserAssembly,
   ) => Promise<void>;
   onCloseProject: (id: string) => Promise<boolean>;
   onProjectAction: (id: string, action: ProjectAction) => void;
@@ -560,6 +566,9 @@ export default function Workbench({
     (next) => next,
   );
   const [pcbDisplay] = useState(createPCBDisplaySession);
+  useEffect(() => {
+    void preparePCBGeometry();
+  }, []);
   useLayoutEffect(() => pcbDisplay.dispose, [pcbDisplay, active, documentId]);
   const [core] = useState(() => {
     const next = new ProjectCore(
@@ -706,7 +715,6 @@ export default function Workbench({
     if (annotating) setSchematicTool('select');
   }, [annotating]);
   const [modelMode, setModelMode] = useState('Interaction mode');
-  const [modelErrorTarget, setModelErrorTarget] = useState<HTMLSpanElement | null>(null);
   const moveRequestSequence = useRef(0);
   const [schematicMoveMode, setSchematicMoveMode] = useState<'move' | 'drag' | null>(null);
   const [schematicMoveRequest, setSchematicMoveRequest] = useState<SchematicMoveRequest | null>(
@@ -884,6 +892,8 @@ export default function Workbench({
   const [pendingConfirmationAction, setPendingConfirmationAction] = useState<CloseChoice | null>(null);
   const [confirmError, setConfirmError] = useState('');
   const nativeFileBusy = useRef(false);
+  const [savingProject, setSavingProject] = useState(false);
+  const browserAssembly = useRef<BrowserAssembly | null>(initialBrowserAssembly ?? null);
   const confirmBusyRef = useRef(false);
   const [view, setView] = useState<EditorView>(sourceDraft !== null ? 'source' : 'canvas');
   const [editorLoading, setEditorLoading] = useState<LoadingStatus | null>(null);
@@ -1631,7 +1641,9 @@ export default function Workbench({
   const sourceFiles = useMemo(() => {
     const nativeNames = new Set(nativeSource.files.map((file) => file.name));
     return [
-      ...nativeSource.files,
+      ...nativeSource.files.map(file => file.encoding === 'fcstd'
+        ? { ...file, readOnly: true, previewStatus: 'Assembly XML · Edit in Assembly' }
+        : file),
       ...directoryObservation.files.filter((file) => !nativeNames.has(file.name)),
     ];
   }, [nativeSource.files, directoryObservation.files]);
@@ -1656,10 +1668,6 @@ export default function Workbench({
   const unsaved = dirty || sourcePending || directoryObservation.pending || drawingPending;
   const [editorReset, setEditorReset] = useState(0);
   const [actionError, reportError] = useState(initialNotice ?? '');
-  const operationNoticeText = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    if (operationNoticeText.current) operationNoticeText.current.scrollTop = 0;
-  }, [actionError]);
   const netVisibility = useSchematicNetVisibility(pages);
   const displayLayers = useMemo(
     () => ({
@@ -2094,6 +2102,15 @@ export default function Workbench({
     },
     [core, reportError],
   );
+  const preparePosition = useCallback(
+    (board: PCB, canRun: () => boolean) =>
+      prepareSettledPosition(
+        (signal) => core.prepareFootprintPosition(board, signal),
+        () => pcbDisplay.position(board),
+        () => canRun() && !nativeFileBusy.current && !closingDocument.current,
+      ),
+    [core, pcbDisplay],
+  );
   const pendingBoardCommit = useRef<AbortSignal | null>(null);
   const commitBoardWithFill = useCallback(
     (board: PCB, source: FootprintSource | undefined, edit: 'footprint-position' | undefined, signal: AbortSignal) => {
@@ -2403,6 +2420,7 @@ export default function Workbench({
         throw new Error('Review pending model or log file edits in Source before saving.');
     };
     nativeFileBusy.current = true;
+    setSavingProject(true);
     let wroteProject = false;
     try {
       checkOrdinaryDrafts();
@@ -2453,7 +2471,27 @@ export default function Workbench({
         setFilename(result.name);
         setLocalExample(result.localExample ?? (saveAs ? false : localExample));
       } else {
-        for (const file of saveProject.nativeFiles.files) downloadText(file.source, file.name);
+        const { assembly, primary, support } = prepareProjectDownloads(saveProject.nativeFiles);
+        if (assembly) {
+          const existing = browserAssembly.current;
+          let bytes: Uint8Array;
+          if (existing?.source === assembly.source) {
+            bytes = new Uint8Array(await existing.archive.arrayBuffer());
+          } else {
+            const response = await api('model-cad/fcstd', {
+              method: 'POST',
+              body: JSON.stringify({ model: modelCadFromProject(saveProject) }),
+              signal,
+            });
+            bytes = new Uint8Array(await response.arrayBuffer());
+            if (readAssemblyArchive(bytes) !== assembly.source)
+              throw new Error('The prepared FreeCAD document does not match the current Assembly.');
+          }
+          checkSaveBasis();
+          downloadBytes(bytes, assembly.name, 'application/x-extension-fcstd');
+        }
+        for (const file of primary) downloadText(file.source, file.name);
+        if (support) downloadBytes(support.bytes, support.name, 'application/zip');
         wroteProject = true;
       }
       if (projectRef.current !== snapshot || sourceDraftRef.current !== null) {
@@ -2486,6 +2524,7 @@ export default function Workbench({
       return e as Error;
     } finally {
       nativeFileBusy.current = false;
+      setSavingProject(false);
     }
   }
   async function exportFile(
@@ -2708,8 +2747,19 @@ export default function Workbench({
     notice?: string,
     openKey?: string,
     reportOpening?: (status: LoadingStatus) => void,
+    browserFile?: BrowserAssembly,
   ) {
-    await onAddProject(loaded, name, unsaved, brief, grant, notice, openKey, reportOpening);
+    await onAddProject(
+      loaded,
+      name,
+      unsaved,
+      brief,
+      grant,
+      notice,
+      openKey,
+      reportOpening,
+      browserFile,
+    );
   }
   function open() {
     void openDocument();
@@ -3517,6 +3567,7 @@ export default function Workbench({
         sourceFile: diskObservationSelected ? null : (observedSourceFile?.name ?? null),
         sourceReadOnly:
           diskObservationSelected ||
+          observedSourceFile?.encoding === 'fcstd' ||
           (!!observedSourceFile && 'readOnly' in observedSourceFile && observedSourceFile.readOnly),
         dirty: nativeProjectDirty(state.project, cleanSourceRef.current, filenameRef.current),
         layers: displayLayers,
@@ -4023,6 +4074,7 @@ export default function Workbench({
           ? [
               {
                 label: 'Save',
+                disabled: savingProject,
                 separatorBefore: true,
                 run: () => {
                   void save();
@@ -4030,6 +4082,7 @@ export default function Workbench({
               },
               {
                 label: 'Save as',
+                disabled: savingProject,
                 run: () => {
                   void save(true);
                 },
@@ -4070,7 +4123,12 @@ export default function Workbench({
                     },
                   ]
                 : []),
-              { label: 'Close project', separatorBefore: true, run: requestProjectClose },
+              {
+                label: 'Close project',
+                separatorBefore: true,
+                disabled: savingProject,
+                run: requestProjectClose,
+              },
             ]
           : []),
       ],
@@ -4478,7 +4536,6 @@ export default function Workbench({
   );
   const applyChatProposal = useEditorAction(onApply);
   const openChatSettings = useCallback(() => setModal('agent-settings'), []);
-  const openRenderSettings = useCallback(() => setModal('render-settings'), []);
   const newChatSession = useEditorAction(() => {
     const candidate = createSession();
     setSessionState((current) => openNewSession(current, candidate, runningSessions));
@@ -5575,6 +5632,7 @@ export default function Workbench({
     () => titlebarMenuOptions(titlebarMenus[0].items),
     [
       hasDocument,
+      savingProject,
       canExportBoard,
       canExportModel,
       exampleList.sections,
@@ -5632,6 +5690,7 @@ export default function Workbench({
               className="header-project-close"
               icon={X}
               label="Close project"
+              disabled={savingProject}
               onClick={closeHeaderProject}
             />
           </>
@@ -5643,6 +5702,7 @@ export default function Workbench({
       projectOpening,
       openWorkspaceHome,
       hasDocument,
+      savingProject,
       headerProjectTitle,
       hasNativeTitlebar,
       headerFileOptions,
@@ -5655,27 +5715,7 @@ export default function Workbench({
     ],
   );
   const operationNotice = active && !projectOpening && actionError && (
-    <div className="workbench-operation-notice" data-agent-private>
-      <AlertCircle size={16} aria-hidden="true" />
-      <span ref={operationNoticeText} role="alert" tabIndex={0}>
-        {actionError}
-      </span>
-      <ToolButton
-        label="Dismiss message"
-        onKeyDown={(event) => {
-          if (editComposing.current || event.nativeEvent.isComposing || event.keyCode === 229)
-            event.preventDefault();
-        }}
-        onPointerDown={(event) => {
-          if (editComposing.current) event.preventDefault();
-        }}
-        onClick={() => {
-          if (!editComposing.current) reportError('');
-        }}
-      >
-        <X size={14} aria-hidden="true" />
-      </ToolButton>
-    </div>
+    <OperationNotice message={actionError} composing={editComposing} onDismiss={() => reportError('')} />
   );
   const createWorkspaceProject = useEditorAction(() => newFile());
   const openWorkspaceProject = useEditorAction(() => void open());
@@ -5874,6 +5914,7 @@ export default function Workbench({
         hidden={view !== 'canvas' && view !== '3d'}
         active={active && screen === 'workspace'}
         ruleStatus={ruleStatus}
+        modeActions={view === 'canvas' && schematicModeActions}
         centerCoordinates
         mode={
           view === '3d'
@@ -5905,9 +5946,6 @@ export default function Workbench({
           ) : undefined
         }
         status={draftStatus || undefined}
-        controls={
-          view === '3d' ? <span className="model-error-target" ref={setModelErrorTarget} /> : undefined
-        }
         actions={gridDensityControl}
       />
     ),
@@ -5924,6 +5962,7 @@ export default function Workbench({
       gridDensityControl,
       draftStatus,
       ruleStatus,
+      schematicModeActions,
     ],
   );
   const schematicViewFocus =
@@ -6109,6 +6148,7 @@ export default function Workbench({
             <WorkspaceDivider active={active && screen === 'workspace'} />
             <section
               className="editor"
+              aria-busy={savingProject}
               data-editor-view={view}
               data-drawing-open={drawingOpen || undefined}
               data-drawing-transition={drawingTransition ?? undefined}
@@ -6271,7 +6311,6 @@ export default function Workbench({
                           leftButtonDrag={appearanceSettings.appearance.leftButtonDrag}
                           onError={reportError}
                         />
-                        {view === 'canvas' && schematicModeActions}
                         {schematicAgentStatus && (
                           <div className="schematic-agent-status">
                             {schematicAgentBusy && <LoadingSignal />}
@@ -6709,6 +6748,7 @@ export default function Workbench({
                             !modal &&
                             !confirmation
                           }
+                          onPreparePosition={preparePosition}
                           onCommit={commitBoardWithFill}
                           fileId={fileId}
                           projectSource={source}
@@ -6717,7 +6757,6 @@ export default function Workbench({
                             view === 'layout' && canPickRuleTarget ? startRuleTargetPick : undefined
                           }
                           ruleTargetPicker={view === 'layout' ? currentRuleTargetPicker : undefined}
-                          spiceAvailable={spiceAvailable}
                           onSavePartProperties={saveLayoutPartProperties}
                           onEditFootprintText={editFootprintText}
                           onRequestSave={requestPropertiesSave}
@@ -6925,7 +6964,6 @@ export default function Workbench({
                             sidebarVisible={rightSidebarVisible}
                             sidebarSizing={assemblySidebarSizing}
                             onShowSidebar={showRightSidebar}
-                            onRenderSettings={openRenderSettings}
                             active={
                               active &&
                               screen === 'workspace' &&
@@ -6941,7 +6979,6 @@ export default function Workbench({
                               view === '3d' && canPickRuleTarget ? startRuleTargetPick : undefined
                             }
                             ruleTargetPicker={view === '3d' ? currentRuleTargetPicker : undefined}
-                            spiceAvailable={spiceAvailable}
                             onSavePartProperties={saveLayoutPartProperties}
                             onFootprintChange={saveComponentFootprint}
                             onRequestSave={requestPropertiesSave}
@@ -6952,10 +6989,10 @@ export default function Workbench({
                             schematic={boardSchematic!}
                             grid={grid}
                             gridSpacing={modelGridSpacing}
+                            gridSettings={editorGrids['3d']}
                             viewState={pcb3DView}
                             statusBar={view === '3d' ? drawingStatusBar : undefined}
                             rulePanel={view === '3d' ? rulePanel : undefined}
-                            errorTarget={modelErrorTarget}
                             annotationProps={modelAnnotationProps}
                             modelCad={modelCad}
                             undoDepth={coreSnapshot.undoDepth}
@@ -7127,17 +7164,31 @@ export default function Workbench({
           type="file"
           hidden
           multiple
-          accept=".kicad_pro,.kicad_sch,.kicad_pcb"
+          accept=".kicad_pro,.kicad_sch,.kicad_pcb,.FCStd"
           onChange={(event) => {
             const selected = Array.from(event.currentTarget.files ?? []);
-            const f = selected.find((file) => file.name.endsWith('.kicad_pro')) ?? selected[0];
+            const f = selected.find((file) => /\.kicad_pro$/i.test(file.name)) ??
+              selected.find((file) => /\.kicad_(pcb|sch)$/i.test(file.name)) ?? selected[0];
             event.currentTarget.value = '';
             if (!f) return;
             void runProjectOpen(
               { label: 'Reading selected files', detail: f.name },
               async (report) => {
+                const companions = selected.filter((file) => /\.fcstd$/i.test(file.name));
+                if (companions.length > 1) throw new Error('Choose just one matching .FCStd file.');
+                const browserFile = companions.length
+                  ? await readBrowserAssembly(companions[0])
+                  : undefined;
                 const files = await Promise.all(
-                  selected.map(async (file) => ({ name: file.name, source: await file.text() })),
+                  selected.map(async (file) => {
+                    if (browserFile && file === companions[0])
+                      return {
+                        name: file.name,
+                        source: browserFile.source,
+                        encoding: 'fcstd' as const,
+                      };
+                    return { name: file.name, source: await file.text() };
+                  }),
                 );
                 report({ label: 'Validating selected files', detail: f.name });
                 const d = projectFromNativeFiles({ entry: f.name, files });
@@ -7149,6 +7200,8 @@ export default function Workbench({
                   undefined,
                   undefined,
                   `browser:${f.name}:${d.id}`,
+                  report,
+                  browserFile,
                 );
               },
             );
@@ -7406,16 +7459,10 @@ export default function Workbench({
             />
           </DeferredDialog>
         )}
-        {(modal === 'settings' || modal === 'agent-settings' || modal === 'render-settings') && (
+        {(modal === 'settings' || modal === 'agent-settings') && (
           <DeferredDialog title="Settings" onClose={() => setModal(null)}>
             <SettingsDialog
-              initialSection={
-                modal === 'render-settings'
-                  ? 'render'
-                  : modal === 'agent-settings'
-                    ? 'agents'
-                    : 'appearance'
-              }
+              initialSection={modal === 'agent-settings' ? 'agents' : 'appearance'}
               appearance={appearanceSettings}
               agents={agents}
               detecting={detecting}
@@ -7432,7 +7479,7 @@ export default function Workbench({
             kind={confirmation.kind}
             documentTitle={confirmation.documentTitle ?? project?.name ?? project?.schematic.title}
             pendingAction={pendingConfirmationAction}
-            error={confirmError}
+            error={operationMessage(confirmError)}
             onCancel={cancelConfirmation}
             onConfirm={finishConfirmation}
           />

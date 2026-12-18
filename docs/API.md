@@ -134,7 +134,7 @@ type RevisionResult = { revision: string };
 type EditResult = RevisionResult & { selection?: string[] };
 type NativeFiles = {
   entry: string;
-  files: { name: string; source: string; encoding?: 'latin1' }[];
+  files: { name: string; source: string; encoding?: 'latin1' | 'fcstd' }[];
 };
 type CoreMetadata = {
   revision: string;
@@ -762,8 +762,11 @@ type MachiningPart = Pick<ModelCadObject,
 Use a fresh UUID for `add`. For `update`, obtain `part` with
 `modelCad.machining`, edit dimensions or the ordered list of 0–31 cutters
 and keep the same UUID. Each shape obeys the final CAD size and edge limits.
-A regular hexagon has two vertices on X and flats parallel to X. The read
-query and updates reject unsupported stock or Boolean geometry.
+A regular hexagon has two vertices on X and flats parallel to X.
+The query exposes rectangular and circular extrusion stock as box and
+cylinder dimensions respectively. An update keeps the existing extrusion
+profile while its stock type remains the same and untapered. Arbitrary
+polygons and unsupported Boolean trees remain ineligible.
 [Assembly](LAYOUT.md#model-cad) defines editable cuts and
 [EMC Flyback](EMC-FLYBACK.md#rebuild-in-assembly) gives a dimensioned example.
 
@@ -780,7 +783,7 @@ type ModelCadProfile =
   | { kind: 'circle' }
   | { kind: 'polygon'; points: { x: number; y: number }[] };
 type ModelCadShape = {
-  kind: 'box' | 'cylinder' | 'extrusion' | 'boolean';
+  kind: 'box' | 'cylinder' | 'sphere' | 'cone' | 'extrusion' | 'boolean';
   size: ModelCadVector; // 0.5–1,000 mm; Boolean uses a conservative envelope.
   topDiameterMm?: number; // Only on a tapered cylinder, smaller than the base.
   profile?: ModelCadProfile; // Required only for extrusion.
@@ -789,6 +792,11 @@ type ModelCadShape = {
     distanceMm: number; // 0.01–500 mm, with positive remaining height/area.
     edges: string[]; // Exact semantic base-edge IDs.
   };
+  finishes?: {
+    kind: 'chamfer' | 'fillet';
+    distanceMm: number;
+    edges: { min: ModelCadVector; max: ModelCadVector; lengthMm: number }[];
+  }[];
   boolean?: {
     // Required only for Boolean.
     operation: 'union' | 'difference' | 'intersection';
@@ -810,9 +818,15 @@ type ModelCadObject = {
   profile?: ModelCadShape['profile'];
   topDiameterMm?: number;
   edgeTreatment?: ModelCadShape['edgeTreatment'];
+  finishes?: ModelCadShape['finishes'];
   boolean?: ModelCadShape['boolean'];
 };
 ```
+
+A [native Assembly companion](FORMAT.md#model-cad-parameters) uses
+`encoding: 'fcstd'` only for the matching `.FCStd` entry in `NativeFiles`.
+Its `source` is the read-only `Document.xml` representation. FreeCAD resaves use the validated Assembly projection. Ordinary Source and
+Agent file writes cannot replace it. Edit solids through the CAD commands.
 
 Set `footprintId` on a solid or machining part to
 [represent a package in Assembly](LAYOUT.md#model-resolution-and-alignment).
@@ -827,9 +841,17 @@ and centred bounds matching X/Y dimensions. Extrusion depth is Z.
 An optional cylinder `topDiameterMm` (at least 0.5 mm and over 0.000001 mm
 smaller than the base) forms a prepared analytical frustum. Its base is at
 local −Z and its top at +Z. It permits whole-body selection and Booleans.
-Edge treatments are unavailable on a taper.
+A sphere requires equal X, Y and Z diameters and has no selectable edges.
+A cone uses equal base diameters X/Y and height Z. Its apex is at local +Z.
+Its base edge is `profile:bottom:0`. Frusta use result edges.
 
-Dedicated local-hole fields are unsupported, including empty `holes` arrays; native files containing them are rejected without rewriting. Openings use sketch contour Difference before extrusion. Edge treatment accepts 1–448 unique IDs: `profile:top:N`, `profile:bottom:N` or `side:N`. Indices address current base-profile segments. Circle profiles have only profile index 0 and no vertical seam. The host requires one exact matching base curve per ID; missing or ambiguous topology rejects the operation. Boolean bodies expose no editable edge catalogue.
+Dedicated local-hole fields are unsupported, including empty `holes` arrays; native files containing them are rejected without rewriting. Openings use sketch contour Difference before extrusion. Edge treatment accepts 1–448 unique IDs: `profile:top:N`, `profile:bottom:N` or `side:N`. Indices address current base-profile segments. Circle profiles have only profile index 0 and no vertical seam. The host requires one exact matching base curve per ID; missing or ambiguous topology rejects the operation. For a prepared result, `finishes` applies 1–16 sequential groups on a shape.
+Each group specifies a size of 0.01–500 mm and 1–64 unique edges. Each edge
+uses its local minimum and maximum XYZ coordinates and positive length in mm
+on the result of the preceding operation. The host resolves exactly one
+curve. The full tree allows up to 448 result-edge references. UI selection
+indices and tessellation are excluded. Component STEP bodies retain their
+own shape set, including nested operands.
 
 Boolean operand trees omit IDs/material and contain at most 32 operations with
 Boolean nesting depth four below the root. Operands retain local XYZ poses; the
@@ -914,7 +936,8 @@ type PadPlacementRuleState = {
 `part.tags.get` takes the native schematic `partId` and returns
 `{tags: [{id, name, color, assigned, count}]}`. Each row includes the
 component's membership and the number of current components with that tag.
-The query lists only applied project tags. It returns `{tags: []}` if the
+The query lists stored project tags, including the
+[initial Default tag](CORE.md#component-tags). It returns `{tags: []}` if the
 project has none. For an untagged component every row has `assigned: false`.
 
 `part.tags` takes `{partId, tagId, assigned, name?, color?}`. To create a
@@ -1669,11 +1692,17 @@ steps are load-only and leave project data and undo history intact.
 
 Agent identities are shared by the renderer, recovery and generated service catalog from [`lib/agent-providers.ts`](../lib/agent-providers.ts). Local detection always returns all supported entries; missing executables do not remove supported identities from Settings or the picker.
 
-On Windows, Codex detection, model discovery and execution share CLI lookup. The npm installation in the standard per-user prefix takes precedence over the desktop process's inherited PATH. OpenPE launches its native Windows executable directly with the console hidden and owns its stdio and process lifecycle. If the npm installation is incomplete, lookup checks PATH and then the standard standalone installation directory.
+Detection, model discovery, Workbench and Raw KiCad chat and provider CLI operations share one service-owned resolver. A manually selected launcher takes precedence for that provider. If it disappears, the service reports the selected path with `custom: true` and an error until the user replaces it or restores automatic detection. Changing the selection rejects concurrent changes and conflicting turns or plugin operations. Success discards only that provider's idle continuations and plugin cache. The renderer refreshes detection and invalidates its model catalogs. Cancellation, rejected probes and failed writes retain the previous settings.
 
-Claude Code detection, model discovery and execution also share CLI lookup. On Windows, an npm launcher resolves only its fixed sibling `node_modules/@anthropic-ai/claude-code/bin/claude.exe`, which OpenPE launches directly without a shell. Lookup also checks the standard per-user npm prefix when it is absent from the desktop process's inherited PATH. Claude Code must support `--bare` for isolated model discovery.
+Automatic lookup checks PATH first, except for Windows Codex, which prefers the standard per-user npm install. The resolver inspects up to 32 command matches and fixed installation paths. It accepts absolute, normalized paths named for the CLI below, checks regular files and requires executable permission on Unix. Windows uses local drive paths, `.exe` or recognized `.cmd` layouts and only `agy.exe` for Antigravity. No command string or Windows batch file is executed. A versioned directory scan reads at most 128 entries at one level, skips linked directories and sorts dotted versions numerically, newest first. Codex also accepts hexadecimal build directories ordered by modification time. These locations describe supported layouts. A desktop app may omit its CLI or ship an incompatible version.
 
-DeepSeek Harness detection, model discovery and execution share the same launcher. On Windows, the npm launcher resolves its fixed sibling `node_modules/@deepseek-ai/dsh/lib/bin.js` and uses an external Node.js executable: a sibling `node.exe`, then absolute `node.exe` results from PATH discovery. Runtime discovery checks the sibling and at most eight PATH candidates within a shared ten-second budget, with each probe limited to five seconds. It requires Node.js 24.9.0 or newer and rejects Electron. Missing or unsupported runtimes fail detection with a diagnostic. OpenPE never substitutes its embedded Electron runtime for DeepSeek's Node.js host; the harness's native loader requires its supported runtime. Launches use argument arrays without a shell, and the harness retains responsibility for its configuration and authentication.
+- **Windows** checks the per-user npm prefix and WinGet links. Codex checks `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` and the versioned and flat layouts under `%LOCALAPPDATA%\OpenAI\Codex\bin`. Claude Code checks `%USERPROFILE%\.local\bin` and `%APPDATA%\Claude\claude-code\<version>`. Antigravity checks `%LOCALAPPDATA%\agy\bin` and `%USERPROFILE%\.gemini\bin`.
+- **macOS and Linux** check `~/.local/bin`, `/usr/local/bin`, `/usr/bin`, Homebrew, user npm, pnpm and Volta bins, versioned nvm bins under `~/.nvm/versions/node`, and `~/.gemini/bin` for Antigravity. Linux also checks the user Nix profile. The child PATH appends the selected nvm bin when applicable and user-local, local and Homebrew bins for Node launchers. macOS checks system and user Applications for Codex, ChatGPT and DeepSeek Harness resources and checks versioned Claude binaries under `~/Library/Application Support/Claude/claude-code`.
+- **Pi** checks the managed `~/.pi/agent/bin` and an absolute `PI_CODING_AGENT_DIR` bin. Windows resolves the managed launcher or known npm CLI entries, preferring the packaged bundle.
+
+Windows Codex and Claude Code npm launchers resolve the native binaries in their known packages. Claude Code model discovery requires `--bare`.
+
+Windows DeepSeek Harness npm lookup resolves `node_modules/@deepseek-ai/dsh/lib/bin.js`. It checks a sibling Node, up to eight absolute PATH results and the standard Program Files Node installation within ten seconds, at most five seconds per probe. It requires external Node.js 24.9.0 or later and rejects Electron. For [DeepSeek Desktop](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/cli/dsh.cmd), the recognized `resources/runtime/cli/bin/dsh.cmd` layout instead launches the vendor's `DeepSeek Harness.exe` in Node mode with its fixed packaged dispatcher. OpenPE never supplies its own Electron for DeepSeek. Both distributions require `--profile` and `--patch` and use the same guarded ACP adapter.
 
 | ID         | Display name     | CLI                    | Runtime boundary                                                              |
 | ---------- | ---------------- | ---------------------- | ----------------------------------------------------------------------------- |
@@ -1685,7 +1714,7 @@ DeepSeek Harness detection, model discovery and execution share the same launche
 
 `installed` reports detection of a local CLI; `available` reports whether the detected integration can run under OpenPE's restrictions. Authentication remains `unknown`.
 
-Install [Antigravity CLI](https://antigravity.google/docs/cli/getting-started), sign in with `agy login`, then use **Settings → Agents → Detect agents**. OpenPE looks for the native `agy` on PATH and in the standard user bin directory (`%LOCALAPPDATA%\agy\bin` on Windows, `~/.local/bin` on macOS and Linux). Detection checks the CLI's ACP flags. Each discovery or turn starts a fresh `agy acp` in a temporary directory with a uniquely named workspace agent. The definition excludes default components and built-in tools. The adapter disables default customizations and exposes no client terminal or filesystem capabilities. When the turn has project or question access, it registers only the fixed OpenPE MCP helper under a fresh server name and requests eager schemas. During that session’s prompt it acknowledges a single call only for an exact, fully qualified tool name issued for that turn. Repeated call IDs, generic MCP dispatch, persistent grants and other permission requests are denied. The helper validates the scoped endpoint and the host still applies the normal review and project gates. Discovery attaches no servers. The CLI owns its authentication and any native account or conversation data. OpenPE closes the ACP session and removes its temporary workspace without retaining a native continuation.
+Install [Antigravity CLI](https://antigravity.google/docs/cli/getting-started), sign in with `agy login`, then use **Settings → Agents → Detect agents**. Detection checks the CLI's ACP flags. Each discovery or turn starts a fresh `agy acp` in a temporary directory with a uniquely named workspace agent. The definition excludes default components and built-in tools. The adapter disables default customizations and exposes no client terminal or filesystem capabilities. When the turn has project or question access, it registers only the fixed OpenPE MCP helper under a fresh server name and requests eager schemas. During that session’s prompt it acknowledges a single call only for an exact, fully qualified tool name issued for that turn. Repeated call IDs, generic MCP dispatch, persistent grants and other permission requests are denied. The helper validates the scoped endpoint and the host still applies the normal review and project gates. Discovery attaches no servers. The CLI owns its authentication and any native account or conversation data. OpenPE closes the ACP session and removes its temporary workspace without retaining a native continuation.
 
 DeepSeek ACP disables client filesystem and terminal capabilities, rejects permission requests and starts with an empty MCP server list. A private per-turn patch registers the three project tools through the native tool registry when the Workbench capability bridge is present. Before ACP startup, the patch verifies that the registry resolves each name to its registered definition and that an unknown tool is denied. When the harness creates the session, its scoped registry excludes built-in tool schemas outside the allowlist. The execution guard admits only the registered OpenPE definitions and the native `ask_user_question` tool when the separate question bridge is present. An incompatible tool-registration, scoping or guard interface fails the turn.
 
@@ -1713,6 +1742,15 @@ Next.js development serves a same-origin geometry and bundled-plugin proxy at `/
 | ----------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /api/browser-preview/session` | Empty JSON object, at most 1 KiB                                  | `{token:string}`; a 64-hex process-local preview token, retained only in page memory.                                              |
 | `POST /api/browser-preview/cad`     | `{object:ModelCadObject}`, at most 512 KiB, plus `X-OpenPE-Token` | The existing `{shapeKey,meshes}` CAD result, using the same canonical validation, fixed kernel, cache and cancellation as desktop. |
+
+Authenticated `POST /api/browser-preview/fcstd` accepts exactly `{model:ModelCAD}`
+up to 1 MiB and returns the checked binary Assembly archive with content type
+`application/x-extension-fcstd`. Authenticated `POST /api/browser-preview/read-fcstd`
+takes one `application/octet-stream` file up to 32,000,000 bytes. It returns
+the verified, read-only Assembly XML as `application/xml`. Neither endpoint
+accepts a path. They share one in-flight slot. Invalid bodies return 400,
+oversized requests 413, unsupported data 422 and concurrent requests 429.
+Requests abort on disconnect.
 
 Authenticated `POST /api/browser-preview/footprint` accepts exactly `{id:string}` and returns the existing bounded footprint detail. `POST /api/browser-preview/model` accepts exactly `{id:string,index:number}` and returns the existing `{meshes,model}` library preview. IDs are nonempty and at most 256 characters; model indices are integers 0–99, matching the desktop preview range. Both request bodies are limited to 1 KiB. Only fixed bundled example identities and official KiCad library IDs/model indices resolve resources. The browser library service reads prepared resources without downloads or cache writes; project paths, native grants, model imports and model-copy routes are unavailable. CAD and component previews share a serial STEP parse queue and one bounded parser pool. The token grants only the listed development endpoints. Disconnect aborts preparation. Expired tokens fail visibly and are reacquired on the next explicit retry; failed bootstrap remains retryable. The endpoints exist only in development; packaged static builds retain Electron IPC/service startup.
 
@@ -1747,7 +1785,7 @@ The registered method/path pairs are listed below. Inputs listed in braces are J
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/appearance`                                  | None                                                                                                                                                                         | Validated `Appearance`; defaults when absent. Malformed stored settings are preserved and reported.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/appearance`                                 | `Appearance`                                                                                                                                                                 | Validated/persisted `Appearance`; serial atomic settings write.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `GET /api/agents`                                      | None                                                                                                                                                                         | `{id,installed,available,version?,path?,error?,auth:'unknown',supportsEffort?,supportsCapabilities?}[]`; all Agent IDs, independent of installation.                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `GET /api/agents`                                      | None                                                                                                                                                                         | `{id,installed,available,version?,path?,custom,error?,auth:'unknown',supportsEffort?,supportsCapabilities?}[]`; all Agent IDs, independent of installation.                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `GET /api/models`                                      | Query `provider=codex/claude/deepseek/pi/antigravity`. DeepSeek and Antigravity accept an optional `model` ID.                                                                                 | `{models:[{id,label,description?,...}],defaultModel?}`, with `textInput:false` for Codex and Pi entries that cannot take text. Both ACP providers return the requested model's native effort options when `model` is supplied. Discovery cancels on disconnect and rejects unavailable runtime adapters. |
 | `GET /api/plugins`                                     | Query `provider=codex/claude/deepseek/pi`, optional `refresh=true`                                                                                                            | Provider plugin catalog and supported controls. Only these query keys are accepted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/plugins`                                    | `{provider:'codex'/'claude',action:PluginAction,id}`                                                                                                                         | `{ok:true}`; qualified `plugin@marketplace` ID and CLI-supported operation required. One active plugin operation per provider.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -2124,6 +2162,7 @@ The host frames the original text with filenames and byte lengths. The mode admi
 | Method                                      | Input                                                                                    | Result and behaviour                                                                                                                                                                                                                                                                            |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `connection()`                              | None                                                                                     | `{base,token}`; authenticated service connection.                                                                                                                                                                                                                                               |
+| `configureAgentCli(provider, action)` | A supported Agent ID and `choose` or `automatic` | Desktop Workbench only. `openpe:configure-agent-cli` opens a native single-file picker or clears the override. Returns `false` on cancellation and `true` after a successful change. The host checks the main frame and document generation, validates the CLI and its version and capability probes before saving a choice, and rejects extra arguments. No path is accepted from the renderer. |
 | `writeWorkspaceRecovery(content)`           | Serialized `WorkspaceState` v2 string, or `null` to clear                                | `void` after validated, queued atomic recovery persistence.                                                                                                                                                                                                                                     |
 | `open(onProgress?)`                         | Optional project opening progress callback                                               | Native file picker; `{source,name,native:true,openId}`, an already-open `{fileId}`, or cancellation `null`.                                                                                                                                                                                     |
 | `acceptOpen(openId)`                        | The numeric request ID returned by `open()` or `openRecent()`                            | Creates an opaque grant only for the matching verified pending open; stale or missing request IDs fail; returns `fileId:string`.                                                                                                                                                                |
@@ -2252,6 +2291,13 @@ Inputs never let a renderer choose an arbitrary filesystem path. Returned save p
 `inspectSpiceModel(fileId, library)` uses `openpe:inspect-spice-model` to inspect a traversal-free project-relative SPICE reference through a live grant. It returns `{path,models,issues}`, or `null` when an unsaved project has no prepared TI library or the path is absolute. A private bounded directory listing supplies an opaque observation to the shared directory reader; hidden/private files, links, missing files, expired grants, changed files, unsupported extensions and files over 2 MiB fail. A hash-matching TI import can be inspected from its private cache until it is saved. Frame and location checks surround the read. It uses the same declaration scanner, returns no model bodies, follows no includes and changes no binding. Both native inspection paths and the TI selection route share the declaration scanner in `plugins/spice-simulation/host/spice-model-declarations.cjs`. Properties invokes it only while active with SPICE available, rejects stale revision/origin results and retains the accepted binding on failure. Absolute references require the native picker.
 
 `chooseSpiceModel` uses `openpe:choose-spice-model` through `plugins/spice-simulation/electron/spice-model-picker.cjs`. The host checks the main frame and live project grant before and after the picker and bounded file inspection, permits one picker at a time and rejects links, nonregular files, changed bytes and paths over 4,096 characters. The optional current-library path only sets the native dialog location: an absolute local library or a traversal-free project-relative library is accepted within the same 4,096-character and extension bounds. Relative hints require a saved project location; unsaved projects ignore them. No hint authorizes inspection, follows includes or grants file access; inspection outside the project directory requires an explicit native selection. No other renderer dialog options are accepted. The selected .lib/.mod/.cir/.sp/.spice file is at most 2 MiB; an ASCII declaration scanner permits opaque vendor 8-bit comment/body text, rejects binary controls and scans at most 256 unambiguous top-level declarations with 64 ports each and returns only device entries. Exact pinned TI file hashes select reviewed public controller names generated from the canonical TI/reference records. Other files expose unreferenced declarations; subcircuit and primitive instance references hide helper dependencies, respecting local model/subcircuit scope and ignoring control blocks. A declaration cycle without an independent entry returns an empty model list. Unreferenced declarations in unreviewed files have no guaranteed physical classification. `SpiceModelDeclaration` is `{name:string, kind:"model"|"subcircuit", device?:string, pins:string[]}`; names/ports are bounded to 128 ASCII characters. Identical definitions deduplicate; conflicting same-name definitions are skipped with bounded issues, and a file with no unambiguous definitions fails. The host never follows includes, reads another file, returns model bodies, copies the file or executes its directives. The renderer applies validated declarations through ordinary Properties transactions with revision/Source/project/plugin guards. Model catalogs do not enter design/recovery/history; only the selected external binding and active source are retained. Runtime compilation and pinned hash checks remain independent.
+
+Accepting an open binds the [design files](FORMAT.md#native-access-and-writes)
+to the native grant. Previews and example preparation do not hold them.
+Only the host can use the retained file handles. A failed acquisition releases
+the new reservations. A successful Save as transfers ownership to the new
+destination. Release, main-frame replacement, renderer loss and window
+closure revoke the associated access. External edits enter through Open.
 
 Directory browsing uses `openpe:project-directory` and
 `openpe:project-file-preview`, `openpe:project-file-write` and
@@ -2435,12 +2481,21 @@ Update this reference when registered IDs, schemas, metadata, results, routes, b
 ## Component STEP models
 
 Desktop `layout.model.draw` takes 1–64 independent solids in millimetres.
-Each `ComponentStepBody` takes
-`{kind:'box'|'cylinder',position:{x,y,z},size:{x,y,z},rotation:number,rotationX?:number,rotationY?:number,bore?:number}`.
-Position is the center within ±1,000 mm on each axis. Full dimensions range
-from 0.01 to 1,000 mm. Cylinders require equal X and Y diameters. Only cylinders
-accept `bore`, the diameter of a concentric local Z through-hole from 0.01 to
-999.98 mm with at least 0.01 mm of radial wall. Omit it for a solid cylinder.
+Each `ComponentStepBody` requires `kind`, `size:{x,y,z}`, `position:{x,y,z}`
+and `rotation:number`. Optional `rotationX` and `rotationY` are numbers.
+Position is the center within ±1,000 mm on each axis.
+
+- Plain `box` and `cylinder` dimensions range from 0.01 to 1,000 mm.
+  Cylinders require equal X and Y diameters. Only a plain cylinder accepts
+  `bore`, the diameter of a concentric local Z through-hole from 0.01 to
+  999.98 mm with at least 0.01 mm of radial wall. Omit it for a solid cylinder.
+- `extrusion` requires `profile`. `boolean` requires `boolean`. These shapes,
+  `topDiameterMm` on a cylinder and `edgeTreatment` on eligible solids
+  follow the [Model CAD](#model-cad-capabilities) shape rules, including the 0.5 mm
+  minimum dimension, operand frames and bounded nesting. Use a Difference
+  for a hole in a prepared shape. A shape carries no `bore` in this case.
+  Body IDs, name, appearance and footprint links do not belong in the shape.
+
 Apply `rotation` about Z, then `rotationY` and `rotationX` before translation.
 Angles are right-handed in degrees within ±360°. Omitted tilts are zero.
 The [mounting frame](LAYOUT.md#custom-component-drawings) uses upward Y.
@@ -2452,15 +2507,19 @@ The read-only `layout.model.transform` query takes
 for further editing or submission to `layout.model.draw`. Selection is a zero-based
 solid index. Every operation works in the local drawing frame before any slot transform.
 
-- `{kind:'seat'}` moves the lowest point of the rotated solid to Z = 0.
-- `{kind:'mirrorX'}` or `{kind:'mirrorY'}` reflects the center and orientation by negating that coordinate.
+- `{kind:'seat'}` moves the lowest point of the rotated solid to Z = 0. Boolean and edge-treated solids require an explicit center instead.
+- `{kind:'mirrorX'}` or `{kind:'mirrorY'}` reflects the center, orientation, polygon vertices, edge indices and nested operand frames in the specified axis.
 - `{kind:'alignPad',padId}` sets XY to a pad or its offset drill center, preserving Z.
 - `{kind:'array',copies,spacing:{x,y,z}}` appends 1–63 copies and selects the last.
   Signed spacing is bounded by ±2,000 mm per axis. At least one component must be
   nonzero. Every copy must fit the position and total solid limits.
 
 Authenticated desktop `POST /api/component-model/draw` accepts
-`{bodies:ComponentStepBody[],name?:string}` within 32 KiB. A supplied name has
+`{bodies:ComponentStepBody[],name?:string}` within 32 KiB. Model uses the
+same UTF-8 encoding as `layout.model.draw`, including the file stem.
+An oversized array remains editable and undoable. Model flags it before Place,
+and project Save stops before applying any related drawings. The capability
+rechecks the encoded size before service I/O. A supplied name has
 1–48 letters, digits, underscores or hyphens and starts with a letter or digit.
 The name prefixes the content hash in the portable STEP filename. Up to two generations can run
 concurrently. Disconnect or shutdown cancels preparation. The host validates

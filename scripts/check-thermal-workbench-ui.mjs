@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { tsImport } from 'tsx/esm/api';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
+import { assertTaggedSheetImport } from './child-sheet-test-helpers.mjs';
 import {
   projectHistory,
   readNativeFiles,
@@ -1244,17 +1245,12 @@ async function runChecks() {
     );
     const originalSheet = originalFiles.files.find(({ name }) => name.endsWith('.kicad_sch'));
     const updatedSheet = updatedFiles.files.find(({ name }) => name === originalSheet.name);
-    for (const file of originalFiles.files) {
-      if (file !== originalSheet)
-        assert.deepEqual(
-          updatedFiles.files.find(({ name }) => name === file.name),
-          file,
-        );
-    }
+    const childSheet = parseCircuit(updatedFiles.files.find(({ name }) => name === 'copper-rl.kicad_sch').source);
+    assertTaggedSheetImport(originalFiles, updatedFiles, childSheet.parts);
     expectImportedParasiticsSheet(
       parseCircuit(originalSheet.source),
       parseCircuit(updatedSheet.source),
-      parseCircuit(updatedFiles.files.find(({ name }) => name === 'copper-rl.kicad_sch').source),
+      childSheet,
       [
         {
           from: /^J2\.1$/,

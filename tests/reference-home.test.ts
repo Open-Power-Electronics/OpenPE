@@ -5,6 +5,7 @@ import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog, homeExamples, homeRecent } from '../lib/home-examples';
 import { validExampleKey } from '../lib/workspace-example';
 import { parseProject, serializeProject } from '../lib/project';
+import { projectComponentTags } from '../lib/kicad-project';
 import { createSession } from '../lib/chat-sessions';
 import { defaultAgentPreferences, restoreWorkspace } from '../lib/workspace-state';
 import { restoreWorkspace as restoreServiceWorkspace } from '../server/workspace-format.mjs';
@@ -37,6 +38,12 @@ test('Home retains nine Reference examples and prepares fixed Recent EMC separat
     const project = createHomeExample(id);
     assert.equal(project.name, title);
     assert.ok(project.schematic.parts.length > 0, id);
+    const tags = projectComponentTags(project.nativeFiles);
+    assert.deepEqual(
+      tags.map(tag => tag.name),
+      id === 'emc-flyback-demo' ? ['Primary loop', 'Gate charge'] : [],
+      id,
+    );
     assert.ok(project.pcb && project.pcb.footprints.length > 0, id);
     assert.ok(project.pcb.tracks.length > 0, id);
     assert.ok(validExampleKey(`example:${id}`));

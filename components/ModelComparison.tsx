@@ -32,7 +32,6 @@ function Preview({
       readOnly
       grid={false}
       sidebarVisible={false}
-      errorTarget={null}
     />
   ) : (
     <div className="compare-sheet-missing">PCB layout not present in this version.</div>

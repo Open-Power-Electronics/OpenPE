@@ -11,6 +11,10 @@ export type ComponentTag = {
   componentIds: string[];
 };
 
+export function defaultComponentTag(): ComponentTag {
+  return { id: 'default', name: 'Default', color: '#0aab86', componentIds: [] };
+}
+
 function tagRecord(input: unknown, keys: string[]) {
   if (
     !input ||
@@ -46,13 +50,11 @@ export function readComponentTags(input: unknown): ComponentTag[] {
       'color',
       'componentIds',
     ]);
-    if (id === 'default') throw new Error('The tag ID "default" is reserved.');
     if (!validText(id, 200) || ids.has(id)) throw new Error('Use a unique ID for each tag.');
     ids.add(id);
     if (!validText(name, MAX_TAG_NAME))
       throw new Error('Enter a tag name of 1–64 characters without leading or trailing spaces.');
     const key = name.normalize().toLowerCase();
-    if (key === 'default') throw new Error('The tag name "Default" is reserved.');
     if (names.has(key)) throw new Error('Use a different name for each tag.');
     names.add(key);
     if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color))
@@ -222,17 +224,34 @@ export function editComponentTag(parts: Part[], tags: ComponentTag[], edit: TagE
 }
 
 export function reconcileComponentTags(before: Part[], after: Part[], tags: ComponentTag[]) {
-  if (before === after || !tags.length) return tags;
+  if (
+    before === after ||
+    (before.length === after.length && before.every((part, i) => part.id === after[i].id))
+  )
+    return tags;
   const previous = tagComponents(before);
   const current = tagComponents(after);
+  // A new unit of a surviving component keeps its existing membership, even
+  // when the new unit becomes the lowest-numbered owner.
+  const added = new Set<string>();
+  for (const owner of current.values()) added.add(owner.id);
   const surviving = new Map<string, string>();
   for (const [id, part] of previous) {
     const next = current.get(id);
-    if (next) surviving.set(part.id, next.id);
+    if (next) {
+      surviving.set(part.id, next.id);
+      added.delete(next.id);
+    }
   }
-  let changed = false;
+  const initial = defaultComponentTag();
+  const target =
+    tags.find((tag) => tag.id === initial.id) ??
+    tags.find((tag) => tag.name.normalize().toLowerCase() === initial.name.toLowerCase());
+  let changed = added.size > 0;
   const result = tags.flatMap((tag) => {
-    if (tag.componentIds.every((id) => !previous.has(id) || current.has(id))) return [tag];
+    const assign = tag === target && added.size > 0;
+    if (!assign && tag.componentIds.every((id) => !previous.has(id) || current.has(id)))
+      return [tag];
     changed = true;
     const members = new Set<string>();
     for (const id of tag.componentIds) {
@@ -240,8 +259,10 @@ export function reconcileComponentTags(before: Part[], after: Part[], tags: Comp
       const next = current.has(id) || !owner ? id : surviving.get(owner.id);
       if (next) members.add(next);
     }
+    if (assign) for (const id of added) members.add(id);
     return members.size ? [{ ...tag, componentIds: [...members] }] : [];
   });
+  if (added.size && !target) result.push({ ...initial, componentIds: [...added] });
   return changed ? result : tags;
 }
 

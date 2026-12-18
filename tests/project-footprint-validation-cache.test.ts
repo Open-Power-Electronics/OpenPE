@@ -6,7 +6,6 @@ import { ProjectCore } from '../core/project-core';
 import { projectFromNativeFiles } from '../lib/kicad-project';
 import {
   MODEL_CAD_EXTENSION,
-  MODEL_CAD_NATIVE_VARIABLE,
   modelCadFromProject,
   newModelCadObject,
   validateModelCad,
@@ -375,11 +374,9 @@ test('owned CAD reuse still checks the receiving board, global IDs and changed n
     /missing PCB footprint/,
   );
   const changed = structuredClone(moved.nativeFiles!);
-  const projectFile = changed.files.find((file) => file.name === changed.entry)!;
-  const settings = JSON.parse(projectFile.source);
-  settings.text_variables[MODEL_CAD_NATIVE_VARIABLE] = '{';
-  projectFile.source = JSON.stringify(settings);
-  sameFailure(ownProject({ ...moved, nativeFiles: changed }, moved), /invalid JSON/);
+  const assembly = changed.files.find(file => file.encoding === 'fcstd')!;
+  assembly.source += '!';
+  sameFailure(ownProject({ ...moved, nativeFiles: changed }, moved), /damaged Assembly/);
   assert.deepEqual(projectNativeFiles(loaded), files);
 });
 

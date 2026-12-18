@@ -101,6 +101,7 @@ test('a clean KiCad 10 board retains exact bytes across native Save and Save as'
   assert.equal(await readFile(originalBoard, 'utf8'), boardSource);
   const renamed = projectNativeFiles(packet, path.basename(copy));
   const copyBoard = renamed.files.find((file) => file.name === 'Personal.kicad_pcb')!;
+  fileGrants.release(fileId);
   assert.equal(
     await readFile(path.join(path.dirname(copy), copyBoard.name), 'utf8'),
     copyBoard.source,
@@ -119,6 +120,7 @@ test('a clean KiCad 10 board retains exact bytes across native Save and Save as'
 
   const originalGrant = fileGrants.create(originalFile);
   await save({ fileId: originalGrant, source: opened.source });
+  fileGrants.release(originalGrant);
   assert.equal(await readFile(originalBoard, 'utf8'), copyBoard.source);
 
   const standalone = path.join(dataDir, 'standalone', 'Board.kicad_pcb');
@@ -200,8 +202,9 @@ test('Save writes a managed example in place; Save as detaches only after a succ
     assert.equal(result.path, file);
     assert.equal(result.localExample, true);
     const expected = projectNativeFiles(project, path.basename(file));
+    const saved = await readNativeProject(file, undefined, fileGrants.locks(fileId));
     for (const item of expected.files)
-      assert.equal(await readFile(path.join(path.dirname(file), item.name), 'utf8'), item.source);
+      assert.deepEqual(saved.files.find((f: { name: string }) => f.name === item.name), item);
     assert.deepEqual(prepared, [[file, file]]);
     assert.equal(fileGrants.get(fileId), file);
 
@@ -222,6 +225,7 @@ test('Save writes a managed example in place; Save as detaches only after a succ
     assert.equal(dialogs, 3);
     assert.equal(savedCopy.localExample, false);
     assert.equal(fileGrants.get(fileId), copy);
+    fileGrants.release(fileId);
     const expectedCopy = projectNativeFiles(project, path.basename(copy));
     for (const item of expectedCopy.files)
       assert.equal(await readFile(path.join(path.dirname(copy), item.name), 'utf8'), item.source);
@@ -350,6 +354,7 @@ test('shared auxiliary sources allow two open projects and unchanged saves while
     await save({ fileId: first.fileId, source: serializeProject(changed) });
     assert.equal(await readFile(path.join(dataDir, shared.name), 'utf8'), shared.source + '\n');
     assert.equal(writes, 1);
+    fileGrants.release(first.fileId);
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }

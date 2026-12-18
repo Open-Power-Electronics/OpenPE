@@ -9,7 +9,6 @@ import { createEmptyPCB } from '../lib/pcb-layout';
 import { copyExampleSource } from '../lib/example-copy';
 import {
   MODEL_CAD_EXTENSION,
-  MODEL_CAD_NATIVE_VARIABLE,
   modelCadFromProject,
   modelCadFootprints,
   modelCadColor,
@@ -87,8 +86,8 @@ test('CAD footprint links use native UUIDs, validate targets and share GUI/Agent
     const assigned = core.getNativeFiles();
     assert.equal(core.getSnapshot().undoDepth, 1);
     assert.deepEqual(
-      assigned.files.filter((f) => !f.name.endsWith('.kicad_pro')),
-      before.files.filter((f) => !f.name.endsWith('.kicad_pro')),
+      assigned.files.filter((f) => f.encoding !== 'fcstd'),
+      before.files.filter((f) => f.encoding !== 'fcstd'),
     );
     const loaded = projectFromNativeFiles(assigned);
     assert.deepEqual(modelCadFootprints(modelCadFromProject(loaded)), new Set([footprintId]));
@@ -96,8 +95,8 @@ test('CAD footprint links use native UUIDs, validate targets and share GUI/Agent
     assert.notEqual(copy.pcb!.footprints[0].id, footprintId);
     assert.equal(modelCadFromProject(copy)!.objects[0].footprintId, copy.pcb!.footprints[0].id);
     const bad = structuredClone(assigned);
-    const settings = bad.files.find((f) => f.name.endsWith('.kicad_pro'))!;
-    settings.source = settings.source.replace(footprintId, uid());
+    const xml = bad.files.find((f) => f.encoding === 'fcstd')!;
+    xml.source = xml.source.replaceAll(footprintId, uid());
     assert.throws(() => projectFromNativeFiles(bad), /missing PCB footprint/);
     core.undo();
     assert.deepEqual(core.getNativeFiles(), before);
@@ -179,7 +178,7 @@ test('CAD color updates, reset, native round trips and undo retain unrelated pro
   const reopened = projectFromNativeFiles(files);
   assert.equal(modelCadFromProject(reopened)!.objects[0].color, colored.color);
   assert.deepEqual(projectNativeFiles(reopened), files);
-  for (const file of files.files.filter((file) => !file.name.endsWith('.kicad_pro')))
+  for (const file of files.files.filter((file) => file.encoding !== 'fcstd'))
     assert.deepEqual(
       file,
       native.files.find((original) => original.name === file.name),
@@ -324,7 +323,7 @@ test('Core primitive edits, duplication and removal retain electrical identity a
   assert.notEqual(duplicate.objects[0].id, box.id);
   assert.deepEqual(duplicate.objects[0].position, { x: 115, y: 88, z: 4.8 });
   assert.deepEqual(duplicate.objects[0].rotation, current.rotation);
-  for (const file of core.getNativeFiles().files.filter((f) => !f.name.endsWith('.kicad_pro')))
+  for (const file of core.getNativeFiles().files.filter((f) => f.encoding !== 'fcstd'))
     assert.equal(file.source, initial.files.find((f) => f.name === file.name)!.source);
   core.execute('modelCad.remove', { boardId, ids: [box.id, duplicate.objects[0].id] });
   assert.equal(modelCadFromProject(core.getSnapshot().project!), null);
@@ -385,51 +384,40 @@ test('invalid CAD proposals fail atomically and cannot reuse project or electric
   );
 });
 
-test('native primitive settings and Source changes preserve other CAD, provenance and unchanged bytes', () => {
+test('Assembly is read-only in Source and separate from every KiCad file', () => {
   const project = fixture(),
     box = newModelCadObject(project.pcb!, 'box');
   project.extensions['example.test'] = { retained: true };
-  const initial = projectNativeFiles(project),
-    core = new ProjectCore(withModelCad(project, model(box)));
-  const files = core.getNativeFiles(),
-    loaded = projectFromNativeFiles(files);
+  const initial = projectNativeFiles(project);
+  const core = new ProjectCore(withModelCad(project, model(box)));
+  const files = core.getNativeFiles();
+  const loaded = projectFromNativeFiles(files);
   assert.deepEqual(modelCadFromProject(loaded), model(box));
   assert.deepEqual(projectNativeFiles(loaded), files);
-  const pro = files.files.find((file) => file.name.endsWith('.kicad_pro'))!;
+  assert.deepEqual(files.files.filter(f => f.encoding !== 'fcstd'), initial.files);
+  const cad = files.files.find(f => f.encoding === 'fcstd')!;
+  assert.equal(cad.name, 'emc-flyback.FCStd');
+  assert.throws(() => core.updateNativeSource(cad.name, ''), /Assembly/);
+  const pro = files.files.find(f => f.name === files.entry)!;
   const settings = JSON.parse(pro.source);
-  const edit = {
-    ...box,
-    size: { x: 40, y: 20, z: 5 },
-    material: 'pmma',
-    opacity: 0.3,
-    color: '#3366cc',
-  };
-  settings.text_variables[MODEL_CAD_NATIVE_VARIABLE] = JSON.stringify(
-    model(edit as ModelCadObject),
-  );
+  settings.text_variables.NOTE = 'Unrelated KiCad edit';
   core.updateNativeSource(pro.name, JSON.stringify(settings));
-  assert.equal(modelCadFromProject(core.previewSource()!)!.objects[0].size.x, 40);
+  assert.deepEqual(modelCadFromProject(core.previewSource()!), model(box));
   assert.ok(core.applySource());
-  assert.equal(modelCadFromProject(core.getSnapshot().project!)!.objects[0].material, 'pmma');
-  assert.equal(modelCadFromProject(core.getSnapshot().project!)!.objects[0].color, '#3366cc');
+  assert.deepEqual(core.getNativeFiles().files.find(f => f.name === cad.name), cad);
   assert.deepEqual(core.getSnapshot().project!.extensions['example.test'], { retained: true });
-  delete settings.text_variables[MODEL_CAD_NATIVE_VARIABLE];
-  core.updateNativeSource(pro.name, JSON.stringify(settings));
-  assert.ok(core.applySource());
-  assert.equal(modelCadFromProject(core.getSnapshot().project!), null);
-  for (const file of core.getNativeFiles().files.filter((f) => !f.name.endsWith('.kicad_pro')))
-    assert.equal(file.source, initial.files.find((f) => f.name === file.name)!.source);
   core.undo();
-  settings.text_variables[MODEL_CAD_NATIVE_VARIABLE] = '{';
+  assert.deepEqual(core.getNativeFiles(), files);
+  settings.text_variables.OPENPE_MODEL_CAD = JSON.stringify(model(box));
   core.updateNativeSource(pro.name, JSON.stringify(settings));
   const before = core.getSnapshot().project;
   assert.equal(core.applySource(), null);
   assert.equal(core.getSnapshot().project, before);
-  assert.match(core.getSnapshot().sourceError, /invalid JSON/);
+  assert.match(core.getSnapshot().sourceError, /embedded Model CAD/);
   assert.ok(core.getSnapshot().sourceDraft);
 });
 
-test('copied projects remap CAD feature IDs and native backing settings together', () => {
+test('copied projects remap CAD feature IDs and FreeCAD backing together', () => {
   const project = fixture(),
     box = newModelCadObject(project.pcb!, 'box');
   const original = withModelCad(project, model(box));
@@ -437,10 +425,8 @@ test('copied projects remap CAD feature IDs and native backing settings together
   const body = modelCadFromProject(copied)!.objects[0];
   assert.notEqual(body.id, box.id);
   assert.deepEqual(body.position, box.position);
-  const native = JSON.parse(
-    projectNativeFiles(copied).files.find((f) => f.name.endsWith('.kicad_pro'))!.source,
-  );
-  assert.deepEqual(JSON.parse(native.text_variables[MODEL_CAD_NATIVE_VARIABLE]), model(body));
+  const native = projectNativeFiles(copied);
+  assert.deepEqual(modelCadFromProject(projectFromNativeFiles(native)), model(body));
 });
 
 test('closed sketch profiles validate centred extents, and crossings', () => {
@@ -508,7 +494,7 @@ test('closed sketch profiles validate centred extents, and crossings', () => {
   assert.ok(validateModelCadObject({ ...polygon, edgeTreatment: chamfer }));
   assert.throws(
     () => validateModelCadObject({ ...polygon, edgeTreatment: { ...chamfer, distanceMm: 5 } }),
-    /positive body height/,
+    /chamfer distance below/,
   );
 
   assert.throws(
@@ -636,7 +622,7 @@ test('advanced geometry requires an exact owned host proof while pose and metada
   );
   for (const file of core
     .getNativeFiles()
-    .files.filter((file) => !file.name.endsWith('.kicad_pro')))
+    .files.filter((file) => file.encoding !== 'fcstd'))
     assert.equal(
       file.source,
       projectNativeFiles(project).files.find((initial) => initial.name === file.name)!.source,
@@ -711,11 +697,7 @@ test('Source, whole-project replacement and materialization cannot bypass geomet
   const basis = core.getSnapshot().project!;
   assert.throws(() => core.materialize(basis, candidate), /Prepare CAD geometry/);
   assert.equal(core.getSnapshot().project, basis);
-  const native = core.getNativeFiles(),
-    pro = native.files.find((file) => file.name.endsWith('.kicad_pro'))!,
-    settings = JSON.parse(pro.source);
-  settings.text_variables[MODEL_CAD_NATIVE_VARIABLE] = JSON.stringify(model(changed));
-  core.updateNativeSource(pro.name, JSON.stringify(settings));
+  core.updateSource(serializeProject(candidate));
   assert.equal(core.applySource(), null);
   assert.equal(core.getSnapshot().project, basis);
   assert.ok(core.getSnapshot().sourceDraft);

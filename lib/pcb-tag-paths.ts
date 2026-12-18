@@ -30,8 +30,7 @@ function group<T>(items: T[], key: (item: T) => string) {
   return groups;
 }
 
-// Connect tagged owners on each physical island, treating filled areas as
-// junctions. Whole-net inspection keeps its individual pad-to-pad paths.
+// Both inspections share the same copper graph. Only terminal ownership differs.
 export function pcbTagPaths(board: PCB, tag: PCBRouteGroup): PCBTagPaths {
   const nets: TagNetPaths[] = [];
   const { groups, warnings } = pcbPadGroups(board);
@@ -96,7 +95,7 @@ export function pcbTagPaths(board: PCB, tag: PCBRouteGroup): PCBTagPaths {
             polygons.push(...saved.get(z.id)!);
             fills.set(z.layer, polygons);
           }
-          find = copperPathFinder(board, netId, fills, spend, symbols ? 'areas' : 'paths');
+          find = copperPathFinder(board, netId, fills, spend);
         }
         const connected = new Set([island[0].owner]);
         while (connected.size < owners.size) {

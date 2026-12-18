@@ -13,7 +13,7 @@ import {
 import { child, children, parseSExpr, quote, val } from '../lib/sexpr';
 import { schematicPolylines, schematicTexts } from '../lib/schematic-text';
 import { defaultTransient, simulationSupportError } from '../plugins/spice-simulation/domain/spice';
-import { modelCadFromProject, MODEL_CAD_NATIVE_VARIABLE } from '../lib/model-cad';
+import { modelCadFromProject } from '../lib/model-cad';
 import { arrangeExampleText } from '../lib/example-layout';
 import { parseCircuit, serializeCircuit } from '../lib/circuit';
 import { buildSpiceDeck } from '../plugins/spice-simulation/domain/spice';
@@ -46,12 +46,14 @@ test('EMC primary and gate loops match the native example and keep their links i
     const linked = new Set(design.pcb!.footprints.map((f) => f.symbolId));
     return projectComponentTags(design.nativeFiles).map(({ componentIds }) =>
       componentIds.map((id) => {
-        assert.ok(linked.has(id) && refs.has(id));
+        assert.ok(refs.has(id));
+        assert.ok(linked.has(id));
         return refs.get(id)!;
       }),
     );
   };
   const expected = members(project);
+  assert.deepEqual(expected[0], ['C5', 'C6', 'T1', 'Q1', 'R4']);
   assert.deepEqual(expected[1], ['C8', 'C9', 'U1', 'RG', 'R5', 'Q1', 'R4']);
   const copy = createHomeExample('emc-flyback-demo');
   assert.deepEqual(members(projectFromNativeFiles(projectNativeFiles(copy))), expected);
@@ -190,7 +192,8 @@ test('EMC editable copies retain native KiCad 10 geometry, independent IDs, note
     bundle.files.find((file) => file.name.endsWith('.kicad_pro'))!.source,
   );
   assert.ok(!('OPENPE_ENCLOSURE' in settings.text_variables));
-  assert.deepEqual(JSON.parse(settings.text_variables[MODEL_CAD_NATIVE_VARIABLE]), cadA);
+  assert.equal(settings.text_variables.OPENPE_MODEL_CAD, undefined);
+  assert.equal(bundle.files.find(f => f.encoding === 'fcstd')?.name, 'flyback.FCStd');
 });
 
 test('EMC enclosure includes a bent channel, vented cover and source mounting hardware', () => {

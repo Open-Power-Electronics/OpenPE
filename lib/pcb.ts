@@ -55,7 +55,12 @@ import {
   type PCBViaPadstack,
 } from './pcb-padstack';
 
-const fmt = (n: number) => String(Number(n.toFixed(12)));
+function fmt(n: number) {
+  // A short, non-exponential decimal already fits the native 12-place
+  // formatter. Large pours use this path for almost every coordinate.
+  const text = String(n);
+  return text.length <= 14 && !text.includes('e') ? text : String(Number(n.toFixed(12)));
+}
 export type { BoardLayer, CopperLayer } from './pcb-layer-stack';
 export type BoardText = {
   value: string;
@@ -848,7 +853,10 @@ export function resolvePCBGraphic(g: BoardLine, reference: string, value: string
 type PCBSourceChunk = { source: string; tree?: SExpr };
 type PCBSource = { symbols: string; source: string; chunks: PCBSourceChunk[]; tree?: SExpr };
 const ownedBoardSources = new WeakMap<PCB, PCBSource>();
-const ownedBoardChunks = new WeakMap<object, { context: string; chunk: PCBSourceChunk }>();
+const ownedBoardChunks = new WeakMap<
+  object,
+  { context: string; nets?: PCB['nets']; chunk: PCBSourceChunk }
+>();
 function boardSource(board: PCB, schematic: SchematicSymbols): PCBSource {
   // PCB export observes only these schematic fields. A schematic pose or wire
   // edit keeps the owned board and its complete native copper bytes reusable.
@@ -869,7 +877,9 @@ function boardSource(board: PCB, schematic: SchematicSymbols): PCBSource {
   const chunks = serializePCBContent(board, schematic, parts);
   const result = {
     symbols,
-    source: chunks.map((chunk) => chunk.source).join('\n') + '\n)\n',
+    // A native edit merges the chunk trees directly. Keep the comparison
+    // string in pieces until a caller actually needs its complete bytes.
+    source: chunks.reduce((text, chunk) => text + chunk.source + '\n', '') + ')\n',
     chunks,
   };
   if (owned) ownedBoardSources.set(board, result);
@@ -908,12 +918,17 @@ function serializePCBContent(
   parts: Map<string, Circuit['parts'][number]>,
 ): PCBSourceChunk[] {
   const reusable = isOwnedPCB(board);
-  const retain = (record: object, context: string, create: () => string): PCBSourceChunk => {
+  const retain = (
+    record: object,
+    context: string,
+    create: () => string,
+    nets?: PCB['nets'],
+  ): PCBSourceChunk => {
     const owned = reusable && isOwnedProjectNode(record);
     const cached = owned ? ownedBoardChunks.get(record) : undefined;
-    if (cached?.context === context) return cached.chunk;
+    if (cached?.context === context && cached.nets === nets) return cached.chunk;
     const chunk = { source: create() };
-    if (owned) ownedBoardChunks.set(record, { context, chunk });
+    if (owned) ownedBoardChunks.set(record, { context, nets, chunk });
     return chunk;
   };
   const xy = (p: Point) => `${fmt(p.x)} ${fmt(p.y)}`;
@@ -1086,13 +1101,16 @@ function serializePCBContent(
     ...board.nets.map((n, i) => `  (net ${i + 1} ${q(n.name)})`),
   ];
   const chunks: PCBSourceChunk[] = [{ source: lines.join('\n') }];
-  const netContext = JSON.stringify(board.nets);
+  // Pads and local zones depend on the complete, ordered net table. Share
+  // its owned identity instead of escaping the table once per package.
+  const retainFootprint = (footprint: Footprint, context: string, create: () => string) =>
+    retain(footprint, context, create, board.nets);
   for (const f of board.footprints) {
     const p = f.symbolId ? parts.get(f.symbolId) : undefined;
     const path = p && (schematic.symbolPath?.(p.id) ?? `/${schematic.id}/${p.id}`);
-    const context = JSON.stringify([schematic.id, path, p?.ref, p?.value, netContext]);
+    const context = JSON.stringify([schematic.id, path, p?.ref, p?.value]);
     chunks.push(
-      retain(f, context, () => {
+      retainFootprint(f, context, () => {
         const lines: string[] = [];
         const side = f.side === 'front' ? 'F' : 'B';
         const effects = `(effects (font (size 1 1) (thickness 0.15))${f.side === 'back' ? ' (justify mirror)' : ''})`;

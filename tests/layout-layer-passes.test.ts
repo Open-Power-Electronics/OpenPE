@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { layoutFootprintLayerPasses } from '../components/layoutLayerPasses';
+import {
+  layoutFootprintInk,
+  layoutFootprintLayerPasses,
+  layoutMotionTracks,
+  layoutPickupInk,
+  stationaryExclusions,
+  stationaryFootprintPasses,
+} from '../components/layoutLayerPasses';
+import { createLayoutSelection } from '../components/LayoutSelection';
 import type { BoardLayer, BoardLine, Footprint, PCB } from '../lib/pcb';
 import { defaultPCBDisplay, pcbLayerPaintOrder } from '../lib/pcb-display';
 import { createEmptyPCB } from '../lib/pcb-layout';
+import { ownProjectData } from '../lib/immutable-project';
 import { defaultPCBSelectionFilters, selectPCBPadPoint } from '../lib/pcb-selection';
 
 const id = '00000000-0000-4000-8000-000000000001';
@@ -264,4 +273,155 @@ test('pass preparation never mutates native data or presentation inputs', () => 
   assert.notEqual(first.graphics[0], second.graphics[0]);
   assert.equal(first.graphics[0].footprint, part);
   assert.equal(new Set(first.graphics.map((pass) => pass.id)).size, first.graphics.length);
+});
+
+test('pickup reuses the visible drawing in board order across sparse footprint layers', () => {
+  const footprints = ['one', 'two', 'three'].map((id, i) => ({
+    ...footprint(),
+    id,
+    graphics: i === 1 ? [line('F.Cu')] : [line('B.Cu'), line('F.Cu'), line('B.Fab')],
+  }));
+  const passes = layoutFootprintLayerPasses(
+    { layers: ['F.Cu', 'B.Cu'], footprints },
+    { ...defaultPCBDisplay(), 'B.Fab': false },
+    ['F.Cu', 'B.Cu', 'B.Fab'],
+  );
+  let renders = 0;
+  const ink = layoutFootprintInk(passes.graphics, (pass) => ({ id: pass.id, index: renders++ }));
+  const selected = new Set(['three', 'one']);
+  const overlay = ink.moving(selected);
+  assert.deepEqual([...overlay.keys()], ['F.Cu', 'B.Cu']);
+  for (const layer of ['F.Cu', 'B.Cu'] as const) {
+    const run = overlay.get(layer)!;
+    assert.deepEqual(
+      run.map(({ footprint }) => footprint.id),
+      ['one', 'three'],
+    );
+    assert.equal(run[0].element, ink.layers.get(layer)![0]);
+    assert.equal(run[1].element, ink.layers.get(layer)!.at(-1));
+    assert.equal(run[1].element, ink.moving(selected).get(layer)![1].element);
+  }
+  assert.equal(ink.moving(new Set()).size, 0);
+  assert.equal(renders, passes.graphics.length);
+});
+
+test('only identical ordered stationary package ink survives placement and undo', () => {
+  const first = ownProjectData({ ...footprint(), pads: [through()], graphics: [line('F.SilkS')] });
+  const second = ownProjectData({ ...first, id: 'second', x: 8 });
+  const third = ownProjectData({ ...first, id: 'third', x: 12 });
+  const moving = new Set([first.id]);
+  const visible = defaultPCBDisplay();
+  const passes = (footprints: Footprint[]) =>
+    layoutFootprintLayerPasses({ ...board(first), footprints }, visible, [
+      'F.SilkS',
+      'F.Cu',
+      'B.Cu',
+    ]);
+  const before = passes([first, second, third]);
+  const after = passes([ownProjectData({ ...first, x: 18 }), second, third]);
+  const pads = stationaryFootprintPasses(before.pads, moving);
+  const bodies = stationaryFootprintPasses(before.graphics, moving);
+  assert.deepEqual(
+    pads.map(({ footprint }) => footprint.id),
+    [second.id, third.id],
+  );
+  assert.ok(bodies.length > 0);
+  assert.equal(stationaryFootprintPasses(after.pads, moving, pads), pads);
+  assert.equal(stationaryFootprintPasses(after.graphics, moving, bodies), bodies);
+  assert.equal(stationaryFootprintPasses(before.pads, moving, pads), pads);
+  assert.notEqual(stationaryFootprintPasses(after.pads, new Set([second.id]), pads), pads);
+  assert.notEqual(stationaryFootprintPasses([...after.pads].reverse(), moving, pads), pads);
+  const changed = passes([first, ownProjectData({ ...second, y: 1 }), third]);
+  assert.notEqual(stationaryFootprintPasses(changed.graphics, moving, bodies), bodies);
+  const mutable = passes([first, Object.freeze({ ...second }), third]);
+  const previous = stationaryFootprintPasses(mutable.pads, moving);
+  assert.notEqual(stationaryFootprintPasses(mutable.pads, moving, previous), previous);
+  visible['B.Cu'] = false;
+  assert.notEqual(
+    stationaryFootprintPasses(passes([first, second, third]).pads, moving, pads),
+    pads,
+  );
+});
+
+test('pickup and replacement leads respect independent copper and mask visibility', () => {
+  const original: PCB['tracks'][number] = {
+    id: 'lead',
+    layer: 'F.Cu',
+    maskLayer: 'F.Mask',
+    netId: 'n',
+    start: { x: 0, y: 1 },
+    end: { x: 2, y: 1 },
+    width: 0.25,
+  };
+  const stationary: PCB['tracks'][number] = { ...original, id: 'fixed', locked: true };
+  const joint = { x: 1, y: 1 };
+  const replacement = { ...original, start: { x: 0, y: 0 }, end: joint };
+  const elbow = { ...original, id: 'new', start: joint };
+  const layers = { ...defaultPCBDisplay(), 'F.Mask': true };
+  const pickup = layoutMotionTracks([original, stationary], new Set(['lead']), layers);
+  assert.deepEqual(pickup.get('F.Cu'), [original]);
+  assert.deepEqual(pickup.get('F.Mask'), [original]);
+  const ids = new Set(['package', 'lead', 'new']);
+  const tracks = [replacement, stationary, elbow];
+  const moved = layoutMotionTracks(tracks, ids, { ...layers, 'F.Cu': false });
+  assert.equal(moved.has('F.Cu'), false);
+  assert.deepEqual(moved.get('F.Mask'), [replacement, elbow]);
+  const other = layoutMotionTracks(tracks, ids, { ...layers, 'F.Mask': false });
+  assert.equal(other.has('F.Mask'), false);
+  assert.deepEqual(other.get('F.Cu'), [replacement, elbow]);
+  assert.equal(layoutMotionTracks(tracks, new Set(), layers).size, 0);
+});
+
+test('one selected package keeps its vector paint independent from exact connected leads', () => {
+  const part = footprint();
+  part.rotation = 90;
+  part.pads = [{ ...through(), netId: 'n' }];
+  const near: PCB['tracks'][number] = {
+    id: 'near',
+    layer: 'F.Cu',
+    netId: 'n',
+    start: { x: 4, y: 3 },
+    end: { x: 8, y: 1 },
+    width: 0.25,
+  };
+  const bounds = { minX: -4, minY: -1, maxX: 4, maxY: 1 };
+  const pickup = layoutPickupInk(part, bounds, [
+    near,
+    { ...near, id: 'fixed', locked: true },
+    { ...near, id: 'foreign', netId: 'other' },
+    { ...near, id: 'far', start: { x: 7, y: 6 } },
+  ]);
+  assert.deepEqual([...pickup.leads], ['near']);
+  const dense = Array.from({ length: 257 }, (_, i) => ({ ...near, id: String(i) }));
+  assert.equal(layoutPickupInk(part, bounds, dense.slice(1)).leads.size, 256);
+  assert.deepEqual([...layoutPickupInk(part, bounds, dense).vectors], [part.id]);
+  const move = { footprints: pickup.footprints, leads: new Set<string>() };
+  assert.equal(stationaryExclusions(pickup, move), pickup);
+  assert.equal(stationaryExclusions(pickup, { ...move, leads: new Set(['near']) }), pickup);
+  const actual = { ...move, leads: new Set(['outside']) };
+  const merged = stationaryExclusions(pickup, actual)!;
+  assert.equal(merged.footprints, pickup.footprints);
+  assert.deepEqual([...merged.leads], ['near', 'outside']);
+  assert.deepEqual([...actual.leads], ['outside']);
+  assert.equal(stationaryExclusions(null, actual), actual);
+  assert.equal(stationaryExclusions(pickup, null), pickup);
+  assert.deepEqual([...pickup.vectors], [part.id, 'near']);
+
+  const selection = createLayoutSelection();
+  const changed: string[] = [];
+  for (const id of [part.id, 'near', 'outside', 'fixed'])
+    selection.subscribe(id, () => changed.push(id));
+  selection.update(pickup.footprints, pickup.vectors);
+  assert.deepEqual(changed.splice(0), [part.id, 'near']);
+  assert.deepEqual(selection.ink(part.id), { selected: true, vector: true });
+  assert.deepEqual(selection.ink('near'), { selected: false, vector: true });
+  const retained = selection.ink('near');
+  selection.update(new Set([...pickup.footprints, ...actual.leads]), pickup.vectors);
+  assert.deepEqual(changed.splice(0), ['outside']);
+  assert.equal(selection.ink('near'), retained);
+  assert.deepEqual(selection.ink('outside'), { selected: true, vector: false });
+  selection.update(pickup.footprints);
+  assert.deepEqual(selection.ink(part.id), { selected: true, vector: false });
+  assert.deepEqual(selection.ink('near'), { selected: false, vector: false });
+  assert.deepEqual(changed, ['outside', part.id, 'near']);
 });

@@ -5,6 +5,7 @@ import { useWorkspaceDraftStatus } from './WorkspacePresentation';
 export default function EditorStatusBar({
   mode,
   ruleStatus,
+  modeActions,
   leadingActions,
   coordinates,
   centerCoordinates = false,
@@ -19,6 +20,7 @@ export default function EditorStatusBar({
 }: {
   mode: string;
   ruleStatus?: ReactNode;
+  modeActions?: ReactNode;
   leadingActions?: ReactNode;
   coordinates?: ReactNode;
   centerCoordinates?: boolean;
@@ -38,7 +40,12 @@ export default function EditorStatusBar({
   const middle = center ?? (centerCoordinates ? coordinateReadout : null);
   const leading = (
     <>
-      {ruleStatus}
+      {modeActions ? (
+        <div className="status-canvas-controls">
+          {modeActions}
+          {ruleStatus}
+        </div>
+      ) : ruleStatus}
       {leadingActions}
       {!centerCoordinates && coordinateReadout}
       {details && <span className="status-details">{details}</span>}

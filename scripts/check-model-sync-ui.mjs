@@ -7,7 +7,6 @@ import { tsImport } from 'tsx/esm/api';
 import { createLibraryService } from '../server/libraries.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
-import { assertIconAction } from './footer-test-helpers.mjs';
 
 // Actual Workbench and Assembly in an isolated browser. Native/network adapters are
 // fixtures; no Electron, providers, solvers, profile access or project writes.
@@ -96,7 +95,7 @@ const bundle = await build({
         plugin.onLoad({ filter: /[\\/]PCBModelPreview\.tsx$/ }, async ({ path: file }) => {
           const source = await readFile(file, 'utf8');
           const marker = '          updateScale.current();';
-          const ready = 'completedCheckBasis.current = { board, schematic };';
+          const ready = 'completedCheckBasis.current = { board, schematic: schematicRef.current };';
           assert.ok(source.includes(marker));
           assert.ok(source.includes(ready));
           return {
@@ -203,6 +202,8 @@ try {
   await page.goto('http://localhost');
   for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
+  for (const file of bundle.outputFiles.filter(file => file.path.endsWith('.css')))
+    await page.addStyleTag({content:file.text});
   await page.evaluate((fixture) => {
     window.fixtureSymbol = fixture;
   }, symbol.symbol);
@@ -291,7 +292,8 @@ try {
     await page.evaluate(() => window.cameraBefore),
   );
   // Read the actual laminate mesh in PCB coordinates after each scene settles.
-  const previewError = page.locator('.model-error-status[role="alert"]');
+  const popup = page.locator('.pcb-object-stage > .workbench-operation-notice');
+  const previewError = popup.getByRole('alert');
   const retryPreview = button('Retry 3D preview');
   const drawing = page.locator('.model-drawing-region');
   const surface = async () => {
@@ -343,9 +345,24 @@ try {
   );
   await drawing.screenshot({ path: 'test-results/assembly-automatic-board.png' });
   await replaceOutline(project.pcb.graphics.slice(0, 1));
-  await retryPreview.waitFor();
-  await assertIconAction(retryPreview, 'Retry 3D preview');
+  await previewError.waitFor();
+  assert.equal(await retryPreview.count(), 0);
+  const footer = page.locator('.model-editor-status');
+  const frame = await drawing.locator('.pcb-object-stage').boundingBox();
+  const notice = await popup.boundingBox();
+  await drawing.screenshot({path:'test-results/assembly-error-popup.png'});
+  const rightGap = frame.x + frame.width - notice.x - notice.width;
+  const bottomGap = frame.y + frame.height - notice.y - notice.height;
+  assert.ok(rightGap >= 0 && rightGap <= 14 && bottomGap >= 0 && bottomGap <= 14, JSON.stringify({frame,notice}));
+  assert.equal(await footer.getByRole('alert').count(), 0);
+  assert.deepEqual(await popup.getByRole('button').evaluateAll(nodes=>nodes.map(el=>el.ariaLabel)),['Dismiss message']);
   assert.match(await previewError.innerText(), /board outline is open or ambiguous/i);
+  const dismiss = popup.getByRole('button',{name:'Dismiss message', exact:true});
+  await dismiss.focus();
+  await dismiss.dispatchEvent('keydown',{key:'Enter',keyCode:229,isComposing:true});
+  assert.ok(await previewError.isVisible());
+  await dismiss.click();
+  await previewError.waitFor({state:'hidden'});
   await undo();
   assert.deepEqual(await surface(), resistorBounds);
   await undo();

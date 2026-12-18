@@ -1,0 +1,24 @@
+.coordinates {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-small);
+  color: var(--text-strong);
+}
+.coordinates :is(th, td) {
+  padding: 5px 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.coordinates th {
+  font-weight: 400;
+  color: var(--muted);
+}
+.coordinates th:first-child {
+  width: 3.8em;
+  text-align: left;
+}
+.coordinates tbody tr {
+  border-top: 1px solid var(--line-soft);
+}

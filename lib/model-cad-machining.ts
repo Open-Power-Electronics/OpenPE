@@ -1,8 +1,9 @@
+import { modelCadObjectSchema } from './model-cad-schema';
 import { compileCapabilitySchema } from '../api/capability-schema';
 import {
   modelCadBooleanOperand,
   modelCadGeometryKey,
-  modelCadObjectSchema,
+  modelCadOperandBounds,
   modelCadShape,
   validateModelCadObject,
   validateModelCadShape,
@@ -117,12 +118,19 @@ export function machiningShape(input: MachiningShape): ModelCadShape {
 
 // A - B - C = A - (B ∪ C). Group successive cutters in blocks of 1, 2,
 // 4, 8 and 16. The stock and 31 cutters fit the native five-level limit.
-function union(tools: ModelCadOperand[]): ModelCadOperand {
+export function unionMachiningTools(tools: ModelCadOperand[]): ModelCadOperand {
   if (tools.length === 1) return tools[0];
   const half = Math.ceil(tools.length / 2);
-  return modelCadBooleanOperand(union(tools.slice(0, half)), union(tools.slice(half)), 'union');
+  return modelCadBooleanOperand(unionMachiningTools(tools.slice(0, half)), unionMachiningTools(tools.slice(half)), 'union');
 }
 export function machineModelCadSolid(input: unknown): ModelCadObject {
+  return buildMachinedSolid(input);
+}
+
+function buildMachinedSolid(
+  input: unknown,
+  original?: NonNullable<ReturnType<typeof machiningDefinition>>,
+): ModelCadObject {
   const result = check(input);
   if (!result.valid) throw new Error('Invalid machining parameters: ' + result.error);
   const { stock, cuts, origin, rotation, id, name, material, opacity, color, footprintId } =
@@ -133,10 +141,58 @@ export function machineModelCadSolid(input: unknown): ModelCadObject {
     rotation: angles,
   });
   const base = place(stock, zero());
+  const stockProfile = original?.profile;
+  // Keep the explicit sketch profile when cutting/resizing an existing extrusion.
+  // A change of stock type or a taper explicitly requests a different primitive.
+  if (
+    (stockProfile?.kind === 'rectangle' && base.shape.kind === 'box') ||
+    (stockProfile?.kind === 'circle' &&
+      base.shape.kind === 'cylinder' &&
+      base.shape.topDiameterMm === undefined)
+  ) {
+    base.shape = validateModelCadShape({
+      ...base.shape,
+      kind: 'extrusion',
+      profile: { kind: stockProfile.kind },
+    });
+  }
   let part = base;
   const tools = cuts.map((cut) => place(cut, cut.rotation));
-  for (let n = 1; n <= tools.length; n *= 2) {
-    const tool = union(tools.slice(n - 1, 2 * n - 1));
+  const groups: ModelCadOperand[] = [];
+  if (original && unrotated(stock.center) && cuts.length === original.part.cuts.length) {
+    // Keep every existing union's coordinate frame. Recentring a whole block
+    // when just one slot changes moves unrelated drills by a few ulps.
+    let index = 0;
+    function revise(tool: ModelCadOperand): ModelCadOperand {
+      const operation = tool.shape.boolean;
+      if (!operation) {
+        const previous = original!.part.cuts[index];
+        const member = tools[index++];
+        const position = { ...tool.position };
+        for (const axis of ['x', 'y', 'z'] as const)
+          if (member.position[axis] !== previous.center[axis])
+            position[axis] += member.position[axis] - previous.center[axis];
+        return { ...member, position };
+      }
+      const operands: [ModelCadOperand, ModelCadOperand] = [
+        revise(operation.operands[0]),
+        revise(operation.operands[1]),
+      ];
+      const size = { ...tool.shape.size };
+      for (const operand of operands) {
+        const { min, max } = modelCadOperandBounds(operand);
+        for (const axis of ['x', 'y', 'z'] as const) {
+          const extent = 2 * Math.max(Math.abs(min[axis]), Math.abs(max[axis]));
+          if (extent > size[axis] + 1e-9) size[axis] = extent;
+        }
+      }
+      return { ...tool, shape: { ...tool.shape, size, boolean: { ...operation, operands } } };
+    }
+    for (const tool of original.groups) groups.push(revise(tool));
+  } else {
+    for (let n = 1; n <= tools.length; n *= 2) groups.push(unionMachiningTools(tools.slice(n - 1, 2 * n - 1)));
+  }
+  for (const tool of groups) {
     const position = {
       x: tool.position.x - stock.center.x,
       y: tool.position.y - stock.center.y,
@@ -200,9 +256,15 @@ function editableShape(shape: ModelCadShape): MachiningShape | null {
 /** Recover only a centred primitive minus unions of primitives. The original
  * drawing datum is transient. Use the installed stock centre as the new datum. */
 export function modelCadMachining(body: ModelCadObject): MachiningPart | null {
+  const definition = machiningDefinition(body);
+  return definition ? structuredClone(definition.part) : null;
+}
+
+function machiningDefinition(body: ModelCadObject) {
   const { id, name, material, color, opacity, position, rotation } = body;
   const cuts: MachiningCut[] = [];
   function collect(tool: ModelCadOperand, offset: ModelCadVector): boolean {
+    if (tool.shape.finishes) return false;
     const center = add(offset, tool.position);
     if (tool.shape.boolean)
       return (
@@ -226,10 +288,20 @@ export function modelCadMachining(body: ModelCadObject): MachiningPart | null {
     )
       return null;
     groups.push(tool);
+    if (target.shape.finishes) return null;
     base = target.shape;
   }
-  const shape = editableShape(base);
-  if (!shape || !groups.reverse().every((tool) => collect(tool, zero()))) return null;
+  const profile = base.kind === 'extrusion' ? base.profile : undefined;
+  const edge = base.edgeTreatment ? { edgeTreatment: base.edgeTreatment } : {};
+  const shape: MachiningShape | null =
+    profile?.kind === 'rectangle'
+      ? { kind: 'box', size: base.size, ...edge }
+      : profile?.kind === 'circle'
+        ? { kind: 'cylinder', diameterMm: base.size.x, heightMm: base.size.z, ...edge }
+        : editableShape(base);
+  if (!shape) return null;
+  groups.reverse();
+  for (const tool of groups) if (!collect(tool, zero())) return null;
   const part = {
     id,
     name,
@@ -243,18 +315,22 @@ export function modelCadMachining(body: ModelCadObject): MachiningPart | null {
     cuts,
   };
   if (!check(part).valid) return null;
-  return structuredClone(part);
+  return { part, profile, groups };
 }
 
 /** Recentring a saved recipe can change the last bits of intermediate
  * translations. Keep its exact native shape for placement/appearance edits. */
 export function updateMachinedSolid(existing: ModelCadObject, input: unknown): ModelCadObject {
-  const original = modelCadMachining(existing);
+  const original = machiningDefinition(existing);
   if (!original) throw new Error('This solid cannot be edited as stock and cutters.');
-  const next = machineModelCadSolid(input);
+  const next = buildMachinedSolid(input, original);
   if (next.id !== existing.id) throw new Error('The solid identity changed.');
-  if (modelCadGeometryKey(next) !== modelCadGeometryKey(machineModelCadSolid(original)))
-    return next;
+  if (
+    modelCadGeometryKey(next) !== modelCadGeometryKey(buildMachinedSolid(original.part, original))
+  )
+    return existing.finishes
+      ? validateModelCadObject({ ...next, finishes: structuredClone(existing.finishes) })
+      : next;
   const result = structuredClone(existing);
   result.name = next.name;
   result.position = next.position;

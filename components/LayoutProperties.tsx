@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import {
   CircuitBoard,
   ClipboardCheck,
@@ -51,8 +51,10 @@ import {
 } from './LayoutPropertyFields';
 import { PropertyTab, PropertyTabs } from './PropertyTabs';
 
+// Layout supplies a stable edit callback only for internally owned inputs.
+const FootprintProperties = memo(ComponentProperties);
+
 type Props = {
-  spiceAvailable?: boolean;
   fileId?: string;
   projectSource?: string;
   getRevision?: () => number;
@@ -135,7 +137,6 @@ export default function LayoutProperties({
   onRectangle,
   onError,
   onInspectFootprint,
-  spiceAvailable,
   fileId,
   projectSource,
   getRevision,
@@ -561,7 +562,7 @@ export default function LayoutProperties({
               </PropertyTabs>
             )}
             {footprint && (
-              <ComponentProperties
+              <FootprintProperties
                 showIdentity={false}
                 tabAction={actions}
                 footprint={footprint}
@@ -578,7 +579,6 @@ export default function LayoutProperties({
                 projectSource={projectSource}
                 getRevision={getRevision}
                 onPickRuleTarget={onPickRuleTarget}
-                spiceAvailable={spiceAvailable}
               />
             )}
             {track && (

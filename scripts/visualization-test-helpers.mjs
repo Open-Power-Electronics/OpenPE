@@ -3,6 +3,11 @@ import sharp from 'sharp';
 
 const projectActionSize = 30;
 
+export async function selectCanvasMode(page, mode) {
+  const modes = page.getByRole('group', { name: 'Canvas modes', exact: true });
+  await modes.getByRole('button', { name: `${mode} mode`, exact: true }).click();
+}
+
 export async function assertTabStripDivider(header) {
   const { data, info } = await sharp(await header.screenshot())
     .raw()
@@ -10,7 +15,10 @@ export async function assertTabStripDivider(header) {
   const row = (info.height - 1) * info.width * info.channels;
   const divider = data.subarray(row + info.channels, row + 2 * info.channels);
   const above = row - (info.width - 1) * info.channels;
-  assert.ok(!divider.equals(data.subarray(above, above + info.channels)), 'The divider is visible.');
+  assert.ok(
+    !divider.equals(data.subarray(above, above + info.channels)),
+    'The divider is visible.',
+  );
   for (let x = 2; x < info.width - 1; x++) {
     const start = row + x * info.channels;
     assert.ok(
@@ -88,6 +96,35 @@ async function assertHeaderProjectActions(page) {
   assert.ok(Math.abs(closeGeometry.inset - 12) <= 1 && Math.abs(closeGeometry.offset) <= 1);
 }
 
+export async function assertEditorViewLabels(page, selectedView, compact = false) {
+  await page.waitForFunction(
+    ({ name, compact }) => {
+      const buttons = [...document.querySelectorAll('.editor-view-switch [aria-pressed]')].filter(
+        (button) => button.offsetWidth,
+      );
+      return (
+        buttons.length === 4 &&
+        buttons.every((button) => {
+          const label = button.querySelector('.reveal-button-label');
+          const width = label.getBoundingClientRect().width;
+          const opacity = Number(getComputedStyle(label).opacity);
+          const selected = button.getAttribute('aria-label') === name;
+          if (button.getAttribute('aria-pressed') !== String(selected)) return false;
+          const hint = button.querySelector('.editor-view-hint');
+          return compact
+            ? width === 0 &&
+                hint.offsetWidth > 0 &&
+                hint.title === button.getAttribute('aria-label')
+            : hint.offsetWidth === 0 &&
+                opacity === 1 &&
+                width >= label.firstElementChild.scrollWidth - 1;
+        })
+      );
+    },
+    { name: selectedView, compact },
+  );
+}
+
 export async function assertEditorViewControls(page, selectedView) {
   const views = page.getByRole('group', { name: 'Editor view', exact: true });
   assert.deepEqual(
@@ -99,18 +136,8 @@ export async function assertEditorViewControls(page, selectedView) {
   assert.equal(await page.locator('.project-file-tabs').count(), 0);
   assert.equal(await views.locator('[aria-pressed="true"]').count(), 1);
   await assertHeaderProjectActions(page);
+  await assertEditorViewLabels(page, selectedView);
   const selected = views.getByRole('button', { name: selectedView, exact: true });
-  await page.waitForFunction((name) => {
-    const button = document.querySelector('.editor-mode-bar button[aria-pressed="true"]');
-    const label = button?.querySelector('.reveal-button-label');
-    return (
-      button?.getAttribute('aria-label') === name &&
-      label &&
-      Number(getComputedStyle(label).opacity) >= 0.99 &&
-      label.getBoundingClientRect().width >= label.querySelector('span').scrollWidth - 1
-    );
-  }, selectedView);
-  assert.equal(await selected.getAttribute('aria-pressed'), 'true');
   const geometry = await selected.evaluate((button) => {
     const header = button.closest('.editor-mode-bar'),
       editor = button.closest('.editor');
@@ -138,6 +165,7 @@ export async function assertEditorViewControls(page, selectedView) {
       inset: bounds.left - bar.left,
       height: bounds.height,
       headerHeight: bar.height,
+      expectedHeight: parseFloat(getComputedStyle(header).minHeight),
       weight: style.fontWeight,
       targets,
       icons,
@@ -151,7 +179,10 @@ export async function assertEditorViewControls(page, selectedView) {
   assert.ok(geometry.left >= 0 && geometry.left <= 1);
   assert.ok(geometry.top >= 0 && geometry.top <= 1);
   assert.ok(
-    geometry.inset >= 8 && geometry.height >= 36 && geometry.headerHeight + geometry.top >= 44,
+    geometry.inset >= 8 &&
+      geometry.height >= 36 &&
+      geometry.headerHeight + geometry.top >= 44 &&
+      Math.abs(geometry.headerHeight - geometry.expectedHeight) < 1,
     `${selectedView}: the tab and its header meet their minimum sizes (${geometry.height}px, ${geometry.headerHeight + geometry.top}px).`,
   );
   assert.ok(Number(geometry.weight) >= 600);

@@ -11,6 +11,7 @@ import { createPart, emptyCircuit, pinPositions, uid, type Circuit } from '../li
 import { createLibraryPart, partFields, propertyValue } from '../lib/library';
 import { child, children, parseSExpr, quote, val } from '../lib/sexpr';
 import { createProject, projectFromNativeFiles } from '../lib/project';
+import { projectComponentTags } from '../lib/kicad-project';
 import { projectNetGroups } from '../lib/project-net-groups';
 import { onWire, samePoint } from '../lib/wiring';
 import {
@@ -613,6 +614,9 @@ test('host library placement retains native section intent and classifies unassi
             assert.equal(preserved.excludeFromSimulation, true);
             const native = core.getNativeFiles();
             const reopened = projectFromNativeFiles(native);
+            assert.deepEqual(projectComponentTags(reopened.nativeFiles), [
+              { id: 'default', name: 'Default', color: '#0aab86', componentIds: [placed.id] },
+            ]);
             const instance = reopened.schematic.parts.find((part) => part.id === result.id)!;
             assert.equal(
               val(child(instance.raw!, 'on_board')),

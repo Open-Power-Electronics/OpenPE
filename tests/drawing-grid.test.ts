@@ -52,6 +52,8 @@ class Element {
     this.queries++;
     const descendants = this.children.flatMap((child) => [child, ...child.descendants()]);
     if (selector === '*') return descendants;
+    if (selector === '[data-layout-motion-viewport]')
+      return descendants.filter((child) => child.attributes.has('data-layout-motion-viewport'));
     if (selector.includes('data-layout-background'))
       return descendants.filter(
         (child) =>

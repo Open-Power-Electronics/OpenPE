@@ -403,6 +403,10 @@ export function createDrawingController() {
         transient !== null &&
         (Number(svg.getAttribute('viewBox')?.trim().split(/[ ,]+/, 3)[2]) !== w ||
           (previous !== undefined && previous.scaleX !== w / width));
+      // Park the shared captions, drills and outlines during a package
+      // gesture. Their vectors can hide individual originals while the
+      // moving viewport presents the replacements, even during zoom.
+      const zoomDetails = zooming && !svg.hasAttribute('data-layout-motion-active');
       try {
         // Prepare the ordinary passes first so zoom captions never claim the
         // initial label atlas space needed by pad numbers and net names.
@@ -414,7 +418,7 @@ export function createDrawingController() {
           if (!plane.zoomOnly) continue;
           if (plane.dirty) prepare(node, plane, backend);
           if (!plane.surface) count--;
-          else if (!zooming) parked++;
+          else if (!zoomDetails) parked++;
         }
         viewport = drawingViewport(
           visible,
@@ -448,7 +452,7 @@ export function createDrawingController() {
           zooming &&
           viewport.view.width === visible.width &&
           viewport.view.height === visible.height;
-        if (noMargin) stacks ??= zoomStacks(svg, planes);
+        if (noMargin && zoomDetails) stacks ??= zoomStacks(svg, planes);
         else resetStacks();
         const spread =
           previous !== viewport &&
@@ -483,7 +487,7 @@ export function createDrawingController() {
           // magnification to three times the source em, then use SVG.
           if (
             plane.zoomOnly &&
-            (!zooming || (plane.labels && pixel * 3 < plane.labelBands[0].scale))
+            (!zoomDetails || (plane.labels && pixel * 3 < plane.labelBands[0].scale))
           ) {
             park(node, surface, transient === null ? viewport : (surface.anchor ?? viewport));
             plane.viewport = undefined;
@@ -622,7 +626,7 @@ export function createDrawingController() {
     const camera = new MutationObserver(schedule);
     camera.observe(svg, {
       attributes: true,
-      attributeFilter: ['viewBox', 'data-layout-camera-view'],
+      attributeFilter: ['viewBox', 'data-layout-camera-view', 'data-layout-motion-active'],
     });
     const theme = new MutationObserver(() => {
       palette = undefined;

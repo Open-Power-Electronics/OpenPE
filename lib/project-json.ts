@@ -1,4 +1,4 @@
-import { isOwnedProjectNode } from './immutable-project';
+import { isOwnedPointList, isOwnedProjectNode } from './immutable-project';
 import type { KiCadProjectFile } from './kicad-project';
 
 // Keep a few indentation variants of internally owned geometry/text packets.
@@ -81,7 +81,9 @@ export function formatProjectJson(document: unknown): string {
       // Copper contours remain lossless, but one coordinate per deeply nested
       // line repeats more indentation than data. Pack adjacent points into
       // bounded rows while keeping every point a separate editable JSON object.
+      const decoded = isOwnedPointList(value);
       if (
+        decoded ||
         value.every(
           (item) =>
             item &&
@@ -94,7 +96,8 @@ export function formatProjectJson(document: unknown): string {
         const rows: string[] = [];
         let row = '';
         for (const item of value) {
-          const point = format(item, depth + 1);
+          // Decoded contours have exactly two finite fields in x, y order.
+          const point = decoded ? `{ "x": ${item.x}, "y": ${item.y} }` : format(item, depth + 1);
           if (row && next.length + row.length + 2 + point.length + 1 > 100) {
             rows.push(row);
             row = '';
@@ -104,13 +107,14 @@ export function formatProjectJson(document: unknown): string {
         if (row) rows.push(row);
         return '[\n' + rows.map((line) => next + line).join(',\n') + '\n' + indent + ']';
       }
-      return (
-        '[\n' +
-        value.map((item) => next + format(item, depth + 1)).join(',\n') +
-        '\n' +
-        indent +
-        ']'
-      );
+      // Keep large cached subtrees intact while building the enclosing
+      // arrays and objects. Joining at each level copies whole native files.
+      let text = '[\n';
+      for (let i = 0; i < value.length; i++) {
+        if (i) text += ',\n';
+        if (i in value) text += next + format(value[i], depth + 1);
+      }
+      return text + '\n' + indent + ']';
     }
     const entries = Object.entries(value).filter(([, item]) => item !== undefined);
     const sourceJson = entries.some(([key]) => key === 'source')
@@ -126,21 +130,14 @@ export function formatProjectJson(document: unknown): string {
         entries.map(([key, item]) => `${JSON.stringify(key)}: ${JSON.stringify(item)}`).join(', ') +
         ' }'
       );
-    return (
-      '{\n' +
-      entries
-        .map(
-          ([key, item]) =>
-            next +
-            JSON.stringify(key) +
-            ': ' +
-            (key === 'source' && sourceJson !== undefined ? sourceJson : format(item, depth + 1)),
-        )
-        .join(',\n') +
-      '\n' +
-      indent +
-      '}'
-    );
+    let text = '{\n';
+    for (let i = 0; i < entries.length; i++) {
+      const [key, item] = entries[i];
+      if (i) text += ',\n';
+      text += next + JSON.stringify(key) + ': ';
+      text += key === 'source' && sourceJson !== undefined ? sourceJson : format(item, depth + 1);
+    }
+    return text + '\n' + indent + '}';
   };
   return format(document, 0) + '\n';
 }

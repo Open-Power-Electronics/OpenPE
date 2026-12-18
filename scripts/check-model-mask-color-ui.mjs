@@ -33,9 +33,9 @@ window.checkMaskColors=async()=>{
     ctx.clearRect(0,0,160,160);ctx.drawImage(renderer.domElement,0,0);
     return [...ctx.getImageData(90,90,1,1).data];
   };
-  explosion.apply({distance:0,direction:'vertical'});const assembled=sample();
-  explosion.apply({distance:3,direction:'vertical'});groups.substrate.visible=false;const exploded=sample();
-  explosion.apply({distance:0,direction:'vertical'});groups.substrate.visible=true;const restored=sample();
+  explosion.apply({distance:0});const assembled=sample();
+  explosion.apply({distance:3});groups.substrate.visible=false;const exploded=sample();
+  explosion.apply({distance:0});groups.substrate.visible=true;const restored=sample();
   results.push({side,background,assembled,exploded,restored});
   root.traverse(object=>{if(object.isMesh){object.geometry.dispose();object.material.dispose();}});
  }

@@ -1,9 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createCopperTriangles, type ZoneOutlineDrawing } from '../pcbPresentationAnalysis';
 import type { BoardLayer, BoardZone, CopperLayer, Footprint, PCB } from '@/lib/pcb';
 import type { PCBDisplay } from '@/lib/pcb-display';
 import type { Polygon } from '@/lib/pcb-polygons';
-import type { layoutFootprintLayerPasses } from '../layoutLayerPasses';
+import {
+  stationaryExclusions,
+  stationaryFootprintPasses,
+  type layoutFootprintLayerPasses,
+} from '../layoutLayerPasses';
 import { artworkPlanes } from './artwork';
 import { zoomCaptionPlanes, zoomDrillPlane, zoomOutlinePlanes } from './layoutZoom';
 import type { DrawingMask, PlanePaint, PlanePass } from './geometry';
@@ -21,6 +25,7 @@ import {
 const maskedFill: PlanePaint = () => {};
 
 type Options = DrawingSelection & {
+  pickup: DrawingSelection['hidden'];
   layers: PCBDisplay;
   copper: readonly CopperLayer[];
   board: Pick<PCB, 'tracks' | 'arcTracks' | 'graphics' | 'layers' | 'zones'>;
@@ -54,7 +59,7 @@ function relevant(ids: ReadonlySet<string>, selected: ReadonlySet<string>) {
  * static pours. These keys refer only to the current editor's display inputs. */
 export function useLayoutDrawingPasses({
   board: { tracks, arcTracks, graphics, layers: boardLayers, zones: boardZones },
-  footprints: { pads, graphics: bodies, captions },
+  footprints: { pads: allPads, graphics: allBodies, captions },
   partsById,
   boardCaptions,
   drillFootprints,
@@ -68,6 +73,7 @@ export function useLayoutDrawingPasses({
   inspectedPadId,
   selected,
   highlighted,
+  pickup,
   hidden,
   zones,
   fills,
@@ -77,6 +83,20 @@ export function useLayoutDrawingPasses({
   owners,
   locked,
 }: Options) {
+  const separate = useMemo(() => stationaryExclusions(pickup, hidden), [pickup, hidden]);
+  const excluded = separate?.footprints;
+  const committed = useRef<{ pads: typeof allPads; bodies: typeof allBodies } | null>(null);
+  const pads = useMemo(
+    () => stationaryFootprintPasses(allPads, excluded, committed.current?.pads),
+    [allPads, excluded],
+  );
+  const bodies = useMemo(
+    () => stationaryFootprintPasses(allBodies, excluded, committed.current?.bodies),
+    [allBodies, excluded],
+  );
+  useLayoutEffect(() => {
+    committed.current = { pads, bodies };
+  }, [pads, bodies]);
   const fillIds = useMemo(
     () => new Set([...zones.map((zone) => zone.id), ...owners.values()]),
     [zones, owners],
@@ -102,6 +122,8 @@ export function useLayoutDrawingPasses({
   }, [captions, boardCaptions, drillFootprints, vias, boardZones]);
   const markedDetails = relevant(detailIds, selected);
   const markedFills = relevant(fillIds, selected);
+  const hiddenFills = hidden && relevant(fillIds, hidden.footprints) !== none ? hidden : null;
+  const hiddenTracks = separate?.leads.size ? separate : null;
   const markedPads = relevant(padIds, selected);
   const markedArtwork = relevant(artworkIds, selected);
   const [tessellate] = useState(() => createCopperTriangles());
@@ -112,13 +134,22 @@ export function useLayoutDrawingPasses({
       fillPlanes(zones, fillGeometry, owners, locked, {
         selected: markedFills,
         highlighted,
-        hidden,
+        hidden: hiddenFills,
       }),
-    [paintFills, zones, fillGeometry, owners, locked, markedFills, highlighted, hidden],
+    [paintFills, zones, fillGeometry, owners, locked, markedFills, highlighted, hiddenFills],
   );
   const trackInk = useMemo(
-    () => trackPlanes({ layers, copper, tracks, arcTracks, selected, highlighted, hidden }),
-    [layers, copper, tracks, arcTracks, selected, highlighted, hidden],
+    () =>
+      trackPlanes({
+        layers,
+        copper,
+        tracks,
+        arcTracks,
+        selected,
+        highlighted,
+        hidden: hiddenTracks,
+      }),
+    [layers, copper, tracks, arcTracks, selected, highlighted, hiddenTracks],
   );
   const padInk = useMemo(
     () =>
@@ -133,7 +164,6 @@ export function useLayoutDrawingPasses({
         vias,
         selected: markedPads,
         highlighted,
-        hidden,
       }),
     [
       layers,
@@ -146,56 +176,40 @@ export function useLayoutDrawingPasses({
       vias,
       markedPads,
       highlighted,
-      hidden,
     ],
   );
   const artworkInk = useMemo(
-    () => artworkPlanes(bodies, graphics, layers, markedArtwork, hidden?.footprints, placementId),
-    [bodies, graphics, layers, markedArtwork, hidden?.footprints, placementId],
+    () => artworkPlanes(bodies, graphics, layers, markedArtwork, placementId),
+    [bodies, graphics, layers, markedArtwork, placementId],
+  );
+  const outlines = useMemo(
+    () => zoomOutlinePlanes(copper, boardZones, zoneOutlinePaths, layers, markedDetails),
+    [copper, boardZones, zoneOutlinePaths, layers, markedDetails],
+  );
+  const drills = useMemo(
+    () =>
+      drillFootprints.length || vias.length
+        ? zoomDrillPlane(
+            { layers: boardLayers },
+            drillFootprints,
+            vias,
+            layers,
+            markedDetails,
+            highlighted,
+            inspectedPadId,
+          )
+        : undefined,
+    [boardLayers, drillFootprints, vias, layers, markedDetails, highlighted, inspectedPadId],
   );
   const zoomInk = useMemo(() => {
-    // Moved or temporarily hidden footprints have independent vector overlays.
-    if (placementId || hidden) return [];
+    // Keep the parked GPU surfaces through pickup and cancellation. The
+    // controller leaves their exact vectors visible while packages move.
+    if (placementId) return [];
     const passes = zoomCaptionPlanes(captions, partsById, markedDetails, boardCaptions);
-    for (const [name, paint] of zoomOutlinePlanes(
-      copper,
-      boardZones,
-      zoneOutlinePaths,
-      layers,
-      markedDetails,
-    ))
-      passes.set(name, paint);
-    if (drillFootprints.length || vias.length)
-      passes.set(
-        'drills',
-        zoomDrillPlane(
-          { layers: boardLayers },
-          drillFootprints,
-          vias,
-          layers,
-          markedDetails,
-          highlighted,
-          inspectedPadId,
-        ),
-      );
+    for (const [name, paint] of outlines) passes.set(name, paint);
+    if (drills) passes.set('drills', drills);
     return passes;
-  }, [
-    placementId,
-    hidden,
-    captions,
-    boardCaptions,
-    partsById,
-    markedDetails,
-    copper,
-    boardZones,
-    zoneOutlinePaths,
-    layers,
-    boardLayers,
-    drillFootprints,
-    vias,
-    highlighted,
-    inspectedPadId,
-  ]);
+  }, [placementId, captions, partsById, markedDetails, boardCaptions, outlines, drills]);
   return useMemo(() => {
     const passes = new Map<string, PlanePass>([...trackInk, ...padInk, ...artworkInk, ...zoomInk]);
     if (fillInk)

@@ -14,6 +14,8 @@ import {
 import footprintAssets from '../resources/example-catalog/footprints/manifest.json';
 import { prepareExampleFootprints } from '../server/example-footprints.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
+import { assemblyModel } from '../lib/assembly-fcstd';
+import { createAssemblyArchive } from '../server/model-cad-kernel.mjs';
 
 export async function writeExampleFile(file: string, source: string | Buffer) {
   const bytes = Buffer.isBuffer(source) ? source : Buffer.from(source);
@@ -67,10 +69,16 @@ export async function writeHomeExampleNativeFiles(project: Project, id: HomeExam
   const destination = path.resolve(homeExampleNativePath(id));
   const directory = path.dirname(destination);
   const native = projectNativeFiles(project, path.basename(destination));
+  const assembly = native.files.find((file) => file.encoding === 'fcstd');
+  const archive =
+    assembly && Buffer.from(await createAssemblyArchive(assemblyModel(assembly.source)));
   for (const file of native.files) {
     const target = path.join(directory, file.name);
     await mkdir(path.dirname(target), { recursive: true });
-    await writeExampleFile(target, Buffer.from(file.source, file.encoding ?? 'utf8'));
+    await writeExampleFile(
+      target,
+      file.encoding === 'fcstd' ? archive! : Buffer.from(file.source, file.encoding ?? 'utf8'),
+    );
   }
   await prepareExampleFootprints(project, destination);
 }

@@ -30,6 +30,7 @@ export const footprintObjects = [
 const hexColor = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
 
 export const modelVisibility = [
+  { id: 'references', label: 'Imported models', color: 'var(--muted)' },
   { id: 'solids', label: 'Solids', color: hexColor(componentModelEstimateColor) },
   {
     id: 'edges',
@@ -58,6 +59,7 @@ export const defaultDrawingPresentation = {
   },
   step: {
     visible: enabled(modelVisibility),
+    orthographic: true,
     drawers: openDrawers,
     visualizationTab: 'Views' as 'Views' | 'Objects',
   },

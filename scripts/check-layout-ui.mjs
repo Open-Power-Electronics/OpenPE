@@ -6,6 +6,7 @@ import {
   selectModelView,
   toggleLayoutVisualization,
   selectLayoutLayer,
+  selectCanvasMode,
 } from './visualization-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
@@ -542,7 +543,7 @@ try {
   await button('Source').click();
   moved = await readNativeProject(page);
   await button('Layout').click();
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   await pad.click();
   const comment = page.getByRole('textbox', { name: 'Annotation comment' });
   await comment.fill('Review this footprint placement.');
@@ -594,7 +595,7 @@ try {
     'Annotation gestures never change the board.',
   );
   await button('Schematic').click();
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   assert.equal(
     await page.locator('.schematic-surface .annotation-pin').count(),
     0,
@@ -628,7 +629,7 @@ try {
       'test-results/layout-annotation-crop.png',
       Buffer.from(crop.split(',')[1], 'base64'),
     );
-  await button('Interaction mode').click();
+  await selectCanvasMode(page, 'Interaction');
   await canvas.press('Escape');
   const point = async (x, y) =>
     canvas.evaluate(

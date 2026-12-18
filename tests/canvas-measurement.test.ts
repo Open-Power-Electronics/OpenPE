@@ -106,11 +106,14 @@ test('snap previews appear before the first pick without changing a fixed result
   assert.equal(measurement.getSnapshot().hover?.x, 10);
   const markup = renderToStaticMarkup(createElement(MeasurementReadout, { measurement }));
   assert.equal(
-    markup.replace(/<[^>]*>/g, ''),
-    '5.000 mmΔX 5.000 mm · ΔY 0.000 mm · Angle 0.000°',
-    'Distance, signed deltas and angle are visible without hovering.',
+    markup
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    '5.000 mm Angle 0.000° Start X 1.230 mm Y 4.560 mm End X 6.230 mm Y 4.560 mm Offset ΔX 5.000 mm ΔY 0.000 mm',
+    'A later snap candidate leaves both displayed endpoints fixed.',
   );
-  assert.match(markup, /title="ΔX 5.000/);
+  assert.match(markup, /aria-description="Angle from native \+X toward \+Y/);
   measurement.clear();
   assert.equal(measurement.getSnapshot().hover, null);
 });
@@ -132,13 +135,20 @@ test('angles follow signed native axes and distinguish spatial elevation from XY
   assert.deepEqual(measurementAngles(origin, origin), { angle: null, elevation: null });
   const measurement = createCanvasMeasurement();
   measurement.place(origin);
-  measurement.place({ x: -3, y: 4, z: 5 });
+  measurement.move({ x: -3, y: 4, z: 5, estimated: true });
   const markup = renderToStaticMarkup(
     createElement(MeasurementReadout, { measurement, spatial: true }),
   );
-  const visible = markup.replace(/<[^>]*>/g, '');
-  assert.match(visible, /ΔX -3.000 mm · ΔY 4.000 mm · ΔZ 5.000 mm/);
-  assert.match(visible, /XY angle 126.870° · Elevation 45.000°/);
+  const visible = markup
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  assert.ok(visible.includes('7.071 mm Estimated XY angle 126.870° Elevation 45.000°'));
+  assert.ok(visible.includes('Start X 0.000 mm Y 0.000 mm Z 0.000 mm'));
+  assert.ok(visible.includes('End X -3.000 mm Y 4.000 mm Z 5.000 mm'));
+  assert.ok(visible.includes('Offset ΔX -3.000 mm ΔY 4.000 mm ΔZ 5.000 mm'));
+  measurement.move(null);
+  assert.equal(renderToStaticMarkup(createElement(MeasurementReadout, { measurement })), '');
 });
 
 test('unnumbered ruler graduations share the lower-left scale and remain bounded', () => {

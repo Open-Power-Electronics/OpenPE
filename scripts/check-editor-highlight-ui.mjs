@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { BoxGeometry } from 'three';
 import { tsImport } from 'tsx/esm/api';
-import { selectModelView } from './visualization-test-helpers.mjs';
+import { selectCanvasMode, selectModelView } from './visualization-test-helpers.mjs';
 
 const { emptyCircuit, createPart, uid } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
@@ -484,7 +484,7 @@ try {
       `Editor highlights: ${theme} Model selection, material isolation and clean PNG passed.`,
     );
     await modelCanvas.screenshot({ path: `test-results/editor-highlight/${theme}-model.png` });
-    await button('Annotation mode').click();
+    await selectCanvasMode(page, 'Annotation');
     await page
       .getByLabel('3D annotation canvas', { exact: true })
       .locator(`[data-selection-id="${board.footprints[0].id}"]`)
@@ -513,7 +513,7 @@ try {
       .getByRole('textbox', { name: 'Annotation comment', exact: true })
       .fill('Check this package.');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
-    await button('Interaction mode').click();
+    await selectCanvasMode(page, 'Interaction');
     await page.locator('.pcb-model-canvas').press('Escape');
     assert.deepEqual(await meshColors(), baseColors);
     assert.equal(

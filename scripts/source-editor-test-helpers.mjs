@@ -85,7 +85,7 @@ export async function readNativeFiles(page) {
   // set independently of visibility and expand ancestors only when selecting.
   // Directory observations (including text STEP files) are outside Core/native
   // design. Source marks them private independently of whether they are editable.
-  const buttons = navigation.locator('button[data-source-file]:not([data-agent-private])');
+  const buttons = navigation.locator('button[data-source-file]:not([data-agent-private]), button[data-source-member="Document.xml"]');
   await buttons.first().waitFor({ state: 'attached' });
   const names = await buttons.evaluateAll((items) => items.map((item) => item.dataset.sourceFile));
   if (!names.length) throw new Error('Open Source before reading its native project files.');
@@ -102,7 +102,7 @@ export async function readNativeFiles(page) {
       files.push({
         name,
         source: await readSource(page),
-        ...(encoding ? { encoding: 'latin1' } : {}),
+        ...(/\.fcstd$/i.test(name) ? { encoding: 'fcstd' } : encoding ? { encoding: 'latin1' } : {}),
       });
     }
   } finally {
@@ -132,6 +132,7 @@ export async function fillNativeFiles(page, bundle) {
   try {
     for (const file of bundle.files) {
       if (current.files.find((item) => item.name === file.name)?.source === file.source) continue;
+      if (file.encoding === 'fcstd') throw new Error('Edit the FreeCAD document in Assembly.');
       await selectSourceFile(page, file.name);
       await fillSource(page, file.source);
     }

@@ -1,7 +1,7 @@
 // Opt-in offline comparison. Only the fixed, locally built module is loaded.
 // node --import tsx scripts/benchmark-footprint-contacts.mjs
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { buildPCBGeometry, cargoGeometry } from './build-pcb-geometry.mjs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import nativeProject from '../electron/native-project.cjs';
@@ -11,22 +11,12 @@ import { borrowPCBPadCopperContour } from '../lib/pcb-pad-contour.ts';
 import { padPosition } from '../lib/pcb-layout.ts';
 import { boundPCBTrackAnchor, trackTouchesAnchor } from '../lib/pcb-track-anchors.ts';
 
-const crate = 'rust/pcb-geometry';
-const target = 'wasm32-unknown-unknown';
 const workLimit = 2_000_000;
 
 async function compile() {
-  const args = [
-    '--offline',
-    '--locked',
-    '--manifest-path',
-    crate + '/Cargo.toml',
-    '--target-dir',
-    crate + '/target',
-  ];
-  for (const command of [['test'], ['build', '--release', '--target', target]])
-    execFileSync('cargo', [...command, ...args], { stdio: 'inherit', windowsHide: true });
-  const bytes = await readFile(crate + '/target/' + target + '/release/openpe_pcb_geometry.wasm');
+  cargoGeometry([['test']]);
+  await buildPCBGeometry(true);
+  const bytes = await readFile('public/pcb-geometry.wasm');
   const module = await WebAssembly.compile(bytes);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   return (await WebAssembly.instantiate(module)).exports;

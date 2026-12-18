@@ -7,6 +7,7 @@ import { uid } from './circuit';
 import {
   componentStepBodiesSchema,
   componentStepNamePattern,
+  componentStepRequest,
   validateComponentStepBodies,
 } from './component-step';
 import {
@@ -218,7 +219,7 @@ export function registerLibraryCapabilities(
           method === 'import'
             ? 'Select and prepare a local STEP file through the native picker for the open project, then append or replace one footprint model in one undo edit. No path input is accepted.'
             : method === 'draw'
-              ? 'Draw a 3D component model as STEP from oriented boxes, cylinders and tubes. Use layout.footprint.get for pad guides and layout.model.transform for alignment and arrays. Omit index to append or replace one explicit index retaining its transform and visibility. One undo edit.'
+              ? 'Draw component STEP from boxes, cylinders, tubes, sketch extrusions, edge treatments and Boolean solids. Use local +Y up, +Z above the mounting plane. Use layout.footprint.get for pad guides and layout.model.transform for alignment and arrays. Omit index to append or replace one explicit index retaining its transform and visibility. One undo edit.'
               : 'Prepare an official footprint model by catalog ID/index, then append or replace one footprint model in one undo edit.',
         inputSchema: object(
           {
@@ -271,17 +272,18 @@ export function registerLibraryCapabilities(
           if (target > (footprint.models?.length ?? 0))
             throw new Error('Choose an existing model index or append at the end.');
           const fileId = method === 'import' ? currentFile() : ports.getFileId?.();
+          const drawing =
+            method === 'draw'
+              ? componentStepRequest(validateComponentStepBodies(bodies), name)
+              : undefined;
+          if (drawing?.error) throw new Error(drawing.error);
           const selected =
             method === 'import'
               ? await ports.chooseComponentModel!(fileId!)
               : await (
                   await api(`component-model/${method}`, {
                     method: 'POST',
-                    body: JSON.stringify(
-                      method === 'draw'
-                        ? { bodies: validateComponentStepBodies(bodies), name }
-                        : { id: libraryId, index: modelIndex },
-                    ),
+                    body: drawing?.json ?? JSON.stringify({ id: libraryId, index: modelIndex }),
                     signal: context.signal,
                   })
                 ).json();

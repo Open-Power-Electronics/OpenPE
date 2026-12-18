@@ -1,3 +1,4 @@
+import { selectCanvasMode } from './visualization-test-helpers.mjs';
 import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 import { assertFooterActions } from './footer-test-helpers.mjs';
 import { build } from 'esbuild';
@@ -857,7 +858,7 @@ async function checkSimulationUi() {
   await clickCanvasTarget(inductor);
   assert.equal(await properties.isVisible(), false);
   await canvas.focus();
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   await openSimulation();
   assert.equal(
     await page.locator('.canvas-wrap.tool-annotate').count(),
@@ -897,7 +898,7 @@ async function checkSimulationUi() {
     'Waveform cursor interactions preserve Annotation mode.',
   );
   await page.screenshot({ path: 'test-results/simulation-probes-light.png' });
-  await button('Interaction mode').click();
+  await selectCanvasMode(page, 'Interaction');
   assert.equal(await properties.isVisible(), false);
   const cb = await canvas.boundingBox(),
     db = await dock.boundingBox();
@@ -1131,9 +1132,9 @@ async function checkSimulationUi() {
   await button('Run').click();
   await abandoned;
   await button('Stop').waitFor();
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   assert.equal(await button('Stop').isVisible(), true, 'Switching modes keeps the solver running.');
-  await button('Interaction mode').click();
+  await selectCanvasMode(page, 'Interaction');
   assert.equal(await button('Stop').isVisible(), true);
   await button('Close simulation settings').click();
   await openSimulation();

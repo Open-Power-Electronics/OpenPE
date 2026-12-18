@@ -89,6 +89,12 @@ electrical/geometry features fail conversion. The runtime native adapter validat
 
 ## Editing and Agent access
 
+The nine curated examples ship without preassigned tags. EMC Flyback ships
+only the editable [Primary loop and Gate charge tags](EMC-FLYBACK.md).
+The converters omit **Default**. Opening an example preserves its saved
+memberships and deletions. [Core](CORE.md#component-tags) assigns new components
+and copies in the same way as in other projects.
+
 Examples use ordinary [Core](CORE.md) validation, Source/revision gates
 and undo. Human/Agent commands have the same model and geometry boundaries;
 presentation, conversations and simulation results stay outside native designs.
@@ -112,7 +118,9 @@ group from `examples-native/`.
 Their matching schematics, PCB, rules, libraries and supporting files retain
 their actual filenames. Source displays that same directory, including empty
 folders, editable ordinary text and existing PDFs. Packaging excludes private
-files, generated solver results, vendor PDFs, TI libraries and `.kicad_prl`.
+files, generated solver results, vendor PDFs, TI libraries, FreeCAD `.FCBak`
+backups, KiCad autosaves, `.kicad_prl` settings and temporary
+[KiCad lock markers](FORMAT.md#editing-in-one-application-at-a-time).
 
 Opening and clean recovery read current disk bytes. Save writes to that
 destination and Save as creates a separate personal project. The [opening

@@ -17,6 +17,7 @@ import type { prepareParasiticsSchematicImport } from '../plugins/layout-parasit
 import { registerLayoutParasiticsCapability } from '../plugins/layout-parasitics/renderer/capabilities';
 import { passiveValue } from '../plugins/spice-simulation/domain/spice';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
+import { assertTaggedSheetImport } from '../scripts/child-sheet-test-helpers.mjs';
 
 type NativeFiles = Parameters<typeof projectFromNativeFiles>[0];
 type ImportResult = Omit<ReturnType<typeof prepareParasiticsSchematicImport>, 'project'> & {
@@ -241,16 +242,8 @@ test('EMC Flyback verifies Net and Terminal parasitics for every native PCB net'
         [...currentFiles.keys()].sort(),
         [...baseline.keys(), 'copper-rl.kicad_sch'].sort(),
       );
-      for (const [name, file] of currentFiles) {
-        if (name === 'copper-rl.kicad_sch') continue;
-        if (name.endsWith('.kicad_sch')) assert.notEqual(file.source, baseline.get(name)?.source);
-        else
-          assert.ok(
-            file.source === baseline.get(name)?.source &&
-              file.encoding === baseline.get(name)?.encoding,
-            `${name} must retain its native bytes.`,
-          );
-      }
+      for (const [name, file] of baseline)
+        if (name.endsWith('.kicad_sch')) assert.notEqual(currentFiles.get(name)?.source, file.source);
 
       const restored = projectFromNativeFiles(current);
       assert.deepEqual(restored.schematic.parts, original.parts);
@@ -261,6 +254,7 @@ test('EMC Flyback verifies Net and Terminal parasitics for every native PCB net'
       );
       const schematic = findSchematic(restored, imported.schematicId)!;
       const { parts, labels, wires } = schematic;
+      assertTaggedSheetImport(native, current, parts);
       assert.equal(parts.length, branches.length * 2);
       assert.equal(labels.length, branches.length * 2);
       assert.equal(wires.length, branches.length * 3);

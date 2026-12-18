@@ -63,6 +63,9 @@ const bundle = await build({
 const workbench = bundledWorkbenchCatalog();
 const modelRequests = [];
 let detections = 0;
+const cliActions = [];
+let choice = 'cancel';
+let selectedPath;
 const initialDetection = Promise.withResolvers();
 let chats = 0;
 const waitUntil = async (condition, message) => {
@@ -82,6 +85,14 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  await page.exposeFunction('configureAgentCli', (...args) => {
+    cliActions.push(args);
+    if (choice === 'cancel') return false;
+    if (choice === 'error') throw new Error('Rejected CLI fixture');
+    selectedPath =
+      args[1] === 'automatic' ? undefined : '/Tools/' + 'long path/'.repeat(10) + 'codex';
+    return true;
+  });
   await page.exposeFunction('persistWorkspaceRecovery', (content) => {
     state = content === null ? null : JSON.parse(content);
   });
@@ -89,6 +100,7 @@ try {
     window.openpe = {
       titleBarOverlay: false,
       connection: async () => ({ base: 'http://localhost', token: 'fixture' }),
+      configureAgentCli: window.configureAgentCli,
       writeWorkspaceRecovery: (content) => window.persistWorkspaceRecovery(content),
       newFile: async () => crypto.randomUUID(),
       listExamples: async () => ({ entries: [], warnings: [] }),
@@ -121,7 +133,8 @@ try {
               installed: true,
               available: true,
               version: id === 'codex' ? 'codex-cli 1.2.3' : '2.1.332 (Claude Code)',
-              path: `fixture/${id}`,
+              path: (id === 'codex' && selectedPath) || `fixture/${id}`,
+              custom: id === 'codex' && !!selectedPath,
               auth: 'unknown',
               supportsEffort: true,
               supportsCapabilities: true,
@@ -258,7 +271,13 @@ try {
     const version = versions[provider.id];
     assert.equal(
       await row.innerText(),
-      [provider.settingsName, version].filter(Boolean).join('\n'),
+      [
+        provider.settingsName,
+        version,
+        ['codex', 'claude'].includes(provider.id) && `fixture/${provider.id}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
     );
     const status =
       provider.id === 'antigravity'
@@ -267,6 +286,10 @@ try {
           ? 'CLI detected · Sign-in not verified'
           : 'Not detected';
     const indicator = row.getByRole('img', { name: status, exact: true });
+    assert.equal(
+      await row.getByRole('button', { name: 'Choose CLI for ' + provider.settingsName }).count(),
+      1,
+    );
     await indicator.hover();
     assert.equal(await indicator.getAttribute('title'), status);
     if (provider.id === 'antigravity')
@@ -291,6 +314,51 @@ try {
   );
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/openpe-agent-providers-settings.png' });
+  const choose = settings.getByRole('button', { name: 'Choose CLI for Codex CLI', exact: true });
+  const automatic = settings.getByRole('button', {
+    name: 'Use automatic detection for Codex CLI',
+    exact: true,
+  });
+  await choose.evaluate((element) => {
+    element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    element.click();
+    element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    const ime = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'Enter',
+      keyCode: 229,
+    });
+    if (element.dispatchEvent(ime)) throw new Error('IME activation was not prevented.');
+  });
+  assert.deepEqual(cliActions, []);
+  await choose.click();
+  await waitUntil(() => cliActions.length === 1, 'Native picker did not open.');
+  assert.equal(detections, 2);
+  choice = 'error';
+  await choose.click();
+  await settings.getByText('Rejected CLI fixture', { exact: false }).waitFor();
+  assert.equal(detections, 2);
+  choice = 'accept';
+  await choose.press('Enter');
+  await automatic.waitFor();
+  assert.equal(detections, 3);
+  assert.equal(
+    await settings.locator('.connection-path').first().getAttribute('title'),
+    selectedPath,
+  );
+  assert.equal(await settings.getByRole('alert').count(), 0);
+  assert.ok(!JSON.stringify(state).includes(selectedPath));
+  await automatic.click();
+  await automatic.waitFor({ state: 'detached' });
+  assert.deepEqual(cliActions, [
+    ['codex', 'choose'],
+    ['codex', 'choose'],
+    ['codex', 'choose'],
+    ['codex', 'automatic'],
+  ]);
+  assert.equal(detections, 4);
+  assert.equal(await settings.locator('.connection-path').first().innerText(), 'fixture/codex');
   await settings.getByRole('button', { name: 'Done', exact: true }).click();
 
   await picker.click();

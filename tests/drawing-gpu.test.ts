@@ -44,7 +44,10 @@ import {
   visibleLabels,
 } from '../components/drawing/labels';
 import { acceleratedGraphic, artworkPlanes } from '../components/drawing/artwork';
-import { layoutFootprintLayerPasses } from '../components/layoutLayerPasses';
+import {
+  layoutFootprintLayerPasses,
+  stationaryFootprintPasses,
+} from '../components/layoutLayerPasses';
 import { createPart, emptyCircuit } from '../lib/circuit';
 import { defaultPCBDisplay } from '../lib/pcb-display';
 import { createEmptyPCB, padPosition } from '../lib/pcb-layout';
@@ -791,7 +794,11 @@ test('pads and vias paint once in the chosen layer while moving owners and leads
     hidden: { footprints: new Set(['p']), leads: new Set(['lead']) },
   };
   assert.equal(draw(trackPlanes(moving).get('F.Cu')).instances.length, 0);
-  assert.equal(draw(padPlanes(moving).get('pads-B.Cu')).instances.length, instanceFloats);
+  const stationary = stationaryFootprintPasses(pads, moving.hidden.footprints);
+  assert.equal(
+    draw(padPlanes({ ...state, pads: stationary }).get('pads-B.Cu')).instances.length,
+    instanceFloats,
+  );
   assert.deepEqual(board, saved);
 });
 
@@ -1055,7 +1062,8 @@ test('footprint and board artwork respects layer visibility, rotation, motion, a
   assert.equal(drawingArcFits(400, 0.2), true);
   assert.equal(drawingArcFits(400, 0.001), false);
   assert.equal(acceleratedGraphic({ ...line, kind: 'arc', mid: { x: 3, y: 1.000001 } }), false);
-  const motion = artworkPlanes(graphics, [edge], display, new Set(), new Set(['part']));
+  const stationary = stationaryFootprintPasses(graphics, new Set(['part']));
+  const motion = artworkPlanes(stationary, [edge], display, new Set());
   assert.deepEqual([...motion.keys()], ['art-Edge.Cuts']);
   display['Edge.Cuts'] = false;
   assert.equal(artworkPlanes([], [edge], display, new Set()).size, 0);

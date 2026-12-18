@@ -95,6 +95,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
       registerSpiceModelPicker() {},
     },
     './plugin-installer.cjs': { registerPluginInstaller: () => {} },
+    './agent-cli-picker.cjs': { registerAgentCliPicker: () => {} },
   };
   const modules: Record<string, unknown> = {
     '../server/index.mjs': {

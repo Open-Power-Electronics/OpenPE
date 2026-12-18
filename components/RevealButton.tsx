@@ -37,6 +37,7 @@ export default function RevealButton({
       onClick={onClick}
     >
       <Icon size={iconSize} aria-hidden="true" />
+      {active !== undefined && <span className="editor-view-hint" title={label} aria-hidden />}
       <span className="reveal-button-label" aria-hidden="true">
         <span>{label}</span>
       </span>

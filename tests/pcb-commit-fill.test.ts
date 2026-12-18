@@ -177,7 +177,14 @@ test('bad copper data, missing targets and calculation errors are atomic and ret
   const ready = core.getSnapshot().project!.pcb!;
   const plan = planCopperFill(ready);
   const contours = calculatePCBFillContours(plan);
-  assert.deepEqual(applyPCBFillContours(plan, contours), fillCopperZones(ready));
+  const decoded = applyPCBFillContours(plan, contours);
+  assert.deepEqual(decoded, fillCopperZones(ready));
+  const points = decoded.zones[0].filledPolygons![0].points;
+  assert.ok(Object.isFrozen(points) && Object.isFrozen(points[0]));
+  const x = points[0].x;
+  contours[0].data[1] += 1;
+  assert.equal(points[0].x, x);
+  contours[0].data[1] = x;
   for (const bad of [
     [],
     [...contours].reverse(),
@@ -340,4 +347,35 @@ test('cancellation at either native preparation boundary leaves the exact origin
     assert.equal(core.getSnapshot(), before);
     assert.deepEqual(core.getNativeFiles(), native);
   }
+});
+
+test('manual refill yields after the solver and can be cancelled during native preparation', async () => {
+  const ready = sample();
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const core = new ProjectCore(ready, {
+    calculateCopper: async (plan) => calculatePCBFillContours(plan),
+    scheduleBoardSource: async (advance, signal) => {
+      assert.equal(advance(), false);
+      started.resolve();
+      await gate.promise;
+      signal.throwIfAborted();
+      while (!advance()) await Promise.resolve();
+    },
+  });
+  const control = new AbortController();
+  const before = core.getSnapshot();
+  const files = core.getNativeFiles();
+  const pending = core.execute(
+    'layout.fill',
+    { boardId: ready.pcb!.id },
+    { signal: control.signal },
+  );
+  await started.promise;
+  assert.equal(core.getSnapshot(), before);
+  control.abort();
+  gate.resolve();
+  await assert.rejects(Promise.resolve(pending), /abort/i);
+  assert.equal(core.getSnapshot(), before);
+  assert.deepEqual(core.getNativeFiles(), files);
 });

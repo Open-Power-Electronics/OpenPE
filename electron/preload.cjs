@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('openpe', {
   titleBarOverlay: chrome.titleBarOverlay,
   titleBarInset: chrome.titleBarInset,
   installPlugin: () => ipcRenderer.invoke('openpe:install-plugin'),
+  configureAgentCli: (provider, action) =>
+    ipcRenderer.invoke('openpe:configure-agent-cli', provider, action),
   connection: () => ipcRenderer.invoke('openpe:connection'),
   updateStatus: () => ipcRenderer.invoke('openpe:update-status'),
   updateNotice: () => ipcRenderer.invoke('openpe:update-notice'),

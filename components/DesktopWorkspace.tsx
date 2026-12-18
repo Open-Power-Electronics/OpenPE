@@ -11,6 +11,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import Workbench from './Workbench';
+import { operationMessage } from './OperationNotice';
+import type { BrowserAssembly } from './browser-assembly';
 import type { Agent } from './Chat';
 import { createWorkspacePresentation, WorkspacePresentationContext } from './WorkspacePresentation';
 import type { ProjectAction, ProjectFileAction, ProjectNavigationItem } from './ProjectNavigation';
@@ -60,6 +62,7 @@ export type DocumentController = {
 };
 type OpenDocument = {
   state: DocumentState;
+  browserAssembly?: BrowserAssembly;
   initiallyDirty: boolean;
   fileId?: string;
   openKey?: string;
@@ -462,6 +465,7 @@ export default function DesktopWorkspace() {
       notice?: string,
       openKey?: string,
       reportOpening?: (status: LoadingStatus) => void,
+      browserAssembly?: BrowserAssembly,
     ) => {
       const rejectRestarting = async (grant?: string) => {
         if (grant && !documentsRef.current.some((item) => item.fileId === grant))
@@ -544,6 +548,7 @@ export default function DesktopWorkspace() {
         {
           state,
           initiallyDirty: state.dirty,
+          browserAssembly,
           fileId: grant,
           openKey,
           title: project!.name ?? project!.schematic.title,
@@ -651,7 +656,7 @@ export default function DesktopWorkspace() {
               error instanceof Error
                 ? error.message
                 : 'Could not show the project in File Explorer.';
-            reportError(message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
+            reportError(operationMessage(message));
           })
           .finally(() => revealing.current.delete(id));
         return;
@@ -763,10 +768,7 @@ export default function DesktopWorkspace() {
               async () => window.openpe?.resolveClose(true),
               update
                 ? (error) => {
-                    const message = error.message.replace(
-                      /^Error invoking remote method '[^']+': (?:Error: )?/,
-                      '',
-                    );
+                    const message = operationMessage(error.message);
                     const controller = controllers.current.get(activeRef.current ?? 'home');
                     if (controller) controller.reportError(message);
                     else setError(message);
@@ -823,6 +825,7 @@ export default function DesktopWorkspace() {
               active={active}
               getInitialState={getInitialState}
               getInitialProject={getInitialProject}
+              initialBrowserAssembly={item?.browserAssembly}
               fileId={item?.fileId}
               initiallyDirty={item?.initiallyDirty ?? false}
               initialNotice={item?.notice}

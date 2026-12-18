@@ -382,6 +382,19 @@
   align-items: center;
   gap: var(--space-1);
 }
+.profileActions {
+  display: flex;
+  gap: var(--properties-column-gap);
+}
+.profileActions > button {
+  flex: 1;
+}
+.properties > :global(.model-properties-content) {
+  margin-inline: calc(-1 * var(--space-3));
+}
+.properties :global(.model-properties-body) {
+  overflow: visible;
+}
 .properties,
 .arrayFields {
   display: grid;
@@ -416,29 +429,11 @@
   border-top: 1px solid var(--line-soft);
   font-size: var(--font-control);
 }
-.array > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-height);
-  color: var(--text);
-  cursor: pointer;
-  list-style: none;
-}
-.array > summary::-webkit-details-marker {
-  display: none;
-}
-.array > summary::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  margin-inline: var(--space-1);
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(-45deg);
-}
-.array[open] > summary::before {
-  transform: rotate(45deg);
+.array > h3 {
+  margin: var(--space-2) 0 0;
+  color: var(--text-strong);
+  font-size: var(--font-control);
+  font-weight: 500;
 }
 .arrayFields {
   padding-top: var(--space-1);
@@ -516,6 +511,14 @@
 }
 .notice > button {
   flex-shrink: 0;
+}
+.requestWarning {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  overflow-wrap: anywhere;
+  pointer-events: none;
 }
 @media (max-width: 640px) {
   .panel:not([data-shared-properties]) {

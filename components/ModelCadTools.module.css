@@ -1,20 +1,49 @@
 .toolbarSubgroup {
   display: contents;
 }
+.propertyActions {
+  display: flex;
+  gap: var(--properties-column-gap);
+}
+.propertyActions > button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+  white-space: normal;
+}
 .machining {
   display: grid;
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   min-width: 0;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   gap: var(--properties-group-gap);
-  padding: var(--properties-inset);
+  padding-bottom: var(--space-2);
   color: var(--text);
   font-size: var(--font-small);
 }
 .machining header strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--font-control);
   font-weight: 600;
+  margin-right: auto;
+}
+.machining[data-parameters='false'] {
+  flex: 0 1 auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: var(--properties-row-gap);
+}
+.machining header :global(.tool-button) {
+  width: auto;
+  padding-inline: 6px;
+}
+.form[hidden] {
+  display: none;
 }
 .machining header,
 .operation {
@@ -27,15 +56,92 @@
   min-width: 0;
   flex: 1;
 }
+.machining > :not(header) {
+  margin-inline: var(--space-3);
+}
+.machining > header {
+  border-top: 0;
+}
+.machining[data-docked] {
+  grid-template-rows: repeat(4, auto);
+  padding-bottom: 0;
+}
+.machining[data-docked] > * {
+  margin-inline: 0;
+}
+.creating .form,
+.machining[data-docked] .form {
+  overflow: visible;
+}
+.creating [role='tabpanel'] {
+  min-width: 0;
+}
+.creating footer,
+.machining[data-docked] footer {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  padding-block: var(--space-1);
+}
+.featureTools[hidden],
+.featureTools:empty {
+  display: none;
+}
+.featureTools > :global(.layout-owner-action) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 .form,
+.creating footer,
 .machining footer {
   display: grid;
   min-width: 0;
   gap: var(--properties-row-gap);
 }
+.stockTools {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+.stockTools > :global(.layout-owner-action) {
+  flex: 1;
+}
+.stockTools > :global(.tool-button) {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+.stockTools > :global(.tool-button):enabled:hover {
+  background: var(--surface-hover);
+}
+.stockProfiles {
+  display: flex;
+  min-height: 0;
+  max-height: 240px;
+}
+.creating .stockProfiles:empty {
+  display: none;
+}
+.creating .stockProfiles:not(:empty) {
+  height: clamp(100px, 25vh, 240px);
+  border-radius: var(--radius);
+  border: 1px solid var(--line-soft);
+  overflow: hidden;
+}
+.creating footer {
+  font-size: var(--font-small);
+}
+.creating :global(.layout-owner-action) {
+  flex-shrink: 0;
+}
 .form {
   overflow: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
   overscroll-behavior: contain;
   align-content: start;
 }
@@ -46,20 +152,10 @@
   overflow-wrap: anywhere;
   color: var(--error-ink);
 }
-.coordinates,
-.dimensions,
 .edgeList {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.coordinates {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.form label {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
+  gap: var(--properties-row-gap) var(--properties-column-gap);
 }
 .form input {
   min-width: 0;
@@ -68,28 +164,77 @@
   display: flex;
   align-items: center;
 }
-.form > span {
-  color: var(--muted);
+.modeMark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px 0 3px;
+  margin-right: 6px;
+  height: 18px;
+  border-right: 1px solid var(--line);
+  font-size: var(--font-control);
+  font-weight: 600;
+  color: var(--profile-accent);
+}
+button.modeMark {
+  height: 30px;
+  border-radius: var(--radius);
+  border: 0;
+  background: var(--tint);
+}
+button.modeMark:hover {
+  background: var(--line-soft);
+}
+@container (width < 570px) {
+  .modeMark[data-editing='false'] {
+    padding: 0 6px 0 1px;
+    margin-right: 4px;
+  }
+  .modeMark[data-editing='false'] > span {
+    display: none;
+  }
+}
+@container (width < 446px) {
+  span.modeMark {
+    display: none;
+  }
+}
+.solidTools,
+.sketchTools {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  flex: 1;
+  min-width: 0;
+  scrollbar-width: none;
+}
+.solidTools :global(.tool-button.active) > svg,
+.sketchTools :global(.tool-button.active) > svg {
+  color: var(--profile-accent);
 }
 .finishSketch {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-left: 8px;
+  flex-shrink: 0;
 }
-.notice {
-  position: absolute;
-  z-index: 4;
-  left: 12px;
-  bottom: 54px;
-  max-width: min(420px, calc(100% - 24px));
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  font-size: var(--font-small);
-  line-height: 1.5;
-  box-shadow: var(--shadow-panel);
-  overflow-wrap: anywhere;
+.finishSketch + .finishSketch {
+  margin-left: 4px;
+}
+.finishSketch > svg {
+  display: none;
+}
+@container (width < 510px) {
+  .finishSketch:global(.dialog-button) {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    justify-content: center;
+  }
+  .finishSketch span {
+    display: none;
+  }
+  .finishSketch > svg {
+    display: block;
+  }
 }

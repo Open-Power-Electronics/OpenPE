@@ -1,8 +1,12 @@
-//! Offline differential kernel for the contact test in lib/pcb-collision.ts.
+//! Bounded PCB contacts and copper calculations for OpenPE.
 //! Inputs are already projected into board coordinates by OpenPE. No project
 //! parsing, net/layer policy, ownership, clearance or mutation lives here.
 
 #![cfg(any(test, target_arch = "wasm32"))]
+
+mod drag;
+mod fill;
+mod sweep;
 
 type Point = [f64; 2];
 type Ring = Vec<Point>;
@@ -10,9 +14,12 @@ const MAX_WORDS: usize = 1_000_000;
 const MAX_WORK: u32 = 2_000_000;
 
 #[derive(Debug, PartialEq, Eq)]
+#[repr(i32)]
 enum Failure {
-    Invalid,
-    Limit,
+    Invalid = -1,
+    Limit = -2,
+    Bridge = -3,
+    Vertices = -4,
 }
 
 fn charge(left: &mut u32, cost: u32) -> Result<(), Failure> {
@@ -132,28 +139,50 @@ fn count(input: &mut &[f64]) -> Result<usize, Failure> {
     Ok(n as usize)
 }
 
+fn valid_input(input: &[f64]) -> Result<(), Failure> {
+    if input.is_empty()
+        || input.len() > MAX_WORDS
+        || input.iter().any(|v| !v.is_finite() || v.abs() > 1e9)
+    {
+        return Err(Failure::Invalid);
+    }
+    Ok(())
+}
+
+fn read_ring<'a>(input: &mut &'a [f64]) -> Result<&'a [f64], Failure> {
+    let count = count(input)?;
+    if count < 3 || count > input.len() / 2 {
+        return Err(Failure::Invalid);
+    }
+    let (points, tail) = input.split_at(count * 2);
+    *input = tail;
+    Ok(points)
+}
+
+fn read_polygon(input: &mut &[f64]) -> Result<Vec<Ring>, Failure> {
+    let n = count(input)?;
+    let mut rings = Vec::new();
+    for _ in 0..n {
+        let coords = read_ring(input)?;
+        rings.push(coords.chunks_exact(2).map(|p| [p[0], p[1]]).collect());
+    }
+    Ok(rings)
+}
+
 // Each group packs a ring count, then (vertex count, x, y, ...) per ring,
 // then a track count and (start x/y, end x/y, width) per track. The sign of
 // each nonzero result records contact and its magnitude records charged work.
 fn run(mut input: &[f64], mut left: u32, results: &mut Vec<i32>) -> Result<(), Failure> {
     results.clear();
-    if input.is_empty()
-        || input.len() > MAX_WORDS
-        || left > MAX_WORK
-        || input.iter().any(|v| !v.is_finite() || v.abs() > 1e9)
-    {
+    valid_input(input)?;
+    if left > MAX_WORK {
         return Err(Failure::Invalid);
     }
     let mut rings = Vec::new();
     while !input.is_empty() {
         let n = count(&mut input)?;
         for index in 0..n {
-            let vertices = count(&mut input)?;
-            if vertices < 3 || vertices > input.len() / 2 {
-                return Err(Failure::Invalid);
-            }
-            let (coords, rest) = input.split_at(vertices * 2);
-            input = rest;
+            let coords = read_ring(&mut input)?;
             if index == rings.len() {
                 rings.push(Ring::new());
             }
@@ -216,16 +245,79 @@ mod wasm {
         })
     }
 
+    impl Buffer {
+        fn solve(
+            &mut self,
+            work: impl FnOnce(&[f64], &mut Vec<i32>) -> Result<(), Failure>,
+        ) -> i32 {
+            self.results.clear();
+            match work(&self.input, &mut self.results) {
+                Ok(()) => self.results.len() as i32,
+                Err(error) => {
+                    self.results.clear();
+                    error as i32
+                }
+            }
+        }
+    }
+
     #[unsafe(no_mangle)]
     pub extern "C" fn contacts(limit: u32) -> i32 {
-        BUFFER.with_borrow_mut(|b| match run(&b.input, limit, &mut b.results) {
-            Ok(()) => b.results.len() as i32,
-            Err(error) => {
-                b.results.clear();
-                match error {
-                    Failure::Invalid => -1,
-                    Failure::Limit => -2,
+        BUFFER.with_borrow_mut(|b| b.solve(|input, out| run(input, limit, out)))
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn footprint_leads() -> i32 {
+        BUFFER.with_borrow_mut(|b| b.solve(drag::leads))
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn segment_distance(
+        ax: f64,
+        ay: f64,
+        bx: f64,
+        by: f64,
+        cx: f64,
+        cy: f64,
+        dx: f64,
+        dy: f64,
+    ) -> f64 {
+        drag::segment_distance([ax, ay], [bx, by], [cx, cy], [dx, dy])
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn filter_copper(min: f64, max: f64, thickness: f64) -> i32 {
+        BUFFER.with_borrow_mut(|b| {
+            b.solve(|input, out| fill::filter(input, out, min, max, thickness))
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn sweep_crossings() -> i32 {
+        BUFFER.with_borrow_mut(|b| b.solve(sweep::crossings))
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn join_contour() -> i32 {
+        BUFFER.with_borrow_mut(|b| {
+            b.results.clear();
+            match fill::contour(&mut b.input) {
+                Ok(()) => b.input.len() as i32,
+                Err(error) => {
+                    b.input.clear();
+                    error as i32
                 }
+            }
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn coordinates() -> *const f64 {
+        BUFFER.with_borrow(|b| {
+            if b.input.is_empty() {
+                std::ptr::null()
+            } else {
+                b.input.as_ptr()
             }
         })
     }

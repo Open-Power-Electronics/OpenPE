@@ -1,8 +1,8 @@
 # Layout and Assembly
 
 Layout and Assembly share the native PCB linked to the schematic tree. Opening a
-view does not create board data or dirty the project. New projects already contain
-an empty PCB and empty Model CAD in their initial native file set. Layout displays
+view does not create board data or dirty the project. New projects include an empty PCB. The first
+solid adds the [Assembly file](FORMAT.md#model-cad-parameters). Layout displays
 two to 32 ordered copper layers in supported KiCad 10 boards. Manual stack
 creation offers two or four layers. Bounded manual editing covers embedded
 footprints, straight tracks, through vias, polygon zones and saved fills.
@@ -152,17 +152,38 @@ existing bounded DRC engine and default thresholds, including hidden/fixed
 geometry; unrelated pre-existing violations do not prevent artwork-only edits.
 This does not establish full DRC coverage or manufacturing readiness.
 
-The Model tab starts a new local draft of boxes, cylinders and tubes. Drawing,
-seating, mirroring and arrays work before linking a footprint. Pad guides,
-contact estimates and alignment use the linked footprint. Saving or placing a model requires one
-unlocked footprint to own the native model reference.
+The Model tab starts a local STEP drawing. It shares Assembly's
+[Model CAD](#model-cad) sketch tools, machining profiles, planar Boolean
+regions, edge treatments and solid combinations. It also retains the small
+box, cylinder and tube tools for pins and contacts. Solids below the Assembly
+minimum dimension and tubes use the dedicated numeric editor. Start before
+linking a footprint. A linked footprint supplies pad guides, contact estimates
+and alignment targets. Saving or placing a model requires one unlocked
+footprint to own the native model reference.
 Centers use local millimetres with +Y up and +Z away from the PCB.
 Z = 0 is the mounting plane for a new link. Back-side pad guides undo the
 native mirror. Existing slots retain their scale, rotation and offset.
 The bore runs through the cylinder along its local axis before rotation.
-Seating places the lowest point of the rotated solid on local Z = 0.
+Seating places the lowest point of a rotated untreated primitive or extruded
+profile on local Z = 0. For Boolean and edge-treated bodies use the Z field.
 Pad alignment and contact estimates use the untransformed mounting frame.
-Solids may overlap and remain separate in the analytical STEP.
+Separate solids may overlap in the analytical STEP. Combine consumes the two
+chosen operands in the local drawing.
+
+In Model, sketch references are footprint pads, imported instances and local
+bodies. The grid setting supplies drawing and move increments. Pad snap uses
+the installed pad or drill center in drawing coordinates. **Measure distance**
+or M on the idle Model canvas measures visible mesh surfaces in the local
+STEP frame. Vertex snapping and Alt follow Assembly. Measurement and visibility
+stay outside history. The seven view presets and projection button retain the
+orbit target. Sketching temporarily uses an orthographic workplane.
+
+Advanced solids require an exact prepared preview from the local CAD service.
+Each accepted feature changes the drawing in one local step. The draft keeps
+up to 32 history entries. Project publication uses the existing
+[component drawing transaction](CORE.md#component-drawing-transactions).
+The saved STEP contains geometry and the native reference retains placement.
+Individual shape history, display materials and draft IDs stay local.
 
 Estimate contacts from pads uses numbered electrical pads for a new link.
 SMD contacts start as 0.2 mm thick boxes matching each pad’s local size and
@@ -217,9 +238,8 @@ and close gates reject stale work. Save/export wait for required synchronization
 Cached success applies only to internally owned immutable inputs; missing results
 and mutable inputs retry/revalidate.
 
-Layout and Assembly expose pending/failed package synchronization. Entering either
-view retries a failed preparation, and Assembly offers explicit Retry without
-replacing its retained scene or camera. Pending Source and close gates block
+Layout and Assembly show pending or failed package synchronization. Entering
+either view retries a failed preparation. Pending Source and close gates block
 retry. Online package preparation adds its native footprint library and any
 portable model references to the originating edit. [Libraries](LIBRARIES.md#catalog-service-and-chooser)
 owns resource delivery and offline local package reuse.
@@ -440,8 +460,12 @@ Selection updates affected records; unchanged geometry/captions/controls retain
 their presentation. Ordered zone fills and outlines retain their preparation
 through track-only previews; zone, layer, owner and selection changes refresh it.
 Nets retains a detached net-membership snapshot when only airwire endpoints
-change; drawing still consumes current endpoints. Properties options reuse only
-exact internally owned net and layer arrays.
+change. Each airwire uses the current solver result. The editor retains its
+SVG element only when the edge ID, net, endpoints, label, emphasis and
+camera inputs match. Moving airwires between viewports leaves the stationary
+layer tree intact. Properties options reuse only exact internally owned net
+and layer arrays. During Move the footprint form stays bound to the committed
+selection. Changes to its subject, edit gates, grid or host callbacks refresh it.
 Owned immutable connectivity and fill results may be cached. Native copper
 restrictions reuse per-predicate results only on exact owned collections.
 A changed collection or caller-frozen input is checked again. Public result containers remain
@@ -467,8 +491,15 @@ Hovering a track in Shove mode can prepare private pad contours and routing
 bounds. Selecting a footprint can prepare airwire contact indexes for individual
 pads of up to 512 contour vertices. Both use 3 ms idle slices between pads,
 stop during camera motion and stop at the first pad that reaches 60,000 vertices
-in total. Neither calculates connectivity, solves fills or changes acceptance
-limits. Actual contacts charge the original index construction work.
+in total. Actual contacts charge the original index construction work.
+Once the pad pass finishes, a selected unlocked package on a board with at
+most 2,048 pads, vias and tracks combined can use two further idle callbacks.
+With at least 12 ms remaining the first can prepare its connected drag. Only
+the next matching gesture on the same owned board, package and clearance can
+consume that engine. With at least 16 ms remaining the second can prepare
+fill-free connectivity for Move. These are scheduling thresholds. Both tools
+can start immediately without preparation and use the same geometry limits.
+Neither idle task solves fills or publishes a pose.
 While a track is held at pickup, idle time can prepare the stationary Shove
 obstacles and fill-free airwire partitions for that exact owned board. A press
 alone never starts a pointer drag. Each Shove validator checks the ordered
@@ -555,8 +586,8 @@ from the field waits for success before saving. Rejection or cancellation keeps 
 without writing. Applying a corner fillet also waits for acceptance.
 Linked footprints share Schematic's symbol identity, editable Reference/Value,
 field table and Footprint chooser. SPICE controls belong only to Schematic's
-installed and enabled SPICE Simulation plugin; Layout retains their underlying
-native attributes without showing a simulation section or participation switch. PCB pose and side follow
+installed and enabled SPICE Simulation plugin. Layout and Assembly retain
+native simulation attributes without showing the SPICE tab or participation switches. PCB pose and side follow
 the shared form, with Delete in the upper-right action row. Empty inspection uses the same
 icon and placeholder layout. Other object fields retain their labelled sections.
 Controls share typography, spacing and surfaces with 12 px content insets.
@@ -781,8 +812,9 @@ distances between tagged pad centers. The normal airwire and net visibility
 controls apply.
 
 Within each physical island, the search connects tagged footprints in a tree.
-It merges touching saved fills on the same layer and net. Each connected
-polygon acts as one junction, including on the return side. All contacts on
+[Assembly Nets](#assembly-tag-inspection) uses the same search with each pad
+as a separate terminal. Both merge touching saved fills on the same layer
+and net. Each connected polygon acts as one junction. All contacts on
 that sheet can reach each other without assigning a distance or choosing a
 line across the sheet. No linear length is reported for a connection that
 uses a sheet. Separate islands need actual connecting copper. Layer changes
@@ -905,10 +937,27 @@ Use **Fill all zones** or the zone's **Refill** action to recalculate
 the copper. The normal cancellation, lock, Source and revision gates apply.
 
 Moving whole footprints on an owned board retains the unchanged track, via,
-graphic and zone arrays. Pure footprint translations can keep the stationary
-drawing and move a separate overlay. The canvas hides the original packages
-and attached moving leads in one pass for the entire group. Move updates
-the translated body targets. Its airwire calculation uses a private immutable
+graphic and zone arrays. Selecting one unlocked package gives its artwork,
+pads and nearby same-net tracks independent SVG paint within their normal
+layers. The track filter uses endpoints within the projected package bounds
+plus half the track width. It skips locked tracks and keeps dense groups
+over 256 candidates on WebGPU. This filter affects paint only. The drag
+engine determines actual attached leads, including any outside this set.
+
+Pure translations reuse the package's drawing elements in an SVG viewport
+that isolates changing geometry from the board's layout. D and M prepare
+the viewport at pickup. Pointer Move still requires the movement threshold.
+Committed node references hide just the original package passes, drills,
+captions, body targets, attached leads and their mask openings. Returning
+to the origin restores the original lead geometry within the viewport.
+The GPU retains stationary layers between poses. On placement or Undo, the
+editor can reuse the previous pad and artwork passes when the remaining
+ordered layers, owned package records and pads are identical. Selection,
+visibility and color inputs still apply. During the gesture it parks
+the zoom surfaces for captions, drills and outlines. Their SVG elements keep
+the same individual visibility through wheel and pan updates. Hiding a package
+invalidates the fill pass only if it owns a displayed zone. Move updates the translated
+body targets and airwires. Its airwire calculation uses a private immutable
 pose with stale fills excluded. The candidate for placement keeps the saved
 contours. A turn, flip, local zone or board edge uses the full
 Move drawing. Each body target retains its camera padding while its keyed
@@ -916,6 +965,14 @@ local bounds stay identical. Only a board without footprint-local zones may
 reuse displayed copper meshes by the exact owned board-zone array. While a
 placement is pending, the canvas retains the submitted pose and Esc can cancel
 it. The dirty indicator follows the accepted edit.
+
+After 80 ms without a pose change, an active, visible editor may start
+[preparing that exact position](CORE.md#immutable-data-and-bounded-caches).
+This applies to connected package drag and plain package translation on
+owned boards with at most 8,000,000 characters of project Source. A moving
+camera, pending commit, blocked pose or project file operation prevents
+speculative work. A click at different coordinates computes the requested
+pose again. Preparation cannot change the drawing, dirty state or history.
 
 The GUI and `layout.drag` share attachment and geometry preparation through
 `createPCBInteractiveDrag`. Preparation is bounded to 256 footprints, 256
@@ -927,6 +984,14 @@ commit. Footprints with copper artwork, board edges or rule areas use
 `layout.move` for translation. Omit `obstacleMode` or supply `walk-around`
 for checked footprint drag. `constrain:true` explicitly enables the bounded
 placement search described below.
+
+With the [PCB module](ARCHITECTURE.md#process-and-trust-boundaries) installed,
+Rust matches both endpoints of unlocked candidate tracks to selected pads in
+net and board order. Batches retain the complete copper layer mask, plated
+drill test, finite trace width, short-circuit order and work charges.
+Connectivity also uses Rust for squared segment distances during movement.
+TypeScript owns selection, replacement IDs, clearance rules, routing and the
+final connectivity decision.
 
 Checked preparation keeps a private router session. The first
 preparation of each clearance key stores the stationary obstacle tree, board
@@ -1076,6 +1141,31 @@ Each recalculated pour retains the complete horizontal clipping sweep across
 its vertical span. Even an obstacle to the far left or right can introduce
 scanlines that affect integer-edge rounding. A solve can reuse offsets of the
 same private pad or drill shape at the exact same clearance.
+
+The PCB module filters offset obstacles by vertical extent, prunes narrow
+cores and joins holes with doubled bridges at native six-decimal precision.
+For pour subtraction and complex priority offsets, Rust enumerates crossings
+of each inverted integer scanline in stable adjacent-exchange order.
+The private adapter in `lib/pcb-clearance-sweep.ts` uses the pinned
+`clipper-lib` 6.4.2 engine for intersection coordinates, winding, ties and
+polygon construction. It never changes a shared prototype. A row exceeding
+the scratch budget produces no pairs and runs through the original clipping
+engine as a whole. On ordinary closed 2D rows with at most one continuing
+non-horizontal edge ending at this height, the adapter reuses the rounded
+top coordinates already computed for crossings. Maxima, horizontal changes,
+multiple endings and strict simplicity keep the library's full top pass.
+Recheck this adapter when changing the clipping library.
+
+On hosts with nested Workers and at least four logical processors, a checked
+whole-board fill can clip the last pour on two different layers concurrently.
+Both jobs must include a higher-priority clearance offset of at least 2,048
+vertices and each must fit within 100,000 input vertices. All rule evaluation,
+obstacle ordering and work limits remain common to the serial path. The
+transaction retains the larger job and restores both results in priority order
+before applying the shared island policy. Targeted fills, partial layer refresh
+and preview calculations stay serial. Failure of either job rejects the fill
+and keeps the previous copper.
+
 Bounded Clipper geometry clips closed
 edges/cutouts, subtracts foreign copper and drill exclusions, resolves priority
 and creates solid/thermal contacts. Same-net plated drills remain separate
@@ -1119,9 +1209,12 @@ deltas in millimetres, copies endpoints and rejects nonfinite/coincident complet
 An invalid surface hit clears the pending endpoint so Enter cannot fix an older
 preview. Two clicks complete a measurement; a new click replaces the prior result.
 Escape clears first and exits when empty, with composition barriers on canvas.
-Layout and Assembly place the ruler in a Measurement group before History. Its upper-left canvas readout shows
-distance, signed ΔX/ΔY and angle from native +X toward +Y. Assembly also shows ΔZ,
-XY angle and elevation from the XY plane; undefined angles show an em dash.
+Layout and idle Assembly place the ruler in a Measurement group before History.
+In Assembly the sheet opens before the first pick. Its close button clears the measurement and exits the tool.
+The upper-left readout shows distance and, in Layout, angle from native +X toward +Y
+above **Start**, **End** and **Offset** rows. These show native X/Y coordinates
+and signed ΔX/ΔY in mm to three decimal places. Assembly adds Z and ΔZ and omits angles.
+Undefined Layout angles show an em dash.
 Estimated bodies retain an Estimated suffix. The readout wraps in narrow editors.
 Measurement never calls Core or changes native data/history.
 
@@ -1179,12 +1272,10 @@ own visibility settings. Select a net name to trace all its pads, including
 separate pins on the same package and pads on board-only footprints.
 Single pads still receive a highlight. As in Layout, net inspection preserves
 the native colors. Components retain their material colors. Traces, lands,
-plated walls, paths through fills and exploded pin guides use the Assembly copper
+plated walls, participating pours and exploded pin guides use the Assembly copper
 material color. Dashed gaps use Layout's focused airwire color.
-Net inspection prefers continuous routed paths, then width-only contacts,
-then paths through saved fills. Within a fill, straight segments must stay
-inside copper and can turn at inward corners to avoid holes. The same
-airwire rules apply as in Tags.
+As in [Tags](#tag-connections), the overlay shades each participating pour
+once and ends trace highlights at its boundary. The same airwire rules apply.
 Net focus is local to Assembly. The [shared highlight rules](../DESIGN.md#properties-visualization-and-selection)
 apply when switching between nets and tags.
 
@@ -1233,7 +1324,7 @@ normal pixel ratio (up to 2). PNG and annotation capture always use the
 normal ratio. This adjustment does not apply to Render.
 
 Explosion adds a guide from each terminal land to the matching contact on the
-displaced footprint. It applies the visible model's actual Vertical or Radial
+displaced footprint. It applies the visible model's actual vertical
 translation to the pad or drill center at the mounting surface. These anchors
 represent footprint pins. The viewer does not identify pin faces in STEP files
 or connect pins through a body. Hiding Components removes the guides
@@ -1245,14 +1336,14 @@ has no picking, Fit, measurement or export geometry. Render omits tag paint.
 
 In **Visualization → Views**, Explosion starts off with the board assembled
 and the settings collapsed. Switching it on first separates the layers by
-2 mm and reveals the direction, slider and shared quantity field (0–1,000 mm).
-The slider gives more travel to small distances. Switching off restores the
-assembled pose and hides the controls. Switching back on resumes the previous
-distance. Setting the distance to zero also turns Explosion off and resets the
-next starting distance to 2 mm. Both actions preserve the direction.
+2 mm and reveals the Distance ruler and editable quantity (0–1,000 mm).
+The ruler gives more travel to small distances. At zero, the assembled
+pose returns and the ruler stays open. Switching Explosion off restores
+the assembled pose and hides the controls. Switching back on resumes
+the last accepted distance, including zero.
 
 Component separation automatically evaluates transformed STEP triangles in the assembled PCB frame, including nested rotation, offset, positive scale and back-side flipping. There is no component-side setting. Triangle surface area is clipped against the two laminate surfaces, avoiding vertex-density bias. More than 10% of total surface area must lie outside the laminate and one side must exceed the other by more than 3:1 before geometry determines the side. Otherwise, missing, balanced, embedded or estimated bodies automatically retain the native footprint side. This is a bounded side estimate, not semantic body/pin recognition, collision checking or validated disassembly.
-All real model instances of one footprint contribute to the same side decision. Their assembled surface-area centre supplies radial XY displacement, while radial Z retains the resolved side. Geometry summaries are cached per immutable scene instance; newly loaded instances update the combined decision. Every instance returns to its exact assembly pose before the decision is applied, so repeated settings and late model loading cannot feed exploded coordinates into classification. Hidden estimates do not vote. No board, reference or package names determine direction.
+All real model instances of one footprint contribute to the same side decision. Components keep their assembled X and Y coordinates. Geometry summaries are cached per immutable scene instance; newly loaded instances update the combined decision. Every instance returns to its exact assembly pose before the decision is applied, so repeated settings and late model loading cannot feed exploded coordinates into classification. Hidden estimates do not vote. No board, reference or package names determine direction.
 PCB copper layers always separate along native Z in physical front-to-back order,
 with front/back solder mask and silkscreen outside the copper. Tracks, pad/via
 annuli and saved pours on one copper layer share one displacement. Four-layer
@@ -1261,8 +1352,7 @@ are evenly spaced within the board thickness, not a material stackup calculation
 Exploded solder mask retains the assembled transparent multiply-blended lacquer over a dedicated opaque backing using the same laminate color, roughness and lighting as the board. The backing shares the coating geometry and transform, including pad/drill apertures, supplies its own depth, and is hidden at zero distance. Detaching the coating cannot expose unrelated layers or substitute the brighter raw lacquer color. Both material identities and shader settings remain stable; no geometry is rebuilt or repeatedly recompiled. The coating owns picking; the backing is paint only.
 The existing laminate core remains fixed. Components separate toward their resolved
 side beyond the corresponding layer stack. CAD solids, including the EMC Flyback channel, hardware and cover,
-retain their original assembly poses, geometry and visibility in both directions.
-Radial spreads components away from the board center while retaining the PCB's Z stack.
+retain their original assembly poses, geometry and visibility.
 
 `lib/model-exploded-view.ts` owns only scene-local offsets. Reapplying settings
 cannot accumulate movement; late STEP instances follow their footprint and
@@ -1271,10 +1361,10 @@ selection highlighting, edge picking, measurement, Fit, clipping, image export
 and annotation capture use the displayed positions. Changing the explosion clears
 measurements and updates annotation fingerprints without moving the camera.
 Settings survive hidden views in the mounted project, outside native data, undo
-and recovery. Board thickness remains editable during exploded inspection through the same validated PCB transaction as assembled editing; project Undo/Redo stays available without collapsing the explosion. Source, stale-board, close, active-tool and Properties-draft barriers still apply. The refreshed scene recalculates laminate, copper/coating depths and component bases from the new thickness, reapplies the current explosion distance/direction and restores the retained camera. Other geometry editing is disabled during exploded inspection; camera, visibility, selection and measurement remain available. Pending CAD drafts or
+and recovery. Board thickness remains editable during exploded inspection through the same validated PCB transaction as assembled editing; project Undo/Redo stays available without collapsing the explosion. Source, stale-board, close, active-tool and Properties-draft barriers still apply. The refreshed scene recalculates laminate, copper/coating depths and component bases from the new thickness, reapplies the current explosion distance and restores the retained camera. Other geometry editing is disabled during exploded inspection; camera, visibility, selection and measurement remain available. Pending CAD drafts or
 active tools block changing the settings. No Core edit or STEP output is changed.
 `tests/model-exploded-view.test.ts` covers restoration, physical layer order,
-transformed geometry, opposite-side bodies, fine-tessellated leads, ambiguous/estimated bodies, combined late models, radial centres, scene bounds, picking and stationary CAD edge identities.
+transformed geometry, opposite-side bodies, fine-tessellated leads, ambiguous/estimated bodies, combined late models, scene bounds, picking and stationary CAD edge identities.
 
 ### Scene lifetime and rendering
 
@@ -1324,14 +1414,11 @@ and occlusion rules; drills/annotations use their own current rays. Selection
 uses hue-preserving contrast without boxes or native edits; export restores
 original paint.
 
-Visualization uses Views, Objects, Nets and Tags tabs, initially Views.
-The six faces form three columns with opposite views paired vertically.
-Isometric spans the final row. Orthographic projection, Render and
-[Explosion](#exploded-presentation) switches follow a soft divider.
-Preset icons are 14 px with visible labels. Each toggle retains its pressed
-state and accessible name. View presets
+[Assembly Visualization](../DESIGN.md#assembly-view) opens on Views. Presets
 retain the orbit target, zoom and projection mode and explicitly redraw the
-current scene, including after view or project restoration.
+current scene, including after view or project restoration. Orthographic
+projection, Render and [Explosion](#exploded-presentation) have independent
+pressed states.
 
 Render enables progressive, multi-bounce GPU path tracing. A separate presentation
 scene copies the current visible physical meshes into render-only PBR materials,
@@ -1363,8 +1450,9 @@ uploads and tracing pipeline compilation begin only after those imports finish.
 Only successfully linked compute pipelines are reused for later Render sessions
 on the same device. The pipelines contain no geometry, bindings or accumulated
 samples. A replacement device links its own programs. Assigned
-models that fail to import block Render with the existing retry actions;
-intentionally unassigned component estimates remain supported. PNG export can
+models that fail to import block Render until a successful retry. Re-enter
+Assembly to retry failed imports.
+Estimates for intentionally unassigned components remain supported. PNG export can
 wait through import publication, then through convergence. Disabling Render,
 hiding the view or changing the view/design basis cancels that export. Hidden
 views do not start a queued Render until reactivated.
@@ -1388,8 +1476,15 @@ triangles, one million scanlines and 96 million filled pixels. Unsupported UVs o
 layer tags and excessive work omit that normal-map refinement while preserving
 the full physical geometry for path tracing.
 
-Settings → Render controls the studio across Assembly views. Still images
-default to 64 samples per pixel and a 2× working scale. The sample choices
+Settings → Render controls the studio across Assembly views. When Render
+is on, Views also exposes samples per pixel, resolution scale and light
+rotation on ticked rulers. Dragging previews the selected value. Releasing
+the pointer or adjusting by keyboard updates the same preference and
+restarts active rendering with the camera unchanged. Escape or an interrupted
+drag discards the preview. Hiding the controls retains confirmed values.
+The Settings dialog applies its own edits on Apply or Done.
+
+Still images default to 64 samples per pixel and a 2× working scale. The sample choices
 are 8, 16, 32, 64, 128, 256, 512 and 1024. Higher counts reduce noise while increasing
 the work before completion. Each path allows up to three surface bounces
 and three additional optical traversals. Each block of 64 samples uses a
@@ -1399,9 +1494,7 @@ Background and floor colours follow canvas brightness until overridden.
 Key, fill and rim lights each have a colour and intensity. Rotation moves
 the three lights together around the vertical axis in 15° steps. The three
 intensities and ambient light range from 0% to 200% of their studio defaults.
-Apply and Done update live studio previews and traced images.
-Active Render views restart from the same camera. Hidden views wait until
-visible and ordinary editing views keep their existing lighting.
+Hidden views wait until visible and ordinary editing views keep their existing lighting.
 
 The private camera includes the studio floor without changing the fitted
 view. Movement, projection, size, visibility, explosion and actual
@@ -1420,6 +1513,11 @@ queries. A point pick tests conservative world boxes first, then intersects
 the remaining candidates in order of possible depth. Equal depths keep
 scene order. Measurements still use all hits.
 
+The editing view outlines translucent PMMA solids and previews with
+depth-tested lines along mesh boundaries and creases of at least 30°.
+Selection strengthens these lines. They stay outside Fit, picking, measurements,
+annotations, Render, PNG and STEP. A 2D sketch uses its profile outlines instead.
+
 After the editing viewport becomes available, an idle callback can compile
 the common opaque and transparent WebGPU preview pipelines and the shadow
 pipeline. This does not start ray tracing or allocate a shadow map. Render
@@ -1436,8 +1534,8 @@ clamped RGBA8 colour and tangent-space normal maps up to 2,048 px per side.
 The [shared 3D viewport](ARCHITECTURE.md) retries device loss once on the same
 canvas. An active Render discards old samples and starts again from the current
 view. Missing WebGPU, unsupported editing materials, a viewport over the device
-limit or a failed recovery produce a visible 3D preview error. Retry prepares
-the view again. A tracing-only storage, material or preparation error stops
+limit or a failed recovery produce a visible 3D preview error. Re-entering
+Assembly prepares the view again. A tracing-only storage, material or preparation error stops
 Render and returns to editing. The user can retry with the Render button.
 Neither error changes the project.
 
@@ -1513,12 +1611,12 @@ CAD tool or unapplied CAD geometry draft. Starting a tool or creating such a dra
 switches Render off so the editing preview remains visible. Camera, visibility,
 projection and explosion remain interactive. Render defaults off and belongs only to
 the mounted project's presentation through navigation. It changes no native
-geometry, material records, revision, undo or recovery data. Preparation, sampling,
-export and retryable errors share the center of the drawing's bottom
+geometry, material records, revision, undo or recovery data. Preparation, sampling and export progress share the center of the drawing’s bottom
 status row, independent of the selected Visualization tab. Completion clears the
 render status text while retaining the rendered image and active mode. The Render button
-retains its busy and pressed states. Read-only previews without that footer keep
-inline feedback. Disabling Render or disposing the view releases its GPU resources.
+retains its busy and pressed states. Errors use the [operation notice](../DESIGN.md)
+above the lower-right corner of the status bar. Dismissing an error preserves
+the settings. Turn Render on again to retry. Disabling Render or disposing the view releases its GPU resources.
 
 The renderer stages visible material groups within a 7 ms frame budget, checked
 between groups and during large indexed copies. A camera move retains this work.
@@ -1558,8 +1656,9 @@ silkscreen. Copper jointly controls tracks, pads, vias and filled zones on all
 copper layers. Each category controls both board sides
 and defaults visible. `lib/model-board-display.ts` defines the board material
 palette and scene-local groups; swatches share the rendered material colours.
-CAD swatches reflect current solid colours (the material palette when empty);
-component models uses the neutral fallback-body colour without recolouring
+The CAD solids row has one visibility toggle and a swatch reflecting the
+current solid colours. The component models entry uses the neutral
+fallback-body colour without recolouring
 loaded packages. Visibility updates existing groups without rebuilding geometry,
 refetching assets, changing the camera or editing native content. Hidden surfaces
 cannot occlude picks or contribute to Fit; annotation display fingerprints include
@@ -1567,17 +1666,15 @@ every board category. Mask and silk groups preserve their compositing order befo
 transparent assemblies. View,
 projection and visibility actions keep Visualization expanded. Selection uses the shared two-column
 checkbox grid with 14 px checkboxes, 30 px rows and 8 px label gaps: All items,
-Solids, Faces, Edges and Lines. All items occupies the first cell, followed by the
-geometry categories in row order, matching Schematic and Layout. It reports the mixed state of all four
-geometry filters. Solids permits whole CAD bodies and component
-instances; faces/edges/straight lines use the bounded native CAD
-topology catalogue. Component Properties uses the same `layout.delete` command
+Solids, Faces and Edges. All items reflects the mixed state of those three filters.
+Solids permits whole CAD bodies and component instances. Faces and Edges apply
+to visible CAD geometry. Edges includes straight segments, arcs and complete
+rims. Right-click a filter to isolate it. Component Properties uses the same `layout.delete` command
 as Agent/Layout to remove the selected footprint, clear its linked assignment and
 retain copper in one undo edit. PCB surfaces and CAD subentities do not delete
 their owner implicitly. CAD body deletion uses `modelCad.remove`; all three
 Properties views share the Delete object button. Assembly components place it beside the tabs when available, and solid Properties pins Delete beside General.
-Automatic picking prefers eligible edges/lines, then solids,
-then faces when solids are disabled. These checkboxes are the sole user-facing
+Automatic picking prefers eligible edges, then solids. Alt gives faces priority over solids. These checkboxes are the sole user-facing
 selection controls; there is no separate type mode. Active edge-treatment and
 Boolean tools restrict picking to their eligible operands only while active.
 Filtering clears only ineligible selections, exits Pan and cancels conflicting gestures/tools
@@ -1613,7 +1710,8 @@ are 1.25 px with 5.5 px radius endpoint markers. Its
 number uses the same font size, family and weight as the Layout scale. Its millimetre label stays centered below the axes, 18 px above the drawing bottom.
 Camera-target-plane units per pixel follow zoom, projection and resize through
 an isolated readout, outside scene geometry, picking and image
-export. Failed 3D preview initialization retains its retry action.
+export. A preview failure appears in a dismissible notice at the bottom right.
+Correct the geometry or reopen the view to retry. The notice has no refresh button.
 
 Board preparation and WebGPU setup start together after the first active
 checkpoint. A dedicated worker drills the substrate, clips saved copper,
@@ -1630,10 +1728,34 @@ worker limits belong in
 
 ### Model CAD
 
-The toolbar separates direct 3D primitives, 2D drawing and 2D-to-3D conversion,
-with solid modifications kept in their own group. Extrude sketch stays visible
-and enables only for a completed valid profile; [Design](../DESIGN.md#toolbar-and-retained-view)
-owns the category layout and contextual drawing controls.
+Save and close the project before editing its [companion](FORMAT.md#model-cad-parameters)
+in FreeCAD. Save and close the external document, then open the project again.
+Supported features use the same Properties controls, geometry preparation
+and whole-project undo as local edits.
+See the [EMC Flyback walkthrough](EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly).
+
+Assembly and Draw component → Model use the same sketch and feature tools.
+Toolbar commands open at the top left of the canvas. Expanded tool sheets
+can collapse to reach geometry underneath. Boolean and edge operations fit
+on a compact row. Reopening a collapsed sheet retains its draft. The right sidebar
+keeps the selected object's Properties above the list of profiles, when present.
+Property tabs remain available for inspection during tool use. Finish or cancel
+the operation to edit the selected object in Properties. When directly editing
+an existing cut, Geometry follows each new profile selection and shows its saved
+dimensions. Choosing a different feature in Properties leaves the draft alone.
+Hiding the sidebar leaves the active tool available. Only planar drawing shows
+Sketch commands and reference controls. Assembly keeps the main toolbar in place
+and shows phase commands in the tool sheet. Plane setup, completed profiles and
+extrusion have a drawer with Views and Objects.
+Switching views or projects, or opening a dialog, suspends the tool.
+Returning to the same revision restores the workplane, fields including
+invalid values, local history and current measurement. Pointer drags end
+on suspension. The solid preview is withdrawn until editing resumes.
+If the project revision changes, the fields stay readable, the preview and
+measurement clear and the draft cannot be applied. Cancel the stale draft
+and reopen the current geometry. These drafts stay out of project recovery.
+Extrude becomes available after finishing a valid profile.
+[Design](../DESIGN.md#toolbar-and-retained-view) owns the phase-specific controls.
 
 Assembly shows a finite XY reference plane in ordinary 3D, finished
 profiles and extrusion, 0.05 mm below the PCB bottom face. Its frame uses native
@@ -1661,32 +1783,112 @@ surface, grid and axes. Visibility enters annotation fingerprints
 and stays outside project recovery. Visibility changes reuse retained grid resources. Lines coarsen by powers of two for
 the current camera scale; bounded geometry is retained between unchanged updates.
 Grid visibility/density never changes CAD's 0.5 mm snap, native files or undo.
-The finite workplane boundary extends camera clipping only during setup/drawing.
+The finite workplane boundary extends camera clipping during setup and
+drawing. Transient feature guides extend the clipping range in the 3D view.
 
-Assembly adds independent boxes/cylinders and rectangle, circle or polygon sketch
-extrusions. Sketch first previews an XY, XZ or YZ workplane with an editable
+Hover or focus a selectable profile in the right dock to highlight its
+visible outline in the drawing. In the upper-left machining overview the same action
+shows the stock or cutter limits in 3D. Leaving the row clears the highlight.
+Up and Down move focus between rows. Home and End reach the first and last.
+Click a row or press Enter to select it. Inspection preserves the active
+fields, view and selection.
+
+Assembly has individual placement tools for boxes, cylinders, spheres and cones.
+Use diameter for a sphere and base diameter and height for a cone. The first
+toolbar icon opens **Create sketch** for profile extrusions. Sketch first previews an XY, XZ or YZ workplane with an editable
 Offset in millimetres along the plane normal from the model origin, defaulting to
 0 mm for every plane in a new sketch. Each valid
 input updates its surface and status
 bar plane/coordinate readout without blur or confirmation; invalid input hides the
-preview and disables Start sketch. The upper-left tool offers Plane, Offset and Profile.
+preview and disables Start. Choose the plane and set Offset and Profile in the Assembly tool sheet.
 Draw on plane starts a blank sketch. Hexagon and Hexagon with bore create
 regular polygon and optional concentric circle contours from across-flats
-and bore dimensions. Use profile makes the region available to Extrude sketch.
-Start sketch aligns the retained camera orthographically
+and bore dimensions. Use makes the region available to Extrude.
+Start aligns the retained camera orthographically
 to that exact plane; contextual drawing tools operate on the shared Assembly PCB
-canvas. The plane remains fixed while drawing. The status bar's isolated
+canvas. The plane remains fixed while drawing. The current visible PCB,
+component models and installed CAD stay behind the drawing, with a light
+contrast layer and outlines projected from the same camera. Local profiles
+use the complete chain of operand poses for drawing, picking, the grid and
+the camera. Align fits an existing section below the tool sheet and keeps
+it in view as the canvas resizes. A manual pan or zoom keeps the chosen
+view until Align view to sketch or Space.
+The status bar's isolated
 `ModelSketchCoordinates` subscriber displays the exact snapped local preview
 cursor with X/Y, X/Z or Y/Z axes for the selected workplane; no pointer updates
 are routed through Workbench state. Leaving drawing clears the readout, and
 finished profiles and extrusion retain distinct mode labels.
-Finish sketch restores the previous 3D camera/projection and retains
-the outline. Extrude is a separate 3D action: its distance/direction preview
-commits on Create solid, as one `modelCad.sketch.extrude` transaction. Cancel extrusion
-returns to the outline; Edit sketch returns to drawing without losing the profile.
+
+During drawing, **Visualization** starts with the visible board layers,
+components and CAD solids. Enabling an entirely hidden PCB shows its full
+stack while sketching. Opacity fades the references below the grid and
+draft geometry. Zero hides them. Reference controls affect only the drawing.
+PNG export retains the assembly's own layer visibility. The Grid eye shares
+the footer grid visibility preference and keeps its spacing.
+
+**Selection** offers Grid snap and Drill snap (Pad snap in Model). Grid snap
+starts on, independently of grid visibility. Switch it off for free placement
+and movement on the plane. Drill and pad attraction, polyline closure and
+measurement targets remain independent. Leaving the tool restores the 3D
+controls and discards the sketch's snap and reference overrides.
+When placing a circle or a compatible machining bore on a horizontal
+workplane, the center can snap to a PCB pad drill within eight screen pixels.
+The cursor identifies the footprint and drill. Hold Alt to bypass drill attraction.
+With Grid snap enabled, Assembly rounds ordinary points to 0.5 mm. Hiding the board body disables drill snapping.
+The snap uses the actual drill center, including rotated and offset holes.
+It creates no persistent constraint or link.
+
+For a polyline, the next segment follows the pointer from the last vertex.
+After three vertices, moving within eight screen pixels of the first vertex
+shows **Close profile**. Click to close without another vertex. Hold Alt to
+bypass that attraction. Backspace removes the last vertex.
+
+**Measure sketch** or M on the drawing shows temporary dimensions on the active workplane.
+**Profile** starts on the selected contour. Pick a different edge to inspect
+it without changing the editable profile. Linear dimensions try both sides
+of a profile to clear nearby outlines. An editable dimension on the active
+profile focuses its quantity field. The bore and taper rim of a countersink
+report their own diameters. Edit the taper in the extrusion settings.
+In **Points**, click twice or drag to read the distance and signed
+local axis deltas in millimetres. Enter fixes the current point. It snaps
+within eight screen pixels to eligible PCB drill centers, profile centers,
+vertices, fillet centers and tangent points. Alt bypasses snapping for free
+measurement. Escape clears a point pair first, then exits. **Done**
+or M removes the labels and returns to the same draft. No reading enters the
+design, history, recovery or export.
+
+**Finish** exits 2D and restores the previous 3D camera and projection.
+It retains the closed outline at its workplane, including the selected
+machining section. **Fit profile** frames the outline. Only **Extrude** in
+the profile actions starts the depth preview. This also applies to an existing
+solid, its operands and machining profiles. Cancel extrusion returns to
+the outline. **Edit sketch** reopens the drawing and preserves depth fields.
+**Create** commits a new Assembly sketch extrusion in one
+`modelCad.sketch.extrude` transaction.
 Profile validation does not depend on a hidden extrusion distance.
-Sketch Boolean operation selects Union, Difference or Intersection for each next closed contour, with Union required for the first. Up to six ordered contours share the workplane. Drawing-tool changes retain completed contours; Undo sketch edit restores the previous local contour/edit state (up to 32 states), or cancels an unfinished stroke. Clear sketch is also undoable. The region outline is a bounded tessellation for display. Pure `lib/model-cad-sketch.ts` distributes extrusion over planar Booleans and retains analytic circle/polygon operands in the existing solid recipe. GUI and Agent call `modelCad.sketch.extrude`; host preparation verifies the exact result before one undo edit. Empty and invalid results remain retryable. There is no dedicated Hole tool, local-hole parameter or hole-rim topology.
-The sketch toolbar also exposes Fillet sketch corners, Chamfer sketch corners and Sketch Boolean operations. Each operation selects an existing contour through the canvas (eight-pixel tolerance) or the contour selector. Corner tools accept one/all original indexed convex, non-collinear vertices with a positive radius/distance. Circles, unavailable corners, adjacent overlap and treatments consuming the profile are rejected. The selected contour/corners highlight independently of the combined region. A bounded outline previews the proposed change; Update contour accepts the exact valid contour draft, Cancel leaves accepted draft contours intact, and invalid/unapplied operations block Finish sketch. Remove corner treatment restores original corners. IME composition and key code 229 cannot apply/cancel fields or tools.
+
+Extrusion shows the two section limits in the installed frame. Positive
+extends along +Z for XY, −Y for XZ and +X for YZ. Symmetric, reopened and
+machining profiles keep their center fixed. Drag the arrow along the projected
+axis or use its arrow keys to change the full depth in 0.5 mm steps. Alt
+uses 0.1 mm steps. The numeric field also works in an end-on view where
+the arrow has no usable direction. **Isometric preview** turns the view
+around its current target. **Fit extrusion** frames the current feature
+along the chosen viewing direction. During a drag, only the guides and the
+field follow the pointer. Release updates the local draft and requests its
+solid preview. Escape, lost capture or focus loss cancels the drag.
+
+While a sketch or machining draft is open, Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z
+or Ctrl/Cmd+Y use the active tool's Undo and Redo actions. Text fields
+keep their own editing shortcuts. Measurements and unapplied contour
+adjustments block local history actions. A feature drag or one continuous
+field edit takes one step. For a regular sketch, extrusion depth and direction
+have their own undo and redo steps, separate from the drawing. The feature keeps its own history until switching
+profiles or setting the feature. Set features enter the machining draft's
+history. Each history keeps up to 32 steps, separate from project undo.
+
+The first contour uses Union. Next contour then selects Union, Difference or Intersection for each additional closed contour. Up to six ordered contours share the workplane. Drawing-tool changes retain completed contours. Undo sketch edit cancels an unfinished stroke. Clear sketch can be undone even immediately after closing a contour. The region outline is a bounded tessellation for display. Pure `lib/model-cad-sketch.ts` distributes extrusion over planar Booleans and retains analytic circle/polygon operands in the existing solid recipe. GUI and Agent call `modelCad.sketch.extrude`; host preparation verifies the exact result before one undo edit. Empty and invalid results remain retryable. There is no dedicated Hole tool, local-hole parameter or hole-rim topology.
+Edit contour groups the center, dimensions and Boolean operation in one local change. The first contour has no operation selector. Choose **Fillet** or **Chamfer** in **Edit sketch corners**. Target a rectangle or polygon through the canvas (eight-pixel tolerance) or the profile list. Switching Type between Fillet and Chamfer keeps the selected corners and value. Corner tools accept one/all original indexed convex, non-collinear vertices with a positive radius/distance. Circles, unavailable corners, adjacent overlap and treatments consuming the profile are rejected. The selected contour and corners highlight independently of the combined region. Dashed references retain the trimmed inputs. A bounded outline previews the proposed change. Update accepts the exact valid contour draft. The header close action returns to the drawing with all previously accepted contours. Finish returns when the operation ends. Remove corner treatment restores original corners. IME composition and key code 229 cannot apply/cancel fields or tools.
 
 `cornerTreatment` on a sketch contour compiles to the existing analytical extrusion `edgeTreatment` on its selected `side:N` edges before ordered Booleans. Fillet arcs are tessellated only for planar outline display. Host preview/STEP still uses analytical OCC edge treatment and the same prepared-key admission gate; no new native sketch artifact or polygonal fillet approximation is stored. Native OpenSCAD export rejects these treated solids through its existing explicit limit.
 
@@ -1696,7 +1898,7 @@ without validating a zero-size solid. Escape clears an unfinished gesture;
 completed profiles remain available. Plane setup,
 finished profiles and extrusion allow 3D orbit; only drawing captures sketch
 pointers. Workplanes and finished profiles remain local tool drafts, outside
-native files, undo and recovery until Create solid. A polygon has 3–128 vertices, implicit closure, no crossing or
+native files, undo and recovery until Create. A polygon has 3–128 vertices, implicit closure, no crossing or
 touching edges, and a centred local XY envelope matching its dimensions.
 Extrusion follows local Z; the selected workplane maps that axis into world space.
 [Format](FORMAT.md#document-ownership) defines native variables and aggregate
@@ -1704,57 +1906,102 @@ bounds. Properties edits XYZ pose/intrinsic rotations, dimensions, material,
 RGB color and opacity. Properties Color previews an optional
 per-body `#RRGGBB` override; Use material color returns to the material palette.
 Each accepted color change is one undo edit, independent of opacity and physical material.
-Native reopening, duplication and OpenSCAD retain custom color; STEP remains geometry-only. Pick a visible analytic edge directly, or
-select a solid and then pick its edges before starting Fillet/Chamfer; further edges can be picked while the tool
-is open. Ordinary click selects one edge; modifiers add/toggle edges. Selected
-edges have their own Properties readout and highlight; tool clicks toggle the
-selection. Set radius/distance and Apply the exact prepared preview once.
-Edge selection disables whole-solid move/rotate/copy/delete actions and their
-shortcuts; select the solid interior to inspect and edit the whole body again.
-Boxes expose twelve edges; polygon/rectangle extrusions expose profile and
-vertical edges; cylinders/circle extrusions expose circular rims. Edge picking uses a bounded pixel tolerance and rejects
-occluded/back edges. Boolean results have no editable edge topology catalogue;
-their edge tools remain unavailable. Edge treatments require explicit semantic edge IDs.
-Solid Properties commits a valid field on Enter, focus leaving the field
-or Save. Choices commit on selection. Invalid and rejected drafts remain
-local. A stale draft requires Reload.
+Native reopening, duplication and OpenSCAD retain custom color; STEP remains geometry-only.
 
-**2D face** reopens the selected OpenPE solid's local XY profile on the
+In Assembly, pick a visible edge or face and choose **Treat edges → Fillet**
+or **Chamfer** in the toolbar or canvas menu. Enter the radius or distance
+in the focused field, inspect the preview and confirm once. Escape restores
+a changed input before closing the tool. A rectangular face selects its four
+perimeter edges. A trimmed planar face uses its outer wire, including any
+open slots, and leaves interior holes alone. A cylinder wall has two rims,
+a cone has one and a sphere has no edges.
+
+Ordinary clicks select one entity. Shift and the platform command modifier
+toggle additional entities. The tool can start on a solid or without a pick.
+The first eligible edge fixes the working body. Click its edges to toggle
+them while the tool is active. Changing treatment type retains the selection
+and size. Hover is amber and selection is blue. The highlight is about 1.6
+screen pixels wide, with an independent 8 px pick tolerance. Visibility is
+checked at the edge, including next to openings and silhouettes. Back edges
+and internal triangulation lines are excluded.
+
+The installed geometry remains visible until a replacement preview is ready.
+Base treatments use stable profile edges. On a Boolean, tapered or treated
+solid the installed surface ranges and shared boundaries define the pick.
+New treatments of these edges append a finish to the resulting shape.
+The host checks its curve bounds and length at that step. Edit the distance
+or radius in **Geometry**. A failed operation retains its parameters for
+correction. Edge and face selection disable whole-body transforms and Delete.
+
+General groups solid identity, footprint link, sketch actions and pose.
+Move, Rotate 90° and Duplicate are available for the selected solid in Assembly.
+Geometry shows dimensions, operand selection and supported machining
+controls. For supported machined Boolean bodies, **Feature** selects the
+stock or one recognized profile. Rectangular stock keeps Length, Width
+and Height in local X, Y and Z order regardless of the sketch plane.
+Edit a hole, slot or countersink by its dimensions and local coordinates.
+A temporary outline locates the selected cut on the installed part. It clears
+when the draft is invalid, hidden or stale. One field commit updates
+all cutters in that feature together. Use
+**Parameters** for individual cutters, including those outside
+the supported sketch planes. Choose **Result** or a nested shape in **Feature** to edit the Boolean
+operation or operand, and select **Stock** to return to the base dimensions.
+Appearance holds material, opacity and color. Changing sections
+preserves the view. Solid Properties commits a valid field on Enter,
+focus leaving the field or Save. Choices commit on selection. A pending
+draft keeps its section active. Invalid and rejected drafts remain local.
+Reload replaces a stale draft with the accepted parameters.
+
+**General → Sketch** reopens the selected OpenPE solid's local XY profile on the
 existing Sketch canvas. Rectangles, circles and polygons use their native
 dimensions. Coplanar Sketch contours reopen together when recompilation
 exactly matches their native geometry. A straight, centred through bore in
 a box, round body or regular hexagon opens as a second Difference contour.
-Regular hexagons retain an editable across-flats dimension. Other Boolean groups open
-their base profile by default. Choose a different operand in **3D solid**
-before entering Sketch to edit that operand. Its pose is relative to its
-parent. Native STEP component meshes do not expose sketches.
+Regular hexagons retain an editable across-flats dimension. Compatible
+machined solids with multiple cutters or a single cut outside the common
+profile open the stock and cut profiles in the machining sketch editor.
+Other Boolean groups open their base profile by default. Choose a different
+operand in **Geometry** and use **Sketch** to edit it in
+its parent's frame. Native STEP component meshes do not expose sketches.
 
-Select sketch contour edits the contour on the same workplane. Finish sketch
-returns to the original view with the saved extrusion distance. Update solid
+Reopening a drawing starts in Select profile. Click a contour to edit it or drag to move it. Finish
+returns to the original view. **Extrude** recalls the saved distance. Update
 uses the existing validated `modelCad.update` transaction. The new depth is
 centred on the local plane. Through bores keep their cutter overrun. Operand
 offsets follow the original rotations. Unchanged siblings, solid ID,
-appearance and footprint link are retained. The assembly hides during local
-drawing only. Cancel discards the local changes. **3D solid** also locates
-the body and exposes distance, taper, edge size or Boolean operation where
-applicable. These controls describe saved geometry, not an edit log.
-Source/revision/deactivation cancels tools without stealing external focus.
+appearance and footprint link are retained. Cancel discards the local changes.
+**Geometry** edits rectangular and round profile dimensions, regular hexagon
+across-flats size and the diameter of a recognized centered through bore.
+For other polygons, edit the section in **Sketch**. Geometry also exposes
+extrusion distance, taper, edge size or Boolean operation where
+applicable. **Locate solid** explicitly centers the view on that body.
+These controls describe the saved geometry.
+Transient placement and move cancel on pending Source, revision changes or
+deactivation without taking focus from another view. Edge and Boolean tools
+retain their fields and selections across view switches. A revision change
+blocks applying a stale feature and requires restarting it.
 
 Union, Difference and Intersection consume two selected bodies and retain an
-immutable geometry-only operand recipe. Selection filters permit solids,
-analytic faces, edges or straight edges as lines on the canvas; ordinary
-Interaction picks among the enabled categories. Modifiers add/toggle entities
-and the Properties readout names the selected type. Selection is presentation
-state and cannot mutate a parent body through a face/edge shortcut. Untreated
-primitives/extrusions expose analytic faces; treated and Boolean
-results remain selectable as whole solids.
+immutable geometry-only operand recipe. Properties lists multiple picks
+without a total. A single pick shows its name and measurements read-only,
+without tool buttons or a second selector. Pick other geometry in the canvas.
+Planar faces show area and outward normal. Result areas are approximate.
+Straight edges show length and both endpoints. Circular rims include radius,
+diameter, length and center. Positions use native Assembly coordinates in mm
+after rotation and translation. Directions are unit vectors in that frame.
+Properties retains the selection made before starting an edge tool.
 
-Boolean operands come from ordered canvas body selection, before or during the
-tool. No second operand is selected automatically and no target/tool dropdown
-exists. The first body is Target and the second is Tool; Swap operands and each
-role's Remove control change selection only. A third new canvas body replaces
-Tool. Face/edge/line selections cannot Apply a solid Boolean until the user
-explicitly chooses Use owning solids; repeated subentities of one solid still
+With nothing selected, Assembly Properties shows the shared empty state.
+Placement, edge treatment, Boolean operations and the machining overview keep
+the standard toolbar, Properties, Visualization and Selection in place.
+Conflicting actions are disabled until the operation ends.
+Choose **Union**, **Difference** or **Intersection** directly from
+**Boolean operations**. Preselect two bodies in order, pick them on the canvas
+or choose them by name in the Target and Tool selectors in the tool sheet.
+The first body is Target and the second is Tool. No second operand is selected
+automatically. **Swap** and each role's Remove control change selection only.
+A third new body replaces Tool. For faces and edges, explicitly choose
+**Use owning solids** before combining. Repeated subentities of one solid still
 yield one operand. This conversion does not perform curve/surface Booleans.
 While a Boolean preview replaces its operands, exact source geometry remains
 visible as selectable wireframe ghosts. These own only temporary paint, remain
@@ -1784,7 +2031,9 @@ apply pending Source through the same preflight and revision checks. No thermal
 or electrical solve runs for CAD preparation.
 
 M moves a selected solid; R/Shift+R rotates local Z by ±90°; Enter commits a valid
-placement/move once, retaining dimensions. Numeric X/Y replaces pointer
+placement/move once, retaining dimensions. Move shows the current preview
+position and supports **Apply** or Enter directly from a valid pose field.
+Numeric X/Y replaces pointer
 placement in Move/Properties with exact entered coordinates, retained during camera navigation;
 pointer placement uses 0.5 mm snapping. Wheel/middle/right navigation remains
 available during placement without committing, with current camera/
@@ -1804,26 +2053,60 @@ independent; hidden Assembly defers rebuilds.
 
 Enable **Taper top** in an untreated cylinder's Properties and set the smaller
 top diameter to make an analytical frustum. Use it as a Boolean tool for a
-countersink. Tapered bodies support whole-solid selection. Clear Taper top
-to restore a straight cylinder and its base edge tools.
+countersink. Tapered bodies expose their installed surfaces and rims. Clear Taper top
+to restore a straight cylinder.
 
-**Machine solid** creates one body from box, cylinder or regular hexagonal
-stock. Enter a drawing origin in PCB coordinates, then the stock center
-and cutter centers in that frame. Use **Add cut**, **Duplicate cut** and
-**Remove cut** to edit the list. Choose a shape and dimensions for each
-cut. A smaller top diameter makes a tapered cylinder. Select Fillet or
-Chamfer and check the corresponding base edges before cutting. Cutter
-rotations are local to that tool. The stock rotation moves the whole result
-about its center. The preview updates after a brief pause. **Create solid**
-prepares the current geometry and adds one undo entry.
+Use **Create sketch → Profile → Extrude and cut** to build a single part
+with rectangular, circular or hexagonal stock. Set the plane, origin
+coordinates and offset. All centers use this drawing frame. Cutter rotations
+are local. Rotating the stock moves the finished part about the stock center.
+
+1. Choose **Start** to draw the base. Place the center with a click, drag to size
+   the profile or enter dimensions. A rectangle can use all four XY corners
+   or the lower pair in XZ or YZ for a fillet or chamfer. The drawing shows
+   compatible cuts on the chosen plane. Dashed outlines are references.
+2. **Finish** restores the 3D view. Choose **Extrude**. Enter depth and center on the
+   normal axis. Section guides show the extrusion limits while the prepared
+   preview loads. An invalid depth or taper suppresses the 3D preview.
+   **Sketch** keeps a valid planar section available for drawing and
+   measurement and retains the invalid extrusion fields for correction.
+   **Set** keeps the stock or cut in the local draft.
+   **+ Cut** keeps the feature and starts another cut, reusing
+   the last cutter dimensions when the remaining capacity allows.
+3. Use **Cut** for a new subtraction or select an existing profile
+   in Properties or by its outline. Drag a selected outline to translate it.
+   A round-ended slot groups one centered box and its two circular ends in
+   XY. An open slot combines a YZ round root with an upward rectangular
+   opening. A countersink pairs a through bore with a concentric overlapping
+   XY taper. These controls edit matching consecutive cutters together.
+   They do not create a separate history or native feature type.
+4. Review the name and footprint in **General**, the feature list in
+   **Geometry** and the material in **Appearance**. **Create** prepares
+   the complete part as one undo edit. Use **Geometry → Parameters**
+   on the saved solid for individual primitives and oblique cutters.
+
+For an existing supported body, **General → Cut** goes straight
+to a new profile. **Apply** updates that body in one transaction.
+**Sketch** on a machined body opens the stock and recognized cuts.
+Choose an outline or a profile row. **Finish** leads to the depth
+preview and **Update** commits the part through `modelCad.machine`.
+Use **+ Cut** to keep several edits in a local batch before
+**Apply**. A rectangular or circular Sketch extrusion can serve
+as stock. Resizing and
+cutting it preserve its native extrusion profile. Changing the stock type
+or adding a cylinder taper explicitly changes its representation.
 
 Up to 31 cutters are grouped into balanced unions, then subtracted in
 blocks of 1, 2, 4, 8 and 16. The same geometry limits apply. Overlapping
 cutters can form slots and countersinks. A cutter outside the stock may
 remove no material. Inspect the result. See the [EMC Flyback dimensions](EMC-FLYBACK.md#rebuild-in-assembly).
 
-For a selected compatible solid, **Properties → Edit machining** reopens
-the primitive and cuts with a fresh drawing frame centered on the stock.
+For a selected compatible solid, **Geometry → Parameters** edits the
+individual primitives directly in the Geometry tab. The drawing frame is
+centered on the stock. The initial row matches the selected feature or the
+first cutter of a grouped feature. **Cancel** discards this local draft.
+The name, footprint, finished rotation and appearance stay in their own tabs.
+Sketching a profile temporarily returns to the canvas tool sheet.
 The stored body can contain a chain of differences with centered, unrotated
 targets and unrotated union groups of individual cutters. Cutter rotations
 and the overall pose are preserved. Other Boolean operations and arbitrary
@@ -1908,6 +2191,8 @@ See [visibility, grid and export](../DESIGN.md#visibility-grid-and-export) for m
 
 Schematic and Layout PNGs and annotation images use a styled SVG clone.
 Capture drops GPU surfaces and restores the authored opacity of vector artwork.
+It unwraps the Layout gesture viewport in place so its paths stay in board
+coordinates and retain their layer order.
 It does not read the screen framebuffer or depend on the active backend.
 
 Native PNG export preserves live selection/camera/destination and omits controls,
@@ -2141,8 +2426,9 @@ reductions, and includes any positive evaluation frequency. Whole multiples use
 compact frequency units. The child contains the editable R/L network. Local labels
 identify pads, junctions or selected terminals. Suffixes distinguish duplicate
 names and repeated labels join shared nodes within the child. Sheet scope keeps
-the network independent of the parent circuit. Imported parts are Virtual and
-start excluded from simulation.
+the network independent of the parent circuit. Imported parts are Virtual,
+start excluded from simulation and receive the
+[Default tag](CORE.md#component-tags) in the same edit.
 
 Each branch uses two symbols and three wires. The available capacity is the
 minimum of 1,000 branches, the remaining project-wide symbol capacity under 2,000,
@@ -2276,7 +2562,7 @@ Passing the bundled PCB directly compares against its saved contours.
 | `node scripts/check-model-cad-ui.mjs --sketch-plane`, `tests/model-cad-sketch-scene.test.ts`                                                                                                                                     | Live workplane coordinates/surfaces, distant-plane clipping/start alignment, draft/IME guards, camera restoration and preview resource disposal                                                                                                   |
 | `node scripts/check-model-cad-ui.mjs --color`, `tests/model-cad-mesh.test.ts`, `tests/model-cad-scad.test.ts`                                                                                                                    | Solid color drafts/preview, material reset, undo, native persistence, appearance rendering and OpenSCAD color                                                                                                                                     |
 | `node scripts/check-model-cad-ui.mjs --sketch-boolean`, `tests/model-cad-sketch.test.ts`                                                                                                                                         | Contour picking, placement and dimensions, local cancellation and undo, planar Difference before extrusion, shared human/Agent command, native round trips, IME and lifecycle barriers. Native cut/volume evidence is in the opt-in kernel suite. |
-| `node scripts/check-model-cad-ui.mjs --sketch-input`                                                                                                                                                                             | Zero-offset rectangle/circle click and drag gestures, incomplete previews, Escape/IME guards, extrusion Apply and native-file undo                                                                                                                |
+| `node scripts/check-model-cad-ui.mjs --sketch-input`                                                                                                                                                                             | Zero-offset drawing, stroke completion, direction and depth drag, isometric and focused views, local history, Escape/IME guards, extrusion Apply and native-file undo                                                                             |
 | `node scripts/check-emc-editing-workflow-ui.mjs`                                                                                                                                                                                 | Offline real native Save/reopen, CAD/STEP and cross-view undo                                                                                                                                                                                     |
 | `node scripts/e2e-new-project.mjs`                                                                                                                                                                                               | Opt-in desktop: blank-project wiring, package placement, copper routing, board outline and Assembly edits; native Save/Save as and reopening in a fresh process                                                                                      |
 | `npm run examples:check-models -- --render`                                                                                                                                                                                      | Verified offline STEP assets and all ten Home Assembly views                                                                                                                                                                                         |
@@ -2366,7 +2652,12 @@ Two-point measurement state, finite/invalid picks, visible signed deltas/angles,
 unnumbered scale-bar-aligned graduations, visible component centers and
 surface/estimated-body picking, snap candidates and visible drawing anchors are
 covered by `tests/canvas-measurement.test.ts`, `tests/model-measurement.test.ts`
-and `tests/pcb-measurement.test.ts`.
+and `tests/pcb-measurement.test.ts`. `node scripts/check-measurement-ui.mjs`
+checks endpoint rows, narrow viewports and camera changes.
+`node scripts/check-model-cad-ui.mjs --edges` exercises single-edge fillets
+on a box, cylinder and drawn extrusion, precise movement, ordered Difference
+and native undo. Set `OPENPE_TEST_MODEL_CAD=1` for the bundled CAD kernel.
+The default isolated browser check substitutes geometry.
 
 ### Interaction latency measurements
 
@@ -2489,8 +2780,21 @@ It verifies fixed tracks on Move and compares the original native files
 after Undo. Callback and commit times
 do not establish physical display latency.
 
-The optional offline contact comparison requires Rust with Cargo and the
-`wasm32-unknown-unknown` target installed. Run
+For a paired desktop comparison, run the footprint script with
+`--geometry-ts` and `--geometry-rust` separately against the same production
+snapshot. The control withholds only the compiler worker. Both runs use a
+maximized isolated EMC Flyback window. The benchmark joins trusted key and
+pointer timestamps and changed footprint poses to Chromium presentation
+feedback. It separates keyboard pickup and subsequent motion, reports GPU
+plane submissions for each and identifies unmatched inputs. These times
+exclude physical screen scanout. It also checks the renderer kernel,
+worker module handoff, packed contour hashes, the parsed native PCB, and all
+original files after Undo. Worker reply time and click-to-dirty time are
+separate. Observer setup is included in the latter. The emitted worker check
+in `scripts/check-pcb-fill-worker-bundle.mjs` counts kernel calls before any
+preview or transaction message is processed.
+
+For an offline comparison with the [source toolchain](DEVELOPMENT.md#run-from-source), run
 `node --import tsx scripts/benchmark-footprint-contacts.mjs` to test and
 compile the dependency-free crate in `rust/pcb-geometry/`. Node compares
 track and endpoint contact decisions and work counts with
@@ -2501,9 +2805,7 @@ the drag path with precomputed anchor bounds, and WebAssembly batches with
 and without input packing. WebAssembly computes bounds once per group in
 both timings and includes the memory copies. A distant miss still charges
 the two outer-ring scans and all edges. These batch timings exclude event
-delivery, routing and painting. The module has no host imports. Desktop
-editing and validation use the shared TypeScript implementation and require
-no Rust tools.
+delivery, routing and painting.
 
 DOM markers, second RAF and callback cadence are separate renderer measurements,
 not physical-device latency or GPU/display presentation. The bundled Chromium's

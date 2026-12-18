@@ -10,9 +10,21 @@ import { prepareRendererArtifact, verifyRendererArtifact } from './editor-experi
 import { acquireBenchmarkLock, closeOwnedApplication } from './editor-experience-safety.mjs';
 import { readNativeFiles } from './source-editor-test-helpers.mjs';
 import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
+import {
+  fillBenchmark,
+  geometryState,
+  observeGeometryBenchmark,
+  traceFootprint,
+} from './pcb-geometry-benchmark.mjs';
 
 const moveFirst = process.argv.includes('--move-first');
-assert.deepEqual(process.argv.slice(2), moveFirst ? ['--move-first'] : []);
+const geometry = ['--geometry-ts', '--geometry-rust'].includes(process.argv[2])
+  ? process.argv[2].slice(11)
+  : null;
+assert.deepEqual(
+  process.argv.slice(2),
+  geometry ? ['--geometry-' + geometry] : moveFirst ? ['--move-first'] : [],
+);
 
 const boards = [
   ['emc-flyback', 'Open EMC Flyback example'],
@@ -209,7 +221,8 @@ async function gesture(page, canvas, target, steps, stepX, stepY, key = 'd') {
     const [x, y] = translation(body);
     const [dx, dy] = translation(shift);
     const mm = [x + dx, y + dy];
-    const root = node.ownerSVGElement.getCTM();
+    const canvas = node.closest('[data-testid="layout-canvas"]');
+    const root = canvas.getCTM();
     const matrix = body.getCTM();
     const screen = [matrix.e, matrix.f];
     // At fractional display scales Chromium rounds a translated, rotated
@@ -232,6 +245,15 @@ async function gesture(page, canvas, target, steps, stepX, stepY, key = 'd') {
       const expected = [projected.x, projected.y];
       if (!screen.every((value, i) => Math.abs(value - expected[i]) < 0.0001))
         throw Error(JSON.stringify({ screen, expected, mm }));
+      // Compare screen rectangles directly. Chromium can apply the page
+      // offset twice when getScreenCTM crosses a foreignObject.
+      if (shift) {
+        const outer = canvas.getBoundingClientRect();
+        const inner = node.ownerSVGElement.getBoundingClientRect();
+        for (const key of ['left', 'top', 'width', 'height'])
+          if (Math.abs(outer[key] - inner[key]) > 0.05)
+            throw Error('The footprint viewport does not match the board camera.');
+      }
     } finally {
       svg.remove();
     }
@@ -276,6 +298,7 @@ async function gesture(page, canvas, target, steps, stepX, stepY, key = 'd') {
     })),
   ];
   let direct;
+  const finish = geometry ? await traceFootprint(page, canvas, target.id) : null;
   try {
     direct = await measureWindowInputs(
       application,
@@ -290,6 +313,20 @@ async function gesture(page, canvas, target, steps, stepX, stepY, key = 'd') {
     assert.ok(direct.events.every((event) => event.type !== 'pointermove' || event.onDrawing));
   } finally {
     await drawing.dispose();
+    if (finish) {
+      const { presented, updates, pickup, pickupUpdates } = await finish();
+      if (direct) {
+        assert.equal(presented.length, steps);
+        assert.ok(
+          presented.some((row) => Number.isFinite(row.presentedMs)),
+          'No footprint presentation feedback.',
+        );
+        direct.pickup = pickup;
+        direct.pickupPlanes = pickupUpdates;
+        direct.presented = presented;
+        direct.planes = updates;
+      }
+    }
   }
 
   const preview = canvas.locator('[data-footprint-drag-preview]');
@@ -454,6 +491,8 @@ async function measureBoard(page, label, key) {
   };
   const target = await grabFootprint(page, canvas, preferred[label]);
   await installFrameProbes(page, canvas);
+  const before = geometry ? await geometryState(page) : undefined;
+  if (geometry) assert.equal(before.compiler, 1);
   let warmup;
   let free;
   let push;
@@ -488,10 +527,28 @@ async function measureBoard(page, label, key) {
     });
   }
   assert.equal(await canvas.getAttribute('data-drawing-backend'), 'webgpu');
+  const after = geometry ? await geometryState(page) : undefined;
+  if (geometry) {
+    const calls = (after.calls.footprint_leads ?? 0) - (before.calls.footprint_leads ?? 0);
+    assert.ok(geometry === 'rust' ? calls > 0 : calls === 0, JSON.stringify({ before, after }));
+    for (const gesture of [warmup, free, push]) {
+      const { planes, presented } = gesture.sample.direct;
+      const changes = presented.filter((row) => Number.isFinite(row.domMs)).length;
+      assert.ok(changes > 1, 'Expected multiple positions for each connected drag.');
+      assert.ok(
+        Object.values(planes).every((count) => count < changes),
+        'A stationary drawing plane repainted for every pose.',
+      );
+    }
+  }
+  const fill = geometry ? await fillBenchmark(page, canvas, original) : undefined;
   await page.getByRole('button', { name: 'Source', exact: true }).click();
   assert.deepEqual(await readNativeFiles(page), original);
   return {
     label,
+    before,
+    after,
+    fill,
     files: original.files.length,
     footprintId: target.id,
     warmup: reportGesture(warmup.sample, warmup.attached, warmup.blocked, warmup.constrained),
@@ -504,7 +561,7 @@ async function measureBoard(page, label, key) {
 await mkdir('test-results', { recursive: true });
 const profile = await mkdtemp(path.resolve('test-results/desktop-footprint-drag-'));
 const release = await acquireBenchmarkLock(path.resolve('test-results/editor-experience.lock'));
-const report = { moveFirst, reports: [] };
+const report = { moveFirst, geometry, reports: [] };
 let application;
 console.log(profile);
 try {
@@ -523,14 +580,17 @@ try {
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  if (geometry) await observeGeometryBenchmark(page, geometry);
   await page.evaluate(observeGraphicsContexts);
-  await application.evaluate(({ BrowserWindow }) => {
+  await application.evaluate(({ BrowserWindow }, maximized) => {
     const window = BrowserWindow.getAllWindows()[0];
-    window.setBounds({ width: 1380, height: 890 });
+    if (maximized) window.maximize();
+    else window.setBounds({ width: 1380, height: 890 });
     window.show();
-  });
+  }, Boolean(geometry));
   await page.bringToFront();
-  for (const [label, key] of boards) report.reports.push(await measureBoard(page, label, key));
+  for (const [label, key] of geometry ? boards.slice(0, 1) : boards)
+    report.reports.push(await measureBoard(page, label, key));
   assert.deepEqual(errors, []);
   report.graphics = await verifyGraphicsContexts(page);
   report.verified = await verifyRendererArtifact(renderer);

@@ -58,16 +58,6 @@ export const ThroughViaIcon = createLucideIcon('ThroughVia', [
   ['circle', { cx: '12', cy: '12', r: '2', key: 'drill' }],
 ]);
 
-export const ChamferIcon = createLucideIcon('Chamfer', [
-  ['path', { d: 'M4 21v-6L15 4h6', key: 'bevel' }],
-  ['path', { d: 'M4 9V4h5', opacity: '0.45', key: 'corner' }],
-]);
-
-export const FilletIcon = createLucideIcon('Fillet', [
-  ['path', { d: 'M4 21v-5A12 12 0 0 1 16 4h5', key: 'round' }],
-  ['path', { d: 'M4 9V4h5', opacity: '0.45', key: 'corner' }],
-]);
-
 export const EuclideanDistanceIcon = createLucideIcon('EuclideanDistance', [
   ['line', { x1: '6.8', y1: '17.2', x2: '17.2', y2: '6.8', key: 'distance' }],
   ['circle', { cx: '5', cy: '19', r: '2.5', key: 'start' }],

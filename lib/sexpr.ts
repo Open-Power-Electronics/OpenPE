@@ -16,10 +16,24 @@ export function decodeKiCadString(value: string): string {
 const atom = (v: string | SExpr | undefined): string =>
   typeof v === 'string' ? (v.startsWith('"') ? decodeKiCadString(v) : v) : '';
 export const quote = (v: string) => JSON.stringify(v);
-export const children = (n: SExpr, name: string): SExpr[] =>
-  n.filter((x): x is SExpr => Array.isArray(x) && x[0] === name);
-export const child = (n: SExpr, name: string): SExpr | undefined =>
-  n.find((value): value is SExpr => Array.isArray(value) && value[0] === name);
+// Native roots contain thousands of already frozen records. Walk their
+// immediate children without allocating a callback on each field lookup.
+export function children(n: SExpr, name: string): SExpr[] {
+  if (!Array.isArray(n)) throw new TypeError('Expected an S-expression list.');
+  const result: SExpr[] = [];
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) result.push(node);
+  }
+  return result;
+}
+export function child(n: SExpr, name: string): SExpr | undefined {
+  if (!Array.isArray(n)) throw new TypeError('Expected an S-expression list.');
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) return node;
+  }
+}
 export const val = (n: SExpr | undefined, i = 1) => (n ? atom(n[i]) : '');
 export const num = (n: SExpr | undefined, i = 1) => Number(val(n, i) || 0);
 export function parseSExpr(
@@ -93,15 +107,18 @@ function parseSExprValue(
 }
 const ownedSExprText = new WeakMap<SExpr, Map<number, string>>();
 export function writeSExpr(n: SExpr, depth = 0): string {
-  if (!n.some(Array.isArray)) return `(${n.join(' ')})`;
+  // Filled contours can contain hundreds of thousands of these leaves.
+  // Keep the original atoms, including any native precision and spelling.
+  if (n.length === 3 && n[0] === 'xy' && typeof n[1] === 'string' && typeof n[2] === 'string')
+    return `(xy ${n[1]} ${n[2]})`;
   const owned = isOwnedProjectNode(n);
   const cached = owned ? ownedSExprText.get(n)?.get(depth) : undefined;
   if (cached !== undefined) return cached;
+  if (!n.some(Array.isArray)) return `(${n.join(' ')})`;
   let s = '(';
+  const prefix = '\n' + '  '.repeat(depth + 1);
   n.forEach((v, i) => {
-    s += Array.isArray(v)
-      ? `\n${'  '.repeat(depth + 1)}${writeSExpr(v, depth + 1)}`
-      : `${i ? ' ' : ''}${v}`;
+    s += Array.isArray(v) ? prefix + writeSExpr(v, depth + 1) : `${i ? ' ' : ''}${v}`;
   });
   const source = s + ')';
   if (owned) {

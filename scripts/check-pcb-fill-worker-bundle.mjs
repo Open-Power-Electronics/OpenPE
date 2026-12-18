@@ -3,8 +3,10 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import * as THREE from 'three';
+import { observePCBGeometry } from './pcb-geometry-observer.mjs';
 import { createEmptyPCB, movePCBSelection } from '../lib/pcb-layout.ts';
 import {
+  clipCopperZone,
   fillCopperZones,
   filledCopperPolygons,
   planCopperFill,
@@ -23,6 +25,8 @@ import { bakeRenderImages, describeRenderImages } from '../components/model-rend
 // Run after npm run build. Exercise the emitted browser worker with local chunk
 // loading in an isolated Node worker; no Electron, host service or solver runs.
 const chunks = path.resolve('.next/static/chunks');
+const geometry = await WebAssembly.compile(await readFile('out/pcb-geometry.wasm'));
+assert.deepEqual(WebAssembly.Module.imports(geometry), []);
 // Resolve the factory used at each call site. Chunks may contain several workers.
 const modules = new Map();
 const factories = new Map();
@@ -62,7 +66,8 @@ async function request(name, ...messages) {
       vm.runInThisContext(readFileSync(target, 'utf8'), { filename: target });
     }
   };
-  globalThis.postMessage = (message, transfer) => parentPort.postMessage(message, transfer);
+  (${observePCBGeometry.toString()})();
+  globalThis.postMessage = (message, transfer) => parentPort.postMessage({message,calls:globalThis.__openpeGeometryCalls}, transfer);
   importScripts(location.href);
   parentPort.on('message', async (data) => {
     for (let attempt = 0; typeof self.onmessage !== 'function' && attempt < 100; attempt++)
@@ -77,10 +82,11 @@ async function request(name, ...messages) {
   try {
     const response = new Promise((resolve, reject) => {
       timer = setTimeout(() => reject(new Error(name + ' did not reply.')), 10_000);
-      worker.on('message', (message) => {
+      worker.on('message', ({ message, calls }) => {
+        if (name === 'OpenPE copper zone' && message === null) return;
         if (name === 'OpenPE Assembly board' && message.type === 'checkpoint')
           worker.postMessage(null);
-        else resolve(message);
+        else resolve({ message, calls });
       });
       worker.once('error', reject);
       worker.once('exit', (code) =>
@@ -88,8 +94,14 @@ async function request(name, ...messages) {
       );
     });
     for (const message of messages) worker.postMessage(message);
-    const result = await response;
+    const { message: result, calls } = await response;
     assert.equal(result.error, undefined);
+    if (messages[0] === geometry) {
+      assert.ok(
+        calls.filter_copper > 0 && (name === 'OpenPE copper zone' || calls.join_contour > 0),
+        name + ' did not use the installed PCB module.',
+      );
+    } else assert.deepEqual(Object.keys(calls), []);
     return result;
   } finally {
     clearTimeout(timer);
@@ -145,6 +157,7 @@ const candidate = movePCBSelection(
 );
 const result = await request(
   'OpenPE copper preview',
+  geometry,
   { type: 'basis', generation: 1, board: basis },
   { type: 'fill', generation: 1, requestId: 1, board: candidate },
 );
@@ -177,8 +190,23 @@ const initial = await request('OpenPE saved copper display', { board: basis });
 assert.equal(initial.boardId, basis.id);
 checkDisplay(initial.result, basis);
 
+const independent = {
+  region: [{ outer: corners, holes: [] }],
+  priority: [
+    {
+      polygons: [{ outer: corners.map(({ x, y }) => ({ x: x / 2, y: y / 2 })), holes: [] }],
+      gap: 0.25,
+    },
+  ],
+  obstacles: [],
+  thickness: 0.1,
+};
+assert.deepEqual(
+  await request('OpenPE copper zone', geometry, independent),
+  clipCopperZone(independent),
+);
 const plan = planCopperFill(candidate);
-const commit = await request('OpenPE copper transaction', plan);
+const commit = await request('OpenPE copper transaction', geometry, plan);
 assert.equal(commit.boardId, candidate.id);
 const solved = applyPCBFillContours(plan, commit.result.contours);
 assert.deepEqual(solved, fillCopperZones(candidate));

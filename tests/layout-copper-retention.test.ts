@@ -64,11 +64,11 @@ const compiled = await build({
       const LayoutZoneFillDrawing='zone-fill',LayoutZoneOutlineDrawing='zone-outline',LayoutTrackDrawing='track';
       const DrawingPlane='drawing-plane';
       export default function draw(input){
-        const {copperLayers,layers,copperZones,copperPaths,fillPreview,fillPreviewZones,boardSurface,pattern,zoneOwners,zoneOutlinePaths,selectionPaint,highlightNets,placed,netNames}=input;
+        const {copperLayers,layers,copperZones,copperPaths,fillPreview,fillPreviewZones,boardSurface,pattern,zoneOutlinePaths,selectionPaint,highlightNets,placed,netNames}=input;
         const motionBoard=placed;
         const nativeZones=placed.zones;
         ${statement('  const selectionZones = useMemo(')}
-        ${statement('  const lockedFootprintZones = useMemo(')}
+        ${section('  const zoneFootprints = useMemo(', '  const committedZonePaths = ')}
         const showFootprintMotion=false;
         const footprintMotionIds=null;
         const visibleLayer=(name)=>Boolean(layers[name]);
@@ -144,7 +144,6 @@ function fixture() {
     fillPreviewZones: new Map<string, PCBFillPreview['zones'][number]>(),
     boardSurface: 'board-outline',
     pattern: 'test-layout',
-    zoneOwners: new Map([['A', 'footprint-owner']]),
     zoneOutlinePaths: new Map<string, { path: string; target?: string }>(
       zones.map((zone) => [zone.id, { path: `outline-${zone.id}` }]),
     ),
@@ -153,7 +152,7 @@ function fixture() {
     placed: {
       zones,
       tracks: [{ id: 'T', layer: 'F.Cu', netId: 'N', start: { x: 0, y: 0 } }],
-      footprints: [],
+      footprints: [{ id: 'footprint-owner', locked: false, zones: [{ id: 'A' }] }],
     },
     netNames: new Map([['N', 'Net']]),
   };
@@ -203,11 +202,16 @@ test('fill invalidation, ownership, highlight and outline paths invalidate only 
   assert.equal(cleared.outlines, first.outlines);
   const restored = render({
     ...basis,
-    zoneOwners: new Map([['A', 'new-owner']]),
+    placed: {
+      ...basis.placed,
+      footprints: [{ id: 'new-owner', locked: true, zones: [{ id: 'A' }] }],
+    },
     highlightNets: new Set(['N']),
   });
   assert.equal(restored.fills.get('F.Cu')![0].props.path, 'fill-A');
   assert.equal(restored.fills.get('F.Cu')![0].props.ownerId, 'new-owner');
+  assert.equal(restored.fills.get('F.Cu')![0].props.locked, true);
+  assert.equal(restored.fills.get('F.Cu')![1].props.locked, false);
   assert.equal(restored.fills.get('F.Cu')![0].props.highlightNets.has('N'), true);
   assert.equal(restored.outlines, first.outlines);
   const outline = render({
@@ -220,6 +224,23 @@ test('fill invalidation, ownership, highlight and outline paths invalidate only 
   assert.equal(outline.outlines.get('F.Cu')![0].props.path, 'resized-A');
   assert.equal(outline.outlines.get('F.Cu')![0].props.target, 'full-A');
   assert.equal(outline.outlines.get('F.Cu')![1], first.outlines.get('F.Cu')![1]);
+});
+
+test('moving an unrelated package retains copper until it acquires a local zone', () => {
+  const render = renderer();
+  const basis = fixture();
+  const boardOnly = { ...basis, placed: { ...basis.placed, footprints: [] } };
+  const first = render(boardOnly);
+  const moved = render({
+    ...basis,
+    placed: { ...basis.placed, footprints: [{ id: 'package', locked: true, zones: [] }] },
+  });
+  assert.equal(moved.fills, first.fills);
+  assert.equal(moved.fills.get('F.Cu')![0].props.ownerId, 'A');
+  const local = render(basis);
+  assert.notEqual(local.fills, first.fills);
+  assert.equal(local.fills.get('F.Cu')![0].props.ownerId, 'footprint-owner');
+  assert.equal(local.fills.get('F.Cu')![0].props.locked, false);
 });
 
 test('layer visibility, fill toggles and zone ordering retain the original fill-outline-track slots', () => {

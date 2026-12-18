@@ -1,7 +1,12 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import { literalPanelMatches, panelFindLimit } from './panel-find';
 
-export type ModelFindTarget = { kind: 'footprint' | 'solid'; id: string; label: string };
+export type ModelFindTarget = {
+  kind: 'footprint' | 'solid';
+  id: string;
+  label: string;
+  details?: readonly string[];
+};
 const queryEvent = 'openpe:model-find-query';
 const locateEvent = 'openpe:model-find-locate';
 export const modelFindChangedEvent = 'openpe:model-find-changed';
@@ -11,14 +16,27 @@ export function modelPanelMatches(
   targets: readonly ModelFindTarget[],
   query: string,
 ): ModelFindResult {
-  const matches: ModelFindTarget[] = [];
-  if (!query) return { matches, truncated: false };
+  if (!query) return { matches: [], truncated: false };
+  // A named solid such as FreeCAD's "Cut" must be reachable even if a
+  // component's part number also contains CUT. Keep scene order within each
+  // group, and reserve room for full names encountered after the result cap.
+  const exact: ModelFindTarget[] = [];
+  const partial: ModelFindTarget[] = [];
+  let count = 0;
   for (const target of targets) {
-    if (!literalPanelMatches([target.label], query, 1).matches.length) continue;
-    if (matches.length === panelFindLimit) return { matches, truncated: true };
-    matches.push({ ...target });
+    const text = target.details
+      ? [target.label, ...target.details].filter(Boolean).join(' · ')
+      : target.label;
+    const match = literalPanelMatches([text], query, 1).matches[0];
+    if (!match) continue;
+    count++;
+    if (exact.length === panelFindLimit) break;
+    if (match.from === 0 && match.to === target.label.length) {
+      exact.push({ ...target });
+      if (exact.length + partial.length > panelFindLimit) partial.pop();
+    } else if (count <= panelFindLimit) partial.push({ ...target });
   }
-  return { matches, truncated: false };
+  return { matches: [...exact, ...partial], truncated: count > panelFindLimit };
 }
 
 export function queryModelPanel(root: Element, query: string): ModelFindResult {

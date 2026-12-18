@@ -80,7 +80,7 @@ test('the SPICE tab requires plugin availability and starts unmounted', () => {
   assert.deepEqual(part, original, 'Plugin UI visibility preserves all accepted attributes.');
 });
 
-test('Layout linked component properties share the SPICE plugin gate and preserve ordinary fields', () => {
+test('Layout linked component properties omit SPICE controls and preserve native attributes', () => {
   const { schematic, part } = fixture();
   const board = createEmptyPCB();
   const footprint: Footprint = {
@@ -96,39 +96,33 @@ test('Layout linked component properties share the SPICE plugin gate and preserv
   };
   board.footprints.push(footprint);
   const original = structuredClone(schematic);
-  const render = (spiceAvailable: boolean) =>
-    renderToStaticMarkup(
-      createElement(LayoutProperties, {
-        board,
-        schematic,
-        footprint,
-        spiceAvailable,
-        active: true,
-        resetKey: false,
-        rectangle: null,
-        selectionCount: 1,
-        lockTargets: [{ kind: 'footprint', id: footprint.id }],
-        onLock: () => {},
-        snap: (value) => value,
-        onCommit: () => true,
-        onFootprint: () => true,
-        onTrack: () => true,
-        onZone: () => true,
-        onRectangle: () => true,
-        onError: () => {},
-        onInspectFootprint: () => {},
-        onSavePartProperties: () => true,
-      }),
-    );
-  const disabled = render(false);
-  const enabled = render(true);
-  for (const html of [disabled, enabled]) {
-    assert.match(html, /Component reference/);
-    assert.match(html, /Component value/);
-    assert.doesNotMatch(html, /property-simulation|Include in SPICE simulation/);
-  }
-  assert.doesNotMatch(disabled, /aria-label="SPICE"/);
-  assert.match(enabled, /aria-label="SPICE" aria-selected="false"/);
+  const html = renderToStaticMarkup(
+    createElement(LayoutProperties, {
+      board,
+      schematic,
+      footprint,
+      active: true,
+      resetKey: false,
+      rectangle: null,
+      selectionCount: 1,
+      lockTargets: [{ kind: 'footprint', id: footprint.id }],
+      onLock: () => {},
+      snap: (value) => value,
+      onCommit: () => true,
+      onFootprint: () => true,
+      onTrack: () => true,
+      onZone: () => true,
+      onRectangle: () => true,
+      onError: () => {},
+      onInspectFootprint: () => {},
+      onSavePartProperties: () => true,
+    }),
+  );
+  assert.match(html, /Component reference/);
+  assert.match(html, /Component value/);
+  assert.match(html, /aria-label="General" aria-selected="true"/);
+  assert.match(html, /aria-label="Setup"/);
+  assert.doesNotMatch(html, /aria-label="SPICE"|property-simulation|Include in SPICE simulation/);
   assert.deepEqual(schematic, original);
 });
 

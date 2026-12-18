@@ -16,6 +16,7 @@ import {
   assertTabStripDivider,
   assertToolbarSidebarPlacement,
   assertProjectActionReveal,
+  selectCanvasMode,
 } from './visualization-test-helpers.mjs';
 import {
   readSource,
@@ -479,11 +480,21 @@ try {
         },
         { theme, variables: appearanceVariables(appearance, theme) },
       );
+      const tabPositions = () =>
+        editorModes.getByRole('button').evaluateAll((buttons) =>
+          buttons.map((button) => {
+            const { x, width } = button.getBoundingClientRect();
+            return [x - button.parentElement.getBoundingClientRect().x, width];
+          }),
+        );
+      const positions = await tabPositions();
       for (const mode of ['Layout', 'Schematic', 'Assembly', 'Source']) {
         await editorModes.getByRole('button', { name: mode, exact: true }).press('Enter');
         await assertEditorViewControls(page, mode);
+        assert.deepEqual(await tabPositions(), positions, 'Switching views keeps all labels fixed.');
         await assertTabStripDivider(bar);
       }
+      await bar.screenshot({ path: `test-results/editor-views-${theme}.png`, animations: 'disabled' });
       const projectColors = await modeColors(bar, '[aria-pressed="true"]');
       await button('Draw component').click();
       const symbolTab = drawing.getByRole('tab', { name: 'Symbol', selected: true });
@@ -1370,7 +1381,7 @@ try {
         assert.equal(await rules.getAttribute('aria-expanded'), 'false');
         assert.equal(await page.getByRole('dialog', { name: 'Rule', exact: true }).count(), 0);
       }
-      await button('Annotation mode').click();
+      await selectCanvasMode(page, 'Annotation');
       assert.equal(await button('Annotation mode').getAttribute('aria-pressed'), 'true');
       await button('Interaction mode').focus();
       await page.keyboard.press('Enter');
@@ -1820,21 +1831,20 @@ try {
   assert.equal(await viewsTab.getAttribute('aria-selected'), 'true');
   assert.equal(await projection.isVisible(), true, 'Views contains the projection control.');
   assert.equal(await projection.getAttribute('aria-label'), 'Orthographic projection');
-  assert.equal(await projection.getAttribute('title'), null);
+  assert.equal(await projection.getAttribute('title'), 'Orthographic projection');
   assert.equal(
     (await projection.textContent()).trim(),
-    'Orthographic projection',
-    'Projection retains its visible label.',
+    'Ortho',
+    'Projection retains its short visible label.',
   );
   assert.equal(await projection.locator('svg').count(), 1);
-  const renderSettings = button('Render settings');
+  assert.equal(await button('Render settings').count(), 0);
   const renderToggle = button('Render');
   const explosionToggle = button('Explosion');
-  const renderDialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   assert.equal(await renderToggle.getAttribute('aria-pressed'), 'false');
   assert.equal(await explosionToggle.getAttribute('aria-pressed'), 'false');
   assert.equal(await visualization.locator('.model-exploded-controls').isVisible(), false);
-  for (const control of [projection, renderToggle, renderSettings, explosionToggle]) {
+  for (const control of [projection, renderToggle, explosionToggle]) {
     for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
       assert.equal(
         await control.evaluate(
@@ -1853,12 +1863,7 @@ try {
       );
     }
   }
-  await renderSettings.press('Enter');
-  await renderDialog.waitFor();
-  await renderDialog.getByRole('tabpanel', { name: 'Render', exact: true }).waitFor();
-  await renderDialog.getByRole('combobox', { name: 'Samples per pixel' }).waitFor();
-  await page.keyboard.press('Escape');
-  await renderDialog.waitFor({ state: 'hidden' });
+  assert.equal(await renderToggle.getAttribute('aria-expanded'), 'false');
   assert.equal(await renderToggle.getAttribute('aria-pressed'), 'false');
   assert.deepEqual(await camera(), beforeTabCamera);
   const presetViews = [
@@ -1872,31 +1877,39 @@ try {
   ];
   assert.deepEqual(
     await visualization.locator('.model-view-controls > button').allTextContents(),
-    ['Top', 'Front', 'Left', 'Bottom', 'Back', 'Right', 'Isometric'],
-    'Views exposes the six faces and an isometric preset with visible labels.',
+    ['Top', 'Left', 'Back', 'Isometric', 'Front', 'Right', 'Bottom'],
+    'Keyboard order follows the presets from top to bottom and left to right.',
   );
   const projectionBounds = await projection.boundingBox();
   const viewBounds = await Promise.all(presetViews.map(([label]) => button(label).boundingBox()));
   assert.ok(projectionBounds && viewBounds.every(Boolean));
-  for (let index = 0; index < 6; index += 2) {
-    const [upper, lower] = viewBounds.slice(index, index + 2);
-    assert.ok(
-      Math.abs(upper.x - lower.x) <= 1 &&
-        lower.y >= upper.y + upper.height &&
-        Math.abs(upper.width - lower.width) <= 1,
-      'Opposite faces align in one column of the preset grid.',
-    );
-    if (index > 0) assert.ok(upper.x >= viewBounds[index - 2].x + viewBounds[index - 2].width);
-  }
-  const isometricBounds = viewBounds.at(-1);
+  const [topView, bottomView, frontView, backView, leftView, rightView, iso] = viewBounds;
   assert.ok(
-    isometricBounds.y >= viewBounds[5].y + viewBounds[5].height &&
-      projectionBounds.y >= isometricBounds.y + isometricBounds.height &&
-      Math.abs(isometricBounds.x - viewBounds[0].x) <= 1 &&
-      Math.abs(isometricBounds.x - projectionBounds.x) <= 1 &&
-      Math.abs(isometricBounds.width - projectionBounds.width) <= 1,
-    'Isometric spans the last row above the full-width projection control.',
+    viewBounds.every(
+      (box) =>
+        Math.abs(box.width - iso.width) <= 1 &&
+        Math.abs(box.height - iso.height) <= 1 &&
+        box.y + box.height <= projectionBounds.y,
+    ),
+    'All seven targets have the same size above the projection control.',
   );
+  assert.ok(
+    Math.abs(topView.x - iso.x) <= 1 &&
+      topView.y + iso.height <= iso.y &&
+      iso.y + iso.height <= bottomView.y &&
+      leftView.x + iso.width <= iso.x &&
+      iso.x + iso.width <= backView.x &&
+      leftView.y + iso.height <= frontView.y &&
+      backView.y + iso.height <= rightView.y,
+    'Top and Bottom surround Isometric, with Left and Back above Front and Right.',
+  );
+  for (let index = 0; index < 6; index += 2) {
+    const [a, b] = viewBounds.slice(index, index + 2);
+    assert.ok(
+      Math.abs((a.x + b.x) / 2 - iso.x) <= 1 && Math.abs((a.y + b.y) / 2 - iso.y) <= 1,
+      'Opposite views mirror each other across Isometric.',
+    );
+  }
   const columns = await Promise.all(
     presetViews.map(([name]) => button(name)).map(
       async (control) => ({
@@ -1909,9 +1922,11 @@ try {
   assert.ok(
     columns.every(
       ({ icon, label }) =>
-        icon.width === 14 && label.x >= icon.x + icon.width && label.width > 0,
+        icon.width === 20 &&
+        label.width > 0 &&
+        (label.x >= icon.x + icon.width || label.y >= icon.y + icon.height),
     ),
-    'Each preset has a visible label beside its view icon.',
+    'Each preset has a visible label beside or below its cube.',
   );
   const viewsHeight = await visualization.evaluate((element) => {
     const body = element;
@@ -2203,7 +2218,7 @@ try {
     'Assembly uses the shared compact two-column Selection grid and leading checkboxes.',
   );
   const allModelItems = selectionFilters.getByRole('checkbox', { name: 'All items', exact: true });
-  const modelCategories = ['Solids', 'Faces', 'Edges', 'Lines'];
+  const modelCategories = ['Solids', 'Faces', 'Edges'];
   assert.equal(await allModelItems.isChecked(), true);
   await allModelItems.uncheck();
   for (const name of modelCategories) assert.equal(await checkbox(name).isChecked(), false);
@@ -2414,6 +2429,7 @@ try {
             'Layers',
             'Objects',
             'Nets',
+            'Tags',
           ]);
           const [bounds, drawing] = await Promise.all([
             sidebar.boundingBox(),
@@ -2481,7 +2497,7 @@ try {
               ),
             {
               Schematic: ['All', 'Symbols', 'Wires', 'Labels', 'Text', 'Sheets'],
-              Assembly: ['All items', 'Solids', 'Faces', 'Edges', 'Lines'],
+              Assembly: ['All items', 'Solids', 'Faces', 'Edges'],
             }[mode],
             `${mode} exposes only its own selectable object categories.`,
           );
@@ -2584,6 +2600,10 @@ try {
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 1);
   await assertSourceWithoutDrawers();
   assert.deepEqual(await inspectSource(), invalidSource);
+  const invalidNotice = page.locator('.workbench-operation-notice');
+  await invalidNotice.getByText('Unexpected trailing file content.', { exact: true }).waitFor();
+  await invalidNotice.getByRole('button', { name: 'Dismiss message' }).click();
+  await invalidNotice.waitFor({ state: 'hidden' });
   await sourceEditor.focus();
   await sourceEditor.press('ControlOrMeta+z');
   assert.equal((await inspectSource()).text, originalNativeSource);

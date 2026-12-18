@@ -1,4 +1,4 @@
-import type { KiCadProjectFiles } from './kicad-project';
+import type { KiCadProjectFile, KiCadProjectFiles } from './kicad-project';
 import {
   MAX_NATIVE_PCB_BYTES,
   MAX_NATIVE_PCB_SNAPSHOT_BYTES,
@@ -50,6 +50,7 @@ export function applyNativeSourceEdits(
   const files = base.files.map((file) => {
     const source = pending.get(file.name);
     if (source === undefined) return file;
+    if (file.encoding === 'fcstd') throw new Error('Edit the FreeCAD document in Assembly.');
     pending.delete(file.name);
     return { ...file, source };
   });
@@ -57,7 +58,9 @@ export function applyNativeSourceEdits(
   return { entry: base.entry, files };
 }
 
-export function assertNativeSourceEdit(name: string, source: string, encoding?: 'latin1') {
+export function assertNativeSourceEdit(name: string, source: string, encoding?: KiCadProjectFile['encoding']) {
+  if (encoding === 'fcstd' || /\.fcstd$/i.test(name))
+    throw new Error('Edit the FreeCAD document in Assembly.');
   const limit = /\.kicad_pcb$/i.test(name) ? MAX_NATIVE_PCB_BYTES : MAX_PROJECT_BYTES;
   if (encoding === 'latin1' ? source.length > limit : exceedsUtf8ByteLimit(source, limit))
     throw new Error(`${name} exceeds the ${limit / 1_000_000} MB draft limit.`);

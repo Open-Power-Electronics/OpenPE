@@ -70,10 +70,12 @@ function anchors(tree) {
 export async function checkDocumentation(root, files) {
   root = path.resolve(root);
   if (!files) {
-    const contracts = (await readdir(path.join(root, 'docs'), { withFileTypes: true }))
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
-      .map((entry) => `docs/${entry.name}`);
-    files = [...entryPoints, ...contracts].sort();
+    files = [...entryPoints];
+    for (const directory of ['docs', 'docs/releases']) {
+      for (const entry of await readdir(path.join(root, directory), { withFileTypes: true }))
+        if (entry.isFile() && entry.name.endsWith('.md')) files.push(`${directory}/${entry.name}`);
+    }
+    files.sort();
   }
   const { scripts = {} } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
   const issues = [];

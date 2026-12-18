@@ -151,6 +151,44 @@ export function LayoutCameraScaleRender({
   return children({ width });
 }
 
+/** A gesture changes a few SVG paths, not the bounds of the board drawing.
+ * The outer viewport maps CSS pixels to the world, the inner one reverses
+ * that mapping so non-scaling strokes retain their on-screen widths. */
+export function LayoutMotionViewport({
+  camera,
+  size,
+  children,
+}: {
+  camera: LayoutCamera;
+  size: { width: number; height: number };
+  children: ReactNode;
+}) {
+  return (
+    <LayoutCameraRender camera={camera}>
+      {({ x, y, width }) => (
+        <foreignObject
+          data-layout-motion-viewport
+          transform={`translate(${x} ${y}) scale(${width / size.width})`}
+          width={size.width}
+          height={size.height}
+          overflow="visible"
+          pointerEvents="none"
+        >
+          <svg
+            width={size.width}
+            height={size.height}
+            viewBox={`${x} ${y} ${width} ${width / (size.width / size.height)}`}
+            preserveAspectRatio="xMinYMin meet"
+            style={{ display: 'block', overflow: 'visible', contain: 'layout style' }}
+          >
+            {children}
+          </svg>
+        </foreignObject>
+      )}
+    </LayoutCameraRender>
+  );
+}
+
 function cameraTrackTargets(svg: SVGSVGElement) {
   return Array.from(svg.querySelectorAll<SVGLineElement>('[data-layout-track-target]'), (node) => ({
     node,

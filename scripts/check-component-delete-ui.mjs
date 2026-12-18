@@ -40,7 +40,7 @@ const bundle = await build({
         {mode==='schematic'?<><PartIdentity part={part} library={schematic.libraries[part.libId]}/>
           <PartProperties part={part} active={open} spiceAvailable={spiceAvailable} tabAction={actions} onSave={()=>true}/></>:
           <LayoutProperties board={board} schematic={schematic} active={open} resetKey={false}
-            actions={actions} spiceAvailable={spiceAvailable}
+            actions={actions}
             footprint={footprint} rectangle={null} selectionCount={1} lockTargets={[]} onLock={()=>{}} snap={value=>value}
             onCommit={()=>false} onFootprint={()=>false} onTrack={()=>false} onZone={()=>false}
             onRectangle={()=>false} onError={()=>{}} onInspectFootprint={()=>{}} onSavePartProperties={()=>true}/>}
@@ -116,6 +116,7 @@ try {
       assert.deepEqual(errors, [], `${mode} Properties mounts without renderer errors.`);
       throw error;
     }
+    assert.equal(await spice.count(), mode === 'schematic' ? 1 : 0);
     for (const theme of ['light', 'dark']) {
       await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
       for (const width of [280, 400]) {

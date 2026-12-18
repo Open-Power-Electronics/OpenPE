@@ -175,15 +175,17 @@ export async function exerciseNewProjectDesign(page, step) {
     exact: true,
   });
   await inspector.waitFor();
-  for (const [name, value] of [
-    ['Solid name', 'Test mounting block'],
-    ['Length (mm)', 26],
-    ['Solid X position (mm)', 30],
-    ['Solid Y position (mm)', 25],
-    ['Solid Z position (mm)', 10],
-    ['Solid Z rotation (degrees)', 30],
-    ['Opacity (%)', 85],
+  for (const [name, value, section] of [
+    ['Solid name', 'Test mounting block', 'General'],
+    ['Solid X position (mm)', 30, 'General'],
+    ['Solid Y position (mm)', 25, 'General'],
+    ['Solid Z position (mm)', 10, 'General'],
+    ['Solid Z rotation (degrees)', 30, 'General'],
+    ['Length (mm)', 26, 'Geometry'],
+    ['Opacity (%)', 85, 'Appearance'],
   ]) {
+    const tab = inspector.getByRole('tab', { name: section, exact: true });
+    if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
     const field = inspector.getByLabel(name, { exact: true });
     await field.fill(String(value));
     await field.press('Enter');
@@ -213,7 +215,8 @@ export async function exerciseNewProjectDesign(page, step) {
     finalModel,
   );
   const afterModel = await readNativeFilesInView(page);
-  for (const extension of ['.kicad_sch', '.kicad_pcb'])
+  assert.ok(afterModel.files.some((file) => file.encoding === 'fcstd'));
+  for (const extension of ['.kicad_sch', '.kicad_pcb', '.kicad_pro'])
     assert.equal(
       afterModel.files.find((file) => file.name.endsWith(extension)).source,
       beforeModel.files.find((file) => file.name.endsWith(extension)).source,

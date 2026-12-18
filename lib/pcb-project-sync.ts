@@ -115,6 +115,8 @@ function physicalSourceFingerprint(project: Project): string | null {
   }
 }
 
+const maxSnapshotLength = 1_000_000;
+
 /** Per-workbench library cache. The canonical PCB remains in the same Project.
  * Resolved snapshots are reused across undo, including their generated UUIDs. */
 export class PCBProjectSync {
@@ -283,7 +285,9 @@ export class PCBProjectSync {
     if (isOwnedProject(project) && project.pcb && !required.size && this.retainedSheetPCB.has(projectSchematicSymbols(project)))
       return this.remember(project, { project, warnings: [] });
     const source = serializeProject(project);
-    const cached = this.snapshots.get(source);
+    // Even a miss can flatten and hash the entire serialized board. Skip
+    // keys the bounded cache cannot hold, including large native projects.
+    const cached = source.length <= maxSnapshotLength ? this.snapshots.get(source) : undefined;
     if (cached && (!required.size || this.fulfillsPackages(cached.project, required))) {
       this.requiredPackages.delete(project);
       return this.remember(project, cached);
@@ -320,12 +324,12 @@ export class PCBProjectSync {
     const normalized = next === project ? source : serializeProject(next);
     const value = this.remember(project, { project: next, warnings: result.warnings });
     this.prepared.set(next, value);
-    // Bound retained snapshots by bytes as well as count; these are transient.
-    if (source.length <= 1000000) {
+    // Bound transient snapshots by source length and count.
+    if (source.length <= maxSnapshotLength) {
       this.snapshots.set(source, value);
       // Retain replacement notices when the follow-up render sees the already
       // materialized document. A later design edit recomputes its own notices.
-      if (normalized.length <= 1000000) this.snapshots.set(normalized, value);
+      if (normalized.length <= maxSnapshotLength) this.snapshots.set(normalized, value);
       while (this.snapshots.size > 12) this.snapshots.delete(this.snapshots.keys().next().value!);
     }
     return value;

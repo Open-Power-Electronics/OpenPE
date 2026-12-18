@@ -113,7 +113,10 @@
                 "maxLength": 20000000
               },
               "encoding": {
-                "const": "latin1"
+                "enum": [
+                  "latin1",
+                  "fcstd"
+                ]
               }
             },
             "required": [
@@ -169,7 +172,10 @@
                 "maxLength": 20000000
               },
               "encoding": {
-                "const": "latin1"
+                "enum": [
+                  "latin1",
+                  "fcstd"
+                ]
               }
             },
             "required": [

@@ -5665,7 +5665,13 @@ function decodeKiCadString(value) {
   return decoded;
 }
 var atom = (v) => typeof v === "string" ? v.startsWith('"') ? decodeKiCadString(v) : v : "";
-var child = (n, name) => n.find((value) => Array.isArray(value) && value[0] === name);
+function child(n, name) {
+  if (!Array.isArray(n)) throw new TypeError("Expected an S-expression list.");
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) return node;
+  }
+}
 var val = (n, i = 1) => n ? atom(n[i]) : "";
 
 // lib/pcb-layer-stack.ts
@@ -6174,8 +6180,81 @@ var hasNativeCopperText = copperGraphicTest((graphic) => {
   return graphic.layer.endsWith(".Cu") && !text2?.hidden && Boolean(graphic.textBox || text2?.fontFace || text2?.knockout);
 });
 
+// lib/pcb-geometry-kernel.ts
+var pcbGeometry;
+
 // lib/pcb-polygons.ts
+var import_clipper_lib3 = __toESM(require_clipper(), 1);
+
+// lib/pcb-clearance-sweep.ts
 var import_clipper_lib2 = __toESM(require_clipper(), 1);
+var { TopX } = import_clipper_lib2.default.Clipper;
+function sweepCopper(engine, tree, kind, fill) {
+  const kernel = pcbGeometry;
+  if (!kernel) {
+    engine.Execute(kind, tree, fill, fill);
+    return;
+  }
+  const sweep = engine;
+  const ordinary = sweep.BuildIntersectList;
+  const edges = [];
+  const x = [];
+  const ordinaryTop = sweep.ProcessEdgesAtTopOfScanbeam;
+  const simple = !sweep.StrictlySimple && !import_clipper_lib2.default.use_xyz;
+  let active = 0;
+  let ending = null;
+  let failed = false;
+  sweep.BuildIntersectList = (topY) => {
+    if (failed) throw new Error("Copper clipping did not complete.");
+    let count = 0;
+    let unique = simple;
+    ending = null;
+    let previous = -Infinity;
+    let inverted = false;
+    for (let edge = sweep.m_ActiveEdges; edge; edge = edge.NextInAEL) {
+      if (edge.Top.Y === topY) {
+        if (ending || !edge.NextInLML || edge.NextInLML.Delta.Y === 0) unique = false;
+        ending = edge;
+      }
+      const at = TopX(edge, topY);
+      if (at < previous) inverted = true;
+      previous = at;
+      edge.Curr.X = at;
+      x[count] = at;
+      edges[count++] = edge;
+    }
+    active = unique ? count : 0;
+    if (!inverted) return;
+    failed = true;
+    const complete = kernel.crossings(x, count, (a, b) => {
+      const left = edges[a], right = edges[b];
+      const at = { X: 0, Y: 0 };
+      sweep.IntersectPoint(left, right, at);
+      if (at.Y < topY) {
+        at.X = x[a];
+        at.Y = topY;
+      }
+      sweep.m_IntersectList.push({ Edge1: left, Edge2: right, Pt: at });
+    });
+    if (!complete) {
+      active = 0;
+      ordinary.call(sweep, topY);
+    }
+    failed = false;
+  };
+  sweep.ProcessEdgesAtTopOfScanbeam = (topY) => {
+    const count = active;
+    active = 0;
+    if (!count || sweep.m_SortedEdges) return ordinaryTop.call(sweep, topY);
+    for (let i = 0; i < count; i++) edges[i].Curr.Y = topY;
+    if (ending) {
+      if (ending.OutIdx >= 0) sweep.AddOutPt(ending, ending.Top);
+      sweep.UpdateEdgeIntoAEL(ending);
+    }
+  };
+  if (!sweep.Execute(kind, tree, fill, fill) || failed)
+    throw new Error("Copper clipping did not complete.");
+}
 
 // lib/design-rule-checks.ts
 var pcbDesignRuleLimits = {
@@ -6287,23 +6366,25 @@ var integer = (points) => points.map((p) => ({ X: Math.round(p.x * scale), Y: Ma
 var decimal = (points) => points.map((p) => ({ x: p.X / scale, y: p.Y / scale }));
 function oriented(points, positive3 = true) {
   const path = integer(points);
-  return import_clipper_lib2.default.Clipper.Orientation(path) === positive3 ? path : path.reverse();
+  return import_clipper_lib3.default.Clipper.Orientation(path) === positive3 ? path : path.reverse();
 }
 var paths = (polygons) => polygons.flatMap((p) => [oriented(p.outer), ...p.holes.map((h) => oriented(h, false))]);
-function operation(subject, clip, type, strictlySimple = false) {
+var fromTree = (tree) => import_clipper_lib3.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
+  outer: decimal(p.outer),
+  holes: p.holes.map(decimal)
+}));
+function operation(subject, clip, type, { strictlySimple = false, pour = false } = {}) {
   if (!subject.length) return [];
-  const engine = new import_clipper_lib2.default.Clipper(), tree = new import_clipper_lib2.default.PolyTree();
+  const engine = new import_clipper_lib3.default.Clipper(), tree = new import_clipper_lib3.default.PolyTree();
   engine.StrictlySimple = strictlySimple;
-  engine.AddPaths(paths(subject), import_clipper_lib2.default.PolyType.ptSubject, true);
-  engine.AddPaths(paths(clip), import_clipper_lib2.default.PolyType.ptClip, true);
-  engine.Execute(type, tree, import_clipper_lib2.default.PolyFillType.pftNonZero, import_clipper_lib2.default.PolyFillType.pftNonZero);
-  return import_clipper_lib2.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
-    outer: decimal(p.outer),
-    holes: p.holes.map(decimal)
-  }));
+  engine.AddPaths(paths(subject), import_clipper_lib3.default.PolyType.ptSubject, true);
+  engine.AddPaths(paths(clip), import_clipper_lib3.default.PolyType.ptClip, true);
+  if (pour) sweepCopper(engine, tree, type, import_clipper_lib3.default.PolyFillType.pftNonZero);
+  else engine.Execute(type, tree, import_clipper_lib3.default.PolyFillType.pftNonZero, import_clipper_lib3.default.PolyFillType.pftNonZero);
+  return fromTree(tree);
 }
-var subtractPolygons = (a, b) => operation(a, b, import_clipper_lib2.default.ClipType.ctDifference);
-var intersectPolygons = (a, b, strictlySimple = false) => operation(a, b, import_clipper_lib2.default.ClipType.ctIntersection, strictlySimple);
+var subtractPolygons = (a, b) => operation(a, b, import_clipper_lib3.default.ClipType.ctDifference);
+var intersectPolygons = (a, b, strictlySimple = false) => operation(a, b, import_clipper_lib3.default.ClipType.ctIntersection, { strictlySimple });
 function circleSideCount(radius) {
   return Math.min(128, Math.max(24, Math.ceil(Math.PI * Math.sqrt(Math.max(radius, 0.01) / 0.01))));
 }
@@ -6341,14 +6422,14 @@ function circlePolygon(at, radius, tolerance) {
 }
 function strokedPath(points, width, closed, arcTolerance = 0.01) {
   if (points.length < 2 || width <= 0) return [];
-  const engine = new import_clipper_lib2.default.ClipperOffset(2, arcTolerance * scale), tree = new import_clipper_lib2.default.PolyTree();
+  const engine = new import_clipper_lib3.default.ClipperOffset(2, arcTolerance * scale), tree = new import_clipper_lib3.default.PolyTree();
   engine.AddPath(
     integer(points),
-    import_clipper_lib2.default.JoinType.jtRound,
-    closed ? import_clipper_lib2.default.EndType.etClosedLine : import_clipper_lib2.default.EndType.etOpenRound
+    import_clipper_lib3.default.JoinType.jtRound,
+    closed ? import_clipper_lib3.default.EndType.etClosedLine : import_clipper_lib3.default.EndType.etOpenRound
   );
   engine.Execute(tree, width * scale / 2);
-  return import_clipper_lib2.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
+  return import_clipper_lib3.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
     outer: decimal(p.outer),
     holes: p.holes.map(decimal)
   }));
@@ -6465,15 +6546,15 @@ function closedGraphicContours(edges, context, curveTolerance) {
   return loops;
 }
 function polygonsFromContours(loops) {
-  const engine = new import_clipper_lib2.default.Clipper(), tree = new import_clipper_lib2.default.PolyTree();
-  engine.AddPaths(loops.map(integer), import_clipper_lib2.default.PolyType.ptSubject, true);
+  const engine = new import_clipper_lib3.default.Clipper(), tree = new import_clipper_lib3.default.PolyTree();
+  engine.AddPaths(loops.map(integer), import_clipper_lib3.default.PolyType.ptSubject, true);
   engine.Execute(
-    import_clipper_lib2.default.ClipType.ctUnion,
+    import_clipper_lib3.default.ClipType.ctUnion,
     tree,
-    import_clipper_lib2.default.PolyFillType.pftEvenOdd,
-    import_clipper_lib2.default.PolyFillType.pftEvenOdd
+    import_clipper_lib3.default.PolyFillType.pftEvenOdd,
+    import_clipper_lib3.default.PolyFillType.pftEvenOdd
   );
-  return import_clipper_lib2.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
+  return import_clipper_lib3.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
     outer: decimal(p.outer),
     holes: p.holes.map(decimal)
   }));
@@ -6540,7 +6621,7 @@ var clearanceArcTolerance = 1e-3;
 var clearanceArcGuard = 3 * clearanceArcTolerance + 4 * polygonResolution;
 function decodeSavedCopper(contours) {
   const subject = contours.map((p) => ({ outer: p.points, holes: [] }));
-  return operation(subject, [], import_clipper_lib2.default.ClipType.ctUnion);
+  return operation(subject, [], import_clipper_lib3.default.ClipType.ctUnion);
 }
 function readSavedCopper(board, decode, netId) {
   const result = /* @__PURE__ */ new Map();
